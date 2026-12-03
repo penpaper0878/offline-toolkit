@@ -1,6 +1,7 @@
 import AddOutlined from "@mui/icons-material/AddOutlined";
 import DeleteOutlined from "@mui/icons-material/DeleteOutlined";
 import ManageSearchOutlined from "@mui/icons-material/ManageSearchOutlined";
+import PriceChangeOutlined from "@mui/icons-material/PriceChangeOutlined";
 import UploadFileOutlined from "@mui/icons-material/UploadFileOutlined";
 import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
@@ -12,7 +13,7 @@ import { useEstimates, useInvalidatingMutation, useProjects, useRateAnalyses, us
 import type { RateAnalysis } from "../api/types";
 import { Card, Empty, PageHeader } from "../components/Card";
 import { EstimateStatus, NewEstimateDialog } from "../components/EstimateCommon";
-import { ImportSorDialog, RateAnalysisDialog, SorPicker } from "../components/Estimation";
+import { ImportSorDialog, RateAnalysisDialog, RepriceDialog, SorPicker } from "../components/Estimation";
 import { fmt, fmtDate, timeAgo } from "../lib/format";
 import { useTab } from "../shell/hooks";
 import { useAuth } from "../stores/auth";
@@ -33,6 +34,7 @@ export function EstimationPage() {
   const [importOpen, setImportOpen] = useState(false);
   const [browse, setBrowse] = useState(false);
   const [analysis, setAnalysis] = useState<RateAnalysis | null | undefined>(undefined);
+  const [reprice, setReprice] = useState(false);
   const removeBook = useInvalidatingMutation((id: string) => api<void>(`/sor-books/${id}`, { method: "DELETE" }));
   const removeAnalysis = useInvalidatingMutation((id: string) => api<void>(`/rate-analyses/${id}`, { method: "DELETE" }));
   const fail = (e: unknown) => notify((e as ApiError).message, "error");
@@ -99,7 +101,10 @@ export function EstimationPage() {
           )}
         </Card>
 
-        <Card title="Rate analyses" action={can("rates:manage") && <Button size="small" variant="contained" startIcon={<AddOutlined />} onClick={() => setAnalysis(null)}>New rate analysis</Button>}>
+        <Card title="Rate analyses" action={can("rates:manage") && <>
+          {(analyses.data ?? []).length > 0 && (books.data ?? []).length > 0 && <Button size="small" startIcon={<PriceChangeOutlined />} onClick={() => setReprice(true)}>Reprice from a schedule</Button>}
+          <Button size="small" variant="contained" startIcon={<AddOutlined />} onClick={() => setAnalysis(null)}>New rate analysis</Button>
+        </>}>
           {(analyses.data ?? []).length === 0 ? (
             <Empty title="No rate analyses"><span>Analyse a rate from its materials, labour, plant and sundries, with water charges and overheads and profit.</span></Empty>
           ) : (
@@ -127,6 +132,7 @@ export function EstimationPage() {
       <NewEstimateDialog open={newOpen} onClose={() => setNewOpen(false)} />
       <ImportSorDialog open={importOpen} onClose={() => setImportOpen(false)} />
       <SorPicker open={browse} onClose={() => setBrowse(false)} browseOnly />
+      <RepriceDialog open={reprice} onClose={() => setReprice(false)} />
       <RateAnalysisDialog open={analysis !== undefined} onClose={() => setAnalysis(undefined)} analysis={analysis ?? null} />
     </div>
   );

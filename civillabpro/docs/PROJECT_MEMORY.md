@@ -23,7 +23,7 @@ Version 0.7.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever 
 | Structural: isolated footing engine 1.1.0 | built, independent hand check passing; Cl. 34 wording to compare with the code |
 | Structural: combined footing engine 1.1.0 (two columns, rectangular, uniform depth; loads and moments along) | built (0.6.0, moments 0.7.0), independent hand check passing; the band width across is an interpretation (no clause) |
 | Structural: strap footing engine 1.0.0 (exterior column at a property line, strap to an interior column; pad 2 by the isolated footing engine) | built (0.7.0), independent hand check passing; pad 1's proportion and the strap's critical shear are interpretations |
-| Quantity estimation: schedules of rates (imported, none shipped), rate analysis, estimates with measured, entered and design quantities, additions, four-eyes issue, revisions, Excel and PDF; measurement book with checked entries and progress; running account and final bills | built for 0.8.0 (EST-001 to EST-005), independent hand check passing |
+| Quantity estimation: schedules of rates (imported, none shipped), rate analysis (basic rates from a schedule, repriced by code), estimates with measured, entered and design quantities, additions, four-eyes issue, revisions, Excel and PDF; measurement book with checked entries and progress; running account and final bills | built for 0.8.0 (EST-001 to EST-006), independent hand check passing |
 | Exports: PDF, Excel, DXF | built, reviewed page by page |
 | Deployment | single-process mode verified; Dockerfile and compose file written, compose validated, image not built (no Docker daemon in the build session) |
 | Desktop app (Electron) | built: shell, PyInstaller server bundle, Linux AppImage verified here (packaged smoke test, a killed shell's server stops itself); Windows NSIS built and smoke-tested by CI only (`civillabpro-desktop.yml`) |
@@ -35,7 +35,7 @@ Test counts at 0.7.0: backend 385 passed and 1 skipped (the PostgreSQL-only migr
 
 ## NEXT STEPS
 
-1. **Estimation follow-ups**: EST-006 analyses from a schedule's basic rates; EST-007 more design quantities; EST-008 revision history (EST-009, advances and recoveries in bills, is later). Then the standards library (STD-001 to STD-003) and release 0.8.0.
+1. **Estimation follow-ups**: EST-007 more design quantities; EST-008 revision history (EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, are later). Then the standards library (STD-001 to STD-003) and release 0.8.0.
 2. **STR-009, blocked: compare the column, slab and footing clauses with the code text** (the three "To cross-check" lists in the code register). It needs the user: either approval of a direct download of the public copy, or the pages pasted into the session. Do not work around a declined download. Fix anything that differs and re-run every hand check.
 3. **The continuous beam's follow-ups**: STR-048 a section per span, STR-043 the coefficient method on the per-span path.
 4. **Desktop**: PLAT-022 code-signing (needs a certificate), PLAT-011 auto-update.
@@ -121,6 +121,11 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * Library versions at 0.1.0 are recent majors (React 19, MUI 9, Vite 8, Tailwind 4, TypeScript 7, dockview-react 8, recharts 3, FastAPI 0.16x, SQLAlchemy 2.1). Check the installed typings before assuming an older API.
 
 ## Log
+
+### 0.8.0 in progress (3 December 2026): EST-006 basic rates from a schedule
+
+* Built: an analysis line can take a basic rate from a schedule and keeps the item's code and the schedule's title; `POST /rate-analyses/reprice` matches coded lines to a new schedule by code where the units agree (more unit spellings read alike: nos and each, RMT and m, day and days), reports codes missing or of another unit, and saves only with `apply`; the Reprice dialog shows the changes first. Interpretation 120; EST-010 (estimate items offered the analysis's new rate) added as later.
+* Validation: API test worked by hand (6030.11 to 6186.21, one line found and changed, one unchanged, one of another unit, one missing); the walkthrough takes cement from the schedule, imports the next year's and reprices (3071.01 to 3130.24). No new engine arithmetic: the analysis is worked out by the engine the hand check already covers.
 
 ### 0.8.0 in progress (3 December 2026): EST-005 running account and final bills
 

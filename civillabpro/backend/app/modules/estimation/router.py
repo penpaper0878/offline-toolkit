@@ -27,6 +27,8 @@ from app.modules.estimation.schemas import (
     MeasurementBook,
     RateAnalysisIn,
     RateAnalysisOut,
+    RepriceIn,
+    RepriceOut,
     SorBookImport,
     SorBookOut,
     SorImportResult,
@@ -90,6 +92,11 @@ def calculate_analysis(data: RateAnalysisIn, user: User = Depends(require(P.ESTI
 @router.post("/rate-analyses", response_model=RateAnalysisOut, status_code=status.HTTP_201_CREATED)
 def create_analysis(data: RateAnalysisIn, user: User = Depends(require(P.RATES_MANAGE)), db: Session = DB) -> RateAnalysisOut:
     return _analysis_out(service.save_analysis(db, user, data))
+
+
+@router.post("/rate-analyses/reprice", response_model=RepriceOut, summary="Reprice the analyses' coded lines from a schedule of rates")
+def reprice_analyses(data: RepriceIn, user: User = Depends(require(P.RATES_MANAGE)), db: Session = DB) -> dict[str, Any]:
+    return service.reprice_analyses(db, user, data)
 
 
 @router.get("/rate-analyses/{analysis_id}", response_model=RateAnalysisOut)

@@ -36,6 +36,9 @@ def test_units_as_schedules_write_them():
     assert [canonical_unit(u) for u in ("Cum", "cu. m", "m3", "Sqm", "sq.m", "MT", "Qtl", "kgs")] == ["m3", "m3", "m3", "m2", "m2", "t", "q", "kg"]
     assert unit_factor("kg", "MT") == Decimal("0.001") and unit_factor("kg", "qtl") == Decimal("0.01") and unit_factor("m3", "cum") == 1
     assert unit_factor("m3", "sqm") is None and unit_factor("kg", "cum") is None
+    # units of basic rates are compared, never converted
+    assert [canonical_unit(u) for u in ("Day", "days", "Nos", "No.", "each", "RMT", "R.M.", "Hrs", "Ltr")] == ["day", "day", "no", "no", "no", "m", "m", "hour", "l"]
+    assert unit_factor("m", "rm") is None and unit_factor("no", "nos") is None
 
 
 def test_schedule_parser():

@@ -211,3 +211,64 @@ def test_design_links_are_checked(client, team, project):
     dup = client.put(f"/api/v1/estimates/{est['id']}", headers=team["engineer"], json={"title": "Beams", "doc": {"items": [
         {**base, "quantity_mode": "direct", "quantity": 1}, {**base, "quantity_mode": "direct", "quantity": 2}]}})
     assert dup.status_code == 422 and "share an identifier" in dup.json()["error"]["message"]
+
+
+BASIC_2026 = """Code,Description,Unit,Rate
+B.1,Cement (ordinary Portland 43 grade),MT,7100
+B.2,Coarse sand,cum,2150
+L.4,Beldar,day,707
+P.2,Concrete mixer with hopper,Day,1350
+"""
+# the next year's: cement dearer, sand the same, beldar now per "each" (a unit that does not agree), the mixer gone
+BASIC_2027 = """Code,Description,Unit,Rate
+B.1,Cement (ordinary Portland 43 grade),t,"7,450.00"
+B.2,Coarse sand,cum,2150
+L.4,Beldar,Each,744
+"""
+
+
+def test_rate_analyses_follow_a_new_schedule_of_basic_rates(client, team):
+    b26 = _import(client, team["engineer"], title="Basic rates 2026", content=BASIC_2026).json()["book"]
+    coded = copy.deepcopy(ANALYSIS)
+    for ln, code in zip(coded["lines"], ["B.1", "B.2", "L.4", "P.2"], strict=True):
+        ln.update(item_code=code, book_title="Basic rates 2026")
+    a = client.post("/api/v1/rate-analyses", headers=team["engineer"], json=coded).json()
+    assert a["rate"] == 6030.11 and a["lines"][0]["item_code"] == "B.1"
+    plain = client.post("/api/v1/rate-analyses", headers=team["engineer"], json={**ANALYSIS, "title": "Not from a schedule"}).json()
+    b27 = _import(client, team["engineer"], title="Basic rates 2027", content=BASIC_2027).json()["book"]
+
+    # what would change: cement 0.384 x 7450 = 2860.80; sand as it was 956.75; beldar 1414.00 and mixer 94.50 left as they are;
+    # cost 5326.05, water 53.26 (53.2605), overheads and profit 15 % of 5379.31 = 806.90 (806.8965); rate 6186.21
+    url = "/api/v1/rate-analyses/reprice"
+    seen = client.post(url, headers=team["engineer"], json={"book_id": b27["id"]})
+    assert seen.status_code == 200, seen.text
+    seen = seen.json()
+    assert (seen["book_title"], seen["applied"], seen["not_linked"]) == ("Basic rates 2027", False, 1)
+    (r,) = seen["analyses"]
+    assert (r["id"], r["old_rate"], r["new_rate"]) == (a["id"], 6030.11, 6186.21)
+    assert [(ln["item_code"], ln["old_rate"], ln["new_rate"], ln["schedule_unit"], ln["status"]) for ln in r["lines"]] == [
+        ("B.1", 7100.0, 7450.0, "t", "repriced"), ("B.2", 2150.0, 2150.0, "cum", "same"), ("L.4", 707.0, None, "Each", "unit"),
+        ("P.2", 1350.0, None, "", "missing")]
+    assert client.get(f"/api/v1/rate-analyses/{a['id']}", headers=team["viewer"]).json()["rate"] == 6030.11  # nothing saved
+
+    done = client.post(url, headers=team["engineer"], json={"book_id": b27["id"], "apply": True}).json()
+    assert done["applied"] is True and done["analyses"][0]["new_rate"] == 6186.21
+    got = client.get(f"/api/v1/rate-analyses/{a['id']}", headers=team["viewer"]).json()
+    assert got["rate"] == 6186.21 and got["result"]["cost"] == 5326.05 and got["result"]["overheads_profit"] == 806.9
+    assert [(ln["rate"], ln["book_title"]) for ln in got["lines"]] == [
+        (7450.0, "Basic rates 2027"), (2150.0, "Basic rates 2027"), (707.0, "Basic rates 2026"), (1350.0, "Basic rates 2026")]
+    assert client.get(f"/api/v1/rate-analyses/{plain['id']}", headers=team["viewer"]).json()["rate"] == 6030.11
+    # back to the 2026 schedule, this one analysis only: every line is found again
+    back = client.post(url, headers=team["engineer"], json={"book_id": b26["id"], "analysis_ids": [a["id"]], "apply": True}).json()
+    assert [ln["status"] for ln in back["analyses"][0]["lines"]] == ["repriced", "same", "same", "same"] and back["analyses"][0]["new_rate"] == 6030.11
+    assert client.post(url, headers=team["engineer"], json={"book_id": b26["id"], "analysis_ids": [plain["id"]]}).json()["analyses"] == []
+    log = [x for x in client.get("/api/v1/users/audit", headers=team["owner"]).json() if x["action"] == "rate_analysis.repriced"]
+    assert len(log) == 2 and "6030.11 to 6186.21" in log[-1]["summary"] + log[0]["summary"]
+
+    assert client.post(url, headers=team["viewer"], json={"book_id": b27["id"]}).status_code == 403
+    other = register(client, "o@other.example", "Other", "Other Owner")
+    assert client.post(url, headers=other, json={"book_id": b27["id"]}).status_code == 404
+    own = _import(client, other, title="Theirs", content=BASIC_2027).json()["book"]
+    assert client.post(url, headers=other, json={"book_id": own["id"], "analysis_ids": [a["id"]]}).status_code == 404
+    assert client.post(url, headers=other, json={"book_id": own["id"]}).json() == {
+        "book_id": own["id"], "book_title": "Theirs", "applied": False, "analyses": [], "not_linked": 0}

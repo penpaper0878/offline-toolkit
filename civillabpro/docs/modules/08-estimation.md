@@ -1,4 +1,4 @@
-# Module note: quantity estimation (EST-001 to EST-005)
+# Module note: quantity estimation (EST-001 to EST-006)
 
 Built 21 November 2026, for 0.8.0. The first module of phase 2 beyond the platform: an estimate priced from the organisation's schedules of rates and rate analyses, with quantities measured or taken from the project's designs, worked out by the server, issued by a second person and carried with the project. The measurement book (EST-004) records the work done against an issued estimate, and running account and final bills (EST-005, 3 December 2026) pay for it.
 
@@ -9,8 +9,9 @@ Built 21 November 2026, for 0.8.0. The first module of phase 2 beyond the platfo
 | EST-003 estimates: items, measurements, quantities from designs, additions, abstract, issue, revisions, Excel and PDF, project archives | done |
 | EST-004 measurement book: entries checked by a second person, progress per item, PDF, project archives | done |
 | EST-005 running account and final bills: tender premium, deductions, passed by a second person, the final bill closing the book; PDF, project archives | done |
+| EST-006 rate analyses priced from a schedule's basic rates, repriced from a new schedule by item code | done |
 
-The rules are interpretations 111 to 119 in [CODE_REGISTER.md](../CODE_REGISTER.md); the decisions are D38 and D39 in [PROJECT_MEMORY.md](../PROJECT_MEMORY.md).
+The rules are interpretations 111 to 120 in [CODE_REGISTER.md](../CODE_REGISTER.md); the decisions are D38 and D39 in [PROJECT_MEMORY.md](../PROJECT_MEMORY.md).
 
 ## Schedules of rates (EST-001)
 
@@ -37,6 +38,10 @@ The import stores the rates in paise. A schedule is searched by code and words (
 For an item not in the schedule, or to check one. The lines are materials, labour, plant and carriage, and sundries, each quantity x rate (rounded to the paisa). Cost is their sum; water charges are a percentage of the cost (1 by default); overheads and profit a percentage of cost plus water charges (15 by default); the rate is the total over the output quantity (the quantity of the item the lines produce), rounded to the paisa. The server works the rate out as the lines are typed (`POST /rate-analyses/calculate`), so the screen and the saved rate cannot differ.
 
 Worked example (the hand check): cost 7702.42, water charges 77.02, overheads and profit 1166.92, total 8946.36 for an output of 1, rate 8946.36.
+
+**Basic rates from a schedule (EST-006).** A line can take its rate from a schedule (the search button beside its description): cement, sand, a beldar's day, a mixer's hire, as the department lists them. The line keeps the item's code and the schedule's title; typing over the rate keeps the code and marks the rate as entered. When the next year's schedule is imported, **Reprice from a schedule** on the Rate analyses card shows, for every analysis with coded lines, each line's rate now and in the schedule chosen, and the analysis's rate before and after; **Reprice** saves it. A code the schedule does not hold, or of another unit (per bag against per tonne), is listed and its line left alone (interpretation 120). Estimates already priced from an analysis keep their rates.
+
+Worked example (the API test): cement 0.384 t at 7100, sand, a beldar and a mixer give 6030.11 per cum; with cement at 7450 in the next schedule, the beldar now listed per "each" (left alone) and the mixer gone (left alone), 0.384 x 7450 = 2860.80, cost 5326.05, water 53.26, overheads and profit 806.90, rate 6186.21. In the walkthrough: 3.4 bags at 410 and labour 1250 give 3071.01; at 425 a bag, 3130.24.
 
 ## Estimates (EST-003)
 
@@ -91,7 +96,7 @@ Worked example (the API test and the hand check): 5.83 cum at 6544.15 = 38,152.3
 | `GET /sor-books`, `GET /sor-books/{id}/items?q=` | estimate:read |
 | `POST /sor-books/import`, `DELETE /sor-books/{id}` | rates:manage |
 | `GET /rate-analyses`, `GET /rate-analyses/{id}`, `POST /rate-analyses/calculate` | estimate:read |
-| `POST /rate-analyses`, `PUT` and `DELETE /rate-analyses/{id}` | rates:manage |
+| `POST /rate-analyses`, `PUT` and `DELETE /rate-analyses/{id}`, `POST /rate-analyses/reprice` (with `apply: false` it only reports) | rates:manage |
 | `GET /estimates`, `GET /projects/{id}/estimates`, `GET /projects/{id}/design-quantities`, `GET /estimates/{id}`, `POST /estimates/{id}/preview`, `GET /estimates/{id}/estimate.xlsx`, `GET /estimates/{id}/estimate.pdf` | estimate:read |
 | `POST /projects/{id}/estimates`, `PUT /estimates/{id}`, `POST /estimates/{id}/refresh`, `POST /estimates/{id}/revise`, `DELETE /estimates/{id}` (drafts) | estimate:write |
 | `POST /estimates/{id}/issue` | estimate:issue |
@@ -109,14 +114,14 @@ Every service filters by organisation; another tenant's schedule, analysis or es
 * `backend/app/modules/estimation/domain/`: `money.py` (exact decimals, half-up rounding), `measure.py`, `rates.py` (the analysis), `abstract.py` (amounts, additions, design quantities and unit factors), `progress.py` (the measurement book against the estimate), `billing.py` (a bill from the quantities up to date and the last bill passed); `money.py` also gives an amount in words. Pure: no framework imports.
 * `models.py`, migrations `0002_quantity_estimation.py` (`sor_books`, `sor_items`, `rate_analyses`, `estimates`) `0003_measurement_book.py` (`mb_entries`) and `0004_bills.py` (`bills`, `mb_entries.bill_id`); see DATABASE_SCHEMA.md.
 * `service.py` (import parser, links, compute, issue), `exports.py`, `router.py`.
-* Client: `pages/EstimationPage.tsx` (estimates, schedules, analyses), `pages/EstimatePage.tsx` (the editor), `components/Estimation.tsx` (schedule picker, import dialog, rate analysis dialog), `components/EstimateCommon.tsx`, `pages/MeasurementBookPage.tsx` (with the bills), `pages/BillPage.tsx`, `components/Bills.tsx` (the bill dialog); the Estimates card on the project page. Alt 4 opens the module.
+* Client: `pages/EstimationPage.tsx` (estimates, schedules, analyses), `pages/EstimatePage.tsx` (the editor), `components/Estimation.tsx` (schedule picker, import dialog, rate analysis dialog, reprice dialog), `components/EstimateCommon.tsx`, `pages/MeasurementBookPage.tsx` (with the bills), `pages/BillPage.tsx`, `components/Bills.tsx` (the bill dialog); the Estimates card on the project page. Alt 4 opens the module.
 
 ## Validation
 
 * Hand check `tests/handcheck/check_estimate.py`: 1185 values. Measurement lines, analyses, abstracts and progress worked in exact fractions with a half-up rounding of its own, against the engine's decimals: 60 random analyses, 200 random measurement lines, 40 random abstracts, 60 random items' progress, the worked analysis above, a worked measurement with a deduction (8.12 + 0.65 - 0.23 = 8.54) and a worked excess (14.97 of 10 cum: 4.97 x 6544.15 = 32,524.43, 149.7 percent). Two sabotaged progress engines (an excess not valued, a balance below zero) each fail it. Bills (EST-005): 25 random chains of up to four bills on up to six items, with rates changed between bills, premiums above and below and up to three deductions, each bill started from the engine's last as the service does; the two worked bills above; half a rupee paid and recovered. 2507 values in all. Four sabotaged billing engines (deductions on the total, this bill's amount as its quantity times the rate, a premium below the estimate off by a paisa, the net rounded half to even) each fail it.
-* Unit tests of the domain; API tests: import from CSV and Excel with skipped rows reported, analyses, the whole estimate flow (preview, stale design, refresh, four-eyes issue, revise, exports), tampered design links, tenant isolation, roles; project archives with estimates and design links remapped; bills worked by hand (two bills with a change of rate between them, a tender below the estimate), four-eyes passing, drafts only changed, one draft, the final bill closing the book, archives with bills and tampered ones refused, tenant isolation. Run on SQLite and PostgreSQL 16.
-* The browser walkthrough imports a schedule, writes a rate analysis and an estimate with a measured item and a design quantity, saves it, downloads the Excel and PDF; adds a reviewer, who issues it in a second session; records a measurement, which the reviewer checks; downloads the measurement book; prepares a running account bill, which the reviewer passes, and downloads it; and exports the project with the estimate, its book and its bill. The figures on screen agree with a hand calculation (5.83 cum x 7240 = 42,209.20; 527.9 kg x 96.75 = 51,074.33; 3 percent of 93,283.53 = 2,798.51; say Rs 96,082).
+* Unit tests of the domain; API tests: import from CSV and Excel with skipped rows reported, analyses, the whole estimate flow (preview, stale design, refresh, four-eyes issue, revise, exports), tampered design links, tenant isolation, roles; analyses repriced from a new schedule (found, unchanged, missing, unit differs; seen before it is saved; one analysis or all; another organisation's schedule or analysis not found); project archives with estimates and design links remapped; bills worked by hand (two bills with a change of rate between them, a tender below the estimate), four-eyes passing, drafts only changed, one draft, the final bill closing the book, archives with bills and tampered ones refused, tenant isolation. Run on SQLite and PostgreSQL 16.
+* The browser walkthrough imports a schedule, writes a rate analysis with cement taken from the schedule, imports the next year's schedule and reprices the analysis from it, writes an estimate with a measured item and a design quantity, saves it, downloads the Excel and PDF; adds a reviewer, who issues it in a second session; records a measurement, which the reviewer checks; downloads the measurement book; prepares a running account bill, which the reviewer passes, and downloads it; and exports the project with the estimate, its book and its bill. The figures on screen agree with a hand calculation (5.83 cum x 7240 = 42,209.20; 527.9 kg x 96.75 = 51,074.33; 3 percent of 93,283.53 = 2,798.51; say Rs 96,082).
 
 ## Not yet
 
-EST-006 analyses priced from a schedule's basic rates, EST-007 more quantities from designs (excavation, levelling course), EST-008 comparing revisions (the documents of earlier revisions are not yet kept), EST-009 advances, recoveries of materials issued and price variation in bills.
+EST-006 analyses priced from a schedule's basic rates, EST-007 more quantities from designs (excavation, levelling course), EST-008 comparing revisions (the documents of earlier revisions are not yet kept), EST-009 advances, recoveries of materials issued and price variation in bills, EST-010 estimate items offered their analysis's new rate.

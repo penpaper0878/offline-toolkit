@@ -68,6 +68,8 @@ class AnalysisLineIn(BaseModel):
     unit: str = Field("", max_length=20)
     quantity: float = Field(ge=0, le=1e7)
     rate: float = Field(ge=0, le=1e9)
+    item_code: str = Field("", max_length=40, description="The schedule code of a basic rate, by which the line is repriced")
+    book_title: str = Field("", max_length=200, description="The schedule the rate was taken from; blank for a rate entered")
 
 
 class RateAnalysisIn(BaseModel):
@@ -79,6 +81,40 @@ class RateAnalysisIn(BaseModel):
     water_pct: float = Field(1.0, ge=0, le=10)
     overheads_profit_pct: float = Field(15.0, ge=0, le=50)
     lines: list[AnalysisLineIn] = Field(default_factory=list, max_length=200)
+
+
+class RepriceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    book_id: uuid.UUID
+    analysis_ids: list[uuid.UUID] | None = Field(None, max_length=1000, description="Leave out for every analysis")
+    apply: bool = Field(False, description="False to see what would change")
+
+
+class RepriceLine(BaseModel):
+    description: str
+    item_code: str
+    old_rate: float
+    new_rate: float | None
+    schedule_unit: str
+    status: Literal["repriced", "same", "missing", "unit"]  # rate changed, unchanged, code not in the schedule, unit differs
+
+
+class RepriceAnalysis(BaseModel):
+    id: uuid.UUID
+    title: str
+    unit: str
+    old_rate: float
+    new_rate: float
+    lines: list[RepriceLine]  # the lines with a schedule code
+
+
+class RepriceOut(BaseModel):
+    book_id: uuid.UUID
+    book_title: str
+    applied: bool
+    analyses: list[RepriceAnalysis]  # those with at least one line coded
+    not_linked: int  # analyses with no line coded, left as they are
 
 
 class RateAnalysisOut(RateAnalysisIn):

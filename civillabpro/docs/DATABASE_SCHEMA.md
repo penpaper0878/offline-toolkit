@@ -167,7 +167,7 @@ One row per designed member, whatever its type.
 | org_id | uuid FK | indexed; cascade |
 | title | varchar(300) | the item analysed |
 | unit | varchar(20) | |
-| doc | json | output_qty, water_pct, overheads_profit_pct, lines (kind, description, unit, quantity, rate) |
+| doc | json | output_qty, water_pct, overheads_profit_pct, lines (kind, description, unit, quantity, rate, item_code and book_title of a basic rate taken from a schedule) |
 | rate_paise | bigint | the analysed rate, kept for lists |
 | created_by | uuid FK null | set null |
 | created_at, updated_at | timestamptz | |

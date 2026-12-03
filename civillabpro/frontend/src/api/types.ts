@@ -85,7 +85,12 @@ export interface SorItem { id: string; item_code: string; chapter: string; descr
 export interface SorImportResult { book: SorBook; imported: number; headings: number; skipped: string[] }
 
 export type AnalysisKind = "material" | "labour" | "plant" | "sundries";
-export interface AnalysisLine { kind: AnalysisKind; description: string; unit: string; quantity: number; rate: number }
+export interface AnalysisLine { kind: AnalysisKind; description: string; unit: string; quantity: number; rate: number; item_code?: string; book_title?: string }
+export interface RepriceLine { description: string; item_code: string; old_rate: number; new_rate: number | null; schedule_unit: string; status: "repriced" | "same" | "missing" | "unit" }
+export interface RepriceResult {
+  book_id: string; book_title: string; applied: boolean; not_linked: number;
+  analyses: { id: string; title: string; unit: string; old_rate: number; new_rate: number; lines: RepriceLine[] }[];
+}
 export interface RateAnalysisInput { title: string; unit: string; output_qty: number; water_pct: number; overheads_profit_pct: number; lines: AnalysisLine[] }
 export interface RateAnalysis extends RateAnalysisInput { id: string; rate: number; result: Record<string, number | number[]>; updated_at: string }
 

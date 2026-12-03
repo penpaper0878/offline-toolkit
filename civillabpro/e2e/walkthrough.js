@@ -210,6 +210,8 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
     '5.1.2,M20 grade,cum,"7,240.00"',
     '5.9,Centering and shuttering including strutting and removal of form for foundations and footings,sqm,318.60',
     '5.22,"Steel reinforcement for R.C.C. work including straightening, cutting, bending, placing in position and binding",kg,96.75',
+    ',Basic rates,,',
+    'B.1,Cement in 50 kg bags,bag,410.00',
   ].join('\n') + '\n');
   await page.keyboard.press('Alt+4');
   await page.getByRole('heading', { name: 'Quantity estimation' }).waitFor();
@@ -221,7 +223,7 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
   await imp.getByLabel('Year').fill('2026');
   await page.getByLabel('Schedule of rates file').setInputFiles(sorPath);
   await imp.getByRole('button', { name: 'Import', exact: true }).click();
-  await imp.getByText(/4 items imported/).waitFor({ timeout: 10000 });
+  await imp.getByText(/5 items imported/).waitFor({ timeout: 10000 });
   await shot('e1-schedule-imported');
   await imp.getByRole('button', { name: 'Done' }).click();
 
@@ -229,9 +231,12 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
   const ra = page.getByRole('dialog', { name: 'New rate analysis' });
   await ra.getByRole('textbox', { name: 'Item', exact: true }).fill('Plain cement concrete 1:4:8 (illustrative)');
   await ra.getByRole('textbox', { name: 'Unit', exact: true }).fill('cum');
-  await ra.getByLabel('Description, line 1').fill('Cement');
+  await ra.getByLabel('Basic rate from a schedule, line 1').click();
+  const basic = page.getByRole('dialog', { name: 'Take a basic rate from a schedule' });
+  await basic.getByLabel('Search by code or words').fill('cement in 50');
+  await basic.getByRole('button', { name: 'Add item B.1' }).click();
+  await ra.getByText('Illustrative schedule 2026, item B.1').waitFor();
   await ra.getByLabel('Quantity, line 1').fill('3.4');
-  await ra.getByLabel('Rate, line 1').fill('410');
   await ra.getByRole('button', { name: 'Add line' }).click();
   await ra.getByRole('combobox').nth(1).click();
   await page.getByRole('option', { name: 'Labour' }).click();
@@ -242,6 +247,28 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
   await shot('e2-rate-analysis');
   await ra.getByRole('button', { name: 'Save' }).click();
   await page.getByRole('button', { name: 'Plain cement concrete 1:4:8 (illustrative)', exact: true }).waitFor();
+  await page.getByRole('cell', { name: '3,071.01' }).waitFor(); // 3.4 x 410 + 1250 = 2644; water 26.44; 15 % of 2670.44 = 400.57
+
+  // the next year's schedule raises cement to 425 a bag: the analysis follows it by the item's code
+  const sor27 = `${out}/illustrative-sor-2027.csv`;
+  fs.writeFileSync(sor27, 'Code,Description,Unit,Rate\nB.1,Cement in 50 kg bags,bag,425.00\n5.1.2,M20 grade concrete up to plinth level,cum,"7,410.00"\n');
+  await page.getByRole('button', { name: 'Import a schedule' }).click();
+  await imp.getByLabel('Title').fill('Illustrative schedule 2027');
+  await page.getByLabel('Schedule of rates file').setInputFiles(sor27);
+  await imp.getByRole('button', { name: 'Import', exact: true }).click();
+  await imp.getByText(/2 items imported/).waitFor({ timeout: 10000 });
+  await imp.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Reprice from a schedule' }).click();
+  const rp = page.getByRole('dialog', { name: 'Reprice rate analyses from a schedule' });
+  await rp.getByLabel('Schedule').click();
+  await page.getByRole('option', { name: 'Illustrative schedule 2027' }).click();
+  await rp.getByRole('button', { name: 'See what changes' }).click();
+  await rp.getByText('3,130.24').waitFor({ timeout: 10000 }); // 3.4 x 425 + 1250 = 2695; water 26.95; 15 % of 2721.95 = 408.29
+  await shot('e2b-reprice');
+  await rp.getByRole('button', { name: 'Reprice 1' }).click();
+  await page.getByText('1 rate analysis repriced from Illustrative schedule 2027').first().waitFor({ timeout: 10000 });
+  await rp.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('cell', { name: '3,130.24' }).waitFor({ timeout: 10000 });
 
   await page.getByRole('button', { name: 'New estimate' }).click();
   const ne = page.getByRole('dialog', { name: 'New estimate' });

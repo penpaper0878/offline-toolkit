@@ -18,14 +18,23 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.database import utcnow
 from app.core.errors import Conflict, Invalid, NotFound
-from app.modules.estimation.domain.abstract import DESIGN_QUANTITIES, Addition, abstract, amount, unit_factor
+from app.modules.estimation.domain.abstract import DESIGN_QUANTITIES, Addition, abstract, amount, canonical_unit, unit_factor
 from app.modules.estimation.domain.billing import BillItem, make_bill
 from app.modules.estimation.domain.measure import MeasureLine, item_quantity, line_quantity
 from app.modules.estimation.domain.money import dec, rupees_in_words
 from app.modules.estimation.domain.progress import item_progress
 from app.modules.estimation.domain.rates import AnalysisLine, analyse
 from app.modules.estimation.models import Bill, Estimate, MbEntry, RateAnalysis, SorBook, SorItem
-from app.modules.estimation.schemas import BillIn, EstimateDoc, EstimateSave, MbEntryIn, Measurement, RateAnalysisIn, SorBookImport
+from app.modules.estimation.schemas import (
+    BillIn,
+    EstimateDoc,
+    EstimateSave,
+    MbEntryIn,
+    Measurement,
+    RateAnalysisIn,
+    RepriceIn,
+    SorBookImport,
+)
 from app.modules.identity.models import User
 from app.modules.identity.service import audit
 from app.modules.projects.service import get_project
@@ -232,6 +241,60 @@ def save_analysis(db: Session, actor: User, data: RateAnalysisIn, analysis_id: u
     a.rate_paise = paise(Decimal(str(res["rate"])))
     audit(db, actor, "rate_analysis.saved", "rate_analysis", a.id, f"Rate analysis {a.title}: {res['rate']:.2f} per {a.unit}")
     return a
+
+
+def _same_unit(a: str, b: str) -> bool:
+    return not a.strip() or not b.strip() or canonical_unit(a) == canonical_unit(b)
+
+
+def reprice_analyses(db: Session, actor: User, data: RepriceIn) -> dict[str, Any]:
+    """Each analysis line with a schedule code takes the rate of the item of that code in the schedule chosen, where its unit
+    agrees; a code the schedule does not hold, or of another unit, is reported and the line left as it is. Without `apply`
+    nothing is saved (interpretation 120)."""
+    book = get_book(db, actor.org_id, data.book_id)
+    if data.analysis_ids is None:
+        analyses = list_analyses(db, actor.org_id)
+    else:
+        analyses = sorted({get_analysis(db, actor.org_id, i) for i in data.analysis_ids}, key=lambda a: a.title)
+    codes = {ln["item_code"].strip().lower() for a in analyses for ln in a.doc.get("lines", []) if ln.get("item_code", "").strip()}
+    items: dict[str, SorItem] = {}
+    if codes:
+        for it in db.scalars(select(SorItem).where(SorItem.book_id == book.id, func.lower(func.trim(SorItem.item_code)).in_(codes))):
+            items[it.item_code.strip().lower()] = it
+    out, not_linked = [], 0
+    for a in analyses:
+        lines = a.doc.get("lines", [])
+        if not any(ln.get("item_code", "").strip() for ln in lines):
+            not_linked += 1
+            continue
+        new_lines, report, changed = [], [], False
+        for ln in lines:
+            code = ln.get("item_code", "").strip()
+            if not code:
+                new_lines.append(ln)
+                continue
+            it = items.get(code.lower())
+            if it is None or not _same_unit(ln.get("unit", ""), it.unit):
+                status = "missing" if it is None else "unit"
+                report.append({"description": ln["description"], "item_code": code, "old_rate": ln["rate"], "new_rate": None,
+                               "schedule_unit": it.unit if it else "", "status": status})
+                new_lines.append(ln)
+                continue
+            rate = rupees(it.rate_paise)
+            report.append({"description": ln["description"], "item_code": code, "old_rate": ln["rate"], "new_rate": rate, "schedule_unit": it.unit,
+                           "status": "repriced" if rate != ln["rate"] else "same"})
+            changed = changed or rate != ln["rate"] or ln.get("book_title", "") != book.title
+            new_lines.append({**ln, "rate": rate, "book_title": book.title})
+        doc = {**a.doc, "lines": new_lines}
+        new_rate = analysis_result(doc)["rate"]
+        out.append({"id": a.id, "title": a.title, "unit": a.unit, "old_rate": rupees(a.rate_paise), "new_rate": new_rate, "lines": report})
+        if data.apply and changed:
+            old = rupees(a.rate_paise)
+            a.doc = doc
+            a.rate_paise = paise(Decimal(str(new_rate)))
+            audit(db, actor, "rate_analysis.repriced", "rate_analysis", a.id,
+                  f"Rate analysis {a.title} repriced from {book.title}: {old:.2f} to {new_rate:.2f} per {a.unit}")
+    return {"book_id": book.id, "book_title": book.title, "applied": data.apply, "analyses": out, "not_linked": not_linked}
 
 
 def delete_analysis(db: Session, actor: User, analysis_id: uuid.UUID) -> None:

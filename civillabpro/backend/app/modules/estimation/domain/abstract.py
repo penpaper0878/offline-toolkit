@@ -55,6 +55,12 @@ UNIT_NAMES: dict[str, str] = {
     "kg": "kg", "kgs": "kg", "kilogram": "kg",
     "t": "t", "mt": "t", "tonne": "t", "tonnes": "t", "ton": "t", "tons": "t",
     "q": "q", "qtl": "q", "quintal": "q", "quintals": "q",
+    # units of basic rates (labour, carriage, materials by count, length or volume of liquid), compared but never converted
+    "m": "m", "rm": "m", "rmt": "m", "metre": "m", "meter": "m", "runningmetre": "m", "runningmeter": "m",
+    "no": "no", "nos": "no", "number": "no", "numbers": "no", "each": "no",
+    "day": "day", "days": "day",
+    "hour": "hour", "hours": "hour", "hr": "hour", "hrs": "hour",
+    "l": "l", "litre": "l", "litres": "l", "liter": "l", "liters": "l", "ltr": "l",
 }
 
 
