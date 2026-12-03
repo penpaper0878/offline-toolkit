@@ -39,7 +39,7 @@ None new. `GET /structural/elements` lists `slab` and `footing` with defaults an
 | `app/modules/structural/domain/slab.py` | `SlabInput`; spans and effective spans; one-way or two-way plan (`_plan`); flexure per location (Annex G); one bar size per panel; shear with k; deflection; torsion corners; calculation sheet; flags |
 | `app/modules/structural/domain/slab_detailing.py` | schedule (bottom middle and edge strips both ways, top bars over continuous edges scheduled whole, L-bars at discontinuous edges, torsion mats, distribution bars under top bars), quantities, plan and section drawings |
 | `app/modules/structural/domain/footing.py` | `FootingInput`; service and factored pressures; plan sizing; `trial` (one depth and bar size: moments, steel, spacing, shears, anchorage); `select_section` (straight bars first, then bent ends); plan enlargement when bars cannot be anchored; bearing and dowels; calculation sheet |
-| `app/modules/structural/domain/footing_detailing.py` | schedule (straight or bent-up bars; band and outer parts), quantities with the levelling course stated, plan and section drawings |
+| `app/modules/structural/domain/footing_detailing.py` | schedule (straight or bent-up bars; band and outer parts), quantities with the levelling course, and the excavation and backfill given a founding depth (EST-007, in `earthwork.py`), plan and section drawings |
 | `app/modules/structural/exports/pdf_report.py`, `dxf.py` | vertical text; the drawing height on a page follows the view's aspect |
 
 ## 6. Frontend implementation

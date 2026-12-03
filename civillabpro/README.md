@@ -34,7 +34,7 @@ An Indian civil engineering operating system: design to Indian Standards, estima
 * Bar bending schedule, quantities and a to-scale drawing from the same calculation.
 * Calculation report (PDF), bar schedule (Excel), drawing (DXF).
 * Revisions, and approval by a second engineer.
-* Quantity estimation: the organisation's schedules of rates imported from CSV or Excel (none shipped), rate analyses in the CPWD form whose basic rates follow a new schedule by item code, and project estimates whose items are measured, entered or taken from the designs (concrete, formwork, steel, with the design's revision recorded and later revisions flagged); percentage additions and the abstract; issued by a second person, revised as R numbers; Excel with live formulas and PDF; a measurement book of the work done against an issued estimate, each entry checked by a second person, with progress, balance and excess per item; running account and final bills from the checked entries, with the tender premium and deductions, passed by a second person, the final bill closing the book; carried with the project when it is exported.
+* Quantity estimation: the organisation's schedules of rates imported from CSV or Excel (none shipped), rate analyses in the CPWD form whose basic rates follow a new schedule by item code, and project estimates whose items are measured, entered or taken from the designs (concrete, formwork, steel, and a footing's levelling course, excavation and backfill from its founding depth, with the design's revision recorded and later revisions flagged); percentage additions and the abstract; issued by a second person, revised as R numbers; Excel with live formulas and PDF; a measurement book of the work done against an issued estimate, each entry checked by a second person, with progress, balance and excess per item; running account and final bills from the checked entries, with the tender premium and deductions, passed by a second person, the final bill closing the book; carried with the project when it is exported.
 * Backup of the database, restore on the desktop, and projects exported and imported between installations as calculated.
 * A workspace with dockable panels, a ribbon, document tabs, Ctrl K search, a floating calculator, light and dark themes.
 
@@ -145,7 +145,7 @@ node e2e/walkthrough.js <folder for screenshots>      # both servers running
 | [docs/modules/05-anchorage-spans-desktop.md](docs/modules/05-anchorage-spans-desktop.md) | 0.5.0: U-hooks, anchorage in the continuous beam's bar selection, continuous beams of any spans and point loads by elastic analysis, the desktop shell |
 | [docs/modules/06-faces-cantilevers-backup-combined-footing.md](docs/modules/06-faces-cantilevers-backup-combined-footing.md) | 0.6.0: face moments and cantilever ends of continuous beams, backup and restore, the combined footing |
 | [docs/modules/07-footing-moments-strap-spans.md](docs/modules/07-footing-moments-strap-spans.md) | 0.7.0: column moments on combined footings, strap footings, supports of their own widths |
-| [docs/modules/08-estimation.md](docs/modules/08-estimation.md) | quantity estimation: schedules of rates, rate analysis, estimates (EST-001 to EST-003) |
+| [docs/modules/08-estimation.md](docs/modules/08-estimation.md) | quantity estimation: schedules of rates, rate analysis, estimates, measurement book, bills, footing earthwork (EST-001 to EST-007) |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Backup, restore and moving projects between installations |
 
 ## A note on engineering use

@@ -27,7 +27,7 @@ from app.modules.structural.domain.footing import FootingInput, design_footing  
 
 BASE = dict(
     mark="F1", column_width_mm=300, column_depth_mm=450, p_service_kn=800, m_l_service_knm=0, m_b_service_knm=0, load_factor=1.5,
-    self_weight_pct=10, sbc_kn_m2=200, length_mm=None, width_mm=None, depth_mm=None, fck=25, fy=415, exposure="moderate",
+    self_weight_pct=10, sbc_kn_m2=200, founding_depth_mm=None, length_mm=None, width_mm=None, depth_mm=None, fck=25, fy=415, exposure="moderate",
     clear_cover_mm=None, max_aggregate_mm=20, bar_dia_mm=None,
 )
 
@@ -174,6 +174,38 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     return n, bad
 
 
+# Earthwork (interpretation 121), by another arrangement of the same volumes: the backfill is the ring of the levelling course's
+# plan beside the footing, up to its top, and the whole plan above it to the ground, less the column there. By hand for the base
+# footing founded at 1500: plan 2500 x 2350; levelling course 0.441 m3 (0.440625); excavation 2.5 x 2.35 x 1.575 = 9.253 m3;
+# backfill (5.875 - 4.51) x 0.45 + 5.875 x 1.05 - 0.3 x 0.45 x 1.05 = 6.641 m3 (6.64125).
+EARTH: list[tuple[str, dict, dict[str, float] | None]] = [
+    ("base founded at 1500", dict(founding_depth_mm=1500), {"pcc_m3": 0.440625, "excavation_m3": 9.253125, "backfill_m3": 6.64125}),
+    ("base, no founding depth", dict(), None),
+    ("long footing founded at 2400", dict(length_mm=4000, width_mm=2000, column_depth_mm=600, p_service_kn=1200, founding_depth_mm=2400), None),
+    ("heavy, founded at the footing's top", dict(column_width_mm=400, column_depth_mm=400, p_service_kn=1800, sbc_kn_m2=250, founding_depth_mm=None), None),
+    ("founded above its own top", dict(founding_depth_mm=300), None),
+]
+
+
+def earth(name: str, s: dict, res: dict, worked: dict[str, float] | None) -> tuple[int, list[str]]:
+    q, d = res["quantities"], res["data"]
+    L, B, D = d["L"], d["B"], d["D"]
+    P = (L + 300) * (B + 300)
+    want = {"pcc_m3": P * 75 / 1e9}
+    Df = s.get("founding_depth_mm")
+    if Df is not None and Df >= D:
+        want["excavation_m3"] = P * (Df + 75) / 1e9
+        want["backfill_m3"] = ((P - L * B) * D + P * (Df - D) - s["column_width_mm"] * s["column_depth_mm"] * (Df - D)) / 1e9
+    elif "excavation_m3" in q or "backfill_m3" in q:
+        return 1, [f"{name}: earthwork measured without a founding depth below the footing's top"]
+    bad = [f"{name}: {k} engine {q.get(k)} hand {v:.4f}" for k, v in want.items() if q.get(k) is None or abs(q[k] - v) > 0.0005 + 1e-9]
+    if worked:
+        bad += [f"{name}: {k} hand {want.get(k)} worked {v}" for k, v in worked.items() if abs(want.get(k, -1) - v) > 1e-9]
+    if Df is not None and Df < D and not any("founding depth" in f["message"] for f in res["sheet"]["flags"]):
+        bad.append(f"{name}: no warning for a founding depth above the footing's top")
+    return len(want), bad
+
+
 def main() -> int:
     bad: list[str] = []
     defaults = FootingInput().model_dump()
@@ -229,6 +261,14 @@ def main() -> int:
         if bent10 >= ld10:
             bad.append(f"{name}: T10 would already develop with 50 mm less ({bent10:.0f} >= {ld10:.0f}): plan not the least")
         n_enlarged += 1
+    n_earth = 0
+    for name, ov, worked in EARTH:
+        s = dict(BASE, **ov)
+        if name.endswith("the footing's top"):  # the founding depth equal to the footing's depth: nothing above it but the column
+            s["founding_depth_mm"] = design_footing(FootingInput(**s))["data"]["D"]
+        n, b1 = earth(name, s, design_footing(FootingInput(**s)), worked)
+        n_earth += n
+        bad += b1
     for name, ov, want in STOPS:
         res = design_footing(FootingInput(**dict(BASE, **ov)))
         if res["status"] != "stopped" or not (res["stop_message"] or "").startswith(want):
@@ -239,7 +279,7 @@ def main() -> int:
         return 1
     print(f"OK: {n_base + len(BASE_EXPECTED) + 1} results agree with the independent hand check; "
           f"{n_cases} values of {len(CASES) + n_enlarged} alternative-input cases (including {n_enlarged} enlarged plans) "
-          f"and {len(STOPS)} stop states correct.")
+          f"{n_earth} earthwork values of {len(EARTH)} cases; and {len(STOPS)} stop states correct.")
     return 0
 
 

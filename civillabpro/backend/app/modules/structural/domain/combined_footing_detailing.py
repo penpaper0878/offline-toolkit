@@ -7,11 +7,11 @@ from typing import TYPE_CHECKING, Any
 
 from app.engineering.drawing import DrawingModel
 from app.engineering.rebar import bar_unit_weight
+from app.modules.structural.domain.earthwork import PCC_THICKNESS_MM, basis, earthwork
 
 if TYPE_CHECKING:
     from app.modules.structural.domain.combined_footing import CombinedFootingInput, Plan, Trial
 
-PCC_THICKNESS_MM = 75.0  # levelling course under the footing, measured with the footing
 BEND_LEG_DIAMETERS = 12.0  # leg of an end bend: 90 degree bend plus a straight extension (IS 2502 practice)
 
 
@@ -102,22 +102,21 @@ def bar_schedule(inp: CombinedFootingInput, reinf: dict[str, Any]) -> dict[str, 
     }
 
 
-def quantities(inp: CombinedFootingInput, reinf: dict[str, Any], bbs: dict[str, Any]) -> dict[str, Any]:
+def quantities(inp: CombinedFootingInput, reinf: dict[str, Any], bbs: dict[str, Any], founding_mm: float | None = None) -> dict[str, Any]:
+    """The take-off; with a founding depth (one the engine has found no shallower than the footing), its earthwork too."""
     L, B, D = reinf["L"], reinf["B"], reinf["D"]
     concrete = L * B * D * 1e-9
     steel = bbs["total_weight_kg"]
-    pcc = (L + 300) * (B + 300) * PCC_THICKNESS_MM * 1e-9
+    cols = [(inp.column1_width_mm, inp.column1_depth_mm, D), (inp.column2_width_mm, inp.column2_depth_mm, D)]
+    ew = earthwork([(L, B)], [], concrete, cols, founding_mm)
     return {
         "length_m": round(L / 1000.0, 3),
         "concrete_m3": round(concrete, 3),
         "formwork_m2": round(2 * (L + B) * D * 1e-6, 3),
         "steel_kg": round(steel, 1),
         "steel_kg_per_m3": round(steel / concrete, 1) if concrete > 0 else None,
-        "basis": [
-            "Reinforced concrete of the footing; formwork to its four sides.",
-            f"Levelling course of plain concrete, {PCC_THICKNESS_MM:.0f} mm thick and 150 mm wider all round, {pcc:.3f} m3 (not included above).",
-            "Excavation and backfill depend on the founding depth and are not measured here.",
-        ],
+        **ew.quantities(),
+        "basis": ["Reinforced concrete of the footing; formwork to its four sides.", *basis(ew, founding_mm, columns="the columns")],
     }
 
 

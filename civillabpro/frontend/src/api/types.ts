@@ -26,7 +26,12 @@ export interface BbsItem {
   total_length_m: number; unit_weight_kg_m: number; weight_kg: number; formula: string;
 }
 export interface Bbs { member: string; members: number; items: BbsItem[]; summary: { dia: number; length_m: number; weight_kg: number }[]; total_weight_kg: number; stirrup_count: number; notes: string[] }
-export interface Quantities { length_m: number; concrete_m3: number; formwork_m2: number; steel_kg: number; steel_kg_per_m3: number | null; basis: string[] }
+export interface Quantities {
+  length_m: number; concrete_m3: number; formwork_m2: number; steel_kg: number; steel_kg_per_m3: number | null;
+  /** A footing's levelling course, and its excavation and backfill when the founding depth is given. */
+  pcc_m3?: number; excavation_m3?: number; backfill_m3?: number;
+  basis: string[];
+}
 
 export type Layer = "concrete" | "rebar" | "stirrup" | "dimension" | "text" | "support" | "centerline";
 export type Primitive =
@@ -96,7 +101,7 @@ export interface RateAnalysis extends RateAnalysisInput { id: string; rate: numb
 
 export interface Measurement { description: string; nos: number; length: number | null; breadth: number | null; depth: number | null; deduct: boolean }
 export interface RateSource { kind: "sor" | "analysis" | "manual"; sor_item_id?: string | null; book_title?: string; item_code?: string; analysis_id?: string | null }
-export type DesignQuantityKey = "concrete_m3" | "formwork_m2" | "steel_kg";
+export type DesignQuantityKey = "concrete_m3" | "formwork_m2" | "steel_kg" | "pcc_m3" | "excavation_m3" | "backfill_m3";
 export interface DesignLink { design_id: string; key: DesignQuantityKey; revision?: number | null; value?: number | null; label?: string }
 export interface EstimateItem {
   id: string; item_no: string; description: string; unit: string; rate: number; rate_source: RateSource;

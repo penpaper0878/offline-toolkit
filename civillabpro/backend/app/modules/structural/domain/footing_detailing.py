@@ -7,11 +7,11 @@ from typing import TYPE_CHECKING, Any
 
 from app.engineering.drawing import DrawingModel
 from app.engineering.rebar import bar_unit_weight
+from app.modules.structural.domain.earthwork import PCC_THICKNESS_MM, basis, earthwork
 
 if TYPE_CHECKING:
     from app.modules.structural.domain.footing import FootingInput
 
-PCC_THICKNESS_MM = 75.0  # levelling course under the footing, measured with the footing
 BEND_LEG_DIAMETERS = 12.0  # leg of an end bend: 90 degree bend plus a straight extension (IS 2502 practice)
 
 
@@ -56,22 +56,20 @@ def bar_schedule(inp: FootingInput, reinf: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def quantities(inp: FootingInput, reinf: dict[str, Any], bbs: dict[str, Any]) -> dict[str, Any]:
+def quantities(inp: FootingInput, reinf: dict[str, Any], bbs: dict[str, Any], founding_mm: float | None = None) -> dict[str, Any]:
+    """The take-off; with a founding depth (one the engine has found no shallower than the footing), its earthwork too."""
     L, B, D = reinf["L"], reinf["B"], reinf["D"]
     concrete = L * B * D * 1e-9
     steel = bbs["total_weight_kg"]
-    pcc = (L + 300) * (B + 300) * PCC_THICKNESS_MM * 1e-9
+    ew = earthwork([(L, B)], [], concrete, [(inp.column_width_mm, inp.column_depth_mm, D)], founding_mm)
     return {
         "length_m": round(L / 1000.0, 3),
         "concrete_m3": round(concrete, 3),
         "formwork_m2": round(2 * (L + B) * D * 1e-6, 3),
         "steel_kg": round(steel, 1),
         "steel_kg_per_m3": round(steel / concrete, 1) if concrete > 0 else None,
-        "basis": [
-            "Reinforced concrete of the footing; formwork to its four sides.",
-            f"Levelling course of plain concrete, {PCC_THICKNESS_MM:.0f} mm thick and 150 mm wider all round, {pcc:.3f} m3 (not included above).",
-            "Excavation and backfill depend on the founding depth and are not measured here.",
-        ],
+        **ew.quantities(),
+        "basis": ["Reinforced concrete of the footing; formwork to its four sides.", *basis(ew, founding_mm)],
     }
 
 
@@ -105,7 +103,7 @@ def drawing(inp: FootingInput, reinf: dict[str, Any]) -> dict[str, Any]:
     # ------------------------------------------------------------------ section along L
     sec = model.view("elevation", "Section along L", "to scale")
     ts = max(L / 32.0, 0.12 * D)
-    pcc = 75.0
+    pcc = PCC_THICKNESS_MM
     sec.rect(-150, -pcc, L + 300, pcc, "support")  # levelling course
     sec.rect(0, 0, L, D, "concrete")
     stub = max(1.2 * D, 600.0)

@@ -95,7 +95,8 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | EST-009 | Advances, secured advances and recoveries of materials issued in bills; price variation clauses | later | from EST-005; departments' forms differ |
 | EST-006 | Rate analysis lines priced from a schedule's basic rates (materials, labour, carriage), so an analysis follows a new schedule | done | interpretation 120: lines keep the item's code; repricing by code where the units agree, the rest reported; shown before it is saved |
 | EST-010 | Estimate items priced from a rate analysis offered its new rate after the analysis is repriced (as stale design quantities are) | later | from EST-006; today the item keeps its rate until taken again |
-| EST-007 | More quantities from the designs: excavation and the levelling course from a footing's plan, shuttering by type | ready | the engines' quantities hold concrete, formwork and steel today |
+| EST-007 | More quantities from the designs: excavation and the levelling course from a footing's plan, shuttering by type | done | interpretation 121: the levelling course always, the excavation and backfill given the founding depth (a new input of the three footings); an estimate item takes any of them. Shuttering: each element's formwork is one type of a schedule (footings, columns, beams, slabs), so the per-design figure already maps to one item |
+| EST-011 | The levelling course's thickness and margin, and a working space or side slopes for the excavation, as inputs | later | from EST-007; fixed at 75 mm, 150 mm and vertical sides today |
 | EST-008 | Compare two revisions of an estimate; an estimate's history | ready | revisions are kept as R numbers, the earlier documents are not yet stored |
 
 ## Epic PLAT: platform

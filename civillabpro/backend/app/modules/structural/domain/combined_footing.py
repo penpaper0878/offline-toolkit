@@ -36,7 +36,7 @@ from app.engineering.trace import CalcSheet
 from app.modules.structural.domain.footing import FOOTING_BAR_DIAMETERS, FOOTING_MIN_COVER, PRACTICAL_MIN_SPACING, bars_across, bent_value
 
 ELEMENT_TYPE = "combined_footing"
-ENGINE_VERSION = "1.1.0"
+ENGINE_VERSION = "1.2.0"
 CODE_BASIS = ("IS 456:2000", "IS 2502:1963")
 REF = is456.CODE
 
@@ -76,6 +76,8 @@ class CombinedFootingInput(BaseModel):
     load_factor: float = _f(1.5, "Load factor", "Loading", "", ge=1.0, le=2.0, description="For design of the concrete, Table 18")
     self_weight_pct: float = _f(10, "Allowance for own weight", "Loading", "%", ge=0, le=40, description="Footing and backfill, for sizing only")
     sbc_kn_m2: float = _f(200, "Safe bearing pressure", "Soil", "kN/m2", gt=0, le=5000, description="Net, from the soil investigation")
+    founding_depth_mm: float | None = _f(None, "Founding depth", "Soil", "mm", ge=300, le=10000,
+                                         description="Ground to the underside of the footing, for the excavation and backfill. Blank: not measured")
 
     left_end_mm: float | None = _f(None, "Left end to column 1", "Size", "mm", ge=75, le=10000,
                                    description="From the left end to the centre of column 1, e.g. at a property line. Blank: chosen by the engine")
@@ -899,8 +901,13 @@ def design_combined_footing(inp: CombinedFootingInput) -> dict[str, Any]:
         sheet.flag("info", f"The resultant is {abs(e):.0f} mm from the centre of the footing, so the pressure varies along it; the design uses that "
                            "variation.")
     reinforcement = det.reinforcement(inp, plan, t, cover)
+    founding = inp.founding_depth_mm
+    if founding is not None and founding < reinforcement["D"]:
+        sheet.flag("warning", f"The founding depth {founding:.0f} mm is less than the footing's depth {reinforcement['D']:.0f} mm: the footing would "
+                              "stand above the ground, so the excavation and backfill are not measured.")
+        founding = None
     bbs = det.bar_schedule(inp, reinforcement)
-    quantities = det.quantities(inp, reinforcement, bbs)
+    quantities = det.quantities(inp, reinforcement, bbs, founding)
     drawing = det.drawing(inp, reinforcement)
     charts = _charts(st)
 

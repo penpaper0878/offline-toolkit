@@ -54,6 +54,9 @@ export function QuantitiesPanel({ q }: { q: Quantities }) {
     ["Formwork", q.formwork_m2, 2, "m2"],
     ["Reinforcement", q.steel_kg, 1, "kg"],
     ["Steel per volume of concrete", q.steel_kg_per_m3, 1, "kg/m3"],
+    ...(q.pcc_m3 !== undefined ? [["Levelling course", q.pcc_m3, 3, "m3"] as [string, number, number, string]] : []),
+    ...(q.excavation_m3 !== undefined ? [["Excavation", q.excavation_m3, 3, "m3"] as [string, number, number, string]] : []),
+    ...(q.backfill_m3 !== undefined ? [["Backfill", q.backfill_m3, 3, "m3"] as [string, number, number, string]] : []),
   ];
   return (
     <div className="p-3">

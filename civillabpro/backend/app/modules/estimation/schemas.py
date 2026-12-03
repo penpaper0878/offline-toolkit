@@ -154,7 +154,7 @@ class DesignLink(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     design_id: uuid.UUID
-    key: Literal["concrete_m3", "formwork_m2", "steel_kg"]
+    key: Literal["concrete_m3", "formwork_m2", "steel_kg", "pcc_m3", "excavation_m3", "backfill_m3"]
     revision: int | None = None
     value: float | None = None
     label: str = Field("", max_length=200)

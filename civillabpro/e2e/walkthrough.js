@@ -150,6 +150,13 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
     await page.getByText(el.first, { exact: true }).first().waitFor({ timeout: 10000 });
     await page.waitForTimeout(500);
     await shot(`${el.name}-1-plan`);
+    if (el.name === 'footing') { // founded 1500 below the ground: the take-off adds the excavation and backfill (EST-007)
+      await page.getByLabel('Founding depth').fill('1500');
+      await page.getByText('Quantities', { exact: true }).first().click();
+      await page.getByText('Excavation', { exact: true }).first().waitFor({ timeout: 10000 });
+      await page.getByText(/^9\.253 m3$/).first().waitFor({ timeout: 10000 }); // 2.5 x 2.35 x 1.575
+      await shot('footing-1b-earthwork');
+    }
     await page.keyboard.press('Control+s');
     await page.waitForURL('**/designs/*', { timeout: 10000 });
     await page.getByText(/saved/i).first().waitFor();
@@ -298,6 +305,7 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
   const designQty = page.getByLabel('Design quantity, item 2');
   const steel = await designQty.locator('option', { hasText: 'reinforcement steel' }).first().getAttribute('value');
   await designQty.selectOption(steel);
+  if (!(await designQty.locator('option', { hasText: 'excavation' }).count())) throw new Error('the footing offers no excavation to the estimate');
   await page.getByText(/recorded with its revision when the estimate is saved/).waitFor({ timeout: 10000 });
   await page.getByRole('button', { name: 'Add a percentage addition' }).click();
   await page.getByLabel('Label, addition 1').fill('Contingencies');

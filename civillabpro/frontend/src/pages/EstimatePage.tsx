@@ -35,6 +35,9 @@ export const DESIGN_QUANTITY: Record<DesignQuantityKey, { label: string; unit: s
   concrete_m3: { label: "Concrete", unit: "m3" },
   formwork_m2: { label: "Formwork", unit: "m2" },
   steel_kg: { label: "Reinforcement steel", unit: "kg" },
+  pcc_m3: { label: "Levelling course", unit: "m3" },
+  excavation_m3: { label: "Excavation", unit: "m3" },
+  backfill_m3: { label: "Backfill", unit: "m3" },
 };
 const MODES: { value: EstimateItem["quantity_mode"]; label: string }[] = [
   { value: "measured", label: "Measured" }, { value: "design", label: "From a design" }, { value: "direct", label: "Entered" },
@@ -324,7 +327,7 @@ export function EstimatePage() {
                               {it.design && it.design.revision == null && (
                                 <span className="text-[var(--clp-ink-3)]">the design's current quantity, recorded with its revision when the estimate is saved</span>)}
                               {r?.stale && (
-                                <span className="font-semibold text-[var(--clp-warn)]">{r.design_now ? `the design is now R${r.design_now.revision}, giving ${fmt(r.design_now.value)} ${DESIGN_QUANTITY[it.design!.key].unit}` : "the design is no longer in the project"}</span>)}
+                                <span className="font-semibold text-[var(--clp-warn)]">{r.design_now ? `the design is now R${r.design_now.revision}, giving ${fmt(r.design_now.value)} ${DESIGN_QUANTITY[it.design!.key].unit}` : "the design is no longer in the project, or no longer reports this quantity"}</span>)}
                             </div>
                           </td>
                         </tr>

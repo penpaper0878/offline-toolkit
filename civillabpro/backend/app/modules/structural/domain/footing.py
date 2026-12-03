@@ -29,7 +29,7 @@ from app.engineering.rebar import bar_area, bend_radius
 from app.engineering.trace import CalcSheet
 
 ELEMENT_TYPE = "footing"
-ENGINE_VERSION = "1.1.0"
+ENGINE_VERSION = "1.2.0"
 CODE_BASIS = ("IS 456:2000", "IS 2502:1963")
 REF = is456.CODE
 
@@ -74,6 +74,8 @@ class FootingInput(BaseModel):
     self_weight_pct: float = _f(10, "Allowance for own weight", "Loading", "%", ge=0, le=40, description="Footing and backfill, for sizing only")
 
     sbc_kn_m2: float = _f(200, "Safe bearing pressure", "Soil", "kN/m2", gt=0, le=5000, description="Net, from the soil investigation")
+    founding_depth_mm: float | None = _f(None, "Founding depth", "Soil", "mm", ge=300, le=10000,
+                                         description="Ground to the underside of the footing, for the excavation and backfill. Blank: not measured")
 
     length_mm: float | None = _f(None, "Length L", "Size", "mm", ge=500, le=20000, description="Blank: sized by the engine, equal projections")
     width_mm: float | None = _f(None, "Width B", "Size", "mm", ge=500, le=20000, description="Blank: sized by the engine, equal projections")
@@ -467,8 +469,13 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
         "along_b": {"band_count": t.n_b_band, "band_spacing": t.s_b_band, "outer_count": t.n_b_outer, "outer_spacing": t.s_b_outer,
                     "area": round(t.as_prov_b, 1), "label": f"{t.n_b_band + 2 * t.n_b_outer}-T{t.dia}" + ("" if t.n_b_outer else f" @ {t.s_b_band:.0f}")},
     }
+    founding = inp.founding_depth_mm
+    if founding is not None and founding < D:
+        sheet.flag("warning", f"The founding depth {founding:.0f} mm is less than the footing's depth {D:.0f} mm: the footing would stand above the "
+                              "ground, so the excavation and backfill are not measured.")
+        founding = None
     bbs = footing_detailing.bar_schedule(inp, reinforcement)
-    quantities = footing_detailing.quantities(inp, reinforcement, bbs)
+    quantities = footing_detailing.quantities(inp, reinforcement, bbs, founding)
     drawing = footing_detailing.drawing(inp, reinforcement)
 
     checks = sheet.checks()

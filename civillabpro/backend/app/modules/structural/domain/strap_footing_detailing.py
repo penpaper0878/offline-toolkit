@@ -7,11 +7,11 @@ from typing import TYPE_CHECKING, Any
 
 from app.engineering.drawing import DrawingModel
 from app.engineering.rebar import bar_unit_weight
+from app.modules.structural.domain.earthwork import PCC_MARGIN_MM, PCC_THICKNESS_MM, basis, earthwork
 
 if TYPE_CHECKING:
     from app.modules.structural.domain.strap_footing import Pad1, Strap, StrapFootingInput
 
-PCC_THICKNESS_MM = 75.0
 BEND_LEG_DIAMETERS = 12.0  # leg of an end bend: 90 degree bend plus a straight extension (IS 2502 practice)
 FIRST_STIRRUP_MM = 50.0
 
@@ -130,7 +130,9 @@ def bar_schedule(inp: StrapFootingInput, reinf: dict[str, Any], pad2_bbs: dict[s
     }
 
 
-def quantities(reinf: dict[str, Any], bbs: dict[str, Any]) -> dict[str, Any]:
+def quantities(inp: StrapFootingInput, reinf: dict[str, Any], bbs: dict[str, Any], founding_mm: float | None = None) -> dict[str, Any]:
+    """The take-off; with a founding depth (one the engine has found no shallower than the strap), its earthwork too. The strap's
+    trench runs between the levelling courses of the pads; both columns stand on the strap."""
     st = reinf["strap"]
     L1, B1, D1, L2, B2, D2 = reinf["L1"], reinf["B1"], reinf["D1"], reinf["L2"], reinf["B2"], reinf["D2"]
     x2 = reinf["x2"]
@@ -144,18 +146,21 @@ def quantities(reinf: dict[str, Any], bbs: dict[str, Any]) -> dict[str, Any]:
     formwork = (2 * (L1 + B1) * D1 + 2 * (L2 + B2) * D2 + 2 * Ds * (left2 - L1) + 2 * max(Ds - D1, 0) * L1
                 + 2 * max(Ds - D2, 0) * over2 + (2 * Ds + b) * beyond) * 1e-6
     steel = bbs["total_weight_kg"]
-    pcc = ((L1 + 300) * (B1 + 300) + (L2 + 300) * (B2 + 300)) * PCC_THICKNESS_MM * 1e-9
+    m = PCC_MARGIN_MM
+    trenches = [(b, max(left2 - L1 - 2 * m, 0)), (b, max(x_end - right2 - m, 0))]  # between the pads, and past a short pad 2
+    cols = [(inp.column1_width_mm, inp.column1_depth_mm, max(Ds, D1)), (inp.column2_width_mm, inp.column2_depth_mm, max(Ds, D2))]
+    ew = earthwork([(L1, B1), (L2, B2)], trenches, concrete, cols, founding_mm)
     return {
         "length_m": round(x_end / 1000.0, 3),
         "concrete_m3": round(concrete, 3),
         "formwork_m2": round(formwork, 3),
         "steel_kg": round(steel, 1),
         "steel_kg_per_m3": round(steel / concrete, 1) if concrete > 0 else None,
-        "basis": [
-            "Reinforced concrete of the two pads and the strap; formwork to their sides.",
-            f"Levelling course under the pads, {PCC_THICKNESS_MM:.0f} mm thick and 150 mm wider all round, {pcc:.3f} m3 (not included above).",
-            "Excavation, backfill and the fill under the strap depend on the founding depth and are not measured here.",
-        ],
+        **ew.quantities(),
+        "basis": ["Reinforced concrete of the two pads and the strap; formwork to their sides.",
+                  *basis(ew, founding_mm, "the pads", "the columns, from the top of the strap", "the pads and the strap"),
+                  *([f"Between the levelling courses the strap's trench is its width, {b:.0f} mm, down to the founding level; the loose fill or gap "
+                     "that keeps the strap off the soil is not measured."] if founding_mm is not None else [])],
     }
 
 

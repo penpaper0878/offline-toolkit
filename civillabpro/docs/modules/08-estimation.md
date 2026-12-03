@@ -1,4 +1,4 @@
-# Module note: quantity estimation (EST-001 to EST-006)
+# Module note: quantity estimation (EST-001 to EST-007)
 
 Built 21 November 2026, for 0.8.0. The first module of phase 2 beyond the platform: an estimate priced from the organisation's schedules of rates and rate analyses, with quantities measured or taken from the project's designs, worked out by the server, issued by a second person and carried with the project. The measurement book (EST-004) records the work done against an issued estimate, and running account and final bills (EST-005, 3 December 2026) pay for it.
 
@@ -10,8 +10,9 @@ Built 21 November 2026, for 0.8.0. The first module of phase 2 beyond the platfo
 | EST-004 measurement book: entries checked by a second person, progress per item, PDF, project archives | done |
 | EST-005 running account and final bills: tender premium, deductions, passed by a second person, the final bill closing the book; PDF, project archives | done |
 | EST-006 rate analyses priced from a schedule's basic rates, repriced from a new schedule by item code | done |
+| EST-007 the levelling course, excavation and backfill of a footing design, for an estimate item | done |
 
-The rules are interpretations 111 to 120 in [CODE_REGISTER.md](../CODE_REGISTER.md); the decisions are D38 and D39 in [PROJECT_MEMORY.md](../PROJECT_MEMORY.md).
+The rules are interpretations 111 to 121 in [CODE_REGISTER.md](../CODE_REGISTER.md); the decisions are D38 and D39 in [PROJECT_MEMORY.md](../PROJECT_MEMORY.md).
 
 ## Schedules of rates (EST-001)
 
@@ -50,7 +51,7 @@ An estimate belongs to a project. **New estimate** on the project's page or on t
 **Items** come from a schedule (searched in a picker; several can be added in a row), from a rate analysis, as a quantity from a design, or blank. Each has a number (automatic unless entered), a description, a unit, a rate, and its quantity from one of three sources:
 
 * **Measured**: lines of description, number, length, breadth and depth; a blank dimension is not measured; each line is rounded to 0.01 and the item is their sum; a deduction is a negative line (interpretation 111).
-* **From a design**: concrete (m3), formwork (m2) or reinforcement steel (kg) of a design of the project, converted to the item's unit where it differs (kg to tonne or quintal). The design's revision and value are recorded when the link is made. A later revision of the design marks the item stale: the estimate keeps the recorded quantity, shows the design's new figure, and is not issued until **Take the current quantities** is chosen (interpretation 114). The client cannot alter a recorded value: an unchanged link keeps what the server recorded, whatever is sent.
+* **From a design**: concrete (m3), formwork (m2) or reinforcement steel (kg) of a design of the project, or a footing's levelling course, excavation or backfill (m3, EST-007; see below), converted to the item's unit where it differs (kg to tonne or quintal). The design's revision and value are recorded when the link is made. A later revision of the design marks the item stale: the estimate keeps the recorded quantity, shows the design's new figure, and is not issued until **Take the current quantities** is chosen (interpretation 114). The client cannot alter a recorded value: an unchanged link keeps what the server recorded, whatever is sent.
 * **Entered**: a quantity typed in.
 
 Editing a schedule item's rate makes it an entered rate (the code is kept). **Additions** are percentages of the cost of the items: contingencies, work-charged establishment, a cost index, a tax (interpretation 113). The abstract is the cost of the items, each addition, the total and the figure carried, rounded to the rupee.
@@ -62,6 +63,16 @@ Every figure on screen comes from the server: as the estimate is edited the clie
 **Outputs.** Excel: an abstract with live formulas (`ROUND(quantity * rate, 2)`, the sub-total, each addition, the total, `ROUND(total, 0)`) and the details of measurement; the formulas give the same figures as the PDF. PDF: the shared title block (estimate, preparer, issuer, revision), the abstract, then the details of measurement with each design-linked quantity's source and revision.
 
 **Projects travel with their estimates.** The project archive is format version 2: each design carries its reference and each estimate its document; on import the links are remapped to the imported designs and a link to a design the file does not hold is refused. Version 1 files still import. Schedules and analyses belong to the organisation and do not travel; an estimate keeps its rates.
+
+### Earthwork from footing designs (EST-007)
+
+The isolated, combined and strap footings take a **founding depth** (Soil group): the ground to the underside of the footing. Their quantities then hold, besides concrete, formwork and steel (interpretation 121):
+
+* **Levelling course**: plain concrete 75 mm thick, 150 mm wider all round each pad; reported with or without a founding depth.
+* **Excavation**: each levelling course's plan from the ground to its underside, vertical sides, no working space; a strap's trench its own width down to the founding level between the pads' levelling courses.
+* **Backfill**: the excavation less the levelling course, the concrete and the columns below the ground (each from the top of the concrete under it).
+
+A founding depth above the footing's top is a warning, and excavation and backfill are left out. An estimate item links to any of them as to concrete; if the founding depth is later removed, the item stands stale ("no longer reports this quantity") and a refresh is refused until the link is changed. Working space, slopes, dewatering, lift and lead and disposal are measured items of the estimator's own. Worked for the base isolated footing (2200 x 2050 x 450 under a 300 x 450 column) founded at 1500: levelling course 2.5 x 2.35 x 0.075 = 0.441 m3; excavation 2.5 x 2.35 x 1.575 = 9.253 m3; backfill 9.253 - 0.441 - 2.030 - 0.3 x 0.45 x 1.05 = 6.641 m3.
 
 ## Measurement book (EST-004)
 
@@ -120,8 +131,9 @@ Every service filters by organisation; another tenant's schedule, analysis or es
 
 * Hand check `tests/handcheck/check_estimate.py`: 1185 values. Measurement lines, analyses, abstracts and progress worked in exact fractions with a half-up rounding of its own, against the engine's decimals: 60 random analyses, 200 random measurement lines, 40 random abstracts, 60 random items' progress, the worked analysis above, a worked measurement with a deduction (8.12 + 0.65 - 0.23 = 8.54) and a worked excess (14.97 of 10 cum: 4.97 x 6544.15 = 32,524.43, 149.7 percent). Two sabotaged progress engines (an excess not valued, a balance below zero) each fail it. Bills (EST-005): 25 random chains of up to four bills on up to six items, with rates changed between bills, premiums above and below and up to three deductions, each bill started from the engine's last as the service does; the two worked bills above; half a rupee paid and recovered. 2507 values in all. Four sabotaged billing engines (deductions on the total, this bill's amount as its quantity times the rate, a premium below the estimate off by a paisa, the net rounded half to even) each fail it.
 * Unit tests of the domain; API tests: import from CSV and Excel with skipped rows reported, analyses, the whole estimate flow (preview, stale design, refresh, four-eyes issue, revise, exports), tampered design links, tenant isolation, roles; analyses repriced from a new schedule (found, unchanged, missing, unit differs; seen before it is saved; one analysis or all; another organisation's schedule or analysis not found); project archives with estimates and design links remapped; bills worked by hand (two bills with a change of rate between them, a tender below the estimate), four-eyes passing, drafts only changed, one draft, the final bill closing the book, archives with bills and tampered ones refused, tenant isolation. Run on SQLite and PostgreSQL 16.
-* The browser walkthrough imports a schedule, writes a rate analysis with cement taken from the schedule, imports the next year's schedule and reprices the analysis from it, writes an estimate with a measured item and a design quantity, saves it, downloads the Excel and PDF; adds a reviewer, who issues it in a second session; records a measurement, which the reviewer checks; downloads the measurement book; prepares a running account bill, which the reviewer passes, and downloads it; and exports the project with the estimate, its book and its bill. The figures on screen agree with a hand calculation (5.83 cum x 7240 = 42,209.20; 527.9 kg x 96.75 = 51,074.33; 3 percent of 93,283.53 = 2,798.51; say Rs 96,082).
+* Earthwork (EST-007): the three footing hand checks re-derive the levelling course, excavation and backfill by another arrangement of the volumes (the ring beside the footing, then the plan above it; for the strap, zone by zone along it), for five cases each including a worked one, no founding depth, and one above the footing's top. Unit tests of `earthwork()` and of the three engines; an API test links excavation, backfill and levelling course into an estimate, then takes the founding depth away.
+* The browser walkthrough gives the isolated footing a founding depth and shows its earthwork, imports a schedule, writes a rate analysis with cement taken from the schedule, imports the next year's schedule and reprices the analysis from it, writes an estimate with a measured item and a design quantity, saves it, downloads the Excel and PDF; adds a reviewer, who issues it in a second session; records a measurement, which the reviewer checks; downloads the measurement book; prepares a running account bill, which the reviewer passes, and downloads it; and exports the project with the estimate, its book and its bill. The figures on screen agree with a hand calculation (5.83 cum x 7240 = 42,209.20; 527.9 kg x 96.75 = 51,074.33; 3 percent of 93,283.53 = 2,798.51; say Rs 96,082).
 
 ## Not yet
 
-EST-006 analyses priced from a schedule's basic rates, EST-007 more quantities from designs (excavation, levelling course), EST-008 comparing revisions (the documents of earlier revisions are not yet kept), EST-009 advances, recoveries of materials issued and price variation in bills, EST-010 estimate items offered their analysis's new rate.
+EST-008 comparing revisions (the documents of earlier revisions are not yet kept), EST-009 advances, recoveries of materials issued and price variation in bills, EST-010 estimate items offered their analysis's new rate, EST-011 the levelling course's sizes and a working space as inputs.

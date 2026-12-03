@@ -107,7 +107,7 @@ def test_an_estimate_priced_from_a_schedule_with_quantities_measured_and_from_de
     steel = client.get(f"/api/v1/sor-books/{book['id']}/items", headers=team["engineer"], params={"q": "5.22"}).json()["items"][0]
     footing = _design(client, team["engineer"], project, "footing", "F1")
     q = client.get(f"/api/v1/projects/{project['id']}/design-quantities", headers=team["viewer"]).json()
-    assert [(x["name"], x["title"]) for x in q] == [("F1", "RCC isolated footing")] and set(q[0]["quantities"]) == {"concrete_m3", "formwork_m2", "steel_kg"}
+    assert [(x["name"], x["title"]) for x in q] == [("F1", "RCC isolated footing")] and set(q[0]["quantities"]) == {"concrete_m3", "formwork_m2", "steel_kg", "pcc_m3"}
     steel_kg = q[0]["quantities"]["steel_kg"]
 
     est = client.post(f"/api/v1/projects/{project['id']}/estimates", headers=team["engineer"], json={"title": "Footings"}).json()
@@ -211,6 +211,28 @@ def test_design_links_are_checked(client, team, project):
     dup = client.put(f"/api/v1/estimates/{est['id']}", headers=team["engineer"], json={"title": "Beams", "doc": {"items": [
         {**base, "quantity_mode": "direct", "quantity": 1}, {**base, "quantity_mode": "direct", "quantity": 2}]}})
     assert dup.status_code == 422 and "share an identifier" in dup.json()["error"]["message"]
+
+
+def test_earthwork_taken_from_a_footing_design(client, team, project):
+    footing = _design(client, team["engineer"], project, "footing", "F2", {"founding_depth_mm": 1500})
+    q = client.get(f"/api/v1/projects/{project['id']}/design-quantities", headers=team["viewer"]).json()[0]["quantities"]
+    assert (q["pcc_m3"], q["excavation_m3"], q["backfill_m3"]) == (0.441, 9.253, 6.641)
+    est = client.post(f"/api/v1/projects/{project['id']}/estimates", headers=team["engineer"], json={"title": "Earthwork"}).json()
+    items = [{"id": k, "description": k.capitalize(), "unit": "cum", "rate": rate, "quantity_mode": "design",
+              "design": {"design_id": footing["id"], "key": f"{k}_m3"}} for k, rate in (("excavation", 250.0), ("backfill", 120.0), ("pcc", 5200.0))]
+    r = client.put(f"/api/v1/estimates/{est['id']}", headers=team["engineer"], json={"title": "Earthwork", "doc": {"items": items}})
+    assert r.status_code == 200, r.text
+    got = {i["id"]: i for i in r.json()["result"]["items"]}
+    # 9.253 x 250 = 2313.25; 6.641 x 120 = 796.92; 0.441 x 5200 = 2293.20
+    assert [(got[k]["quantity"], got[k]["amount"]) for k in ("excavation", "backfill", "pcc")] == [(9.253, 2313.25), (6.641, 796.92), (0.441, 2293.2)]
+    assert r.json()["doc"]["items"][0]["design"]["label"] == "RCC isolated footing F2"
+    # the founding depth taken out: the design no longer reports excavation or backfill, so those links stand stale; the levelling course is current
+    client.put(f"/api/v1/designs/{footing['id']}", headers=team["engineer"], json={"inputs": {**footing["inputs"], "founding_depth_mm": None}})
+    now = {i["id"]: i for i in client.get(f"/api/v1/estimates/{est['id']}", headers=team["viewer"]).json()["result"]["items"]}
+    assert now["excavation"]["stale"] and now["excavation"]["design_now"] is None and now["backfill"]["stale"]
+    assert now["pcc"]["stale"] and now["pcc"]["design_now"]["value"] == 0.441  # a new revision, the same figure
+    refresh = client.post(f"/api/v1/estimates/{est['id']}/refresh", headers=team["engineer"])
+    assert refresh.status_code == 422 and "reports no such quantity" in refresh.json()["error"]["message"]
 
 
 BASIC_2026 = """Code,Description,Unit,Rate

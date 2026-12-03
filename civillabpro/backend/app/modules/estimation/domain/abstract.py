@@ -43,6 +43,10 @@ DESIGN_QUANTITIES: dict[str, tuple[str, str]] = {
     "concrete_m3": ("Concrete", "m3"),
     "formwork_m2": ("Formwork", "m2"),
     "steel_kg": ("Reinforcement steel", "kg"),
+    # a footing's earthwork (interpretation 121); excavation and backfill only when its founding depth is given
+    "pcc_m3": ("Levelling course", "m3"),
+    "excavation_m3": ("Excavation", "m3"),
+    "backfill_m3": ("Backfill", "m3"),
 }
 UNIT_FACTORS: dict[tuple[str, str], Decimal] = {
     ("m3", "m3"): Decimal(1), ("m2", "m2"): Decimal(1), ("kg", "kg"): Decimal(1),

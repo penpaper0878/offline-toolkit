@@ -20,10 +20,10 @@ Version 0.7.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever 
 | Structural: continuous beam engine 1.7.0 (Tables 12 and 13, or elastic analysis of any spans, point loads and cantilever ends with redistribution, optional face moments and supports of their own widths; curtailment, zones, anchorage, U-hooks) | built, independent hand check passing; Table 13 and Cl. 22.2(b), 22.4.1, 26.2.3 to compare with the code |
 | Structural: column engine 1.0.0 | built, independent hand check passing; code text not yet compared (see the code register) |
 | Structural: slab engine 1.0.0 (one-way, two-way) | built, independent hand check passing; Table 26 rows and Annex D extents to compare with the code |
-| Structural: isolated footing engine 1.1.0 | built, independent hand check passing; Cl. 34 wording to compare with the code |
-| Structural: combined footing engine 1.1.0 (two columns, rectangular, uniform depth; loads and moments along) | built (0.6.0, moments 0.7.0), independent hand check passing; the band width across is an interpretation (no clause) |
-| Structural: strap footing engine 1.0.0 (exterior column at a property line, strap to an interior column; pad 2 by the isolated footing engine) | built (0.7.0), independent hand check passing; pad 1's proportion and the strap's critical shear are interpretations |
-| Quantity estimation: schedules of rates (imported, none shipped), rate analysis (basic rates from a schedule, repriced by code), estimates with measured, entered and design quantities, additions, four-eyes issue, revisions, Excel and PDF; measurement book with checked entries and progress; running account and final bills | built for 0.8.0 (EST-001 to EST-006), independent hand check passing |
+| Structural: isolated footing engine 1.2.0 (founding depth and earthwork, EST-007) | built, independent hand check passing; Cl. 34 wording to compare with the code |
+| Structural: combined footing engine 1.2.0 (two columns, rectangular, uniform depth; loads and moments along; earthwork) | built (0.6.0, moments 0.7.0), independent hand check passing; the band width across is an interpretation (no clause) |
+| Structural: strap footing engine 1.1.0 (exterior column at a property line, strap to an interior column; pad 2 by the isolated footing engine; earthwork) | built (0.7.0), independent hand check passing; pad 1's proportion and the strap's critical shear are interpretations |
+| Quantity estimation: schedules of rates (imported, none shipped), rate analysis (basic rates from a schedule, repriced by code), estimates with measured, entered and design quantities (a footing's earthwork among them), additions, four-eyes issue, revisions, Excel and PDF; measurement book with checked entries and progress; running account and final bills | built for 0.8.0 (EST-001 to EST-007), independent hand check passing |
 | Exports: PDF, Excel, DXF | built, reviewed page by page |
 | Deployment | single-process mode verified; Dockerfile and compose file written, compose validated, image not built (no Docker daemon in the build session) |
 | Desktop app (Electron) | built: shell, PyInstaller server bundle, Linux AppImage verified here (packaged smoke test, a killed shell's server stops itself); Windows NSIS built and smoke-tested by CI only (`civillabpro-desktop.yml`) |
@@ -35,7 +35,7 @@ Test counts at 0.7.0: backend 385 passed and 1 skipped (the PostgreSQL-only migr
 
 ## NEXT STEPS
 
-1. **Estimation follow-ups**: EST-007 more design quantities; EST-008 revision history (EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, are later). Then the standards library (STD-001 to STD-003) and release 0.8.0.
+1. **Estimation follow-ups**: EST-008 revision history (EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, are later). Then the standards library (STD-001 to STD-003) and release 0.8.0.
 2. **STR-009, blocked: compare the column, slab and footing clauses with the code text** (the three "To cross-check" lists in the code register). It needs the user: either approval of a direct download of the public copy, or the pages pasted into the session. Do not work around a declined download. Fix anything that differs and re-run every hand check.
 3. **The continuous beam's follow-ups**: STR-048 a section per span, STR-043 the coefficient method on the per-span path.
 4. **Desktop**: PLAT-022 code-signing (needs a certificate), PLAT-011 auto-update.
@@ -121,6 +121,12 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * Library versions at 0.1.0 are recent majors (React 19, MUI 9, Vite 8, Tailwind 4, TypeScript 7, dockview-react 8, recharts 3, FastAPI 0.16x, SQLAlchemy 2.1). Check the installed typings before assuming an older API.
 
 ## Log
+
+### 0.8.0 in progress (3 December 2026): EST-007 earthwork of footings
+
+* Built: `structural/domain/earthwork.py`; a founding depth input on the isolated, combined and strap footings (engines 1.2.0, 1.2.0, 1.1.0); their quantities add the levelling course (75 mm, 150 mm all round each pad) always, and the excavation and backfill given the founding depth; a founding depth above the footing's top is a warning and leaves them out. Estimate items take them as design quantities (`pcc_m3`, `excavation_m3`, `backfill_m3`); the report's quantities table and the workspace panel show them. Interpretation 121; EST-011 (sizes and working space as inputs) added as later. Shuttering by type needed nothing: each element's formwork is one type of a schedule.
+* Hand checks: each footing's check re-derives the three figures by another arrangement of the volumes, five cases each, one worked by hand (isolated 0.441, 9.253, 6.641; combined 1.08, 22.68, 10.677; strap 1.066, 23.330, 14.518 m3). Three sabotages (columns from the founding level, excavation without the levelling course's depth, the strap's trench through the margins) each fail.
+* The walkthrough gives the isolated footing a founding depth of 1500, finds 9.253 m3 of excavation on screen, and finds the excavation offered to the estimate. A link whose design no longer reports the quantity reads "no longer in the project, or no longer reports this quantity".
 
 ### 0.8.0 in progress (3 December 2026): EST-006 basic rates from a schedule
 

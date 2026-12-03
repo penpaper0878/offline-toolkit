@@ -29,7 +29,7 @@ from app.modules.structural.domain.combined_footing import CombinedFootingInput,
 BASE = dict(
     mark="CF1", column1_width_mm=400, column1_depth_mm=400, p1_service_kn=900, m1_service_knm=0, column2_width_mm=450, column2_depth_mm=450,
     p2_service_kn=1200, m2_service_knm=0,
-    spacing_mm=3600, load_factor=1.5, self_weight_pct=10, sbc_kn_m2=200, left_end_mm=None, length_mm=None, width_mm=None, depth_mm=None,
+    spacing_mm=3600, load_factor=1.5, self_weight_pct=10, sbc_kn_m2=200, founding_depth_mm=None, left_end_mm=None, length_mm=None, width_mm=None, depth_mm=None,
     fck=25, fy=415, exposure="moderate", clear_cover_mm=None, max_aggregate_mm=20, bar_dia_mm=None,
 )
 
@@ -381,6 +381,40 @@ def check(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     return n, bad
 
 
+# Earthwork (interpretation 121), arranged another way: the ring of the levelling course's plan beside the footing up to its top,
+# then the whole plan up to the ground less the two columns. By hand for the base footing, 6100 x 1950 x 900, founded at 1500: plan
+# 6400 x 2250 = 14.4 m2; levelling course 1.08 m3; excavation 14.4 x 1.575 = 22.68 m3; backfill (14.4 - 11.895) x 0.9 + 14.4 x 0.6
+# - (0.16 + 0.2025) x 0.6 = 2.2545 + 8.64 - 0.2175 = 10.677 m3.
+EARTH: list[tuple[str, dict, dict[str, float] | None]] = [
+    ("base founded at 1500", dict(founding_depth_mm=1500), {"pcc_m3": 1.08, "excavation_m3": 22.68, "backfill_m3": 10.677}),
+    ("base, no founding depth", dict(), None),
+    ("weak soil founded at 2000", dict(sbc_kn_m2=90, founding_depth_mm=2000), None),
+    ("oblong columns founded at 3000", dict(column1_width_mm=300, column1_depth_mm=600, column2_width_mm=600, column2_depth_mm=300,
+                                            founding_depth_mm=3000), None),
+    ("founded above its own top", dict(founding_depth_mm=600), None),
+]
+
+
+def earth(name: str, s: dict, res: dict, worked: dict[str, float] | None) -> tuple[int, list[str]]:
+    q, d = res["quantities"], res["data"]
+    L, B, D = d["L"], d["B"], d["D"]
+    P = (L + 300) * (B + 300)
+    want = {"pcc_m3": P * 75 / 1e9}
+    Df = s.get("founding_depth_mm")
+    if Df is not None and Df >= D:
+        cols = s["column1_width_mm"] * s["column1_depth_mm"] + s["column2_width_mm"] * s["column2_depth_mm"]
+        want["excavation_m3"] = P * (Df + 75) / 1e9
+        want["backfill_m3"] = ((P - L * B) * D + (P - cols) * (Df - D)) / 1e9
+    elif "excavation_m3" in q or "backfill_m3" in q:
+        return 1, [f"{name}: earthwork measured without a founding depth below the footing's top"]
+    bad = [f"{name}: {k} engine {q.get(k)} hand {v:.4f}" for k, v in want.items() if q.get(k) is None or abs(q[k] - v) > 0.0005 + 1e-9]
+    if worked:
+        bad += [f"{name}: {k} hand {want.get(k)} worked {v}" for k, v in worked.items() if abs(want.get(k, -1) - v) > 1e-9]
+    if Df is not None and Df < D and not any("founding depth" in f["message"] for f in res["sheet"]["flags"]):
+        bad.append(f"{name}: no warning for a founding depth above the footing's top")
+    return len(want), bad
+
+
 def main() -> int:
     bad: list[str] = []
     defaults = CombinedFootingInput().model_dump()
@@ -412,6 +446,12 @@ def main() -> int:
         n, b1 = check(name, s, res)
         n_cases += n
         bad += b1
+    n_earth = 0
+    for name, ov, worked in EARTH:
+        s = dict(BASE, **ov)
+        n, b1 = earth(name, s, design_combined_footing(CombinedFootingInput(**s)), worked)
+        n_earth += n
+        bad += b1
     for name, ov, want in STOPS:
         res = design_combined_footing(CombinedFootingInput(**dict(BASE, **ov)))
         if res["status"] != "stopped" or not (res["stop_message"] or "").startswith(want):
@@ -421,7 +461,7 @@ def main() -> int:
     if bad:
         return 1
     print(f"OK: {n_total} results of the worked example and {n_cases} values of {len(CASES)} alternative-input cases agree with the "
-          f"independent hand check; {len(STOPS)} stop state correct.")
+          f"independent hand check; {n_earth} earthwork values of {len(EARTH)} cases and {len(STOPS)} stop state correct.")
     return 0
 
 

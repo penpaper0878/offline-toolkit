@@ -36,7 +36,7 @@ from app.modules.structural.domain import footing as iso
 from app.modules.structural.domain.footing import FOOTING_BAR_DIAMETERS, FOOTING_MIN_COVER, PRACTICAL_MIN_SPACING, bars_across, bent_value
 
 ELEMENT_TYPE = "strap_footing"
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.1.0"
 CODE_BASIS = ("IS 456:2000", "IS 2502:1963")
 REF = is456.CODE
 
@@ -76,6 +76,8 @@ class StrapFootingInput(BaseModel):
     load_factor: float = _f(1.5, "Load factor", "Loading", "", ge=1.0, le=2.0, description="For design of the concrete, Table 18")
     self_weight_pct: float = _f(10, "Allowance for own weight", "Loading", "%", ge=0, le=40, description="Pads, strap and backfill, for sizing only")
     sbc_kn_m2: float = _f(200, "Safe bearing pressure", "Soil", "kN/m2", gt=0, le=5000, description="Net, from the soil investigation")
+    founding_depth_mm: float | None = _f(None, "Founding depth", "Soil", "mm", ge=300, le=10000,
+                                         description="Ground to the underside of the footing, for the excavation and backfill. Blank: not measured")
 
     pad1_length_mm: float | None = _f(None, "Pad 1 length L_1", "Pad 1 (exterior)", "mm", ge=300, le=10000, description="Along the strap. Blank: chosen")
     pad1_width_mm: float | None = _f(None, "Pad 1 width B_1", "Pad 1 (exterior)", "mm", ge=500, le=20000, description="Across. Blank: chosen")
@@ -642,6 +644,11 @@ def design_strap_footing(inp: StrapFootingInput) -> dict[str, Any]:
     ]
     flags += [f for f in pad2["sheet"]["flags"] if "Bearing" not in f["message"]]
     flags += [asdict(f) for f in sheet.flags] + [asdict(f) for f in bear.flags]
+    founding, top = inp.founding_depth_mm, max(pad1.D, strap.D, pad2["data"]["D"])
+    if founding is not None and founding < top:
+        flags.append({"level": "warning", "message": f"The founding depth {founding:.0f} mm is less than the depth of the pads and strap, {top:.0f} mm: "
+                                                     "they would stand above the ground, so the excavation and backfill are not measured.", "ref": ""})
+        founding = None
     sheet_dict["flags"] = flags
 
     def all_checks() -> list[dict[str, Any]]:
@@ -653,7 +660,7 @@ def design_strap_footing(inp: StrapFootingInput) -> dict[str, Any]:
 
     reinforcement = det.reinforcement(inp, L1, B1, x2, pad1, strap, pad2, cover)
     bbs = det.bar_schedule(inp, reinforcement, pad2["bbs"])
-    quantities = det.quantities(reinforcement, bbs)
+    quantities = det.quantities(inp, reinforcement, bbs, founding)
     drawing = det.drawing(inp, reinforcement)
     charts = _charts(st, strap)
     key_results = [

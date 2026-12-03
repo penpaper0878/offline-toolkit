@@ -33,7 +33,7 @@ _spec.loader.exec_module(iso)  # type: ignore[union-attr]
 
 BASE = dict(
     mark="SF1", column1_width_mm=400, column1_depth_mm=400, p1_service_kn=800, column2_width_mm=450, column2_depth_mm=450, p2_service_kn=1200,
-    spacing_mm=4500, left_end_mm=None, load_factor=1.5, self_weight_pct=10, sbc_kn_m2=200, pad1_length_mm=None, pad1_width_mm=None,
+    spacing_mm=4500, left_end_mm=None, load_factor=1.5, self_weight_pct=10, sbc_kn_m2=200, founding_depth_mm=None, pad1_length_mm=None, pad1_width_mm=None,
     pad1_depth_mm=None, pad2_length_mm=None, pad2_width_mm=None, pad2_depth_mm=None, strap_width_mm=None, strap_depth_mm=None, fck=25, fy=415,
     exposure="moderate", clear_cover_mm=None, max_aggregate_mm=20, bar_dia_mm=None,
 )
@@ -255,6 +255,53 @@ def check(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     return n, bad
 
 
+# Earthwork (interpretation 121), arranged by zones along the strap: over each levelling course, its plan up to the ground less its
+# pad; then the strap above each pad, the strap within the levelling courses' margins, and the soil over the strap in its trench
+# between them; then the columns, from the top of the strap. The base case founded at 1500 (pads 1600 x 3200 x 700 and
+# 2450 x 2450 x 500 from 3475 to 5925, strap 400 x 800 ending at 5500, so 2025 of it over pad 2): plans 1900 x 3500 = 6.65 m2 and
+# 2750 x 2750 = 7.5625 m2; levelling course 14.2125 x 0.075 = 1.0659 m3; excavation 14.2125 x 1.575 + 0.4 x (1.875 - 0.3) x 1.5
+# = 22.3847 + 0.945 = 23.3297 m3; backfill 14.2125 x 1.5 - 3.584 - 3.00125 - 0.4 x (1.6 x 0.1 + 2.025 x 0.3) - 0.4 x 0.3 x 0.8
+# + 0.4 x 1.575 x 0.7 - (0.16 + 0.2025) x 0.7 = 21.31875 - 6.58525 - 0.307 - 0.096 + 0.441 - 0.25375 = 14.5178 m3.
+EARTH: list[tuple[str, dict, dict[str, float] | None]] = [
+    ("base founded at 1500", dict(founding_depth_mm=1500), {"pcc_m3": 1.0659375, "excavation_m3": 23.3296875, "backfill_m3": 14.51775}),
+    ("base, no founding depth", dict(), None),
+    ("long spacing founded at 2500", dict(spacing_mm=7000, founding_depth_mm=2500), None),
+    ("strap widened beyond column 1, founded at 1800", dict(column1_width_mm=300, column1_depth_mm=300, p1_service_kn=1600, p2_service_kn=1800,
+                                                            sbc_kn_m2=100, spacing_mm=6000, founding_depth_mm=1800), None),
+    ("founded above the strap's top", dict(founding_depth_mm=500), None),
+]
+
+
+def earth(name: str, s: dict, res: dict, worked: dict[str, float] | None) -> tuple[int, list[str]]:
+    q, d = res["quantities"], res["data"]
+    L1, B1, D1 = d["L1"], d["B1"], d["pad1"]["D"]
+    L2, B2, D2 = d["L2"], d["B2"], d["pad2"]["D"]
+    b, Ds, x_end = d["strap"]["b"], d["strap"]["D"], d["strap"]["x_end"]
+    left2, right2 = d["x2"] - L2 / 2, d["x2"] + L2 / 2
+    gap, over2, beyond = left2 - L1, min(x_end, right2) - left2, max(x_end - right2, 0.0)
+    P1, P2 = (L1 + 300) * (B1 + 300), (L2 + 300) * (B2 + 300)
+    want = {"pcc_m3": (P1 + P2) * 75 / 1e9}
+    Df = s.get("founding_depth_mm")
+    if gap < 300:
+        return 0, [f"{name}: the levelling courses overlap; choose a case with the pads further apart"]
+    if Df is not None and Df >= max(D1, D2, Ds):
+        want["excavation_m3"] = ((P1 + P2) * (Df + 75) + b * (gap - 300 + max(beyond - 150, 0.0)) * Df) / 1e9
+        fill = P1 * Df - L1 * B1 * D1 + P2 * Df - L2 * B2 * D2
+        fill -= b * (L1 * max(Ds - D1, 0.0) + over2 * max(Ds - D2, 0.0))  # the strap standing above each pad
+        fill -= b * (300 + min(beyond, 150.0)) * Ds  # the strap within the margins of the levelling courses
+        fill += b * (gap - 300 + max(beyond - 150, 0.0)) * (Df - Ds)  # the soil over the strap in its own trench
+        fill -= s["column1_width_mm"] * s["column1_depth_mm"] * (Df - max(Ds, D1)) + s["column2_width_mm"] * s["column2_depth_mm"] * (Df - max(Ds, D2))
+        want["backfill_m3"] = fill / 1e9
+    elif "excavation_m3" in q or "backfill_m3" in q:
+        return 1, [f"{name}: earthwork measured without a founding depth below the strap and pads"]
+    bad = [f"{name}: {k} engine {q.get(k)} hand {v:.4f}" for k, v in want.items() if q.get(k) is None or abs(q[k] - v) > 0.0005 + 1e-9]
+    if worked:
+        bad += [f"{name}: {k} hand {want.get(k)} worked {v}" for k, v in worked.items() if abs(want.get(k, -1) - v) > 1e-9]
+    if Df is not None and Df < max(D1, D2, Ds) and not any("founding depth" in f["message"] for f in res["sheet"]["flags"]):
+        bad.append(f"{name}: no warning for a founding depth above the strap's top")
+    return len(want), bad
+
+
 def main() -> int:
     bad: list[str] = []
     defaults = StrapFootingInput().model_dump()
@@ -287,6 +334,12 @@ def main() -> int:
         n, b1 = check(name, s, res)
         n_cases += n
         bad += b1
+    n_earth = 0
+    for name, ov, worked in EARTH:
+        s = dict(BASE, **ov)
+        n, b1 = earth(name, s, design_strap_footing(StrapFootingInput(**s)), worked)
+        n_earth += n
+        bad += b1
     for name, ov, want in STOPS:
         res = design_strap_footing(StrapFootingInput(**dict(BASE, **ov)))
         if res["status"] != "stopped" or not (res["stop_message"] or "").startswith(want):
@@ -296,7 +349,7 @@ def main() -> int:
     if bad:
         return 1
     print(f"OK: {n_total} results of the worked example and {n_cases} values of {len(CASES)} alternative-input cases agree with the independent "
-          f"hand check; {len(STOPS)} stop states correct.")
+          f"hand check; {n_earth} earthwork values of {len(EARTH)} cases and {len(STOPS)} stop states correct.")
     return 0
 
 
