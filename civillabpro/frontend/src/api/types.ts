@@ -113,11 +113,28 @@ export interface DesignQuantities { design_id: string; name: string; element_typ
 
 export interface MbEntry {
   id: string; entry_no: number; item_id: string; measured_on: string; location: string; lines: Measurement[]; line_quantities: number[]; quantity: number;
-  status: "recorded" | "checked"; measured_by_name: string; checked_by_name: string; checked_at: string | null; updated_at: string;
+  status: "recorded" | "checked"; measured_by_name: string; checked_by_name: string; checked_at: string | null; updated_at: string; billed: boolean; bill_no: number | null;
 }
 export interface MbEntryInput { item_id: string; measured_on: string; location: string; lines: Measurement[] }
 export interface ItemProgress {
   item_id: string; no: string; description: string; unit: string; rate: number; in_estimate: boolean; estimated: number; measured: number; checked: number;
   balance: number; excess: number; percent: number | null; value_measured: number; value_checked: number; value_excess: number; entries: number;
 }
-export interface MeasurementBook { estimate_id: string; open: boolean; entries: MbEntry[]; items: ItemProgress[]; value_measured: number; value_checked: number; value_excess: number }
+export interface Deduction { label: string; pct: number }
+export interface BillInput { kind: "running" | "final"; upto: string; premium_pct: number; deductions: Deduction[]; notes: string }
+export interface BillSummary {
+  id: string; estimate_id: string; number: number; kind: "running" | "final"; upto: string; status: "draft" | "passed"; net: number;
+  prepared_by_name: string; passed_by_name: string; passed_at: string | null; updated_at: string;
+}
+export interface BillLine {
+  item_id: string; no: string; description: string; unit: string; in_estimate: boolean; qty_upto: number; qty_prev: number; qty_this: number;
+  rate: number; amount_upto: number; amount_prev: number; amount_this: number;
+}
+export interface BillFigures {
+  lines: BillLine[]; value_upto: number; premium_pct: number; premium_upto: number; total_upto: number; total_prev: number; previous_bill: number | null;
+  this_bill: number; deductions: (Deduction & { amount: number })[]; deducted: number; net: number; net_rounded: number; words: string;
+}
+export interface Bill extends BillSummary {
+  premium_pct: number; deductions: Deduction[]; notes: string; figures: BillFigures; entries: number[]; left_out: number;
+}
+export interface MeasurementBook { estimate_id: string; open: boolean; closed: boolean; entries: MbEntry[]; items: ItemProgress[]; value_measured: number; value_checked: number; value_excess: number }

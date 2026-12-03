@@ -12,6 +12,9 @@ from app.core.deps import require
 from app.modules.estimation import exports, service
 from app.modules.estimation.models import Estimate, RateAnalysis
 from app.modules.estimation.schemas import (
+    BillIn,
+    BillOut,
+    BillSummary,
     DesignQuantities,
     EstimateCreate,
     EstimateDoc,
@@ -243,4 +246,48 @@ def export_mb_pdf(estimate_id: uuid.UUID, user: User = Depends(require(P.ESTIMAT
     e = service.get_estimate(db, user.org_id, estimate_id)
     body = exports.build_mb_pdf(_meta(db, user, e), service.measurement_book(db, user.org_id, estimate_id))
     stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"measurement_book_{e.title}").strip("_")
+    return Response(body, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{stem}.pdf"'})
+
+
+# ----------------------------------------------------------------------------- bills
+
+
+@router.get("/estimates/{estimate_id}/bills", response_model=list[BillSummary], summary="Running account and final bills on an estimate")
+def list_bills(estimate_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_READ)), db: Session = DB) -> list[dict[str, Any]]:
+    return [{"id": b.id, "estimate_id": b.estimate_id, "number": b.number, "kind": b.kind, "upto": b.upto, "status": b.status,
+             "net": service.rupees(b.net_paise), "prepared_by_name": b.prepared_by_name, "passed_by_name": b.passed_by_name,
+             "passed_at": b.passed_at, "updated_at": b.updated_at} for b in service.list_bills(db, user.org_id, estimate_id)]
+
+
+@router.post("/estimates/{estimate_id}/bills", response_model=BillOut, status_code=status.HTTP_201_CREATED, summary="Prepare the next bill")
+def create_bill(estimate_id: uuid.UUID, data: BillIn, user: User = Depends(require(P.ESTIMATE_WRITE)), db: Session = DB) -> dict[str, Any]:
+    return service.bill_out(db, service.create_bill(db, user, estimate_id, data))
+
+
+@router.get("/bills/{bill_id}", response_model=BillOut)
+def get_bill(bill_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_READ)), db: Session = DB) -> dict[str, Any]:
+    return service.bill_out(db, service.get_bill(db, user.org_id, bill_id))
+
+
+@router.put("/bills/{bill_id}", response_model=BillOut)
+def update_bill(bill_id: uuid.UUID, data: BillIn, user: User = Depends(require(P.ESTIMATE_WRITE)), db: Session = DB) -> dict[str, Any]:
+    return service.bill_out(db, service.update_bill(db, user, bill_id, data))
+
+
+@router.post("/bills/{bill_id}/pass", response_model=BillOut, summary="Pass the bill (someone other than who prepared it)")
+def pass_bill(bill_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_ISSUE)), db: Session = DB) -> dict[str, Any]:
+    return service.bill_out(db, service.pass_bill(db, user, bill_id))
+
+
+@router.delete("/bills/{bill_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_bill(bill_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_WRITE)), db: Session = DB) -> None:
+    service.delete_bill(db, user, bill_id)
+
+
+@router.get("/bills/{bill_id}/bill.pdf", response_class=Response, summary="The bill (PDF, A4)")
+def export_bill_pdf(bill_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_READ)), db: Session = DB) -> Response:
+    b = service.get_bill(db, user.org_id, bill_id)
+    e = service.get_estimate(db, user.org_id, b.estimate_id)
+    body = exports.build_bill_pdf(_meta(db, user, e), service.bill_out(db, b))
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{'final' if b.kind == 'final' else 'RA'}_bill_{b.number}_{e.title}").strip("_")
     return Response(body, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{stem}.pdf"'})

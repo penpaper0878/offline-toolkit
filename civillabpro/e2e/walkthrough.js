@@ -1,6 +1,7 @@
 // End-to-end walkthrough in a real browser: register, create a project, design a beam, a column, a slab,
 // isolated, combined and strap footings, a continuous beam (by coefficients and by elastic analysis), save, import a schedule of rates,
 // write a rate analysis and an estimate (measured and design quantities), have a reviewer issue it, measure work and have it checked,
+// prepare a running account bill and have the reviewer pass it,
 // export and import a project, back up the database, download each report / schedule / drawing, switch theme, search, use the calculator,
 // reload.
 //
@@ -333,7 +334,6 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
   await rpage.goto(estimateUrl + '/measurement-book');
   await rpage.getByRole('button', { name: 'Check entry 1' }).click();
   await rpage.getByText('Entry 1 checked').first().waitFor({ timeout: 10000 });
-  await rctx.close();
   await page.reload();
   await page.getByText(/Vikram Joshi, /).first().waitFor({ timeout: 10000 });
   await page.waitForTimeout(400);
@@ -344,6 +344,35 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
     if (fs.readFileSync(`${out}/measurement-book.pdf`).subarray(0, 4).toString('latin1') !== '%PDF') throw new Error('the measurement book is not a PDF');
     console.log('download', file.suggestedFilename(), fs.statSync(`${out}/measurement-book.pdf`).size);
   }
+
+  step('bills: the owner prepares a running account bill, the reviewer passes it');
+  await page.getByRole('button', { name: 'Prepare a bill' }).click();
+  const bd = page.getByRole('dialog', { name: 'Prepare a bill' });
+  await bd.getByLabel('Tender premium, percent').fill('5');
+  await bd.getByRole('button', { name: 'Add a deduction' }).click();
+  await bd.getByLabel('Deduction 1', { exact: true }).fill('Security deposit');
+  await bd.getByLabel('Percentage, deduction 1').fill('5');
+  await bd.getByRole('button', { name: 'Prepare' }).click();
+  await page.getByRole('heading', { name: 'Running account bill No. 1: Foundations' }).waitFor({ timeout: 10000 });
+  // 2.92 cum at 7240 = 21140.80; 5 % above 1057.04; 22197.84; security deposit 5 % 1109.89 (1109.892); 21087.95, paid as Rs 21,088
+  await page.getByText('Rupees twenty-one thousand eighty-eight only').waitFor({ timeout: 10000 });
+  const billUrl = page.url();
+  await rpage.goto(billUrl);
+  await rpage.getByRole('button', { name: 'Pass the bill' }).click();
+  await rpage.getByText(/Passed by Vikram Joshi/).waitFor({ timeout: 10000 });
+  await rctx.close();
+  await page.reload();
+  await page.getByText(/Passed by Vikram Joshi/).waitFor({ timeout: 10000 });
+  await page.waitForTimeout(400);
+  await shot('e6-bill');
+  {
+    const [file] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.getByRole('button', { name: 'PDF', exact: true }).click()]);
+    await file.saveAs(`${out}/bill.pdf`);
+    if (fs.readFileSync(`${out}/bill.pdf`).subarray(0, 4).toString('latin1') !== '%PDF') throw new Error('the bill is not a PDF');
+    console.log('download', file.suggestedFilename(), fs.statSync(`${out}/bill.pdf`).size);
+  }
+  await page.goto(estimateUrl + '/measurement-book');
+  await page.getByRole('cell', { name: 'bill 1' }).waitFor({ timeout: 10000 });
   await page.goto(designUrl);
   await page.locator('[data-ribbon="project"]').waitFor({ timeout: 15000 });
 
@@ -356,6 +385,7 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
   const archived = JSON.parse(require('fs').readFileSync(archivePath, 'utf8'));
   console.log('download', archive.suggestedFilename(), archived.designs.length, 'designs', archived.estimates.length, 'estimates');
   if (archived.estimates.length !== 1 || archived.estimates[0].measurements.length !== 1) throw new Error('the archive does not carry the estimate and its measurement book');
+  if (archived.estimates[0].bills.length !== 1 || archived.estimates[0].measurements[0].bill_no !== 1) throw new Error('the archive does not carry the bill');
   await page.goto(BASE + '/projects');
   await page.getByLabel('Project archive file').setInputFiles(archivePath);
   await page.getByText(/Imported as job number .*-2 /).first().waitFor({ timeout: 15000 });

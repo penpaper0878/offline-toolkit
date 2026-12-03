@@ -96,3 +96,26 @@ class MbEntry(IdMixin, TimestampMixin, Base):
     measured_by_name: Mapped[str] = mapped_column(String(200), default="")
     checked_by_name: Mapped[str] = mapped_column(String(200), default="")
     checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    bill_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("bills.id", ondelete="SET NULL"), nullable=True, index=True)  # the bill that paid it
+
+
+class Bill(IdMixin, TimestampMixin, Base):
+    """A running account or final bill on an estimate: the checked work up to a date, less what earlier bills paid. A draft is
+    worked out afresh each time it is read; passing it records its figures and locks its entries."""
+
+    __tablename__ = "bills"
+    __table_args__ = (UniqueConstraint("estimate_id", "number"),)
+
+    org_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    estimate_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("estimates.id", ondelete="CASCADE"), index=True)
+    number: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(12), default="running")  # running, final
+    upto: Mapped[date] = mapped_column(Date)  # the work measured up to this date
+    status: Mapped[str] = mapped_column(String(12), default="draft")  # draft, passed
+    doc: Mapped[dict[str, Any]] = mapped_column(JSONDoc)  # premium_pct, deductions; once passed, the bill's figures as passed
+    net_paise: Mapped[int] = mapped_column(BigInteger, default=0)  # the net payable, kept for lists
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    prepared_by_name: Mapped[str] = mapped_column(String(200), default="")
+    passed_by_name: Mapped[str] = mapped_column(String(200), default="")
+    passed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

@@ -115,10 +115,17 @@ def test_estimates_travel_with_their_design_links(client, team, project):
         client.post(mb, headers=team["engineer"], json={"item_id": "m", "measured_on": "2026-11-20", "location": f"F{n}",
                                                          "lines": [{"description": f"F{n}", "nos": n, "length": 2.2, "breadth": 2.05, "depth": 0.45}]})
     client.post(f"/api/v1/mb-entries/{client.get(mb, headers=team['viewer']).json()['entries'][0]['id']}/check", headers=team["reviewer"])
+    # bill 1 passed, paying entry 1; bill 2 a draft
+    bills = f"/api/v1/estimates/{est['id']}/bills"
+    bill = {"upto": "2026-11-25", "premium_pct": 4.5, "deductions": [{"label": "Security deposit", "pct": 5}]}
+    b1 = client.post(bills, headers=team["engineer"], json=bill).json()
+    b1 = client.post(f"/api/v1/bills/{b1['id']}/pass", headers=team["reviewer"]).json()
+    b2 = client.post(bills, headers=team["engineer"], json={**bill, "kind": "final"}).json()
     book = client.get(mb, headers=team["viewer"]).json()
     archive = client.get(f"/api/v1/projects/{project['id']}/export", headers=team["viewer"]).json()
     assert archive["designs"][0]["ref"] == footing["id"] and archive["estimates"][0]["status"] == "issued"
-    assert [(m["entry_no"], m["status"]) for m in archive["estimates"][0]["measurements"]] == [(1, "checked"), (2, "recorded")]
+    assert [(m["entry_no"], m["status"], m["bill_no"]) for m in archive["estimates"][0]["measurements"]] == [(1, "checked", 1), (2, "recorded", None)]
+    assert [(b["number"], b["kind"], b["status"]) for b in archive["estimates"][0]["bills"]] == [(1, "running", "passed"), (2, "final", "draft")]
 
     other = register(client, "owner@other.example", "Other Consultants", "Ravi Other")
     out = client.post("/api/v1/projects/import", headers=other, json=archive).json()
@@ -133,7 +140,28 @@ def test_estimates_travel_with_their_design_links(client, team, project):
     moved = client.get(f"/api/v1/estimates/{e['id']}/measurement-book", headers=other).json()  # the book travels as it was
     assert [(m["entry_no"], m["quantity"], m["status"], m["checked_by_name"]) for m in moved["entries"]] == \
         [(m["entry_no"], m["quantity"], m["status"], m["checked_by_name"]) for m in book["entries"]]
-    assert moved["items"] == book["items"]
+    assert moved["items"] == book["items"] and [m["billed"] for m in moved["entries"]] == [True, False]
+    moved_bills = client.get(f"/api/v1/estimates/{e['id']}/bills", headers=other).json()  # the bills travel, the draft still a draft
+    assert [(b["number"], b["status"], b["net"], b["passed_by_name"]) for b in moved_bills] == \
+        [(1, "passed", b1["net"], "Reviewer User"), (2, "draft", b2["net"], "")]
+    got1 = client.get(f"/api/v1/bills/{moved_bills[0]['id']}", headers=other).json()
+    assert (got1["figures"], got1["entries"]) == (b1["figures"], [1])
+    got2 = client.get(f"/api/v1/bills/{moved_bills[1]['id']}", headers=other).json()
+    assert (got2["figures"], got2["left_out"]) == (b2["figures"], 1)
+
+    for tamper in ("paid twice", "two drafts", "paid by a draft", "unpaid figures"):
+        t = json.loads(json.dumps(archive))
+        est_t = t["estimates"][0]
+        if tamper == "paid twice":
+            est_t["measurements"][1]["bill_no"] = 1
+        elif tamper == "two drafts":
+            est_t["bills"][0]["status"] = "draft"
+        elif tamper == "paid by a draft":
+            est_t["measurements"][0]["bill_no"] = 2
+        else:
+            est_t["bills"][0]["doc"].pop("figures")
+        r = client.post("/api/v1/projects/import", headers=other, json=t)
+        assert r.status_code == 422 and "bills do not hang together" in r.json()["error"]["message"], tamper
 
     dup = json.loads(json.dumps(archive))
     dup["estimates"][0]["measurements"][1]["entry_no"] = 1

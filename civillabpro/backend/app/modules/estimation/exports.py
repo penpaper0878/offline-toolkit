@@ -232,3 +232,64 @@ def build_mb_pdf(meta: dict[str, str], book: dict[str, Any]) -> bytes:
     labels = {"calculation": "Measurement book", "designed": "Estimate prepared", "checked": "Estimate issued"}
     pdf.build(s, canvasmaker=lambda *a, **k: _NumberedCanvas(*a, title_block=meta, labels=labels, **k))
     return buf.getvalue()
+
+
+def build_bill_pdf(meta: dict[str, str], bill: dict[str, Any]) -> bytes:
+    """A running account or final bill: the abstract of the work up to date, previous and this bill, then the payment."""
+    buf = io.BytesIO()
+    width = A4[0] - 30 * mm
+    kind = "Final bill" if bill["kind"] == "final" else "Running account bill"
+    pdf = BaseDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=36 * mm, bottomMargin=16 * mm,
+                          title=f"{kind} {bill['number']}: {meta['calculation']} - {meta['project']}", author=bill["prepared_by_name"], subject=kind)
+    pdf.addPageTemplates([PageTemplate(id="page", frames=[Frame(pdf.leftMargin, pdf.bottomMargin, width, A4[1] - 52 * mm, id="body", leftPadding=0,
+                                                                rightPadding=0, topPadding=0, bottomPadding=0)])])
+    right = ParagraphStyle("r", parent=BODY, alignment=2)
+    small_right = ParagraphStyle("sr", parent=right, fontSize=7, leading=9)
+    f = bill["figures"]
+    status = (f"Passed by {html.escape(bill['passed_by_name'])} on {bill['passed_at'].strftime('%d %b %Y')}" if bill["status"] == "passed"
+              else "Draft, not passed: its figures follow the measurement book until it is passed")
+    prev = f"; previous bill {f['previous_bill']}" if f.get("previous_bill") else "; the first bill"
+    s: list[Any] = [Paragraph(f"<b>{kind} No. {bill['number']}: {html.escape(meta['calculation'])}</b>", ParagraphStyle("t", parent=BODY, fontSize=13, leading=17)),
+                    Paragraph(f"For the work measured and checked up to {bill['upto'].strftime('%d %b %Y')}{prev}. {status}.", BODY)]
+    s.append(Paragraph("Abstract of the work", H2))
+    rows: list[list[Any]] = [["No.", "Description", "Unit", "Qty up to date", "Qty previous", "Qty this bill", "Rate (Rs)", "Up to date (Rs)",
+                              "Previous (Rs)", "This bill (Rs)"]]
+    rows = [[Paragraph(f"<b>{h}</b>", small_right if k > 2 else ParagraphStyle("sl", parent=BODY, fontSize=7, leading=9)) for k, h in enumerate(rows[0])]]
+    for ln in f["lines"]:
+        rows.append([ln["no"], Paragraph(html.escape(ln["description"][:140]) + ("" if ln["in_estimate"] else " (not in the estimate now)"), BODY), ln["unit"],
+                     *(Paragraph(f"{ln[k]:,.2f}", right) for k in ("qty_upto", "qty_prev", "qty_this")), Paragraph(_money(ln["rate"]), right),
+                     *(Paragraph(_money(ln[k]), right) for k in ("amount_upto", "amount_prev", "amount_this"))])
+    s.append(_table(rows, [width * 0.045, width * 0.275, width * 0.05, width * 0.08, width * 0.08, width * 0.08, width * 0.09, width * 0.10,
+                           width * 0.10, width * 0.10]))
+    s.append(Paragraph("Payment", H2))
+    pay: list[list[Any]] = [["", "Amount (Rs)"],
+                            [Paragraph("Value of the work up to date, at the estimate's rates", BODY), Paragraph(_money(f["value_upto"]), right)]]
+    if f["premium_pct"]:
+        word = "above" if f["premium_pct"] > 0 else "below"
+        pay.append([Paragraph(f"Tender premium, {abs(f['premium_pct']):g} percent {word} the estimate", BODY), Paragraph(_money(f["premium_upto"]), right)])
+    pay.append([Paragraph("<b>Total up to date</b>", BODY), Paragraph(f"<b>{_money(f['total_upto'])}</b>", right)])
+    pay.append([Paragraph(f"Less the total of bill {f['previous_bill']}" if f.get("previous_bill") else "Less previous bills (none)", BODY),
+                Paragraph(_money(f["total_prev"]), right)])
+    pay.append([Paragraph("<b>This bill</b>", BODY), Paragraph(f"<b>{_money(f['this_bill'])}</b>", right)])
+    for d in f["deductions"]:
+        pay.append([Paragraph(f"Deduct {html.escape(d['label'])} @ {d['pct']:g} percent of this bill", BODY), Paragraph(_money(d["amount"]), right)])
+    if f["deductions"]:
+        pay.append([Paragraph("Net payable", BODY), Paragraph(_money(f["net"]), right)])
+    pay.append([Paragraph("<b>Net payable, to the rupee</b>", BODY), Paragraph(f"<b>{f['net_rounded']:,.0f}</b>", right)])
+    s.append(_table(pay, [width * 0.78, width * 0.22]))
+    s.append(Paragraph(f"<b>{html.escape(f['words'])}</b>", BODY))
+    if bill["entries"]:
+        s.append(Spacer(1, 2 * mm))
+        paid = "paid by this bill" if bill["status"] == "passed" else "this bill would pay, as the book stands"
+        s.append(Paragraph(f"Measurement book entries {paid}: " + ", ".join(str(n) for n in bill["entries"]) + ".", BODY))
+    if bill["notes"].strip():
+        s.append(Paragraph("Notes", H2))
+        s.append(Paragraph(html.escape(bill["notes"]).replace("\n", "<br/>"), BODY))
+    s.append(Spacer(1, 4 * mm))
+    s.append(Paragraph("Each amount is the quantity times the rate, to the paisa. The premium is on the value up to date; this bill is the total up "
+                       "to date less that of the last bill passed; deductions are percentages of this bill; the net is rounded to the rupee.", SMALL))
+    labels = {"calculation": kind, "designed": "Prepared", "checked": "Passed"}
+    title_block = {**meta, "calculation": f"{kind} No. {bill['number']}", "designed": bill["prepared_by_name"] or "-",
+                   "checked": bill["passed_by_name"] or "-", "revision": meta["revision"]}
+    pdf.build(s, canvasmaker=lambda *a, **k: _NumberedCanvas(*a, title_block=title_block, labels=labels, **k))
+    return buf.getvalue()

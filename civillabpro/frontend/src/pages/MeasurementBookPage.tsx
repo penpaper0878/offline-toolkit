@@ -12,11 +12,12 @@ import MenuItem from "@mui/material/MenuItem";
 import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, type ApiError, download } from "../api/client";
-import { useEstimate, useInvalidatingMutation, useMeasurementBook, useProject } from "../api/hooks";
+import { useBill, useBills, useEstimate, useInvalidatingMutation, useMeasurementBook, useProject } from "../api/hooks";
 import type { ItemProgress, MbEntry, MbEntryInput, Measurement } from "../api/types";
+import { BillDialog, billTitle, BillStatus, nextBill, today } from "../components/Bills";
 import { Card, Empty, PageHeader } from "../components/Card";
 import { EstimateStatus, input, Num } from "../components/EstimateCommon";
 import { fmt, fmtDate } from "../lib/format";
@@ -27,7 +28,6 @@ import { useUi } from "../stores/ui";
 const th = "py-2 px-2 font-semibold";
 const td = "py-1.5 px-2";
 const blankLine = (): Measurement => ({ description: "", nos: 1, length: null, breadth: null, depth: null, deduct: false });
-const today = () => new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD in the user's own time zone
 
 /** Record or correct an entry, or read a checked one: the quantities come from the server as the lines are typed. */
 function EntryDialog({ open, onClose, estimateId, items, entry, readOnly }: {
@@ -112,7 +112,11 @@ export function MeasurementBookPage() {
   const { estimateId } = useParams();
   const est = useEstimate(estimateId);
   const book = useMeasurementBook(estimateId);
+  const bills = useBills(estimateId);
+  const lastBill = useBill(bills.data?.length ? bills.data[bills.data.length - 1].id : undefined);
   const project = useProject(est.data?.project_id);
+  const [billOpen, setBillOpen] = useState(false);
+  const billInitial = useMemo(() => nextBill(lastBill.data), [lastBill.data]);
   const can = useAuth((s) => s.can);
   const notify = useUi((s) => s.notify);
   useTab(est.data ? `Measurement book ${est.data.title}` : undefined);
@@ -127,6 +131,9 @@ export function MeasurementBookPage() {
   const b = book.data;
   const items = new Map(b.items.map((x) => [x.item_id, x]));
   const canRecord = b.open && can("estimate:write") && b.items.some((x) => x.in_estimate);
+  const billList = bills.data ?? [];
+  const draft = billList.find((x) => x.status === "draft");
+  const canBill = can("estimate:write") && e.status === "issued" && !b.closed && !draft;
 
   return (
     <div className="p-5 max-w-[1500px] mx-auto flex flex-col gap-3">
@@ -136,7 +143,8 @@ export function MeasurementBookPage() {
         <Button startIcon={<PictureAsPdfOutlined />} onClick={() => download(`/estimates/${e.id}/measurement-book.pdf`, "measurement_book.pdf").catch(fail)}>PDF</Button>
         {canRecord && <Button variant="contained" startIcon={<AddOutlined />} onClick={() => setDialog({ entry: null })}>Record a measurement</Button>}
       </PageHeader>
-      {!b.open && <Alert severity="info">Work is measured against an issued estimate. This one is a draft that has not been issued yet.</Alert>}
+      {!b.open && <Alert severity="info">{b.closed ? "The final bill is passed: the measurement book is closed."
+        : "Work is measured against an issued estimate. This one is a draft that has not been issued yet."}</Alert>}
 
       <Card title="Progress against the estimate">
         <div className="overflow-x-auto">
@@ -171,6 +179,33 @@ export function MeasurementBookPage() {
         <div className="px-3 py-2 text-[11.5px] text-[var(--clp-ink-3)]">Values at the estimate's rates. The excess is the work measured beyond the estimated quantity; whether it is within the department's deviation limit is for the engineer in charge.</div>
       </Card>
 
+      <Card title="Bills" action={canBill && <Button size="small" variant="contained" startIcon={<AddOutlined />} onClick={() => setBillOpen(true)}>Prepare a bill</Button>}>
+        {billList.length === 0 ? (
+          <Empty title="No bills yet">{b.open && <span>A running account bill pays the work checked up to its date; the final bill closes the book.</span>}</Empty>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-[12.5px] border-collapse" aria-label="Bills">
+              <thead><tr className="text-left text-[11px] text-[var(--clp-ink-3)] border-b border-[var(--clp-border)]">
+                <th className={th}>Bill</th><th className={th}>Work up to</th><th className={th}>Status</th><th className={`${th} text-right`}>Net payable (Rs)</th>
+                <th className={th}>Prepared by</th><th className={th}>Passed</th></tr></thead>
+              <tbody>
+                {billList.map((x) => (
+                  <tr key={x.id} className="border-b border-[var(--clp-border)] last:border-0 hover:bg-[var(--clp-panel-2)]">
+                    <td className={td}><Link to={`/bills/${x.id}`} className="font-semibold text-[var(--clp-accent)] no-underline hover:underline">{billTitle(x)}</Link></td>
+                    <td className={`${td} whitespace-nowrap`}>{fmtDate(x.upto)}</td>
+                    <td className={td}><BillStatus bill={x} /></td>
+                    <td className={`${td} text-right num font-semibold`}>{fmt(x.net, 0)}</td>
+                    <td className={`${td} text-[var(--clp-ink-2)]`}>{x.prepared_by_name}</td>
+                    <td className={`${td} text-[var(--clp-ink-2)]`}>{x.passed_at ? `${x.passed_by_name}, ${fmtDate(x.passed_at)}` : ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {e.status !== "issued" && b.open && <div className="px-3 py-2 text-[11.5px] text-[var(--clp-ink-3)]">The estimate is being revised: bills are prepared and passed at the rates of an issued estimate.</div>}
+      </Card>
+
       <Card title={`Entries (${b.entries.length})`}>
         {b.entries.length === 0 ? (
           <Empty title="No entries yet">{b.open && <span>Record the work done on an item: its lines are measured as in the estimate, and a second person checks the entry.</span>}</Empty>
@@ -179,7 +214,7 @@ export function MeasurementBookPage() {
             <table className="w-full text-[12.5px] border-collapse" aria-label="Entries">
               <thead><tr className="text-left text-[11px] text-[var(--clp-ink-3)] border-b border-[var(--clp-border)]">
                 <th className={th}>Entry</th><th className={th}>Date</th><th className={th}>Item</th><th className={th}>Location</th><th className={`${th} text-right`}>Quantity</th>
-                <th className={th}>Measured by</th><th className={th}>Checked</th><th className={th} /></tr></thead>
+                <th className={th}>Measured by</th><th className={th}>Checked</th><th className={th}>Paid</th><th className={th} /></tr></thead>
               <tbody>
                 {b.entries.map((m) => {
                   const it = items.get(m.item_id);
@@ -195,6 +230,7 @@ export function MeasurementBookPage() {
                       <td className={`${td} text-[var(--clp-ink-2)]`}>{m.measured_by_name}</td>
                       <td className={td}>{recorded ? <span className="text-[var(--clp-ink-3)]">not yet</span>
                         : <span className="text-[var(--clp-ok)]">{m.checked_by_name}, {fmtDate(m.checked_at)}</span>}</td>
+                      <td className={`${td} text-[var(--clp-ink-2)] whitespace-nowrap`}>{m.bill_no ? `bill ${m.bill_no}` : ""}</td>
                       <td className={`${td} text-right whitespace-nowrap`}>
                         {recorded && can("estimate:issue") && (
                           <Tooltip describeChild title="Checked by someone other than the one who measured it"><Button size="small" aria-label={`Check entry ${m.entry_no}`}
@@ -214,7 +250,8 @@ export function MeasurementBookPage() {
       </Card>
 
       <EntryDialog open={!!dialog} onClose={() => setDialog(null)} estimateId={e.id} items={b.items} entry={dialog?.entry ?? null}
-        readOnly={!!dialog?.entry && (dialog.entry.status === "checked" || !can("estimate:write"))} />
+        readOnly={!!dialog?.entry && (dialog.entry.status === "checked" || !can("estimate:write") || b.closed)} />
+      <BillDialog open={billOpen} onClose={() => setBillOpen(false)} estimateId={e.id} bill={null} initial={billInitial} />
     </div>
   );
 }

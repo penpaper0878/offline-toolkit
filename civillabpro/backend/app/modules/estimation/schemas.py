@@ -231,6 +231,8 @@ class MbEntryOut(BaseModel):
     checked_by_name: str
     checked_at: datetime | None
     updated_at: datetime
+    billed: bool = False  # paid by a passed bill
+    bill_no: int | None = None  # the passed bill that paid it
 
 
 class ItemProgressOut(BaseModel):
@@ -254,9 +256,53 @@ class ItemProgressOut(BaseModel):
 
 class MeasurementBook(BaseModel):
     estimate_id: uuid.UUID
-    open: bool  # entries can be recorded: the estimate is issued, or is a revision of an issued one
+    open: bool  # entries can be recorded: the estimate is issued, or is a revision of an issued one, and the book not closed
+    closed: bool = False  # the final bill is passed
     entries: list[MbEntryOut]
     items: list[ItemProgressOut]
     value_measured: float
     value_checked: float
     value_excess: float
+
+
+# ----------------------------------------------------------------------------- bills
+
+
+class DeductionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(min_length=1, max_length=120)
+    pct: float = Field(ge=0, le=100)
+
+
+class BillIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["running", "final"] = "running"
+    upto: date
+    premium_pct: float = Field(0.0, ge=-100, le=100, description="Tender premium: above the estimate positive, below negative")
+    deductions: list[DeductionIn] = Field(default_factory=list, max_length=20)
+    notes: str = Field("", max_length=4000)
+
+
+class BillSummary(BaseModel):
+    id: uuid.UUID
+    estimate_id: uuid.UUID
+    number: int
+    kind: Literal["running", "final"]
+    upto: date
+    status: Literal["draft", "passed"]
+    net: float
+    prepared_by_name: str
+    passed_by_name: str
+    passed_at: datetime | None
+    updated_at: datetime
+
+
+class BillOut(BillSummary):
+    premium_pct: float
+    deductions: list[DeductionIn]
+    notes: str
+    figures: dict[str, Any]  # lines, value_upto, premium_upto, total_upto, total_prev, this_bill, deductions, deducted, net, net_rounded, words
+    entries: list[int]  # the measurement book entries the bill pays
+    left_out: int  # entries it leaves unpaid: up to its date and not checked (running); any not paid (final)

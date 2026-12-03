@@ -15,10 +15,10 @@ from sqlalchemy.orm import Session
 from app import __version__
 from app.core.database import get_engine
 from app.core.errors import Conflict, Invalid
-from app.modules.estimation.models import Estimate, MbEntry
-from app.modules.estimation.schemas import EstimateDoc, Measurement
+from app.modules.estimation.models import Bill, Estimate, MbEntry
+from app.modules.estimation.schemas import BillIn, EstimateDoc, Measurement
+from app.modules.estimation.service import bill_out, paise
 from app.modules.estimation.service import compute as compute_estimate
-from app.modules.estimation.service import paise
 from app.modules.identity.models import Organization, User
 from app.modules.identity.service import audit
 from app.modules.projects.models import Project
@@ -28,6 +28,7 @@ from app.modules.structural.models import StructuralDesign, StructuralDesignRevi
 from app.modules.transfer.schemas import (
     FORMAT,
     FORMAT_VERSION,
+    BillRecord,
     DesignRecord,
     EstimateRecord,
     MbEntryRecord,
@@ -61,19 +62,50 @@ def export_project(db: Session, actor: User, project_id: uuid.UUID) -> ProjectAr
                                       inputs=r.inputs, result=r.result, saved_by_name=r.saved_by_name, created_at=r.created_at)
                        for r in revs.get(d.id, [])],
         ) for d in designs],
-        estimates=[EstimateRecord(title=e.title, status=e.status, revision=e.revision, doc=e.doc, notes=e.notes,  # type: ignore[arg-type]
-                                  prepared_by_name=e.prepared_by_name, issued_by_name=e.issued_by_name, issued_at=e.issued_at,
-                                  created_at=e.created_at, updated_at=e.updated_at,
-                                  measurements=[MbEntryRecord(entry_no=m.entry_no, item_id=m.item_id, measured_on=m.measured_on, location=m.location,
-                                                              lines=m.lines, status=m.status, measured_by_name=m.measured_by_name,  # type: ignore[arg-type]
-                                                              checked_by_name=m.checked_by_name, checked_at=m.checked_at, created_at=m.created_at,
-                                                              updated_at=m.updated_at)
-                                                for m in db.scalars(select(MbEntry).where(MbEntry.estimate_id == e.id).order_by(MbEntry.entry_no))])
-                   for e in db.scalars(select(Estimate).where(Estimate.project_id == project.id).order_by(Estimate.created_at))],
+        estimates=[_estimate_record(db, e) for e in db.scalars(select(Estimate).where(Estimate.project_id == project.id).order_by(Estimate.created_at))],
     )
     audit(db, actor, "project.exported", "project", project.id,
           f"Project {project.code} exported with {len(designs)} designs and {len(archive.estimates)} estimates")
     return archive
+
+
+def _estimate_record(db: Session, e: Estimate) -> EstimateRecord:
+    bills = list(db.scalars(select(Bill).where(Bill.estimate_id == e.id).order_by(Bill.number)))
+    numbers = {b.id: b.number for b in bills}
+    return EstimateRecord(
+        title=e.title, status=e.status, revision=e.revision, doc=e.doc, notes=e.notes,  # type: ignore[arg-type]
+        prepared_by_name=e.prepared_by_name, issued_by_name=e.issued_by_name, issued_at=e.issued_at, created_at=e.created_at, updated_at=e.updated_at,
+        measurements=[MbEntryRecord(entry_no=m.entry_no, item_id=m.item_id, measured_on=m.measured_on, location=m.location, lines=m.lines,
+                                    status=m.status, measured_by_name=m.measured_by_name, checked_by_name=m.checked_by_name,  # type: ignore[arg-type]
+                                    checked_at=m.checked_at, created_at=m.created_at, updated_at=m.updated_at,
+                                    bill_no=numbers.get(m.bill_id) if m.bill_id else None)
+                      for m in db.scalars(select(MbEntry).where(MbEntry.estimate_id == e.id).order_by(MbEntry.entry_no))],
+        bills=[BillRecord(number=b.number, kind=b.kind, upto=b.upto, status=b.status, doc=b.doc, notes=b.notes,  # type: ignore[arg-type]
+                          prepared_by_name=b.prepared_by_name, passed_by_name=b.passed_by_name, passed_at=b.passed_at,
+                          created_at=b.created_at, updated_at=b.updated_at) for b in bills],
+    )
+
+
+def _check_bills(e: EstimateRecord) -> None:
+    """The bills of an estimate in the file hang together: numbered once each, one draft at most, each readable, a passed
+    bill's figures present and paying exactly the entries that name it."""
+    bad = Invalid(f"Estimate {e.title}: its bills do not hang together; the file has been altered or damaged.")
+    numbers = [b.number for b in e.bills]
+    if len(set(numbers)) != len(numbers) or sum(1 for b in e.bills if b.status == "draft") > 1:
+        raise bad
+    passed = {b.number: b for b in e.bills if b.status == "passed"}
+    for b in e.bills:
+        try:
+            BillIn(kind=b.kind, upto=b.upto, premium_pct=b.doc.get("premium_pct", 0.0), deductions=b.doc.get("deductions", []), notes=b.notes)
+            if b.status == "passed":
+                figures, paid = b.doc["figures"], b.doc["entries"]
+                if (not isinstance(figures["lines"], list) or not all(isinstance(figures[k], int | float) for k in ("net_rounded", "total_upto"))
+                        or sorted(paid) != sorted(m.entry_no for m in e.measurements if m.bill_no == b.number)):
+                    raise bad
+        except (ValueError, KeyError, TypeError) as err:
+            raise bad from err
+    if any(m.bill_no is not None and (m.bill_no not in passed or m.status != "checked") for m in e.measurements):
+        raise bad
 
 
 def _free_code(db: Session, org_id: uuid.UUID, code: str) -> str:
@@ -114,6 +146,7 @@ def import_project(db: Session, actor: User, archive: ProjectArchive) -> tuple[P
                 [Measurement.model_validate(x) for x in m.lines]
         except ValueError as err:
             raise Invalid(f"Estimate {e.title}: its measurement book is not readable; the file has been altered or damaged.") from err
+        _check_bills(e)
         docs.append(doc)
     data = archive.project.model_dump()
     code = _free_code(db, actor.org_id, data["code"].strip())
@@ -147,11 +180,21 @@ def import_project(db: Session, actor: User, archive: ProjectArchive) -> tuple[P
                        created_at=e.created_at, updated_at=e.updated_at)
         db.add(est)
         db.flush()
+        bills: dict[int, Bill] = {}
+        for b in e.bills:
+            bills[b.number] = Bill(org_id=actor.org_id, estimate_id=est.id, number=b.number, kind=b.kind, upto=b.upto, status=b.status, doc=b.doc,
+                                   notes=b.notes, created_by=None, prepared_by_name=b.prepared_by_name, passed_by_name=b.passed_by_name,
+                                   passed_at=b.passed_at, created_at=b.created_at, updated_at=b.updated_at)
+            db.add(bills[b.number])
+        db.flush()
         for m in e.measurements:
             db.add(MbEntry(org_id=actor.org_id, estimate_id=est.id, entry_no=m.entry_no, item_id=m.item_id, measured_on=m.measured_on, location=m.location,
                            lines=[Measurement.model_validate(x).model_dump(mode="json") for x in m.lines], status=m.status, created_by=None,
                            measured_by_name=m.measured_by_name, checked_by_name=m.checked_by_name, checked_at=m.checked_at,
-                           created_at=m.created_at, updated_at=m.updated_at))
+                           created_at=m.created_at, updated_at=m.updated_at, bill_id=bills[m.bill_no].id if m.bill_no else None))
+        db.flush()
+        for bill in bills.values():
+            bill.net_paise = paise(Decimal(str(bill_out(db, bill)["net"])))
         est.total_paise = paise(Decimal(str(compute_estimate(db, est)["abstract"]["rounded"])))
     audit(db, actor, "project.imported", "project", project.id,
           f"Project {project.code} {project.name} imported with {len(archive.designs)} designs and {len(archive.estimates)} estimates",

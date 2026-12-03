@@ -66,6 +66,22 @@ class MbEntryRecord(BaseModel):
     checked_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+    bill_no: int | None = Field(None, ge=1)  # the passed bill that paid it
+
+
+class BillRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    number: int = Field(ge=1)
+    kind: Literal["running", "final"]
+    upto: date
+    status: Literal["draft", "passed"]
+    doc: dict[str, Any]  # premium_pct and deductions; a passed bill's figures and the entries it paid, as passed
+    notes: str = Field("", max_length=4000)
+    prepared_by_name: str = Field("", max_length=200)
+    passed_by_name: str = Field("", max_length=200)
+    passed_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
 
 
 class EstimateRecord(BaseModel):
@@ -81,6 +97,7 @@ class EstimateRecord(BaseModel):
     created_at: datetime
     updated_at: datetime
     measurements: list[MbEntryRecord] = Field(default_factory=list, max_length=20_000)  # its measurement book
+    bills: list[BillRecord] = Field(default_factory=list, max_length=1000)  # running account and final bills
 
 
 class ProjectRecord(ProjectBase):

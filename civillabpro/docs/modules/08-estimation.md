@@ -1,6 +1,6 @@
-# Module note: quantity estimation (EST-001 to EST-004)
+# Module note: quantity estimation (EST-001 to EST-005)
 
-Built 21 November 2026, for 0.8.0. The first module of phase 2 beyond the platform: an estimate priced from the organisation's schedules of rates and rate analyses, with quantities measured or taken from the project's designs, worked out by the server, issued by a second person and carried with the project. The measurement book (EST-004) records the work done against an issued estimate; bills (EST-005) follow.
+Built 21 November 2026, for 0.8.0. The first module of phase 2 beyond the platform: an estimate priced from the organisation's schedules of rates and rate analyses, with quantities measured or taken from the project's designs, worked out by the server, issued by a second person and carried with the project. The measurement book (EST-004) records the work done against an issued estimate, and running account and final bills (EST-005, 3 December 2026) pay for it.
 
 | Item | State |
 |---|---|
@@ -8,8 +8,9 @@ Built 21 November 2026, for 0.8.0. The first module of phase 2 beyond the platfo
 | EST-002 rate analysis in the CPWD form | done |
 | EST-003 estimates: items, measurements, quantities from designs, additions, abstract, issue, revisions, Excel and PDF, project archives | done |
 | EST-004 measurement book: entries checked by a second person, progress per item, PDF, project archives | done |
+| EST-005 running account and final bills: tender premium, deductions, passed by a second person, the final bill closing the book; PDF, project archives | done |
 
-The rules are interpretations 111 to 118 in [CODE_REGISTER.md](../CODE_REGISTER.md); the decision is D38 in [PROJECT_MEMORY.md](../PROJECT_MEMORY.md).
+The rules are interpretations 111 to 119 in [CODE_REGISTER.md](../CODE_REGISTER.md); the decisions are D38 and D39 in [PROJECT_MEMORY.md](../PROJECT_MEMORY.md).
 
 ## Schedules of rates (EST-001)
 
@@ -69,6 +70,20 @@ Once an estimate is issued, **Measurement book** on its page opens the book: wor
 
 Worked example (the walkthrough): 2 x 1.8 x 1.8 x 0.45 = 2.916, entered as 2.92 cum of 5.83 estimated; 50.1 percent; balance 2.91; valued at 7240 = 21,140.80.
 
+## Bills (EST-005)
+
+**Prepare a bill** on the measurement book (permission `estimate:write`, on an issued estimate) opens a running account bill or the final bill, with the date up to which it pays, the tender premium (percent above the estimate, negative below) and the deductions (security deposit, income tax, labour cess: each a percentage of this bill). A new bill starts from the last one's premium and deductions. The bill opens on its own page.
+
+* A bill pays the entries checked on or before its date that no earlier bill paid. Its abstract shows, per item, the quantity and amount up to date, paid before and in this bill; then the value up to date, the premium, the total up to date, less the total of the last bill passed, this bill, the deductions, and the net paid to the rupee, in words (interpretation 119).
+* A draft follows the book: it is worked out afresh each time it is opened, can be changed or deleted, and says how many entries up to its date are not yet checked. One draft at a time.
+* **Pass the bill** (permission `estimate:issue`, someone other than its preparer) fixes its figures and marks the entries it pays; the book shows which bill paid each entry. A passed bill is not changed or deleted; a bill that pays nothing is not passed.
+* What earlier bills paid is taken from the last bill passed, as passed. If a revision of the estimate changes a rate, the next bill pays the difference on the quantity already paid. No bill is prepared or passed while a revision is being made.
+* A final bill must pay every entry not yet paid (check or delete the others, or date it after them). Once it is passed the book is closed.
+* PDF: the abstract (ten columns), the payment, the amount in words, the entries paid and the notes, under the shared title block (prepared by, passed by).
+* Bills travel with their estimate in the project archive, with each entry's bill; a file whose bills do not hang together (an entry paid twice, two drafts, a passed bill without its figures) is refused.
+
+Worked example (the API test and the hand check): 5.83 cum at 6544.15 = 38,152.39 and 2.48 cum at 5210.40 = 12,921.79; 51,074.18 plus 5 percent (2,553.71) = 53,627.89; less security deposit 5 percent (2,681.39) and income tax 2 percent (1,072.56): Rs 49,874. A revision raises the second rate to 5300; the final bill pays 9.14 cum of the first (59,813.53, less 38,152.39) and 222.21 for the change of rate on the second: this bill 22,977.52, net Rs 21,369. In the walkthrough: 2.92 cum at 7240 = 21,140.80, plus 5 percent = 22,197.84, less 5 percent = Rs 21,088.
+
 ## API
 
 | Route | Permission |
@@ -83,22 +98,25 @@ Worked example (the walkthrough): 2 x 1.8 x 1.8 x 0.45 = 2.916, entered as 2.92 
 | `GET /estimates/{id}/measurement-book`, `GET /estimates/{id}/measurement-book.pdf`, `POST /measurement-book/calculate` | estimate:read |
 | `POST /estimates/{id}/measurement-book`, `PUT` and `DELETE /mb-entries/{id}` (recorded entries) | estimate:write |
 | `POST /mb-entries/{id}/check` | estimate:issue |
+| `GET /estimates/{id}/bills`, `GET /bills/{id}`, `GET /bills/{id}/bill.pdf` | estimate:read |
+| `POST /estimates/{id}/bills`, `PUT` and `DELETE /bills/{id}` (drafts) | estimate:write |
+| `POST /bills/{id}/pass` | estimate:issue |
 
 Every service filters by organisation; another tenant's schedule, analysis or estimate is "not found", and a design of another project cannot be linked.
 
 ## Code
 
-* `backend/app/modules/estimation/domain/`: `money.py` (exact decimals, half-up rounding), `measure.py`, `rates.py` (the analysis), `abstract.py` (amounts, additions, design quantities and unit factors), `progress.py` (the measurement book against the estimate). Pure: no framework imports.
-* `models.py`, migrations `0002_quantity_estimation.py` (`sor_books`, `sor_items`, `rate_analyses`, `estimates`) and `0003_measurement_book.py` (`mb_entries`); see DATABASE_SCHEMA.md.
+* `backend/app/modules/estimation/domain/`: `money.py` (exact decimals, half-up rounding), `measure.py`, `rates.py` (the analysis), `abstract.py` (amounts, additions, design quantities and unit factors), `progress.py` (the measurement book against the estimate), `billing.py` (a bill from the quantities up to date and the last bill passed); `money.py` also gives an amount in words. Pure: no framework imports.
+* `models.py`, migrations `0002_quantity_estimation.py` (`sor_books`, `sor_items`, `rate_analyses`, `estimates`) `0003_measurement_book.py` (`mb_entries`) and `0004_bills.py` (`bills`, `mb_entries.bill_id`); see DATABASE_SCHEMA.md.
 * `service.py` (import parser, links, compute, issue), `exports.py`, `router.py`.
-* Client: `pages/EstimationPage.tsx` (estimates, schedules, analyses), `pages/EstimatePage.tsx` (the editor), `components/Estimation.tsx` (schedule picker, import dialog, rate analysis dialog), `components/EstimateCommon.tsx`, `pages/MeasurementBookPage.tsx`; the Estimates card on the project page. Alt 4 opens the module.
+* Client: `pages/EstimationPage.tsx` (estimates, schedules, analyses), `pages/EstimatePage.tsx` (the editor), `components/Estimation.tsx` (schedule picker, import dialog, rate analysis dialog), `components/EstimateCommon.tsx`, `pages/MeasurementBookPage.tsx` (with the bills), `pages/BillPage.tsx`, `components/Bills.tsx` (the bill dialog); the Estimates card on the project page. Alt 4 opens the module.
 
 ## Validation
 
-* Hand check `tests/handcheck/check_estimate.py`: 1185 values. Measurement lines, analyses, abstracts and progress worked in exact fractions with a half-up rounding of its own, against the engine's decimals: 60 random analyses, 200 random measurement lines, 40 random abstracts, 60 random items' progress, the worked analysis above, a worked measurement with a deduction (8.12 + 0.65 - 0.23 = 8.54) and a worked excess (14.97 of 10 cum: 4.97 x 6544.15 = 32,524.43, 149.7 percent). Two sabotaged progress engines (an excess not valued, a balance below zero) each fail it.
-* Unit tests of the domain; API tests: import from CSV and Excel with skipped rows reported, analyses, the whole estimate flow (preview, stale design, refresh, four-eyes issue, revise, exports), tampered design links, tenant isolation, roles; project archives with estimates and design links remapped. Run on SQLite and PostgreSQL 16.
-* The browser walkthrough imports a schedule, writes a rate analysis and an estimate with a measured item and a design quantity, saves it, downloads the Excel and PDF; adds a reviewer, who issues it in a second session; records a measurement, which the reviewer checks; downloads the measurement book; and exports the project with the estimate and its book. The figures on screen agree with a hand calculation (5.83 cum x 7240 = 42,209.20; 527.9 kg x 96.75 = 51,074.33; 3 percent of 93,283.53 = 2,798.51; say Rs 96,082).
+* Hand check `tests/handcheck/check_estimate.py`: 1185 values. Measurement lines, analyses, abstracts and progress worked in exact fractions with a half-up rounding of its own, against the engine's decimals: 60 random analyses, 200 random measurement lines, 40 random abstracts, 60 random items' progress, the worked analysis above, a worked measurement with a deduction (8.12 + 0.65 - 0.23 = 8.54) and a worked excess (14.97 of 10 cum: 4.97 x 6544.15 = 32,524.43, 149.7 percent). Two sabotaged progress engines (an excess not valued, a balance below zero) each fail it. Bills (EST-005): 25 random chains of up to four bills on up to six items, with rates changed between bills, premiums above and below and up to three deductions, each bill started from the engine's last as the service does; the two worked bills above; half a rupee paid and recovered. 2507 values in all. Four sabotaged billing engines (deductions on the total, this bill's amount as its quantity times the rate, a premium below the estimate off by a paisa, the net rounded half to even) each fail it.
+* Unit tests of the domain; API tests: import from CSV and Excel with skipped rows reported, analyses, the whole estimate flow (preview, stale design, refresh, four-eyes issue, revise, exports), tampered design links, tenant isolation, roles; project archives with estimates and design links remapped; bills worked by hand (two bills with a change of rate between them, a tender below the estimate), four-eyes passing, drafts only changed, one draft, the final bill closing the book, archives with bills and tampered ones refused, tenant isolation. Run on SQLite and PostgreSQL 16.
+* The browser walkthrough imports a schedule, writes a rate analysis and an estimate with a measured item and a design quantity, saves it, downloads the Excel and PDF; adds a reviewer, who issues it in a second session; records a measurement, which the reviewer checks; downloads the measurement book; prepares a running account bill, which the reviewer passes, and downloads it; and exports the project with the estimate, its book and its bill. The figures on screen agree with a hand calculation (5.83 cum x 7240 = 42,209.20; 527.9 kg x 96.75 = 51,074.33; 3 percent of 93,283.53 = 2,798.51; say Rs 96,082).
 
 ## Not yet
 
-EST-005 running and final bills, EST-006 analyses priced from a schedule's basic rates, EST-007 more quantities from designs (excavation, levelling course), EST-008 comparing revisions (the documents of earlier revisions are not yet kept).
+EST-006 analyses priced from a schedule's basic rates, EST-007 more quantities from designs (excavation, levelling course), EST-008 comparing revisions (the documents of earlier revisions are not yet kept), EST-009 advances, recoveries of materials issued and price variation in bills.

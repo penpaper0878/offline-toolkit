@@ -32,6 +32,8 @@ erDiagram
     projects ||--o{ estimates : "is priced by"
     estimates }o..o{ structural_designs : "takes quantities from (in doc)"
     estimates ||--o{ mb_entries : "measured in"
+    estimates ||--o{ bills : "paid by"
+    bills |o--o{ mb_entries : pays
 ```
 
 ### organizations
@@ -202,7 +204,30 @@ One row per designed member, whatever its type.
 | created_by | uuid FK null | the one who measured, for the four-eyes rule; set null |
 | measured_by_name, checked_by_name | varchar(200) | |
 | checked_at | timestamptz null | |
+| bill_id | uuid FK null | the passed bill that paid the entry (set null); indexed |
 | created_at, updated_at | timestamptz | |
+
+### bills (0004)
+Running account and final bills on an estimate (interpretation 119).
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid PK | |
+| org_id | uuid FK | indexed; cascade |
+| estimate_id | uuid FK | indexed; cascade |
+| number | integer | unique (estimate_id, number): 1, 2, 3 within the estimate |
+| kind | varchar(12) | running, final |
+| upto | date | the work measured up to this date |
+| status | varchar(12) | draft, passed |
+| doc | json | premium_pct and deductions; once passed, its figures and the entry numbers it paid, as passed |
+| net_paise | bigint | the net payable, kept for lists |
+| notes | text | |
+| created_by | uuid FK null | the preparer, for the four-eyes rule; set null |
+| prepared_by_name, passed_by_name | varchar(200) | |
+| passed_at | timestamptz null | |
+| created_at, updated_at | timestamptz | |
+
+A bill's figures are not kept in rows of their own (no `bill_lines`): a draft is worked out from the book when read, and a passed bill keeps the figures it was passed with in its document.
 
 An estimate is one document, as a design's inputs are: its items, measurements and links are read and written whole, and the server works out every quantity and amount from it. Money is in paise. Design links hold IDs inside the document, not foreign keys: a deleted design leaves the item marked stale, not broken.
 
@@ -228,15 +253,6 @@ These are the designs the modules will be built against. Each becomes real, and 
 | standard_clauses | standard_id, clause_no, title, summary, tsvector, embedding | clause index for search and for the assistant (no code text shipped) |
 | standard_notes | clause_id, org_id, body, author | the organisation's own interpretations |
 | bookmarks | user_id, clause_id, note | |
-
-### Quantity estimation, still to build (EST-005)
-Schedules, analyses, estimates and the measurement book are built (Part 1); items, measurements and analysis lines live in their documents rather than in the `boq_items`, `measurements` and `rate_analysis_lines` tables first planned.
-
-| Table | Key columns | Purpose |
-|---|---|---|
-| bills | project_id, estimate_id, kind (running, final), number, period_from, period_to, status | RA and final bills |
-| bill_lines | bill_id, item_id, qty_previous, qty_this, rate_paise, amount_paise | |
-| mb_entries.bill_id | uuid FK null | the bill that paid the entry: a billed entry is locked |
 
 ### Water engineering (phase 3)
 | Table | Key columns | Purpose |

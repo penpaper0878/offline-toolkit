@@ -19,12 +19,13 @@ from app.core.config import get_settings
 from app.core.database import utcnow
 from app.core.errors import Conflict, Invalid, NotFound
 from app.modules.estimation.domain.abstract import DESIGN_QUANTITIES, Addition, abstract, amount, unit_factor
+from app.modules.estimation.domain.billing import BillItem, make_bill
 from app.modules.estimation.domain.measure import MeasureLine, item_quantity, line_quantity
-from app.modules.estimation.domain.money import dec
+from app.modules.estimation.domain.money import dec, rupees_in_words
 from app.modules.estimation.domain.progress import item_progress
 from app.modules.estimation.domain.rates import AnalysisLine, analyse
-from app.modules.estimation.models import Estimate, MbEntry, RateAnalysis, SorBook, SorItem
-from app.modules.estimation.schemas import EstimateDoc, EstimateSave, MbEntryIn, Measurement, RateAnalysisIn, SorBookImport
+from app.modules.estimation.models import Bill, Estimate, MbEntry, RateAnalysis, SorBook, SorItem
+from app.modules.estimation.schemas import BillIn, EstimateDoc, EstimateSave, MbEntryIn, Measurement, RateAnalysisIn, SorBookImport
 from app.modules.identity.models import User
 from app.modules.identity.service import audit
 from app.modules.projects.service import get_project
@@ -404,6 +405,8 @@ def delete_estimate(db: Session, actor: User, estimate_id: uuid.UUID) -> None:
         raise Conflict("An issued estimate is kept: revise it, or keep it as the record.")
     if db.scalar(select(func.count()).select_from(MbEntry).where(MbEntry.estimate_id == e.id)):
         raise Conflict("The estimate has entries in its measurement book: it is kept as their record.")
+    if db.scalar(select(func.count()).select_from(Bill).where(Bill.estimate_id == e.id)):
+        raise Conflict("The estimate has bills: it is kept as their record.")
     audit(db, actor, "estimate.deleted", "estimate", e.id, f"Estimate {e.title} deleted")
     db.delete(e)
 
@@ -411,9 +414,14 @@ def delete_estimate(db: Session, actor: User, estimate_id: uuid.UUID) -> None:
 # ----------------------------------------------------------------------------- measurement book
 
 
-def mb_open(e: Estimate) -> bool:
-    """Work is measured against an estimate once it has been issued: issued now, or a revision of an issued one."""
-    return e.status == "issued" or e.revision > 0
+def mb_open(db: Session, e: Estimate) -> bool:
+    """Work is measured against an estimate once it has been issued (issued now, or a revision of an issued one), until its
+    final bill is passed."""
+    return (e.status == "issued" or e.revision > 0) and not _final_passed(db, e)
+
+
+def _final_passed(db: Session, e: Estimate) -> bool:
+    return bool(db.scalar(select(func.count()).select_from(Bill).where(Bill.estimate_id == e.id, Bill.kind == "final", Bill.status == "passed")))
 
 
 def mb_quantities(lines: list[Measurement]) -> tuple[list[Decimal], Decimal]:
@@ -422,12 +430,13 @@ def mb_quantities(lines: list[Measurement]) -> tuple[list[Decimal], Decimal]:
     return qs, sum(qs, Decimal(0))
 
 
-def entry_out(m: MbEntry) -> dict[str, Any]:
+def entry_out(m: MbEntry, bill_numbers: dict[uuid.UUID, int] | None = None) -> dict[str, Any]:
     lines = [Measurement.model_validate(x) for x in m.lines]
     qs, total = mb_quantities(lines)
     return {"id": m.id, "entry_no": m.entry_no, "item_id": m.item_id, "measured_on": m.measured_on, "location": m.location, "lines": lines,
             "line_quantities": [float(q) for q in qs], "quantity": float(total), "status": m.status, "measured_by_name": m.measured_by_name,
-            "checked_by_name": m.checked_by_name, "checked_at": m.checked_at, "updated_at": m.updated_at}
+            "checked_by_name": m.checked_by_name, "checked_at": m.checked_at, "updated_at": m.updated_at, "billed": m.bill_id is not None,
+            "bill_no": (bill_numbers or {}).get(m.bill_id) if m.bill_id else None}
 
 
 def list_entries(db: Session, e: Estimate) -> list[MbEntry]:
@@ -446,7 +455,8 @@ def measurement_book(db: Session, org_id: uuid.UUID, estimate_id: uuid.UUID) -> 
     e = get_estimate(db, org_id, estimate_id)
     res = {r["id"]: r for r in compute(db, e)["items"]}
     entries = list_entries(db, e)
-    outs = [entry_out(m) for m in entries]
+    numbers = {b.id: b.number for b in db.scalars(select(Bill).where(Bill.estimate_id == e.id))}
+    outs = [entry_out(m, numbers) for m in entries]
     per_item: dict[str, list[tuple[Decimal, bool]]] = {}
     for m, o in zip(entries, outs, strict=True):
         per_item.setdefault(m.item_id, []).append((dec(o["quantity"]), m.status == "checked"))
@@ -458,7 +468,7 @@ def measurement_book(db: Session, org_id: uuid.UUID, estimate_id: uuid.UUID) -> 
     for item_id, got in per_item.items():
         if item_id not in known:
             items.append(_progress_row(item_id, "-", "An item no longer in the estimate", "", 0.0, False, 0.0, got))
-    return {"estimate_id": e.id, "open": mb_open(e), "entries": outs, "items": items,
+    return {"estimate_id": e.id, "open": mb_open(db, e), "closed": _final_passed(db, e), "entries": outs, "items": items,
             "value_measured": float(sum((dec(i["value_measured"]) for i in items), Decimal(0))),
             "value_checked": float(sum((dec(i["value_checked"]) for i in items), Decimal(0))),
             "value_excess": float(sum((dec(i["value_excess"]) for i in items), Decimal(0)))}
@@ -482,8 +492,9 @@ def _check_entry_input(e: Estimate, data: MbEntryIn) -> None:
 
 def record_entry(db: Session, actor: User, estimate_id: uuid.UUID, data: MbEntryIn) -> MbEntry:
     e = get_estimate(db, actor.org_id, estimate_id)
-    if not mb_open(e):
-        raise Conflict("Work is measured against an issued estimate: issue this one first.")
+    if not mb_open(db, e):
+        raise Conflict("The final bill is passed: the measurement book is closed." if _final_passed(db, e)
+                       else "Work is measured against an issued estimate: issue this one first.")
     _check_entry_input(e, data)
     last = db.scalar(select(func.max(MbEntry.entry_no)).where(MbEntry.estimate_id == e.id)) or 0
     m = MbEntry(org_id=e.org_id, estimate_id=e.id, entry_no=last + 1, item_id=data.item_id, measured_on=data.measured_on,
@@ -500,6 +511,8 @@ def update_entry(db: Session, actor: User, entry_id: uuid.UUID, data: MbEntryIn)
     if m.status == "checked":
         raise Conflict("A checked entry is not changed: record a correcting entry instead.")
     e = get_estimate(db, actor.org_id, m.estimate_id)
+    if _final_passed(db, e):
+        raise Conflict("The final bill is passed: the measurement book is closed.")
     _check_entry_input(e, data)
     m.item_id, m.measured_on, m.location = data.item_id, data.measured_on, data.location.strip()
     m.lines = [x.model_dump(mode="json") for x in data.lines]
@@ -526,3 +539,163 @@ def delete_entry(db: Session, actor: User, entry_id: uuid.UUID) -> None:
     e = get_estimate(db, actor.org_id, m.estimate_id)
     audit(db, actor, "mb.deleted", "estimate", e.id, f"Measurement book of {e.title}: entry {m.entry_no} deleted")
     db.delete(m)
+
+
+# ----------------------------------------------------------------------------- bills
+
+
+def get_bill(db: Session, org_id: uuid.UUID, bill_id: uuid.UUID) -> Bill:
+    b = db.get(Bill, bill_id)
+    if b is None or b.org_id != org_id:
+        raise NotFound("Bill not found.")
+    return b
+
+
+def list_bills(db: Session, org_id: uuid.UUID, estimate_id: uuid.UUID) -> list[Bill]:
+    e = get_estimate(db, org_id, estimate_id)
+    return list(db.scalars(select(Bill).where(Bill.estimate_id == e.id, Bill.org_id == org_id).order_by(Bill.number)))
+
+
+def _last_passed(db: Session, e: Estimate, before: int | None = None) -> Bill | None:
+    stmt = select(Bill).where(Bill.estimate_id == e.id, Bill.status == "passed")
+    if before is not None:
+        stmt = stmt.where(Bill.number < before)
+    return db.scalars(stmt.order_by(Bill.number.desc()).limit(1)).first()
+
+
+def _entry_quantity(m: MbEntry) -> Decimal:
+    return mb_quantities([Measurement.model_validate(x) for x in m.lines])[1]
+
+
+def bill_figures(db: Session, e: Estimate, b: Bill) -> tuple[dict[str, Any], list[int], int]:
+    """The bill's figures, the entries it pays and the entries it leaves unpaid that it might have paid: for a running bill,
+    those up to its date not yet checked; for a final bill, every entry not paid by it or an earlier bill. A passed bill's
+    figures are as passed; a draft's are worked out from the book now (interpretation 119)."""
+    if b.status == "passed":
+        return b.doc["figures"], b.doc["entries"], 0
+    entries = list_entries(db, e)
+    paying = [m for m in entries if m.bill_id is None and m.status == "checked" and m.measured_on <= b.upto]
+    unpaid = [m for m in entries if m.bill_id is None and m not in paying]
+    left_out = len(unpaid) if b.kind == "final" else sum(1 for m in unpaid if m.measured_on <= b.upto)
+    billed = [m for m in entries if m.bill_id is not None] + paying
+    qty: dict[str, Decimal] = {}
+    for m in billed:
+        qty[m.item_id] = qty.get(m.item_id, Decimal(0)) + _entry_quantity(m)
+    prev = _last_passed(db, e, b.number)
+    prev_lines = {ln["item_id"]: ln for ln in (prev.doc["figures"]["lines"] if prev else [])}
+    items = {it["id"]: (k, it) for k, it in enumerate(e.doc.get("items", []))}
+    numbers = {r["id"]: r["no"] for r in compute(db, e)["items"]}
+    order = sorted(set(qty) | set(prev_lines), key=lambda i: (items[i][0] if i in items else 10**6, i))
+    rows, info = [], []
+    for item_id in order:
+        pl = prev_lines.get(item_id)
+        if item_id in items:
+            it = items[item_id][1]
+            rate, meta = it["rate"], {"no": numbers[item_id], "description": it["description"], "unit": it["unit"], "in_estimate": True}
+        else:  # taken out of the estimate since: at the rate it was last billed at
+            rate = pl["rate"] if pl else 0.0
+            meta = {"no": pl["no"] if pl else "-", "description": pl["description"] if pl else "An item no longer in the estimate",
+                    "unit": pl["unit"] if pl else "", "in_estimate": False}
+        rows.append(BillItem(item_id, qty.get(item_id, Decimal(0)), rate, dec(pl["qty_upto"]) if pl else Decimal(0),
+                             dec(pl["amount_upto"]) if pl else Decimal(0)))
+        info.append(meta)
+    doc = b.doc
+    res = make_bill(rows, doc.get("premium_pct", 0.0), dec(prev.doc["figures"]["total_upto"]) if prev else Decimal(0),
+                    [(d["label"], d["pct"]) for d in doc.get("deductions", [])])
+    figures = {
+        "lines": [{"item_id": ln.item_id, **meta, "qty_upto": float(ln.qty_upto), "qty_prev": float(ln.qty_prev), "qty_this": float(ln.qty_this),
+                   "rate": float(ln.rate), "amount_upto": float(ln.amount_upto), "amount_prev": float(ln.amount_prev),
+                   "amount_this": float(ln.amount_this)} for ln, meta in zip(res.lines, info, strict=True)],
+        "value_upto": float(res.value_upto), "premium_pct": float(res.premium_pct), "premium_upto": float(res.premium_upto),
+        "total_upto": float(res.total_upto), "total_prev": float(res.total_prev), "previous_bill": prev.number if prev else None,
+        "this_bill": float(res.this_bill), "deductions": [{"label": lb, "pct": float(p), "amount": float(a)} for lb, p, a in res.deductions],
+        "deducted": float(res.deducted), "net": float(res.net), "net_rounded": float(res.net_rounded), "words": rupees_in_words(int(res.net_rounded)),
+    }
+    return figures, [m.entry_no for m in paying], left_out
+
+
+def bill_out(db: Session, b: Bill) -> dict[str, Any]:
+    e = get_estimate(db, b.org_id, b.estimate_id)
+    figures, entries, left_out = bill_figures(db, e, b)
+    return {"id": b.id, "estimate_id": b.estimate_id, "number": b.number, "kind": b.kind, "upto": b.upto, "status": b.status,
+            "net": figures["net_rounded"], "prepared_by_name": b.prepared_by_name, "passed_by_name": b.passed_by_name, "passed_at": b.passed_at,
+            "updated_at": b.updated_at, "premium_pct": b.doc.get("premium_pct", 0.0), "deductions": b.doc.get("deductions", []), "notes": b.notes,
+            "figures": figures, "entries": entries, "left_out": left_out}
+
+
+def _check_bill_input(db: Session, e: Estimate, data: BillIn, number: int) -> None:
+    if data.upto > (utcnow() + timedelta(days=1)).date():
+        raise Invalid("The bill's date is in the future.")
+    prev = _last_passed(db, e, number)
+    if prev is not None and data.upto < prev.upto:
+        raise Invalid(f"The bill is for the work up to a date before that of bill {prev.number} ({prev.upto:%d %b %Y}).")
+
+
+def _bill_doc(data: BillIn) -> dict[str, Any]:
+    return {"premium_pct": data.premium_pct, "deductions": [d.model_dump() for d in data.deductions]}
+
+
+def create_bill(db: Session, actor: User, estimate_id: uuid.UUID, data: BillIn) -> Bill:
+    e = get_estimate(db, actor.org_id, estimate_id)
+    if e.status != "issued":
+        raise Conflict("A bill is prepared on an issued estimate, at its rates: issue the revision first.")
+    if _final_passed(db, e):
+        raise Conflict("The final bill is passed: no further bill is prepared.")
+    draft = db.scalars(select(Bill).where(Bill.estimate_id == e.id, Bill.status == "draft")).first()
+    if draft is not None:
+        raise Conflict(f"Bill {draft.number} is a draft: pass it or delete it first.")
+    number = (db.scalar(select(func.max(Bill.number)).where(Bill.estimate_id == e.id)) or 0) + 1
+    _check_bill_input(db, e, data, number)
+    b = Bill(org_id=e.org_id, estimate_id=e.id, number=number, kind=data.kind, upto=data.upto, status="draft", doc=_bill_doc(data),
+             notes=data.notes, created_by=actor.id, prepared_by_name=actor.full_name)
+    db.add(b)
+    db.flush()
+    b.net_paise = paise(dec(bill_figures(db, e, b)[0]["net_rounded"]))
+    audit(db, actor, "bill.prepared", "estimate", e.id, f"{e.title}: bill {b.number} prepared")
+    return b
+
+
+def update_bill(db: Session, actor: User, bill_id: uuid.UUID, data: BillIn) -> Bill:
+    b = get_bill(db, actor.org_id, bill_id)
+    if b.status == "passed":
+        raise Conflict("A passed bill is not changed.")
+    e = get_estimate(db, actor.org_id, b.estimate_id)
+    _check_bill_input(db, e, data, b.number)
+    b.kind, b.upto, b.doc, b.notes = data.kind, data.upto, _bill_doc(data), data.notes
+    b.net_paise = paise(dec(bill_figures(db, e, b)[0]["net_rounded"]))
+    audit(db, actor, "bill.changed", "estimate", e.id, f"{e.title}: bill {b.number} changed")
+    return b
+
+
+def pass_bill(db: Session, actor: User, bill_id: uuid.UUID) -> Bill:
+    b = get_bill(db, actor.org_id, bill_id)
+    if b.status == "passed":
+        raise Conflict("The bill is passed already.")
+    e = get_estimate(db, actor.org_id, b.estimate_id)
+    if e.status != "issued":
+        raise Conflict("The estimate is being revised: a bill is passed at the rates of an issued estimate.")
+    if b.created_by == actor.id and not get_settings().allow_self_approval:
+        raise Conflict("A bill is passed by someone other than the one who prepared it.")
+    figures, numbers, left_out = bill_figures(db, e, b)
+    if not numbers and figures["this_bill"] == 0:
+        raise Conflict("Nothing to pay: no work checked since the last bill.")
+    if b.kind == "final" and left_out:
+        raise Conflict(f"{left_out} entr{'y is' if left_out == 1 else 'ies are'} not paid by this bill: check them, delete them, or date "
+                       "the final bill after them.")
+    for m in list_entries(db, e):
+        if m.entry_no in numbers:
+            m.bill_id = b.id
+    b.doc = {**b.doc, "figures": figures, "entries": numbers}
+    b.status, b.passed_by_name, b.passed_at = "passed", actor.full_name, utcnow()
+    b.net_paise = paise(dec(figures["net_rounded"]))
+    audit(db, actor, "bill.passed", "estimate", e.id, f"{e.title}: bill {b.number} passed, Rs {figures['net_rounded']:,.0f} payable")
+    return b
+
+
+def delete_bill(db: Session, actor: User, bill_id: uuid.UUID) -> None:
+    b = get_bill(db, actor.org_id, bill_id)
+    if b.status == "passed":
+        raise Conflict("A passed bill is kept.")
+    e = get_estimate(db, actor.org_id, b.estimate_id)
+    audit(db, actor, "bill.deleted", "estimate", e.id, f"{e.title}: draft bill {b.number} deleted")
+    db.delete(b)

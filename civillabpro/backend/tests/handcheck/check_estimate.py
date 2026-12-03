@@ -6,7 +6,10 @@ By exact fractions and a rounding of their own (half up, to the paisa), against 
   * measurements: the product of the count and the dimensions given, each line to 0.01, deductions subtracted;
   * analysis of rates: the lines' amounts to the paisa, water on their cost, overheads and profit on the cost with water, the rate
     per unit of output to the paisa;
-  * abstract: each amount to the paisa, the additions on the sub-total, the total rounded to the rupee.
+  * abstract: each amount to the paisa, the additions on the sub-total, the total rounded to the rupee;
+  * bills: a chain of running account bills, each item's amount up to date to the paisa, the tender premium on the value
+    (below the estimate negative, half away from zero), this bill as the total up to date less the last bill's, deductions
+    on this bill to the paisa and the net to the rupee; a change of rate between bills.
 
 The figures of the worked examples are illustrative, not taken from any published schedule.
 
@@ -18,11 +21,13 @@ from __future__ import annotations
 import pathlib
 import random
 import sys
+from decimal import Decimal
 from fractions import Fraction as F
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
 from app.modules.estimation.domain.abstract import Addition, abstract, amount  # noqa: E402
+from app.modules.estimation.domain.billing import BillItem, make_bill  # noqa: E402
 from app.modules.estimation.domain.measure import MeasureLine, item_quantity, line_quantity  # noqa: E402
 from app.modules.estimation.domain.progress import item_progress  # noqa: E402
 from app.modules.estimation.domain.rates import AnalysisLine, analyse  # noqa: E402
@@ -36,6 +41,11 @@ def half_up(x: F, places: int = 2) -> F:
     if frac >= F(1, 2):
         whole += 1
     return F(whole) / q
+
+
+def half_away(x: F, places: int = 2) -> F:
+    """Half up by size: a negative amount rounds as its positive would, with the sign put back."""
+    return half_up(x, places) if x >= 0 else -half_up(-x, places)
 
 
 def f(x: float) -> F:
@@ -151,11 +161,64 @@ def main() -> int:
     w = item_progress(10.0, [(line_quantity(MeasureLine("", 1.0, 5.83)), True), (line_quantity(MeasureLine("", 1.0, 9.14)), False)], 6544.15)
     same("worked progress excess", w.value_excess, F("32524.43"))
     same("worked progress percent", w.percent, F("149.7"))
+    # bills: chains of running account bills on the same items, the rates changed now and then by a revision
+    for chain in range(25):
+        n_items = rng.randint(1, 6)
+        rates = [round(rng.uniform(5, 12000), 2) for _ in range(n_items)]
+        pct = round(rng.uniform(-25, 25), 2) if chain % 5 else 0.0
+        deds = [(f"D{k}", round(rng.uniform(0, 10), 2)) for k in range(rng.randint(0, 3))]
+        qty = [F(0)] * n_items  # quantities up to date, as the hand keeps them
+        prev_q, prev_amt, prev_total = [F(0)] * n_items, [F(0)] * n_items, F(0)
+        e_prev = [(Decimal(0), Decimal(0))] * n_items
+        e_total = Decimal(0)
+        for k in range(rng.randint(1, 4)):
+            if k and rng.random() < 0.3:
+                j = rng.randrange(n_items)
+                rates[j] = round(rates[j] * rng.uniform(0.9, 1.2), 2)
+            for j in range(n_items):
+                qty[j] += f(round(rng.uniform(-2, 80), 2)) if rng.random() < 0.7 else F(0)
+            res = make_bill([BillItem(str(j), Decimal(str(float(qty[j]))), rates[j], e_prev[j][0], e_prev[j][1]) for j in range(n_items)],
+                            pct, e_total, deds)
+            upto = [half_away(qty[j] * f(rates[j])) for j in range(n_items)]
+            value = sum(upto, F(0))
+            premium = half_away(value * f(pct) / 100)
+            total = value + premium
+            this = total - prev_total
+            ded = [half_away(this * f(p) / 100) for _, p in deds]
+            net = this - sum(ded, F(0))
+            tag = f"bill {chain}.{k + 1}"
+            for j, ln in enumerate(res.lines):
+                same(f"{tag} item {j} quantity this bill", ln.qty_this, qty[j] - prev_q[j])
+                same(f"{tag} item {j} amount up to date", ln.amount_upto, upto[j])
+                same(f"{tag} item {j} amount this bill", ln.amount_this, upto[j] - prev_amt[j])
+            same(f"{tag} value", res.value_upto, value)
+            same(f"{tag} premium", res.premium_upto, premium)
+            same(f"{tag} total up to date", res.total_upto, total)
+            same(f"{tag} this bill", res.this_bill, this)
+            for (label, _p, amt), want in zip(res.deductions, ded, strict=True):
+                same(f"{tag} {label}", amt, want)
+            same(f"{tag} net", res.net, net)
+            same(f"{tag} net to the rupee", res.net_rounded, half_away(net, 0))
+            # what the engine passed is what the next bill starts from, as the service does
+            e_prev = [(ln.qty_upto, ln.amount_upto) for ln in res.lines]
+            e_total = res.total_upto
+            prev_q, prev_amt, prev_total = list(qty), upto, total
+    # by hand (tests/api/test_bills.py): 5.83 x 6544.15 and 2.48 x 5210.4 at 5 % above, less 5 % and 2 %: Rs 49,874; then
+    # 9.14 of the first and the second at 5300: Rs 21,369
+    b1 = make_bill([BillItem("a", Decimal("5.83"), 6544.15), BillItem("b", Decimal("2.48"), 5210.4)], 5.0, 0, [("SD", 5.0), ("IT", 2.0)])
+    same("worked bill 1 net", b1.net_rounded, F(49874))
+    b2 = make_bill([BillItem("a", Decimal("9.14"), 6544.15, Decimal("5.83"), b1.lines[0].amount_upto),
+                    BillItem("b", Decimal("2.48"), 5300.0, Decimal("2.48"), b1.lines[1].amount_upto)], 5.0, b1.total_upto, [("SD", 5.0), ("IT", 2.0)])
+    same("worked bill 2 this bill", b2.this_bill, F("22977.52"))
+    same("worked bill 2 net", b2.net_rounded, F(21369))
+    # half a rupee is paid as a rupee; a recovery of half a rupee as a rupee recovered
+    same("half a rupee", make_bill([BillItem("a", Decimal("1.00"), 100.5)], 0.0, 0, []).net_rounded, F(101))
+    same("half a rupee back", make_bill([BillItem("a", Decimal("-1.00"), 100.5)], 0.0, 0, []).net_rounded, F(-101))
     for line in bad:
         print("BAD", line)
     if bad:
         return 1
-    print(f"OK: {n} values of measurements, analyses of rates, abstracts and progress agree with the independent hand check.")
+    print(f"OK: {n} values of measurements, analyses of rates, abstracts, progress and bills agree with the independent hand check.")
     return 0
 
 
