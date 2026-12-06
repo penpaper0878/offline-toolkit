@@ -2,7 +2,7 @@
 
 An Indian civil engineering operating system: design to Indian Standards, estimation, laboratory, GIS and project control in one application, for the web, as a PWA and as a desktop install for Windows and Linux.
 
-**Version 0.7.0.** Phase 1 is complete: the platform core and the structural engines (beam, continuous beam, column, slab, isolated, combined and strap footing) are built and tested. Release 0.7.0 adds the strap footing for a column at a property line, column moments on combined footings, and supports of their own widths for continuous beams. The remaining modules are designed and scheduled; see the roadmap.
+**Version 0.8.0.** Phase 1 is complete: the platform core and the structural engines (beam, continuous beam, column, slab, isolated, combined and strap footing) are built and tested. Release 0.8.0 opens phase 2 with quantity estimation (schedules of rates, rate analysis, estimates priced with quantities from the designs, the measurement book, running account and final bills, and a history of revisions compared item by item) and the standards library (the register of standards, the clauses the engines cite, notes and bookmarks, every reference in a calculation opening its clause). The remaining modules are designed and scheduled; see the roadmap.
 
 | Module | State |
 |---|---|
@@ -86,6 +86,20 @@ Backup and moving projects: a project exported from one installation and importe
 |---|---|
 | ![Imported project](docs/screenshots/project-imported.png) | ![Data and backup](docs/screenshots/data-and-backup.png) |
 
+Quantity estimation: an estimate whose steel is taken from a continuous beam's design (its revision recorded), worked out by the server as it is typed; the running account bill passed by a second person; and the history of an estimate, its revisions compared item by item:
+
+![Estimate](docs/screenshots/estimate.png)
+
+| Running account bill | History and the comparative statement |
+|---|---|
+| ![Bill](docs/screenshots/bill.png) | ![Estimate history](docs/screenshots/estimate-history.png) |
+
+Standards library: the register with a search, and a clause opened from a beam's calculation, with the organisation's entry and note, what the engines cite it for, and the designs that cite it:
+
+| Register and search | A clause |
+|---|---|
+| ![Standards library](docs/screenshots/standards-library.png) | ![A clause](docs/screenshots/standards-clause.png) |
+
 Sample output of the worked examples, produced by the running application:
 
 | Element | Report | Bar schedule | Drawing |
@@ -98,6 +112,8 @@ Sample output of the worked examples, produced by the running application:
 | Footing F1 | [PDF](docs/samples/footing_F1_R0_report.pdf) | [Excel](docs/samples/footing_F1_R0_bbs.xlsx) | [DXF](docs/samples/footing_F1_R0.dxf) |
 | Combined footing CF1 | [PDF](docs/samples/combined_footing_CF1_R0_report.pdf) | [Excel](docs/samples/combined_footing_CF1_R0_bbs.xlsx) | [DXF](docs/samples/combined_footing_CF1_R0.dxf) |
 | Strap footing SF1 | [PDF](docs/samples/strap_footing_SF1_R0_report.pdf) | [Excel](docs/samples/strap_footing_SF1_R0_bbs.xlsx) | [DXF](docs/samples/strap_footing_SF1_R0.dxf) |
+
+Estimation, from the walkthrough's made-up schedule of rates ([CSV](docs/samples/illustrative_schedule_of_rates.csv), the import's format; not an official schedule): the estimate as first saved ([PDF](docs/samples/estimate_Foundations_R0.pdf), [Excel](docs/samples/estimate_Foundations_R0.xlsx)), its [measurement book](docs/samples/measurement_book_Foundations.pdf), the [first running account bill](docs/samples/RA_bill_1_Foundations.pdf), and the [comparative statement of R0 and R1](docs/samples/comparison_Foundations_R0_R1.pdf).
 
 ## Run it
 
@@ -117,7 +133,7 @@ npm ci
 npm run dev                              # http://127.0.0.1:5173
 ```
 
-Create an organisation on the sign-in screen, add a project, then choose **New RCC beam**, **New RCC continuous beam**, **New RCC column**, **New RCC slab**, **New RCC isolated footing**, **New RCC combined footing** or **New RCC strap footing**.
+Create an organisation on the sign-in screen, add a project, then choose **New RCC beam**, **New RCC continuous beam**, **New RCC column**, **New RCC slab**, **New RCC isolated footing**, **New RCC combined footing** or **New RCC strap footing**. **Quantity estimation** (Alt 4) imports a schedule of rates and prices estimates; **Standards library** (Alt 5) loads the built-in register.
 
 **Desktop:** `desktop/` holds the Electron app (Windows and Linux installers, the data in a SQLite file in the user's folder); see [desktop/README.md](desktop/README.md). SQLite is the default database and needs nothing installed. For PostgreSQL set `CLP_DATABASE_URL` (see `backend/.env.example`). To run the API and the built client as one process: `npm run build` in `frontend`, then start the API with `CLP_STATIC_DIR=../frontend/dist`. Containers: see `deploy/docker-compose.yml`.
 
@@ -147,7 +163,8 @@ node e2e/walkthrough.js <folder for screenshots>      # both servers running
 | [docs/modules/05-anchorage-spans-desktop.md](docs/modules/05-anchorage-spans-desktop.md) | 0.5.0: U-hooks, anchorage in the continuous beam's bar selection, continuous beams of any spans and point loads by elastic analysis, the desktop shell |
 | [docs/modules/06-faces-cantilevers-backup-combined-footing.md](docs/modules/06-faces-cantilevers-backup-combined-footing.md) | 0.6.0: face moments and cantilever ends of continuous beams, backup and restore, the combined footing |
 | [docs/modules/07-footing-moments-strap-spans.md](docs/modules/07-footing-moments-strap-spans.md) | 0.7.0: column moments on combined footings, strap footings, supports of their own widths |
-| [docs/modules/08-estimation.md](docs/modules/08-estimation.md) | quantity estimation: schedules of rates, rate analysis, estimates, measurement book, bills, footing earthwork, revision history (EST-001 to EST-008) |
+| [docs/modules/08-estimation.md](docs/modules/08-estimation.md) | 0.8.0: quantity estimation: schedules of rates, rate analysis, estimates, measurement book, bills, footing earthwork, revision history (EST-001 to EST-008) |
+| [docs/modules/09-standards-library.md](docs/modules/09-standards-library.md) | 0.8.0: standards library: register, clause index, the designs citing a clause, notes and bookmarks (STD-001 to STD-003) |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Backup, restore and moving projects between installations |
 
 ## A note on engineering use

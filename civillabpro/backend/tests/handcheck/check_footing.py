@@ -278,8 +278,8 @@ def main() -> int:
     if bad:
         return 1
     print(f"OK: {n_base + len(BASE_EXPECTED) + 1} results agree with the independent hand check; "
-          f"{n_cases} values of {len(CASES) + n_enlarged} alternative-input cases (including {n_enlarged} enlarged plans) "
-          f"{n_earth} earthwork values of {len(EARTH)} cases; and {len(STOPS)} stop states correct.")
+          f"{n_cases} values of {len(CASES) + n_enlarged} alternative-input cases (including {n_enlarged} enlarged plans), "
+          f"{n_earth} earthwork values of {len(EARTH)} cases and {len(STOPS)} stop states correct.")
     return 0
 
 

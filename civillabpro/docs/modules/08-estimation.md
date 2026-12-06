@@ -1,6 +1,6 @@
 # Module note: quantity estimation (EST-001 to EST-008)
 
-Built 21 November 2026, for 0.8.0. The first module of phase 2 beyond the platform: an estimate priced from the organisation's schedules of rates and rate analyses, with quantities measured or taken from the project's designs, worked out by the server, issued by a second person and carried with the project. The measurement book (EST-004) records the work done against an issued estimate, and running account and final bills (EST-005, 3 December 2026) pay for it.
+Built from 21 November 2026; released in 0.8.0 on 6 December 2026. The first module of phase 2 beyond the platform: an estimate priced from the organisation's schedules of rates and rate analyses, with quantities measured or taken from the project's designs, worked out by the server, issued by a second person and carried with the project. The measurement book (EST-004) records the work done against an issued estimate, and running account and final bills (EST-005, 3 December 2026) pay for it.
 
 | Item | State |
 |---|---|

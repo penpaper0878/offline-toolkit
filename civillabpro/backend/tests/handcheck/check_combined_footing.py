@@ -461,7 +461,7 @@ def main() -> int:
     if bad:
         return 1
     print(f"OK: {n_total} results of the worked example and {n_cases} values of {len(CASES)} alternative-input cases agree with the "
-          f"independent hand check; {n_earth} earthwork values of {len(EARTH)} cases and {len(STOPS)} stop state correct.")
+          f"independent hand check; {n_earth} earthwork values of {len(EARTH)} cases and {len(STOPS)} stop state{'' if len(STOPS) == 1 else 's'} correct.")
     return 0
 
 

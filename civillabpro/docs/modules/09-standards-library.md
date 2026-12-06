@@ -1,6 +1,6 @@
 # Module note: standards library (STD-001 to STD-003)
 
-Built 6 December 2026, for 0.8.0. The organisation's register of the standards it works to, the clauses CivilLabPro's engines cite in each, the organisation's own entries and notes on those clauses, and each user's bookmarks. A reference in any calculation sheet opens the clause it cites, with the designs that cite it.
+Built and released in 0.8.0, 6 December 2026. The organisation's register of the standards it works to, the clauses CivilLabPro's engines cite in each, the organisation's own entries and notes on those clauses, and each user's bookmarks. A reference in any calculation sheet opens the clause it cites, with the designs that cite it.
 
 | Item | State |
 |---|---|

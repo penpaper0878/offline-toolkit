@@ -10,7 +10,7 @@ It lives in `civillabpro/` of the `offline-toolkit` repository. The rest of that
 
 ## Current status
 
-Version 0.7.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever and continuous, with curtailment, stirrup zones and anchorage at supports), columns, slabs, and isolated, combined and strap footings are designed, hand-checked and issued from one workspace. The desktop app runs on Windows and Linux, with backup and restore. 0.7.0 adds the strap footing, column moments on combined footings and supports of their own widths for continuous beams. Still open from phase 1: the comparison of the clauses with the printed code (STR-009, blocked on the code text). Phase 2 has begun, toward 0.8.0: the quantity estimation module (schedules of rates, rate analysis, estimates priced with quantities from the designs, the measurement book and bills) and the standards library (register, the engines' clause index, notes, bookmarks) are built.
+Version 0.8.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever and continuous, with curtailment, stirrup zones and anchorage at supports), columns, slabs, and isolated, combined and strap footings are designed, hand-checked and issued from one workspace. The desktop app runs on Windows and Linux, with backup and restore. 0.8.0 opens phase 2 with quantity estimation (schedules of rates, rate analysis, estimates priced with quantities from the designs and the footings' earthwork, the measurement book, running account and final bills, revisions compared item by item) and the standards library (register, the engines' clause index, references in calculations opening their clause, notes, bookmarks). Still open from phase 1: the comparison of the clauses with the printed code (STR-009, blocked on the code text).
 
 | Area | State |
 |---|---|
@@ -32,11 +32,11 @@ Version 0.7.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever 
 | Modules for water onward (phases 3 to 9) | designed in ARCHITECTURE.md and DATABASE_SCHEMA.md, not started |
 | Cloud environment | personal environment `offline-toolkit` (allows law.resource.org; setup script installs the venv, npm packages and PostGIS). The script is unproven until a fresh session starts on it. |
 
-Test counts at 0.7.0: backend 385 passed and 1 skipped (the PostgreSQL-only migration test), covering engineering, architecture, hand checks, the server entry and the API, and run on SQLite and PostgreSQL 16; frontend 22; desktop launcher 10. Hand checks: beam 716 values over 27 cases, continuous beam 897 over 15, continuous beam by elastic analysis 1493 over 21, column 471 over 17, slab 379 over 18, footing 384 over 16, combined footing 1746 over 25, strap footing 826 over 14, with 1 to 4 stop states each. The browser walkthrough designs every element, exports and imports a project and downloads a backup, with 0 console errors. The desktop smoke test checks the packaged app, with backup and restore (Linux here; Linux and Windows in CI).
+Test counts at 0.8.0: backend 475 passed and 1 skipped (the PostgreSQL-only migration test), covering engineering, architecture, hand checks, the server entry and the API, and run on SQLite and PostgreSQL 16; frontend 24; desktop launcher 10. Hand checks: beam 716 values over 27 cases, continuous beam 897 over 15, continuous beam by elastic analysis 1493 over 21, column 471 over 17, slab 379 over 18, footing 384 over 16 and 11 of earthwork, combined footing 1746 over 25 and 11 of earthwork, strap footing 826 over 14 and 11 of earthwork, estimation 3573 (measurements, analyses, abstracts, progress, bills, comparisons), with 1 to 4 stop states for each engine. The standards library has no arithmetic and so no hand check; its parser and index have unit tests. The browser walkthrough designs every element, prices, measures, bills and compares an estimate across two sessions, opens a clause from a calculation, exports and imports a project and downloads a backup, with 0 console errors. The desktop smoke test checks the packaged app, with backup and restore (Linux here; Linux and Windows in CI).
 
 ## NEXT STEPS
 
-1. **Release 0.8.0**: version bump, samples regenerated, screenshots (the estimation and standards library pages added), release note, test counts here. Then the ready items in order: STR-048, STR-043, STR-046, STR-047; UI-010 to UI-014; PLAT-016, PLAT-017, PLAT-019; IDN-010, IDN-012, IDN-014; the library's STD-004, STD-006, STD-007. Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
+1. **The ready items, in order**: STR-048, STR-043, STR-046, STR-047; UI-010 to UI-014; PLAT-016, PLAT-017, PLAT-019; IDN-010, IDN-012, IDN-014; the library's STD-004, STD-006, STD-007. Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
 2. **STR-009, blocked: compare the column, slab and footing clauses with the code text** (the three "To cross-check" lists in the code register). It needs the user: either approval of a direct download of the public copy, or the pages pasted into the session. Do not work around a declined download. Fix anything that differs and re-run every hand check.
 3. **The continuous beam's follow-ups**: STR-048 a section per span, STR-043 the coefficient method on the per-span path.
 4. **Desktop**: PLAT-022 code-signing (needs a certificate), PLAT-011 auto-update.
@@ -124,6 +124,11 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * Library versions at 0.1.0 are recent majors (React 19, MUI 9, Vite 8, Tailwind 4, TypeScript 7, dockview-react 8, recharts 3, FastAPI 0.16x, SQLAlchemy 2.1). Check the installed typings before assuming an older API.
 
 ## Log
+
+### 0.8.0 released (6 December 2026)
+
+* Released: version 0.8.0, with quantity estimation (EST-001 to EST-008) and the standards library (STD-001 to STD-003). Samples of every worked example were regenerated by the running application, with the estimate, measurement book, bill and comparative statement added (and the walkthrough's made-up schedule as an example of the import format); screenshots refreshed, with the estimate, the bill, the history, the register and a clause added. README, roadmap, module notes and this file updated.
+* Found while releasing: the library's tooltip and toasts covered the screenshots (the walkthrough now moves the pointer away and closes them); the register's titles were squeezed into a narrow column (the kind now sits under the title); the footing hand checks' summaries read badly.
 
 ### 0.8.0 in progress (6 December 2026): STD-001 to STD-003 standards library
 

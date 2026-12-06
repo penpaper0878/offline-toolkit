@@ -315,6 +315,7 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
   await page.keyboard.press('Control+s');
   await page.getByText('Estimate saved').first().waitFor({ timeout: 10000 });
   await page.getByText(/taken at R\d+: /).first().waitFor({ timeout: 10000 });
+  await page.getByRole('alert').getByRole('button', { name: 'Close' }).click();
   await page.waitForTimeout(500);
   await shot('e3-estimate');
   for (const [label, ext] of [['Excel', 'xlsx'], ['PDF', 'pdf']]) {
@@ -442,6 +443,8 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
   await page.getByRole('link', { name: 'IS 456:2000', exact: true }).waitFor({ timeout: 10000 });
   await page.getByLabel('Search the standards library').fill('punching');
   await page.getByRole('link', { name: 'IS 456:2000, Cl. 31.6.3.1', exact: true }).first().waitFor({ timeout: 10000 });
+  await page.mouse.move(5, 890); // away from the button, whose tooltip would cover the search
+  await page.getByRole('alert').getByRole('button', { name: 'Close' }).click();
   await page.waitForTimeout(400);
   await shot('s1-standards');
   await page.goto(designUrl);

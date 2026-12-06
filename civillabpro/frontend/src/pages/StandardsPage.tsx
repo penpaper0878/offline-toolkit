@@ -112,16 +112,15 @@ export function StandardsPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-[13px] border-collapse" aria-label="Register of standards">
                 <thead><tr className="text-left text-[11px] text-[var(--clp-ink-3)] border-b border-[var(--clp-border)]">
-                  <th className={th}>Standard</th><th className={th}>Title</th><th className={th}>Kind</th><th className={th}>Status</th>
+                  <th className={th}>Standard</th><th className={th}>Title</th><th className={th}>Status</th>
                   <th className={`${th} text-right`}>Amendments</th><th className={`${th} text-right`}>Cited clauses</th><th className={`${th} text-right`}>Entries</th>
                   <th className={`${th} text-right`}>Notes</th><th className={th}>Checked</th></tr></thead>
                 <tbody>
                   {list.map((s) => (
                     <tr key={s.id} className="border-b border-[var(--clp-border)] last:border-0 hover:bg-[var(--clp-panel-2)]">
                       <td className={`${td} whitespace-nowrap`}><Link to={`/standards/${s.id}`} className="font-semibold text-[var(--clp-accent)] no-underline hover:underline">{s.key}</Link></td>
-                      <td className={td}>{s.title}</td>
-                      <td className={`${td} text-[var(--clp-ink-2)] whitespace-nowrap`}>{KIND_LABEL[s.kind]}</td>
-                      <td className={td}><StandardStatusChip status={s.status} />{s.reaffirmed ? <span className="ml-1 text-[11px] text-[var(--clp-ink-3)]">reaff. {s.reaffirmed}</span> : null}</td>
+                      <td className={`${td} min-w-[240px]`}>{s.title}<div className="text-[11.5px] text-[var(--clp-ink-3)]">{KIND_LABEL[s.kind]}{s.body ? `, ${s.body}` : ""}</div></td>
+                      <td className={`${td} whitespace-nowrap`}><StandardStatusChip status={s.status} />{s.reaffirmed ? <span className="ml-1 text-[11px] text-[var(--clp-ink-3)]">reaff. {s.reaffirmed}</span> : null}</td>
                       <td className={`${td} text-right num`}>{s.amendments.length || ""}</td>
                       <td className={`${td} text-right num`}>{s.cited_clauses || ""}</td>
                       <td className={`${td} text-right num`}>{s.clause_entries || ""}</td>
