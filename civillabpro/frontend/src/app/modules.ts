@@ -24,5 +24,5 @@ export const MODULES: ModuleEntry[] = [
   { id: "gis", title: "GIS", phase: 7, status: "planned", summary: "Maps, utility networks, PostGIS" },
   { id: "pm", title: "Project management", phase: 8, status: "planned", summary: "Schedule, resources, DPR, quality and safety" },
   { id: "ai", title: "AI assistant", phase: 9, status: "planned", summary: "Code explanations, calculation and drawing review" },
-  { id: "standards", title: "Standards library", phase: 2, status: "planned", summary: "Searchable register of IS, IRC, CPHEEO, MoRTH" },
+  { id: "standards", title: "Standards library", path: "/standards", phase: 2, status: "available", summary: "Register of standards, the clauses the engines cite, notes and bookmarks" },
 ];

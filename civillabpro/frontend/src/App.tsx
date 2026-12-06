@@ -20,6 +20,10 @@ const EstimatePage = lazy(() => import("./pages/EstimatePage").then((m) => ({ de
 const MeasurementBookPage = lazy(() => import("./pages/MeasurementBookPage").then((m) => ({ default: m.MeasurementBookPage })));
 const EstimateHistoryPage = lazy(() => import("./pages/EstimateHistoryPage").then((m) => ({ default: m.EstimateHistoryPage })));
 const BillPage = lazy(() => import("./pages/BillPage").then((m) => ({ default: m.BillPage })));
+const StandardsPage = lazy(() => import("./pages/StandardsPage").then((m) => ({ default: m.StandardsPage })));
+const StandardPage = lazy(() => import("./pages/StandardPage").then((m) => ({ default: m.StandardPage })));
+const ClausePage = lazy(() => import("./pages/ClausePage").then((m) => ({ default: m.ClausePage })));
+const CitePage = lazy(() => import("./pages/CitePage").then((m) => ({ default: m.CitePage })));
 
 const Splash = ({ label }: { label: string }) => (
   <div className="h-full flex flex-col items-center justify-center gap-3 text-[var(--clp-ink-2)]"><CircularProgress size={22} /><span>{label}</span></div>
@@ -65,6 +69,10 @@ export function App() {
           <Route path="estimates/:estimateId/measurement-book" element={<MeasurementBookPage />} />
           <Route path="estimates/:estimateId/history" element={<EstimateHistoryPage />} />
           <Route path="bills/:billId" element={<BillPage />} />
+          <Route path="standards" element={<StandardsPage />} />
+          <Route path="standards/cite" element={<CitePage />} />
+          <Route path="standards/:standardId" element={<StandardPage />} />
+          <Route path="standards/:standardId/clauses/:clause" element={<ClausePage />} />
           <Route element={<RequirePermission permission="user:manage" />}>
             <Route path="admin/users" element={<UsersPage />} />
           </Route>

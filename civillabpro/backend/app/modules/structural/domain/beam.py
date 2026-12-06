@@ -1076,9 +1076,9 @@ def flanged_flexure_steps(sheet: CalcSheet, flg: Flange, fl: FlexureDesign, md: 
         sheet.step(f"{REF}, Annex G-2.1", "D_f is not less than x_u,max: the neutral axis stays in the flange; a rectangle b_f wide",
                    "M_u,lim = 0.36 f_ck b_f x_u,max (d - 0.42 x_u,max)", "", fl.mu_lim / 1e6, "kN m")
     else:
-        g = "G-2.2.1" if yf_m >= df - 1e-9 else "G-2.2.2"
-        sub_yf = "" if g == "G-2.2.1" else f"y_f = 0.15 x {_n(xm, 1)} + 0.65 x {_n(df, 0)} = {_n(yf_m, 1)}; "
-        sheet.step(f"{REF}, Annex {g}", "Limiting moment of the flanged section (y_f = D_f while D_f <= 3/7 x_u,max, else 0.15 x_u + 0.65 D_f)",
+        g = "Annex G-2.2.1" if yf_m >= df - 1e-9 else "Annex G-2.2.2"
+        sub_yf = "" if g == "Annex G-2.2.1" else f"y_f = 0.15 x {_n(xm, 1)} + 0.65 x {_n(df, 0)} = {_n(yf_m, 1)}; "
+        sheet.step(f"{REF}, {g}", "Limiting moment of the flanged section (y_f = D_f while D_f <= 3/7 x_u,max, else 0.15 x_u + 0.65 D_f)",
                    "M_u,lim = 0.36 f_ck b_w x_u,max (d - 0.42 x_u,max) + 0.45 f_ck (b_f - b_w) y_f (d - y_f/2)",
                    f"{sub_yf}0.36 x {_n(fck, 0)} x {_n(bw, 0)} x {_n(xm, 1)} x ({_n(d, 1)} - 0.42 x {_n(xm, 1)}) + 0.45 x {_n(fck, 0)} x "
                    f"({_n(bf, 0)} - {_n(bw, 0)}) x {_n(yf_m, 1)} x ({_n(d, 1)} - {_n(yf_m, 1)}/2)", fl.mu_lim / 1e6, "kN m")

@@ -1,0 +1,106 @@
+# Module note: standards library (STD-001 to STD-003)
+
+Built 6 December 2026, for 0.8.0. The organisation's register of the standards it works to, the clauses CivilLabPro's engines cite in each, the organisation's own entries and notes on those clauses, and each user's bookmarks. A reference in any calculation sheet opens the clause it cites, with the designs that cite it.
+
+| Item | State |
+|---|---|
+| STD-001 register: editions, status, amendments, the built-in register, import and export | done |
+| STD-002 clause index: the engines' citations, the organisation's entries, search, references in calculations opening their clause, the designs citing a clause | done |
+| STD-003 notes on clauses, signed; bookmarks with a private note | done |
+
+The rules are interpretation 123 in [CODE_REGISTER.md](../CODE_REGISTER.md); the decision is D41 in [PROJECT_MEMORY.md](../PROJECT_MEMORY.md).
+
+**No code text is shipped** (D13). The library holds references, the status of each edition, and what the organisation writes or holds a licence for. Clause titles in the index come from the engines' own step and check titles ("Minimum tension steel"), not from the code.
+
+## The register (STD-001)
+
+**Standards library** in the sidebar (Alt 5, Ctrl K "Go to Standards library") opens the register. It starts empty. **Load the built-in register** (permission `standards:manage`: engineers, administrators, owners) adds the standards CivilLabPro's engines and estimates rest on:
+
+| Standard | Status as loaded | What CivilLabPro takes from it |
+|---|---|---|
+| IS 456:2000 | current, reaffirmed 2021, amendments 1 to 6 (No. 6 detailed) | the design of every concrete element |
+| SP 16:1980 | not checked | doubly reinforced sections; design aids in tests and hand checks |
+| SP 24:1983 | not checked | the expressions behind Fig. 4 and Fig. 5 of IS 456 |
+| IS 2502:1963 | not checked | bar bending schedules |
+| IS 1786:2008 | not checked | bar sizes, unit mass of steel |
+| IS 875 (Part 1):1987 | not checked | unit weight of reinforced concrete |
+| IS 1200 (Part 1), (Part 2) | not checked, edition not entered | measurement of earthwork and concrete in estimates |
+
+A standard the register already holds is left as it is, so loading again only adds what is missing. Only IS 456's status was confirmed for the code register (16 November 2026); the rest say "not checked" until the organisation confirms them and records the date (**Status checked on**).
+
+Each edition has its designation and year (the year may be left blank until confirmed), title, kind (code of practice, specification, handbook, method of measurement, other), publisher, committee, status (current, under revision, superseded, withdrawn, not checked), the year reaffirmed, what supersedes it, the date its status was checked, notes, and its amendments (number, date, what it changes, the clauses it touches). An edition marked superseded or withdrawn that the engines still cite raises a warning on the register and on its page: review the designs that rest on it.
+
+**Import** reads a CSV file or the first sheet of an Excel workbook with a header row in the first 15 rows:
+
+```
+Standard,Title,Kind,Status,Reaffirmed,Superseded by,Checked on,Notes
+IS 456:2000,Plain and reinforced concrete: code of practice,Code of practice,Current,2021,,01-12-2026,
+IS 1893 (Part 1):2016,Criteria for earthquake resistant design of structures,Code of practice,Current,,,,
+IS 800:1984,General construction in steel,Code of practice,Superseded,,IS 800:2007,,
+```
+
+* The standard as cited (`IS 456:2000`), or the designation and year in two columns. Common spellings of the headers are read (Code, IS No., Reference; Edition; Remarks; Publisher, Issued by).
+* Kind and status by their label or key, in any case. Dates as 2026-12-01 or 01-12-2026.
+* A standard the register holds is updated; an empty cell keeps what is there. Rows that cannot be read are skipped and reported by row number with the reason.
+* **CSV** exports the register in the same form, so an export reads back. Amendments are edited on the standard's page, not imported (STD-006).
+
+## The clause index (STD-002)
+
+A standard's page lists its clauses: those the engines cite (with the elements whose engines cite them), those the organisation has entered, noted or bookmarked, and those an amendment touches; each with its entry's title, the number of notes, and the amendments touching it. A filter narrows the list by clause, title or element; **Open a clause** goes to any clause by its number (`Cl. 5.4`, `26.5.1.1`, `Table 19`, `Annex D-1.2`), listed or not.
+
+The engines' citations are read from their source and default designs into `domain/cited.py`: IS 456:2000 has 99 clauses in it, with up to eight of the titles each is cited under. A test fails when the engines cite a clause the index does not hold; `python -m tests.unit.test_standards_cited --write` regenerates it.
+
+**A clause's page** (`/standards/{id}/clauses/{clause}`) shows:
+
+* **Your organisation's entry**: a title and a summary, in the organisation's words or licensed text (`standards:manage`). Clearing both removes the entry. Entries import from a CSV or Excel file with the columns clause and title (or summary); **CSV** exports them in that form.
+* **In CivilLabPro**: the elements whose engines cite the clause and the titles of the steps and checks that cite it.
+* The amendments that touch it.
+* **Notes** (STD-003, below) and the reader's bookmark.
+* **Your designs citing it**: every design of the organisation whose calculation, as last saved, cites the clause, with its project, status and review, the sub-clauses and notes it cites ("(b)", "Note 1") and the steps that cite it. The 300 most recently saved candidates are read; if there are more, the page says how many.
+
+**References in calculations are links.** Every reference in a calculation sheet in the design workspace (steps, checks, flags) opens its clause: `IS 456:2000, Cl. 26.5.1.1(b)` opens Cl. 26.5.1.1 of the organisation's IS 456:2000. A reference citing several clauses (`Cl. 26.2.3.1, 26.2.1`) offers each. A standard the register lacks is said to be missing, with the built-in register offered where it holds that edition (`/standards/cite?ref=`).
+
+**Search** reads the register, the clause entries, the notes, and what the engines cite each clause for; every word must match. A clause written out (`Cl. 26.5.1.1`, `26.5.1.1`, `Table 19`, or `IS 456:2000, Cl. 26.5.1.1`) comes first, in every standard of the register that has it. Each hit says where it was found: register, clause entry, note or the engines. Searching "minimum tension steel" finds Cl. 26.5.1.1 from the engines' check of that name.
+
+## Notes and bookmarks (STD-003)
+
+* **Notes** are the organisation's own, on a clause or on the standard as a whole, signed and dated: how the office reads a clause, a reference to a circular, a correction to watch for. Engineers, reviewers, administrators and owners write them (`standards:note`); everyone reads them. A note is edited only by its author and deleted by its author or by someone with `standards:manage`. Search finds them.
+* **Bookmarks** are each user's own, on a clause or a standard, with a private note of up to 300 characters, and are listed under **My bookmarks** on the register. Anyone who can read the library can bookmark.
+
+Removing a standard from the register removes its entries, notes and bookmarks; designs are not touched.
+
+## API
+
+| Route | Permission |
+|---|---|
+| `GET /standards`, `GET /standards/{id}`, `GET /standards/export.csv`, `GET /standards/{id}/clauses/export.csv`, `GET /standards/{id}/clause?key=`, `GET /standards/search?q=`, `GET /standards/resolve?ref=` | standards:read |
+| `PUT` and `DELETE /standards/{id}/bookmark?key=`, `GET /standards/bookmarks` | standards:read (one's own) |
+| `POST /standards`, `PATCH` and `DELETE /standards/{id}`, `POST /standards/load-built-in`, `POST /standards/import`, `POST /standards/{id}/clauses/import`, `PUT /standards/{id}/clause?key=` | standards:manage |
+| `POST /standards/{id}/notes`, `PATCH` and `DELETE /standards/notes/{id}` (author, or `standards:manage` to delete) | standards:note |
+
+`standards:read` is given to every role, `standards:manage` to engineers, administrators and owners, `standards:note` to engineers, reviewers, administrators and owners. Every service filters by organisation; another tenant's standard, note or bookmark is "not found". Changes to the register and the entries, and notes added or deleted, are in the audit trail (`standard.*`).
+
+## Code
+
+* `backend/app/modules/standards/domain/`: `citation.py` (references parsed into standard, edition, clause and detail; clauses and designations normalised and sorted in the code's order), `catalogue.py` (the built-in register, the status and kind vocabularies), `cited.py` (generated: the engines' clause index). Pure: no framework imports.
+* `models.py`, migration `0006_standards_library.py` (`standards`, `standard_clauses`, `standard_notes`, `standard_bookmarks`); see DATABASE_SCHEMA.md.
+* `service.py`, `schemas.py`, `router.py`. The designs citing a clause come through `structural.service.designs_mentioning`, a prefilter on the saved results that the library confirms by parsing each sheet's references.
+* `app/core/tabular.py`: reading CSV and Excel rows and writing CSV, shared with the estimation import.
+* Client: `pages/StandardsPage.tsx` (register, search, bookmarks), `pages/StandardPage.tsx` (an edition and its clause index), `pages/ClausePage.tsx`, `pages/CitePage.tsx` (a reference resolved), `components/Standards.tsx` (status chip, dialogs, `RefLink`, the bookmark toggle); `components/CalcSheet.tsx` renders references with `RefLink`.
+
+## Validation
+
+There is no hand check: the library does no engineering arithmetic. It files and finds references; the engines' numbers are untouched. What it rests on is tested instead:
+
+* The citation parser (`tests/unit/test_standards_domain.py`, 36 tests): every form of reference the engines write (sub-clauses, notes, lists, "and", tables, figures, annexes with bare follow-on clauses, sections, parts, editions without a year), labels that cite nothing, normalisation of clauses and designations as typed, the code's order, the built-in register covering every standard the engines cite.
+* The clause index (`tests/unit/test_standards_cited.py`): regenerated from the engines' source and default designs on every run and compared with the committed file; every clause in it is in the library's form, sorted, once.
+* API tests (`tests/api/test_standards.py`, on SQLite and PostgreSQL 16): loading the built-in register twice, editing and its refusals, a clause with the designs citing it (a beam citing Cl. 26.5.1.1(a) and (b); punching shear the footing's alone; Cl. 26.2.1 also where it is cited without its "Cl."), entries, notes (author rules) and bookmarks, search, resolving references, imports and exports of the register and of clause entries from CSV and Excel with skipped rows reported, permissions by role, tenant isolation; the migration up, checked and down on both databases.
+* The browser walkthrough loads the built-in register, searches, opens Cl. 26.5.1.1 from a beam's calculation sheet, finds the simple beam, both continuous beams and the strap footing among the designs citing it, writes an entry and a note, bookmarks the clause and finds it under My bookmarks, with 0 console errors.
+
+## Not yet
+
+* STD-004: hits from the library in Ctrl K search.
+* STD-005: references of other publishers in the parser (`IRC:112-2020`, `IRC SP:16`, `NBC 2016 Part 6`): their editions are not split from the designation yet, and no engine cites them.
+* STD-006: amendments in the register's CSV import and export.
+* STD-007: a reminder when a standard's status was last checked more than a year ago.
+* Full-text and vector search over the entries for the assistant: AI-002.

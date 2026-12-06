@@ -1,0 +1,161 @@
+"""Citations of Indian Standards, as the calculation sheets write them (STD-002, interpretation 123).
+
+A reference names a standard and its edition, then the clauses taken: "IS 456:2000, Cl. 26.5.1.1(b)", "IS 456:2000, Cl. 26.2.3.1,
+26.2.1", "IS 456:2000, Table 16 and Cl. 26.4.2.1", "IS 456:2000, Annex D-1.2, D-1.7", "IS 875 (Part 1):1987". The parser splits
+one into the clauses it cites, each keyed as the library files it: "Cl. 26.5.1.1", "Table 16", "Fig. 4", "Annex D", "Annex D-1.2",
+"Section 34". A sub-clause's letter or number ("(b)", "(c)(1)") and a note ("Note 1") belong to the clause they follow: they are
+kept as the citation's detail and the clause is filed under its number. A label that names no standard ("Input", "Statics",
+"Interpretation 96") is not a citation. Pure: no framework imports.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+PREFIXES = ("IS", "SP")  # BIS codes and special publications; the register takes any designation, the parser these
+
+_STD = re.compile(r"^\s*(IS|SP)\s*[: ]?\s*(\d+)\s*(?:\(\s*part\s*-?\s*(\d+)\s*(?:/\s*sec(?:tion)?\s*-?\s*(\d+)\s*)?\)|part\s*-?\s*(\d+))?"
+                  r"\s*(?::\s*(\d{4}))?\s*", re.I)
+_SUB = r"((?:\s*\([a-z0-9]{1,4}\))*)"  # (b), (c)(1)
+_NUM = r"(\d+(?:\.\d+)*)"
+_ANNEX_CL = r"([A-H])(?:\s*-\s*(\d+(?:\.\d+)*))?"
+_ITEM = [
+    ("Cl.", re.compile(rf"^(?:cl(?:ause)?\.?|clauses)\s*{_NUM}{_SUB}$", re.I)),
+    ("Table", re.compile(rf"^tables?\s*(\d+[A-Z]?){_SUB}$", re.I)),
+    ("Fig.", re.compile(rf"^fig(?:ure)?s?\.?\s*(\d+[A-Z]?){_SUB}$", re.I)),
+    ("Annex", re.compile(rf"^annex(?:ure)?\s*{_ANNEX_CL}{_SUB}$", re.I)),
+    ("Section", re.compile(rf"^section\s*(\d+){_SUB}$", re.I)),
+]
+_BARE_NUM = re.compile(rf"^{_NUM}{_SUB}$")
+_BARE_NO = re.compile(rf"^(\d+[A-Z]?){_SUB}$")  # a table's, figure's or section's number
+_BARE_ANNEX = re.compile(rf"^{_ANNEX_CL}{_SUB}$")
+_NOTE = re.compile(r"^notes?\s*\d*$", re.I)
+_SUB_ONLY = re.compile(r"^(?:\([a-z0-9]{1,4}\)\s*)+$", re.I)
+_KIND_ORDER = {"Cl.": 0, "Table": 1, "Fig.": 2, "Annex": 3, "Section": 4}
+
+
+def designation_of(prefix: str, number: str, part: str | None = None, section: str | None = None) -> str:
+    """The designation as the library files it: "IS 456", "IS 875 (Part 1)", "IS 1893 (Part 1/Sec 2)"."""
+    d = f"{prefix.upper()} {int(number)}"
+    if part:
+        d += f" (Part {int(part)}" + (f"/Sec {int(section)}" if section else "") + ")"
+    return d
+
+
+def normalise_designation(text: str) -> str:
+    """A designation as typed ("is456", "IS 875 part 1", "IS 875 (PART-1)") in the library's form; one of another body is kept as
+    typed with its spaces tidied. A year written with it is not part of the designation."""
+    m = _STD.match(text)
+    if m and m.end() == len(text) and not m.group(6):
+        return designation_of(m.group(1), m.group(2), m.group(3) or m.group(5), m.group(4))
+    return " ".join(text.split())
+
+
+def split_standard(text: str) -> tuple[str, int | None]:
+    """A standard as cited ("IS 456:2000", "IS 875 (Part 1):1987", "IS 1200 (Part 2)") as its designation and edition; one of
+    another body is kept whole with no edition."""
+    m = _STD.match(text)
+    if m and m.end() == len(text):
+        return designation_of(m.group(1), m.group(2), m.group(3) or m.group(5), m.group(4)), int(m.group(6)) if m.group(6) else None
+    return " ".join(text.split()), None
+
+
+@dataclass(frozen=True)
+class Citation:
+    designation: str  # "IS 456"
+    year: int | None  # the edition; None where the reference gives none
+    clause: str = ""  # "Cl. 26.5.1.1"; empty for the standard as a whole
+    detail: str = ""  # "(b)", "(c)(1)", "Note 1"
+
+    @property
+    def standard(self) -> str:
+        return f"{self.designation}:{self.year}" if self.year else self.designation
+
+
+def _clause(kind: str, m: re.Match[str]) -> tuple[str, str]:
+    if kind == "Annex":
+        letter, num, sub = m.group(1).upper(), m.group(2), m.group(3)
+        return (f"Annex {letter}-{num}" if num else f"Annex {letter}"), _tidy(sub)
+    return f"{kind} {m.group(1).upper()}", _tidy(m.group(2))
+
+
+def _tidy(sub: str | None) -> str:
+    return "".join((sub or "").split()).lower()
+
+
+def normalise_clause(text: str) -> str | None:
+    """A clause as typed ("cl 26.5.1.1", "26.5.1.1", "table 19", "annex g-1.1", "Fig 4") in the library's form, without its
+    sub-clause letter; None where it is not one."""
+    t = " ".join(text.split())
+    for kind, rx in _ITEM:
+        m = rx.match(t)
+        if m:
+            return _clause(kind, m)[0]
+    m = _BARE_NUM.match(t)
+    return f"Cl. {m.group(1)}" if m else None
+
+
+def parse_ref(ref: str) -> list[Citation] | None:
+    """The citations in a reference, in its order and without repeats; None where it names no standard or a part of it cannot be
+    read. A reference to a standard as a whole gives one citation with no clause."""
+    m = _STD.match(ref)
+    if not m:
+        return None
+    designation = designation_of(m.group(1), m.group(2), m.group(3) or m.group(5), m.group(4))
+    year = int(m.group(6)) if m.group(6) else None
+    rest = ref[m.end():].strip()
+    if not rest:
+        return [Citation(designation, year)]
+    if not rest.startswith(","):
+        return None
+    parts = [p.strip() for p in re.split(r",|\band\b", rest[1:]) if p.strip()]
+    out: list[Citation] = []
+    last_kind = ""
+    for p in parts:
+        if _NOTE.match(p) or _SUB_ONLY.match(p):
+            if not out:
+                return None
+            prev = out[-1]
+            extra = " ".join((p[0].upper() + p[1:]).split()) if _NOTE.match(p) else _tidy(p)
+            out[-1] = Citation(prev.designation, prev.year, prev.clause, f"{prev.detail}{', ' if _NOTE.match(p) else ' and '}{extra}" if prev.detail else extra)
+            continue
+        found = None
+        for kind, rx in _ITEM:
+            mm = rx.match(p)
+            if mm:
+                found = (kind, _clause(kind, mm))
+                break
+        if found is None and last_kind == "Annex":
+            mm = _BARE_ANNEX.match(p)
+            if mm:
+                found = ("Annex", _clause("Annex", mm))
+        if found is None and last_kind not in ("", "Annex"):  # "Cl. 26.2.3.1, 26.2.1", "Tables 12 and 13": the number takes the kind before it
+            mm = (_BARE_NUM if last_kind == "Cl." else _BARE_NO).match(p)
+            if mm:
+                found = (last_kind, (f"{last_kind} {mm.group(1).upper()}", _tidy(mm.group(2))))
+        if found is None:
+            return None
+        last_kind = found[0]
+        out.append(Citation(designation, year, *found[1]))
+    seen: set[tuple[str, str]] = set()
+    unique = []
+    for c in out:
+        if (c.clause, c.detail) not in seen:
+            seen.add((c.clause, c.detail))
+            unique.append(c)
+    return unique
+
+
+def clause_sort_key(clause: str) -> tuple[int, tuple[tuple[int, int, str], ...]]:
+    """Clauses in the order of the code: clauses by number, then tables, figures, annexes and sections; a key the library does not
+    know last, by its text."""
+    kind, _, rest = clause.partition(" ")
+    parts = tuple((0, int(n), suffix) if n else (1, 0, suffix)
+                  for n, suffix in (re.fullmatch(r"(\d*)(.*)", tok).groups() for tok in re.split(r"[.\-]", rest)))  # type: ignore[union-attr]
+    return _KIND_ORDER.get(kind, 9), parts
+
+
+def standard_key(designation: str, year: int | None) -> str:
+    """The text a standard is cited by: "IS 456:2000"."""
+    return f"{designation}:{year}" if year else designation

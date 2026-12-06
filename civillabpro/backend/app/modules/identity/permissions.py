@@ -34,15 +34,19 @@ class P(StrEnum):
     ESTIMATE_WRITE = "estimate:write"
     ESTIMATE_ISSUE = "estimate:issue"
     RATES_MANAGE = "rates:manage"  # schedules of rates and the organisation's rate analyses
+    STANDARDS_READ = "standards:read"
+    STANDARDS_MANAGE = "standards:manage"  # the register of standards and the clause entries
+    STANDARDS_NOTE = "standards:note"  # notes on clauses, signed by their author
 
 
-_READ = {P.PROJECT_READ, P.DESIGN_READ, P.ESTIMATE_READ}
+_READ = {P.PROJECT_READ, P.DESIGN_READ, P.ESTIMATE_READ, P.STANDARDS_READ}
 
 ROLE_PERMISSIONS: dict[Role, frozenset[P]] = {
     Role.OWNER: frozenset(P),
     Role.ADMIN: frozenset(set(P) - {P.ORG_MANAGE}),
-    Role.ENGINEER: frozenset(_READ | {P.PROJECT_WRITE, P.DESIGN_WRITE, P.DESIGN_DELETE, P.ESTIMATE_WRITE, P.RATES_MANAGE}),
-    Role.REVIEWER: frozenset(_READ | {P.DESIGN_APPROVE, P.ESTIMATE_ISSUE, P.AUDIT_READ}),
+    Role.ENGINEER: frozenset(_READ | {P.PROJECT_WRITE, P.DESIGN_WRITE, P.DESIGN_DELETE, P.ESTIMATE_WRITE, P.RATES_MANAGE, P.STANDARDS_MANAGE,
+                                      P.STANDARDS_NOTE}),
+    Role.REVIEWER: frozenset(_READ | {P.DESIGN_APPROVE, P.ESTIMATE_ISSUE, P.AUDIT_READ, P.STANDARDS_NOTE}),
     Role.VIEWER: frozenset(_READ),
 }
 

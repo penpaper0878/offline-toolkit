@@ -100,6 +100,18 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | EST-008 | Compare two revisions of an estimate; an estimate's history | done | interpretation 122: each revision recorded as issued (`estimate_revisions`, migration 0005); history page, comparative statement on screen and as a PDF, an earlier revision's PDF reprinted; carried in project archives |
 | EST-012 | A reason recorded against each deviation of a revised estimate, printed in the comparative statement | later | from EST-008; today the revision's notes carry the reasons |
 
+## Epic STD: standards library
+
+| ID | Item | State | Notes |
+|---|---|---|---|
+| STD-001 | Register of standards: editions, status, amendments, the built-in register (the standards the engines and estimates rest on), import and export | done | `standards` (migration 0006); no code text shipped (D13); an edition out of force that the engines cite is warned of |
+| STD-002 | Clause index and search: the engines' citations (generated from their source), the organisation's entries, references in calculations opening their clause, the designs citing a clause | done | interpretation 123, D41; `standard_clauses`; designs read through the structural service |
+| STD-003 | Notes on clauses, signed; bookmarks with a private note | done | `standard_notes`, `standard_bookmarks`; a note edited by its author only |
+| STD-004 | Hits from the library in Ctrl K search | ready | `GET /standards/search` exists |
+| STD-005 | References of other publishers in the parser: IRC (`IRC:112-2020`, `IRC SP:16`), NBC parts, CPHEEO manual chapters | later | with the first engine that cites them (highway, water) |
+| STD-006 | Amendments in the register's CSV import and export | ready | edited on the standard's page today |
+| STD-007 | A reminder when a standard's status was last checked more than a year ago | ready | `checked_on` is recorded |
+
 ## Epic PLAT: platform
 
 | ID | Item | State | Notes |
@@ -146,7 +158,6 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 
 | Epic | First items |
 |---|---|
-| STD: standards library | STD-001 register and status import; STD-002 clause index and search; STD-003 bookmarks and notes |
 | WAT: water | WAT-001 population forecast; WAT-002 demand and peak factors; WAT-010 transmission main; WAT-020 reservoirs; WAT-030 network solver; WAT-040 EPANET exchange |
 | SEW: sewerage | SEW-001 sewer reach design; SEW-010 STP processes; SEW-020 pumping station |
 | HWY: highway | HWY-001 flexible pavement IRC 37; HWY-002 rigid pavement IRC 58; HWY-010 curves and superelevation |

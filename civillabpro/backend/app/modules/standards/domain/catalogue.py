@@ -1,0 +1,103 @@
+"""The built-in register: the standards CivilLabPro's engines and estimates rest on (STD-001, interpretation 123).
+
+Each entry is what the code register (``docs/CODE_REGISTER.md``) records of the standard: its designation, edition, title, status,
+amendments and what CivilLabPro takes from it. No text of a standard is shipped; an organisation adds its own notes, its clause titles
+and any licensed text it holds. "Not checked" means the code register has not confirmed the status with the Bureau's catalogue.
+Pure: no framework imports.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+STATUSES = ("current", "under_revision", "superseded", "withdrawn", "not_checked")
+STATUS_LABELS = {"current": "Current", "under_revision": "Under revision", "superseded": "Superseded", "withdrawn": "Withdrawn",
+                 "not_checked": "Not checked"}
+KINDS = ("code_of_practice", "specification", "handbook", "method_of_measurement", "other")
+KIND_LABELS = {"code_of_practice": "Code of practice", "specification": "Specification", "handbook": "Handbook",
+               "method_of_measurement": "Method of measurement", "other": "Other"}
+BIS = "Bureau of Indian Standards"
+
+
+@dataclass(frozen=True)
+class Amendment:
+    no: str
+    date: str = ""  # as printed: "April 2024"
+    note: str = ""  # what it changes, in the organisation's words
+    clauses: tuple[str, ...] = ()  # the clauses it touches, as the library files them
+
+    def as_dict(self) -> dict[str, object]:
+        return {"no": self.no, "date": self.date, "note": self.note, "clauses": list(self.clauses)}
+
+
+@dataclass(frozen=True)
+class BuiltIn:
+    designation: str
+    year: int | None
+    title: str
+    kind: str
+    status: str
+    body: str = BIS
+    committee: str = ""
+    reaffirmed: int | None = None
+    amendments: tuple[Amendment, ...] = ()
+    notes: str = ""
+    used_for: str = ""
+
+    @property
+    def key(self) -> str:
+        return f"{self.designation}:{self.year}" if self.year else self.designation
+
+
+BUILT_IN: tuple[BuiltIn, ...] = (
+    BuiltIn(
+        "IS 456", 2000, "Plain and reinforced concrete: code of practice (fourth revision)", "code_of_practice", "current",
+        committee="CED 2", reaffirmed=2021,
+        amendments=(
+            *(Amendment(str(n)) for n in range(1, 6)),
+            Amendment("6", "April 2024 (published August 2024)",
+                      "Cement references revised, including composite cement to IS 16415 (Cl. 5.1); Cl. 17.5 deleted in favour of a "
+                      "load test under Cl. 17.6. Per the excerpt the code register consulted; none of the clauses the engines take is "
+                      "touched.", ("Cl. 5.1", "Cl. 17.5", "Cl. 17.6")),
+        ),
+        notes="A fifth revision (\"Structural concrete\") has been in draft; secondary sources report it circulated for comment in 2025 "
+              "and still in process in early 2026. IS 456:2000 remains the enforceable standard: review this entry when the revision "
+              "is published. Amendments 1 to 5 are not detailed here.",
+        used_for="The design of every concrete element: beams, continuous beams, columns, slabs, isolated, combined and strap footings.",
+    ),
+    BuiltIn(
+        "SP 16", 1980, "Design aids for reinforced concrete to IS 456:1978", "handbook", "not_checked",
+        notes="A handbook, not a code; its aids are still the standard reference for flexure and shear to IS 456:2000.",
+        used_for="Doubly reinforced sections (Cl. 2.3.2); Table A (steel stress at a strain), Tables E and F and Cl. 4.1 in the tests "
+                 "and hand checks.",
+    ),
+    BuiltIn(
+        "SP 24", 1983, "Explanatory handbook on IS 456:1978", "handbook", "not_checked",
+        used_for="The expressions behind Fig. 4 and Fig. 5 of IS 456:2000 (modification factors for the span to depth ratio).",
+    ),
+    BuiltIn(
+        "IS 2502", 1963, "Code of practice for bending and fixing of bars for concrete reinforcement", "code_of_practice", "not_checked",
+        used_for="Bar bending schedules: outside dimensions, bend deductions, bend and hook radii, the standard U-hook.",
+    ),
+    BuiltIn(
+        "IS 1786", 2008, "High strength deformed steel bars and wires for concrete reinforcement", "specification", "not_checked",
+        used_for="Nominal bar sizes and the unit mass of steel (7850 kg/m3).",
+    ),
+    BuiltIn(
+        "IS 875 (Part 1)", 1987, "Design loads (other than earthquake) for buildings and structures, Part 1: Dead loads", "code_of_practice",
+        "not_checked",
+        used_for="The default unit weight of reinforced concrete, 25 kN/m3 (an input), for self-weight.",
+    ),
+    BuiltIn(
+        "IS 1200 (Part 1)", None, "Method of measurement of building and civil engineering works, Part 1: Earthwork",
+        "method_of_measurement", "not_checked",
+        notes="The edition was not checked: enter the year when you confirm it.",
+        used_for="Measurement of the footings' excavation and backfill in estimates.",
+    ),
+    BuiltIn(
+        "IS 1200 (Part 2)", None, "Method of measurement of building and civil engineering works, Part 2: Concrete work",
+        "method_of_measurement", "not_checked",
+        notes="The edition was not checked: enter the year when you confirm it.",
+        used_for="Measurement of concrete and the levelling course in estimates.",
+    ),
+)

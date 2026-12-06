@@ -1,0 +1,225 @@
+"""The built-in clause index (``app/modules/standards/domain/cited.py``) is every clause the structural engines cite.
+
+It is generated from two sources, so a clause cannot be cited without being filed:
+
+* the engines' source: every string that reads as a reference (``"IS 875 (Part 1):1987"``, ``f"{REF}, Cl. 26.5.1.1(a)"``) and every
+  bare clause (``"Cl. 23.1.2(b)"``, which the engine prefixes with its code), filed under the element whose file it is in, with the
+  step's or check's title where it is written out;
+* the default design of every element, whose sheet cites what the element reaches through another's functions.
+
+When an engine cites a new clause this test fails; regenerate the index with
+``python -m tests.unit.test_standards_cited --write`` (from ``backend``) and commit it.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import pathlib
+import re
+import sys
+from typing import Any
+
+from app.engineering import is456
+from app.modules.standards.domain import cited
+from app.modules.standards.domain.citation import clause_sort_key, normalise_clause, parse_ref
+from app.modules.structural.domain.registry import ELEMENTS
+
+DOMAIN = pathlib.Path(__file__).resolve().parents[2] / "app" / "modules" / "structural" / "domain"
+TARGET = pathlib.Path(cited.__file__)
+CODE_NAMES = {"REF", "CODE"}  # module constants that hold is456.CODE
+MAX_USES = 8
+
+# file name prefix -> element; the longest prefix wins
+_FILES = {"beam": "beam", "continuous_": "continuous_beam", "column": "column", "slab": "slab", "footing": "footing",
+          "combined_footing": "combined_footing", "strap_footing": "strap_footing"}
+
+
+def element_of(path: pathlib.Path) -> str | None:
+    best = max((p for p in _FILES if path.stem.startswith(p)), key=len, default=None)
+    return _FILES[best] if best else None
+
+
+def _render(node: ast.AST) -> str | None:
+    """A string or an f-string made of the code's name and text, as it renders; None for anything computed."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.JoinedStr):
+        out = []
+        for v in node.values:
+            if isinstance(v, ast.Constant):
+                out.append(str(v.value))
+            elif isinstance(v, ast.FormattedValue) and not v.format_spec and (
+                    (isinstance(v.value, ast.Name) and v.value.id in CODE_NAMES)
+                    or (isinstance(v.value, ast.Attribute) and v.value.attr == "CODE")):
+                out.append(is456.CODE)
+            else:
+                return None
+        return "".join(out)
+    return None
+
+
+def _title(node: ast.AST) -> str | None:
+    """A step's title as written: the text, the first of a choice, the text before a "+", or an f-string with "..." for what it
+    computes ("{label}: minimum tension steel" files as "Minimum tension steel", "Slenderness about {axis}" as "Slenderness about ...")."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        text = node.value
+    elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _title(node.left)
+    elif isinstance(node, ast.IfExp):
+        return _title(node.body)
+    elif isinstance(node, ast.JoinedStr):
+        text = "".join(v.value if isinstance(v, ast.Constant) else "..." for v in node.values)
+        text = re.sub(r"^(\.\.\.[:;,]?\s*)+", "", text)
+    else:
+        return None
+    text = " ".join(text.split()).strip(" :;,-")
+    return text[0].upper() + text[1:] if len(re.sub(r"[^A-Za-z]", "", text)) >= 5 else None
+
+
+def _docstrings(tree: ast.Module) -> set[int]:
+    ids = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+            ids.add(id(node.value))
+    return ids
+
+
+def scan_source(bare_files: set[str] | None = None) -> dict[tuple[str, str], tuple[set[str], set[str]]]:
+    """(standard, clause) -> (elements, titles) from the engines' source. A mention without an edition (a field's description,
+    "IS 875 (Part 1)") is not a citation. The files with bare clauses are added to ``bare_files``."""
+    found: dict[tuple[str, str], tuple[set[str], set[str]]] = {}
+
+    def add(ref: str, element: str, title: str | None) -> bool:
+        cits = parse_ref(ref)
+        if not cits or cits[0].year is None:
+            return False
+        for c in cits:
+            els, titles = found.setdefault((c.standard, c.clause), (set(), set()))
+            els.add(element)
+            if title:
+                titles.add(title)
+        return True
+
+    for path in sorted(DOMAIN.glob("*.py")):
+        element = element_of(path)
+        if element is None:
+            continue
+        tree = ast.parse(path.read_text())
+        docs = _docstrings(tree)
+        titled: dict[int, str] = {}
+        for node in ast.walk(tree):  # the titles beside the references of steps and checks
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("step", "check"):
+                i = 0 if node.func.attr == "step" else 1
+                title = _title(node.args[i + 1]) if len(node.args) > i + 1 else None
+                if title:
+                    for part in ast.walk(node.args[i]):  # the reference may be chosen: "a if c else b"
+                        titled[id(part)] = title
+        for node in ast.walk(tree):
+            if id(node) in docs or not isinstance(node, (ast.Constant, ast.JoinedStr)):
+                continue
+            text = _render(node)
+            if not text:
+                continue
+            if text.startswith(("IS ", "SP ")):
+                add(text, element, titled.get(id(node)))
+            elif isinstance(node, ast.Constant) and text.split(" ", 1)[0] in ("Cl.", "Table", "Fig.", "Annex") and normalise_clause(text):
+                add(f"{is456.CODE}, {text}", element, None)  # a clause the engine prefixes with its code
+                if bare_files is not None:
+                    bare_files.add(path.name)
+    return found
+
+
+def scan_designs() -> dict[tuple[str, str], set[str]]:
+    """(standard, clause) -> elements, from every element's default design."""
+    found: dict[tuple[str, str], set[str]] = {}
+
+    def walk(node: Any, element: str) -> None:
+        if isinstance(node, dict):
+            ref = node.get("ref")
+            if isinstance(ref, str):
+                for c in parse_ref(ref) or []:
+                    found.setdefault((c.standard, c.clause), set()).add(element)
+            for v in node.values():
+                walk(v, element)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v, element)
+
+    for et, spec in ELEMENTS.items():
+        res = spec.design(spec.input_model())
+        walk(res["sheet"], et)
+        for b in res["code_basis"]:
+            for c in parse_ref(b) or []:
+                found.setdefault((c.standard, c.clause), set()).add(et)
+    return found
+
+
+def build() -> dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]]:
+    src, runs = scan_source(), scan_designs()
+    keys = set(src) | set(runs)
+    out: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {}
+    for std, clause in sorted(keys, key=lambda k: (k[0], clause_sort_key(k[1]) if k[1] else (-1, ()))):
+        els, titles = src.get((std, clause), (set(), set()))
+        els = els | runs.get((std, clause), set())
+        order = list(ELEMENTS)
+        out.setdefault(std, {})[clause] = (tuple(sorted(els, key=order.index)), tuple(sorted(titles, key=str.lower))[:MAX_USES])
+    return out
+
+
+def render(index: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]]) -> str:
+    q = lambda t: json.dumps(t, ensure_ascii=False)  # noqa: E731 - a JSON string is a Python string literal
+    lines = [
+        '"""Every clause the CivilLabPro engines cite: standard -> clause -> (the elements citing it, what they use it for).',
+        "",
+        "Generated by ``python -m tests.unit.test_standards_cited --write`` from the engines' source and default designs; do not edit.",
+        "The titles are the engines' own step and check titles, not the code's text. The clause \"\" is the standard as a whole.",
+        '"""',
+        "",
+        "CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {",
+    ]
+    for std, clauses in index.items():
+        lines.append(f"    {q(std)}: {{")
+        for clause, (els, titles) in clauses.items():
+            head = f"        {q(clause)}: (({''.join(q(e) + ', ' for e in els).rstrip(', ')}{',' if len(els) == 1 else ''}), "
+            if not titles:
+                lines.append(head + "()),")
+            else:
+                lines.append(head + "(")
+                lines += [f"            {q(t)}," for t in titles]
+                lines.append("        )),")
+        lines.append("    },")
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def test_every_reference_in_the_engines_reads_as_a_citation():
+    src = scan_source()
+    assert ("IS 456:2000", "Cl. 26.5.1.1") in src and ("IS 456:2000", "Cl. 23.1.2") in src and ("IS 456:2000", "Annex G-2.2.2") in src
+    assert ("SP 16:1980", "Cl. 2.3.2") in src and ("IS 875 (Part 1):1987", "") in src and ("IS 2502:1963", "") in src
+    for et, spec in ELEMENTS.items():
+        res = spec.design(spec.input_model())
+        refs = {i["ref"] for s in res["sheet"]["sections"] for i in s["items"]} | {f["ref"] for f in res["sheet"]["flags"]}
+        for ref in refs:
+            if ref.startswith(("IS", "SP")):
+                assert parse_ref(ref), f"{et}: {ref!r} names a standard but does not read as a citation"
+
+
+def test_the_index_is_up_to_date():
+    assert cited.CITED == build(), "An engine cites a clause the index lacks: run python -m tests.unit.test_standards_cited --write"
+
+
+def test_bare_clauses_are_filed_under_the_code_their_engine_cites():
+    files: set[str] = set()
+    scan_source(files)
+    assert "beam.py" in files  # the flange width rules
+    for name in files:
+        assert "REF = is456.CODE" in (DOMAIN / name).read_text(), f"{name} has bare clauses but does not cite IS 456:2000 by REF"
+
+
+if __name__ == "__main__":
+    if "--write" in sys.argv:
+        TARGET.write_text(render(build()))
+        print(f"wrote {TARGET}")
+    else:
+        print(render(build()))

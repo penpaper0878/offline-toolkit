@@ -44,3 +44,22 @@ def test_domain_code_reaches_only_the_kernel_and_its_own_module():
             for name in _imports(f):
                 if name.startswith("app."):
                     assert name.startswith(("app.engineering", f"app.modules.{module}.domain")), f"{f.name} imports {name}"
+
+
+# Contexts reach each other's tables only through services. The user is the actor every service takes, so identity's models are
+# shared. Dashboard (read models) and transfer (copies a project's rows as they are, D35) are the sanctioned exceptions.
+SHARED_MODELS = {"app.modules.identity.models"}
+READ_ANY_TABLE = {"dashboard", "transfer"}
+# The project register counts each project's designs; structural depends on projects, so a call the other way would be circular.
+KNOWN_READS = {("projects", "app.modules.structural.models")}
+
+
+def test_contexts_reach_each_others_tables_only_through_services():
+    for module in (APP / "modules").iterdir():
+        if not module.is_dir() or module.name in READ_ANY_TABLE:
+            continue
+        for f in module.rglob("*.py"):
+            for name in _imports(f):
+                if name.startswith("app.modules.") and name.endswith(".models") and name not in SHARED_MODELS:
+                    owner = name.split(".")[2]
+                    assert owner == module.name or (module.name, name) in KNOWN_READS, f"{f.relative_to(APP)} imports {name}"

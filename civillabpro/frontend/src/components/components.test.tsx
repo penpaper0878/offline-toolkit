@@ -1,10 +1,12 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import type { DrawingView, SchemaProp, Sheet } from "../api/types";
 import { CalcSheet, ChecksTable } from "./CalcSheet";
 import { renderPrimitives } from "./DrawingCanvas";
 import { Fx, fxNodes } from "./Fx";
 import { isVisible, PropertyGrid, validateAll, validateField } from "./PropertyGrid";
+import { clauseUrl, RefLink, StandardStatusChip } from "./Standards";
 
 describe("Fx markup", () => {
   it("renders subscripts, Greek letters, powers and signs", () => {
@@ -128,9 +130,11 @@ const SHEET: Sheet = {
 
 describe("calculation sheet", () => {
   it("shows every line with its clause, value and verdict", () => {
-    render(<CalcSheet sheet={SHEET} />);
+    render(<MemoryRouter><CalcSheet sheet={SHEET} /></MemoryRouter>);
     expect(screen.getByText("4. Flexure")).toBeInTheDocument();
     expect(screen.getByText("IS 456:2000, Annex G-1.1(c)")).toBeInTheDocument();
+    // a reference to a standard opens the clause in the standards library
+    expect(screen.getByRole("link", { name: "IS 456:2000, Cl. 38.1" })).toHaveAttribute("href", "/standards/cite?ref=IS+456%3A2000%2C+Cl.+38.1");
     expect(screen.getByText("124.56")).toBeInTheDocument();
     expect(screen.getByText("OK")).toBeInTheDocument();
     expect(screen.getByText("Not OK")).toBeInTheDocument();
@@ -138,11 +142,28 @@ describe("calculation sheet", () => {
   });
 
   it("lists failed checks first", () => {
-    render(<ChecksTable sheet={SHEET} />);
+    render(<MemoryRouter><ChecksTable sheet={SHEET} /></MemoryRouter>);
     const rows = screen.getAllByRole("row").slice(1);
     expect(rows[0]).toHaveTextContent("Span to effective depth ratio");
     expect(rows[0]).toHaveTextContent("Not OK");
     expect(rows[1]).toHaveTextContent("0.79");
+  });
+});
+
+describe("standards library", () => {
+  it("links references that name a standard, and only those", () => {
+    const { container } = render(<MemoryRouter><RefLink text="SP 16:1980, Cl. 2.3.2" />|<RefLink text="Input" />|<RefLink text="Interpretation 96" /></MemoryRouter>);
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getByRole("link")).toHaveAttribute("href", "/standards/cite?ref=SP+16%3A1980%2C+Cl.+2.3.2");
+    expect(container.textContent).toBe("SP 16:1980, Cl. 2.3.2|Input|Interpretation 96");
+  });
+
+  it("addresses a clause by its key and marks an edition out of force", () => {
+    expect(clauseUrl("s1", "Cl. 26.5.1.1")).toBe("/standards/s1/clauses/Cl.%2026.5.1.1");
+    expect(clauseUrl("s1", "")).toBe("/standards/s1");
+    render(<><StandardStatusChip status="superseded" /><StandardStatusChip status="not_checked" /></>);
+    expect(screen.getByText("Superseded")).toBeInTheDocument();
+    expect(screen.getByText("Not checked")).toBeInTheDocument();
   });
 });
 

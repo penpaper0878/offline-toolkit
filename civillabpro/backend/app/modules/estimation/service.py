@@ -2,11 +2,7 @@
 
 from __future__ import annotations
 
-import base64
-import binascii
 import copy
-import csv
-import io
 import re
 import uuid
 from datetime import timedelta
@@ -19,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.database import utcnow
 from app.core.errors import Conflict, Invalid, NotFound
+from app.core.tabular import read_rows
 from app.modules.estimation.domain.abstract import DESIGN_QUANTITIES, Addition, abstract, amount, canonical_unit, unit_factor
 from app.modules.estimation.domain.billing import BillItem, make_bill
 from app.modules.estimation.domain.compare import Comparison, RevFigures, RevItem, compare
@@ -70,33 +67,8 @@ def _norm(text: Any) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", str(text or "").lower())).strip()
 
 
-def _cell(v: Any) -> str:
-    if v is None:
-        return ""
-    if isinstance(v, float) and v.is_integer():
-        return str(int(v))
-    return str(v).strip()
-
-
 def _rows(data: SorBookImport) -> list[list[str]]:
-    name = data.filename.lower()
-    if name.endswith((".xlsx", ".xlsm")):
-        import openpyxl
-
-        if not data.content_base64:
-            raise Invalid("An Excel file is sent as base64.")
-        try:
-            raw = base64.b64decode(data.content_base64, validate=True)
-            wb = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
-        except (binascii.Error, ValueError, OSError, KeyError) as e:
-            raise Invalid(f"The file could not be read as an Excel workbook: {e}") from e
-        ws = wb.worksheets[0]
-        return [[_cell(v) for v in row] for row in ws.iter_rows(values_only=True)]
-    if name.endswith((".csv", ".txt")):
-        if data.content is None:
-            raise Invalid("A CSV file is sent as text.")
-        return [[c.strip() for c in row] for row in csv.reader(io.StringIO(data.content))]
-    raise Invalid("Import a CSV file or an Excel workbook (.xlsx).")
+    return read_rows(data.filename, data.content, data.content_base64)
 
 
 def parse_sor(rows: list[list[str]]) -> tuple[list[dict[str, Any]], int, list[str]]:

@@ -83,7 +83,7 @@ Pydantic is allowed in the domain: it is the value-object and validation library
 | structural | member designs, revisions, approval, reports | built for beams |
 | dashboard | read models and search across contexts (queries only) | built |
 | transfer | project archives (export, import) and the database backup | built |
-| standards | code register, clause index, search, bookmarks | designed |
+| standards | register of standards, clause index (the engines' citations and the organisation's entries), search, notes, bookmarks | built (0.8.0) |
 | estimation | schedules of rates, rate analyses, estimates (measurement, design quantities, abstract), measurement book, running account and final bills | built (0.8.0) |
 | water | demand, networks, reservoirs, pumping, treatment | designed |
 | sewerage | sewer networks, STP process design, pumping | designed |
@@ -93,7 +93,7 @@ Pydantic is allowed in the domain: it is the value-object and validation library
 | pm | schedule, resources, DPR, RFI, quality, safety, documents | designed |
 | assistant | retrieval over standards, calculation review, drafting | designed |
 
-Contexts talk through application services and IDs, never through each other's tables. Two exceptions are sanctioned. The dashboard context is read-only by definition. The transfer context copies a project's rows as they are, which no other context's service offers on purpose: going through the structural service would recalculate and revise every design (D35). A context that later owns project data adds its own section to the project archive: estimation did (format version 2), its design links remapped to the imported designs. Estimation reads designs only through the structural service (`list_designs`), for the quantities their results report.
+Contexts talk through application services and IDs, never through each other's tables. Two exceptions are sanctioned. The dashboard context is read-only by definition. The transfer context copies a project's rows as they are, which no other context's service offers on purpose: going through the structural service would recalculate and revise every design (D35). A context that later owns project data adds its own section to the project archive: estimation did (format version 2), its design links remapped to the imported designs. Estimation reads designs only through the structural service (`list_designs`), for the quantities their results report. The standards library finds the designs citing a clause through the structural service too (`designs_mentioning`). A test (`test_contexts_reach_each_others_tables_only_through_services`) fails when a context imports another's models outside these exceptions; the identity models (the user, who is every service's actor) are shared, and the project register's count of designs per project is the one recorded read.
 
 ### 3.3 The element registry (how a module grows without new plumbing)
 

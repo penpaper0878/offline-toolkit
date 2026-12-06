@@ -1,5 +1,5 @@
 import { useColorScheme } from "@mui/material/styles";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { type RibbonGroup, useUi } from "../stores/ui";
 
@@ -36,7 +36,7 @@ export function isTyping(target: EventTarget | null): boolean {
 
 export const SHORTCUTS: { keys: string; action: string }[] = [
   { keys: "Ctrl K", action: "Search everywhere and run commands" },
-  { keys: "Alt 1 / 2 / 3 / 4", action: "Dashboard / Projects / Structural design / Quantity estimation" },
+  { keys: "Alt 1 / 2 / 3 / 4 / 5", action: "Dashboard / Projects / Structural design / Quantity estimation / Standards library" },
   { keys: "Alt C", action: "Floating calculator" },
   { keys: "Alt T", action: "Light or dark theme" },
   { keys: "Alt B", action: "Collapse or expand the sidebar" },
@@ -45,3 +45,10 @@ export const SHORTCUTS: { keys: string; action: string }[] = [
   { keys: "Alt W", action: "Close the current tab" },
   { keys: "?", action: "Keyboard shortcuts" },
 ];
+
+/** The value once it has stopped changing for ``ms`` milliseconds: for searching as one types. */
+export function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value);
+  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
+  return v;
+}

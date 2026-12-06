@@ -6,11 +6,11 @@ import uuid
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import Text, cast, func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.database import utcnow
+from app.core.database import like_escape, utcnow
 from app.core.errors import Conflict, NotFound, from_pydantic
 from app.modules.identity.models import User
 from app.modules.identity.service import audit
@@ -48,6 +48,19 @@ def list_designs(db: Session, org_id: uuid.UUID, project_id: uuid.UUID) -> list[
     get_project(db, org_id, project_id)
     stmt = select(StructuralDesign).where(StructuralDesign.project_id == project_id).order_by(StructuralDesign.updated_at.desc())
     return list(db.scalars(stmt))
+
+
+def designs_mentioning(db: Session, org_id: uuid.UUID, phrases: list[tuple[str, ...]], limit: int) -> tuple[list[StructuralDesign], int]:
+    """The organisation's designs whose saved result holds every phrase, the most recently saved first, at most `limit`, and how many
+    there are. A phrase is a run of fragments found in that order with anything between them ("Annex", "D", "1.7" finds
+    "Annex D-1.2, D-1.7"). A prefilter on the stored text for readers of the calculation sheets (the standards library), who read
+    each sheet to be sure."""
+    text = cast(StructuralDesign.result, Text)
+    stmt = select(StructuralDesign).where(StructuralDesign.org_id == org_id)
+    for fragments in phrases:
+        stmt = stmt.where(text.like("%" + "%".join(like_escape(f) for f in fragments) + "%", escape="\\"))
+    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+    return list(db.scalars(stmt.order_by(StructuralDesign.updated_at.desc(), StructuralDesign.id).limit(limit))), total
 
 
 def save_design(db: Session, actor: User, project_id: uuid.UUID, data: DesignSave) -> StructuralDesign:

@@ -166,3 +166,35 @@ export interface Bill extends BillSummary {
   premium_pct: number; deductions: Deduction[]; notes: string; figures: BillFigures; entries: number[]; left_out: number;
 }
 export interface MeasurementBook { estimate_id: string; open: boolean; closed: boolean; entries: MbEntry[]; items: ItemProgress[]; value_measured: number; value_checked: number; value_excess: number }
+
+// ----------------------------------------------------------------------------- standards library
+
+export type StandardStatus = "current" | "under_revision" | "superseded" | "withdrawn" | "not_checked";
+export type StandardKind = "code_of_practice" | "specification" | "handbook" | "method_of_measurement" | "other";
+export interface Amendment { no: string; date: string; note: string; clauses: string[] }
+export interface StandardInput {
+  designation: string; year: number | null; title: string; kind: StandardKind; body: string; committee: string; status: StandardStatus;
+  reaffirmed: number | null; superseded_by: string; amendments: Amendment[]; checked_on: string | null; notes: string;
+}
+export interface Standard extends StandardInput {
+  id: string; key: string; used_for: string; built_in: boolean; created_at: string; updated_at: string;
+  cited_clauses: number; clause_entries: number; note_count: number;
+}
+export interface ClauseRow { clause: string; title: string; has_summary: boolean; elements: string[]; note_count: number; amended_by: string[]; bookmarked: boolean }
+export interface StandardDetail extends Standard { clauses: ClauseRow[]; bookmarked: boolean }
+export interface StandardNote { id: string; standard_id: string; clause: string; body: string; author_id: string | null; author_name: string; created_at: string; updated_at: string; mine: boolean }
+export interface StandardBookmark { id: string; standard_id: string; standard: string; standard_title: string; clause: string; clause_title: string; note: string; created_at: string }
+export interface DesignCitation {
+  design_id: string; name: string; element_type: string; element_title: string; project_id: string; project_code: string; project_name: string;
+  status: "ok" | "not_ok" | "stopped"; review_status: "draft" | "approved"; details: string[]; titles: string[];
+}
+export interface ClauseDetail {
+  standard: { id: string; key: string; title: string; status: StandardStatus; superseded_by: string };
+  clause: string; title: string; summary: string; updated_by_name: string; updated_at: string | null;
+  cited_by: { element_type: string; element_title: string }[]; uses: string[]; amended_by: Amendment[]; notes: StandardNote[];
+  bookmark: StandardBookmark | null; designs: DesignCitation[]; designs_total: number; designs_scanned: number;
+}
+export interface StandardsImportResult { added: string[]; updated: string[]; skipped: string[] }
+export interface BuiltInResult { added: string[]; present: string[] }
+export interface StandardsSearchHit { standard_id: string; standard: string; clause: string; title: string; snippet: string; found_in: "standard" | "clause" | "note" | "engines" }
+export interface ResolvedCitation { standard: string; clause: string; detail: string; standard_id: string | null; title: string; built_in: boolean }

@@ -2,7 +2,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { api } from "./client";
 import type {
   Bill, BillSummary, DashboardSummary, Design, DesignQuantities, MeasurementBook, DesignResult, DesignSummary, ElementSpec, Estimate, EstimateComparison, EstimateDoc, EstimateHistory, EstimateResult, EstimateSummary, Me, Project,
-  ProjectPage, RateAnalysis, RoleInfo, SearchHit, SorBook, SorItem, User,
+  ProjectPage, RateAnalysis, ResolvedCitation, RoleInfo, SearchHit, SorBook, SorItem, Standard, StandardBookmark, StandardDetail, StandardsSearchHit,
+  ClauseDetail, User,
 } from "./types";
 
 export const keys = {
@@ -63,7 +64,7 @@ export function useInvalidatingMutation<TIn, TOut>(fn: (input: TIn) => Promise<T
   return useMutation({
     mutationFn: fn,
     onSuccess: () => {
-      for (const key of ["projects", "project", "designs", "design", "dashboard", "users", "search", "estimates", "estimate", "sor-books", "rate-analyses", "measurement-book", "bills", "bill"]) {
+      for (const key of ["projects", "project", "designs", "design", "dashboard", "users", "search", "estimates", "estimate", "sor-books", "rate-analyses", "measurement-book", "bills", "bill", "standards", "standard"]) {
         void qc.invalidateQueries({ queryKey: [key] });
       }
     },
@@ -104,3 +105,19 @@ export const useBills = (estimateId: string | undefined) => useQuery({
   queryKey: ["bills", estimateId ?? ""], queryFn: () => api<BillSummary[]>(`/estimates/${estimateId}/bills`), enabled: !!estimateId });
 export const useBill = (billId: string | undefined) => useQuery({
   queryKey: ["bill", billId ?? ""], queryFn: () => api<Bill>(`/bills/${billId}`), enabled: !!billId });
+
+// ----------------------------------------------------------------------------- standards library
+
+export const useStandards = () => useQuery({ queryKey: ["standards"], queryFn: () => api<Standard[]>("/standards") });
+export const useStandard = (id: string | undefined) => useQuery({
+  queryKey: ["standard", id ?? ""], queryFn: () => api<StandardDetail>(`/standards/${id}`), enabled: !!id });
+export const useStandardClause = (id: string | undefined, clause: string) => useQuery({
+  queryKey: ["standard", id ?? "", "clause", clause],
+  queryFn: () => api<ClauseDetail>(`/standards/${id}/clause?${new URLSearchParams({ key: clause })}`), enabled: !!id });
+export const useStandardBookmarks = () => useQuery({ queryKey: ["standards", "bookmarks"], queryFn: () => api<StandardBookmark[]>("/standards/bookmarks") });
+export const useStandardsSearch = (q: string) => useQuery({
+  queryKey: ["standards", "search", q], placeholderData: keepPreviousData, enabled: q.trim().length >= 2,
+  queryFn: () => api<{ hits: StandardsSearchHit[]; total: number }>(`/standards/search?${new URLSearchParams({ q: q.trim() })}`) });
+export const useResolveRef = (ref: string) => useQuery({
+  queryKey: ["standards", "resolve", ref], enabled: !!ref,
+  queryFn: () => api<{ ref: string; citations: ResolvedCitation[] }>(`/standards/resolve?${new URLSearchParams({ ref })}`) });

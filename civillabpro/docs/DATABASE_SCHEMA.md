@@ -15,7 +15,7 @@ PostgreSQL 16 with PostGIS on servers; SQLite for the offline desktop install. O
 | Migrations | one revision per change, reversible, checked against the models in CI on both engines |
 | Types | only types that exist on both engines; spatial columns are added by PostgreSQL-only migrations with a GeoJSON fallback column |
 
-## Part 1: implemented (revisions 0001 to 0003)
+## Part 1: implemented (revisions 0001 to 0006)
 
 ```mermaid
 erDiagram
@@ -35,6 +35,11 @@ erDiagram
     estimates ||--o{ bills : "paid by"
     estimates ||--o{ estimate_revisions : "issued as"
     bills |o--o{ mb_entries : pays
+    organizations ||--o{ standards : registers
+    standards ||--o{ standard_clauses : "indexes (entries)"
+    standards ||--o{ standard_notes : "is noted in"
+    users ||--o{ standard_bookmarks : bookmarks
+    standards ||--o{ standard_bookmarks : "is bookmarked in"
 ```
 
 ### organizations
@@ -251,6 +256,69 @@ A bill's figures are not kept in rows of their own (no `bill_lines`): a draft is
 
 An estimate is one document, as a design's inputs are: its items, measurements and links are read and written whole, and the server works out every quantity and amount from it. Money is in paise. Design links hold IDs inside the document, not foreign keys: a deleted design leaves the item marked stale, not broken.
 
+### standards (0006)
+An edition of a standard in the organisation's register (STD-001). The register starts empty; the built-in register (`app/modules/standards/domain/catalogue.py`) is loaded on request, and a standard already held is left as it is.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid PK | |
+| org_id | uuid FK | indexed; unique (org_id, designation, year) |
+| designation | varchar(60) | as the library writes it: `IS 456`, `IS 875 (Part 1)`, `IRC:112` |
+| year | integer null | the edition; null until it is confirmed (`IS 1200 (Part 2)`) |
+| title | varchar(300) | |
+| kind | varchar(30) | code_of_practice, specification, handbook, method_of_measurement, other |
+| body | varchar(120) | the publisher |
+| committee | varchar(40) | |
+| status | varchar(20) | current, under_revision, superseded, withdrawn, not_checked |
+| reaffirmed | integer null | year |
+| superseded_by | varchar(80) | as cited |
+| amendments | json | list of {no, date, note, clauses}: few per standard, edited with it |
+| checked_on | date null | when the status was last confirmed |
+| notes, used_for | text | the organisation's notes; what CivilLabPro takes from it |
+| built_in | boolean | loaded from the built-in register |
+| created_by | uuid FK null | |
+| created_at, updated_at | timestamptz | |
+
+### standard_clauses (0006)
+The organisation's entry for a clause (STD-002): its own title and summary, or text it holds a licence for. No code text is shipped (D13). The clauses the engines cite are not rows: they come from `app/modules/standards/domain/cited.py`, generated from the engines' source, so they follow the installed engines.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid PK | |
+| standard_id | uuid FK | indexed; unique (standard_id, clause); cascade |
+| clause | varchar(40) | the library's key: `Cl. 26.5.1.1`, `Table 19`, `Fig. 4`, `Annex D-1.2`, `Section 34` (interpretation 123) |
+| title | varchar(300) | |
+| summary | text | |
+| updated_by_name | varchar(200) | |
+| created_at, updated_at | timestamptz | |
+
+### standard_notes (0006)
+The organisation's notes on a clause, or on the standard as a whole (clause ""), each signed (STD-003). Edited by its author; deleted by its author or by someone with `standards:manage`.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid PK | |
+| standard_id | uuid FK | cascade; index (standard_id, clause) |
+| clause | varchar(40) | "" for the standard |
+| body | text | |
+| author_id | uuid FK null | set null when the user is removed; the name stays |
+| author_name | varchar(200) | |
+| created_at, updated_at | timestamptz | |
+
+### standard_bookmarks (0006)
+A user's own bookmark of a clause or a standard, with a private note (STD-003). Reached only through the user, who carries the tenancy.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid PK | |
+| user_id | uuid FK | indexed; unique (user_id, standard_id, clause); cascade |
+| standard_id | uuid FK | indexed; cascade |
+| clause | varchar(40) | "" for the standard |
+| note | varchar(300) | |
+| created_at | timestamptz | |
+
+Clauses are keys, not rows of a clause table: a note or a bookmark can be made on any clause typed in, whether or not the index lists it. The designs citing a clause are not stored either; they are read from the saved calculation sheets through the structural service. Full-text and vector search over the entries (for the assistant) come with AI-002.
+
 ## Part 2: planned, by module
 
 These are the designs the modules will be built against. Each becomes real, and may change in detail, in the phase named in [ROADMAP.md](ROADMAP.md). Every table also carries `id`, `org_id`, `created_at`, `updated_at`.
@@ -264,15 +332,6 @@ These are the designs the modules will be built against. Each becomes real, and 
 | documents | project_id, kind, number, title, revision, status, file_id, issued_at | document control register |
 | notifications | user_id, kind, title, body, link, read_at | in-app notifications |
 | jobs | kind, status, progress, input json, result json, error, started_at, finished_at | long-running work |
-
-### Standards library (phase 2)
-| Table | Key columns | Purpose |
-|---|---|---|
-| standards | designation (`IS 456`), year, title, body (BIS, IRC, CPHEEO, MoRTH), status, reaffirmed, superseded_by | register |
-| standard_amendments | standard_id, number, date, summary | amendment history |
-| standard_clauses | standard_id, clause_no, title, summary, tsvector, embedding | clause index for search and for the assistant (no code text shipped) |
-| standard_notes | clause_id, org_id, body, author | the organisation's own interpretations |
-| bookmarks | user_id, clause_id, note | |
 
 ### Water engineering (phase 3)
 | Table | Key columns | Purpose |

@@ -18,7 +18,8 @@ An Indian civil engineering operating system: design to Indian Standards, estima
 | Structural design: RCC strap footing (a column at a property line) | built (engine 1.0.0) |
 | Structural design: trapezoidal footing, staircase, retaining wall and others | phase 2 |
 | Quantity estimation: schedules of rates, rate analysis, estimates with quantities from the designs, measurement book, running account and final bills | built |
-| Standards library, water, sewerage, highway, laboratory, GIS, project management, AI assistant | designed, not started |
+| Standards library: register, clause index, the designs citing a clause, notes and bookmarks | built (no code text shipped) |
+| Water, sewerage, highway, laboratory, GIS, project management, AI assistant | designed, not started |
 
 ## What works today
 
@@ -35,6 +36,7 @@ An Indian civil engineering operating system: design to Indian Standards, estima
 * Calculation report (PDF), bar schedule (Excel), drawing (DXF).
 * Revisions, and approval by a second engineer.
 * Quantity estimation: the organisation's schedules of rates imported from CSV or Excel (none shipped), rate analyses in the CPWD form whose basic rates follow a new schedule by item code, and project estimates whose items are measured, entered or taken from the designs (concrete, formwork, steel, and a footing's levelling course, excavation and backfill from its founding depth, with the design's revision recorded and later revisions flagged); percentage additions and the abstract; issued by a second person, revised as R numbers, each issued revision recorded and compared with another item by item (a comparative statement, PDF too); Excel with live formulas and PDF; a measurement book of the work done against an issued estimate, each entry checked by a second person, with progress, balance and excess per item; running account and final bills from the checked entries, with the tender premium and deductions, passed by a second person, the final bill closing the book; carried with the project when it is exported.
+* Standards library: the organisation's register of standards (editions, status, amendments; the standards the engines cite loaded on request; CSV and Excel import), the clauses the engines cite in each, every reference in a calculation opening its clause with the designs that cite it, search, the organisation's entries and signed notes on clauses, and each user's bookmarks. No code text is shipped: the organisation writes its own entries or adds text it holds a licence for.
 * Backup of the database, restore on the desktop, and projects exported and imported between installations as calculated.
 * A workspace with dockable panels, a ribbon, document tabs, Ctrl K search, a floating calculator, light and dark themes.
 

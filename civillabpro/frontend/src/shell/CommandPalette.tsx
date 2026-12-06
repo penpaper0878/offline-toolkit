@@ -8,15 +8,9 @@ import { useNavigate } from "react-router-dom";
 import { useSearch } from "../api/hooks";
 import { useAuth } from "../stores/auth";
 import { useUi } from "../stores/ui";
-import { useThemeToggle } from "./hooks";
+import { useDebounced, useThemeToggle } from "./hooks";
 
 interface Item { id: string; title: string; subtitle?: string; icon: ReactNode; group: string; run: () => void }
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [v, setV] = useState(value);
-  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
-  return v;
-}
 
 /** Ctrl K: one box for commands and for searching every project and design. */
 export function CommandPalette() {
@@ -38,6 +32,7 @@ export function CommandPalette() {
       { id: "c-proj", title: "Go to Projects", icon: <BoltOutlined fontSize="small" />, group: "Commands", run: go("/projects") },
       { id: "c-struct", title: "Go to Structural design", icon: <BoltOutlined fontSize="small" />, group: "Commands", run: go("/structural") },
       { id: "c-est", title: "Go to Quantity estimation", icon: <BoltOutlined fontSize="small" />, group: "Commands", run: go("/estimation") },
+      { id: "c-std", title: "Go to Standards library", icon: <BoltOutlined fontSize="small" />, group: "Commands", run: go("/standards") },
       ...(can("project:write") ? [{ id: "c-new", title: "New project", icon: <BoltOutlined fontSize="small" />, group: "Commands", run: go("/projects?new=1") }] : []),
       ...(can("user:manage") ? [{ id: "c-users", title: "Users and roles", icon: <BoltOutlined fontSize="small" />, group: "Commands", run: go("/admin/users") }] : []),
       ...(can("project:write") ? [{ id: "c-data", title: "Data and backup", icon: <BoltOutlined fontSize="small" />, group: "Commands", run: go("/admin/data") }] : []),

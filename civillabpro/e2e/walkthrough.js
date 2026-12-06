@@ -1,7 +1,8 @@
 // End-to-end walkthrough in a real browser: register, create a project, design a beam, a column, a slab,
 // isolated, combined and strap footings, a continuous beam (by coefficients and by elastic analysis), save, import a schedule of rates,
 // write a rate analysis and an estimate (measured and design quantities), have a reviewer issue it, measure work and have it checked,
-// prepare a running account bill and have the reviewer pass it,
+// prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
+// clause from a calculation (with an entry, a note and a bookmark),
 // export and import a project, back up the database, download each report / schedule / drawing, switch theme, search, use the calculator,
 // reload.
 //
@@ -433,6 +434,46 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
     if (fs.readFileSync(`${out}/comparison.pdf`).subarray(0, 4).toString('latin1') !== '%PDF') throw new Error('the comparison is not a PDF');
     console.log('download', file.suggestedFilename(), fs.statSync(`${out}/comparison.pdf`).size);
   }
+  step('standards library: the built-in register, a search, a clause opened from a calculation, an entry, a note and a bookmark');
+  await page.keyboard.press('Alt+5');
+  await page.getByRole('heading', { name: 'Standards library' }).waitFor({ timeout: 10000 });
+  await page.getByText('The register is empty').waitFor();
+  await page.getByRole('button', { name: 'Load the built-in register' }).first().click();
+  await page.getByRole('link', { name: 'IS 456:2000', exact: true }).waitFor({ timeout: 10000 });
+  await page.getByLabel('Search the standards library').fill('punching');
+  await page.getByRole('link', { name: 'IS 456:2000, Cl. 31.6.3.1', exact: true }).first().waitFor({ timeout: 10000 });
+  await page.waitForTimeout(400);
+  await shot('s1-standards');
+  await page.goto(designUrl);
+  await page.getByText('Calculation', { exact: true }).first().click();
+  await page.getByRole('link', { name: 'IS 456:2000, Cl. 26.5.1.1(a)', exact: true }).first().click();
+  await page.waitForURL('**/standards/*/clauses/*', { timeout: 10000 });
+  await page.getByRole('heading', { name: /^IS 456:2000, Cl\. 26\.5\.1\.1/ }).waitFor({ timeout: 10000 });
+  // the designs whose calculations cite it: the simple beam, both continuous beams and the strap footing
+  const citing = page.getByRole('table', { name: 'Designs citing the clause' });
+  await citing.getByRole('link', { name: 'B1', exact: true }).waitFor({ timeout: 10000 });
+  await page.getByRole('heading', { name: 'Your designs citing it (4)' }).waitFor({ timeout: 10000 });
+  if ((await citing.getByRole('row').count()) !== 5) throw new Error('the designs citing Cl. 26.5.1.1 are not the four designed');
+  await page.getByRole('button', { name: 'Add an entry' }).click();
+  await page.getByLabel('Title').fill('Tension reinforcement in beams: minimum and maximum');
+  await page.getByLabel('Summary').fill('Office practice: for T and L beams take the web width (our design guide, section 4.2).');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('heading', { name: /Tension reinforcement in beams/ }).waitFor({ timeout: 10000 });
+  await page.getByLabel('New note').fill('Checked against Amendment No. 6: this clause is not touched.');
+  await page.getByRole('button', { name: 'Add the note' }).click();
+  await page.getByText('Checked against Amendment No. 6: this clause is not touched.').waitFor({ timeout: 10000 });
+  await page.getByRole('button', { name: 'Bookmark IS 456:2000, Cl. 26.5.1.1' }).click();
+  await page.getByRole('heading', { name: 'My bookmark' }).waitFor({ timeout: 10000 });
+  await page.waitForTimeout(400);
+  await shot('s2-clause');
+  await page.getByRole('link', { name: 'IS 456:2000', exact: true }).first().click();
+  await page.getByRole('table', { name: 'Clause index' }).waitFor({ timeout: 10000 });
+  await page.getByLabel('Filter the clauses').fill('footing');
+  await page.waitForTimeout(400);
+  await shot('s3-standard');
+  await page.getByRole('link', { name: 'Standards library', exact: true }).first().click();
+  await page.getByRole('list', { name: 'My bookmarks' }).getByRole('link', { name: 'IS 456:2000, Cl. 26.5.1.1' }).waitFor({ timeout: 10000 });
+
   await page.goto(designUrl);
   await page.locator('[data-ribbon="project"]').waitFor({ timeout: 15000 });
 

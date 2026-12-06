@@ -2,7 +2,7 @@
 
 The standards the engines implement: their status, the clauses taken, every place where the text was interpreted, and what still has to be cross-checked against a printed copy. An engine is not released until its codes are entered here.
 
-Status last checked: 16 November 2026. Column clauses added 17 November 2026; slab and footing clauses 18 November 2026; estimation rules 21 November 2026.
+Status last checked: 16 November 2026. Column clauses added 17 November 2026; slab and footing clauses 18 November 2026; estimation rules 21 November 2026; the standards library's reading of references 6 December 2026.
 
 ## IS 456:2000, Plain and reinforced concrete: code of practice (fourth revision)
 
@@ -493,6 +493,14 @@ Used for the default unit weight of reinforced concrete, 25 kN/m3 (an input).
 * The IS 1200 clause numbers of the rounding rules in each part used (Parts 1, 2 and 5 at least), and whether any part asks for a different rounding of a quantity in kg or in numbers.
 * IS 1200 (Part 1), earthwork: whether excavation for foundations is measured to the outline of the levelling course or with a working space beyond it, and its rule for a trench narrower than a footing (interpretation 121).
 * The CPWD analysis's order of percentages (water on cost; overheads and profit on cost plus water) against the current Delhi Analysis of Rates, and whether 1 and 15 percent are still its figures.
+
+## Standards library: how references are read (STD-001 to STD-003)
+
+The library implements no clause of any code. It reads the references the engines write, files them, and holds the organisation's register; this section records how. The register's entries for the standards above are its built-in register (`app/modules/standards/domain/catalogue.py`), with the status recorded here: IS 456:2000 current, reaffirmed 2021, amendments 1 to 6; every other entry "not checked" until the organisation confirms it.
+
+### Standards library: interpretations
+
+123. **References and clauses.** A reference is a standard, then its clauses. The standard is a designation (`IS 456`, `SP 16`, a part in brackets: `IS 875 (Part 1)`, `IS 1893 (Part 1/Sec 2)`), a colon and the year of the edition; one written without a year (`IS 1200 (Part 2)`) is that entry of the register, whose edition is not yet confirmed, and is cited as a whole. Its clauses follow after a comma, separated by commas or "and": `Cl. N`, `Table N`, `Fig. N`, `Annex X` or `Annex X-n`, `Section N`. A bare number takes the kind before it (`Cl. 26.2.3.1, 26.2.1` cites two clauses; `Tables 12 and 13` two tables), and a bare annex clause (`D-1.7`) follows its annex. A sub-clause in brackets (`(b)`, `(c)(1)`) and a note (`Note 1`) are details of the clause, not clauses of their own: `Cl. 26.5.1.1(b)` is filed under Cl. 26.5.1.1, with (b) shown where it is cited. Labels (`Input`, `Selected`, `Statics`, `Practice`) and anything the parser cannot read in full cite nothing; nothing is guessed. A clause belongs to its edition: a note on IS 456:2000, Cl. 26.5.1.1 does not carry to another edition. Clauses sort in the code's order: clauses by number, then tables, figures, annexes and sections. The index of the clauses the engines cite is generated from the engines' source (every reference, and every bare clause, filed under the element whose file it is in) and from each element's default design (for clauses reached through another element's functions), with the titles of the steps and checks that cite them; a test fails when it is out of date, so it cannot fall behind the engines. A design cites a clause if its calculation as last saved does; a design saved by an earlier engine shows what that engine cited, not what the current one would. An edition the register marks superseded or withdrawn, while the engines still cite it, is warned of, not refused: which edition applies to a project is the engineer's decision.
 
 ## Sources consulted for status
 

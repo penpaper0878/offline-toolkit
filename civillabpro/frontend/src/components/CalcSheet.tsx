@@ -5,6 +5,7 @@ import WarningAmberOutlined from "@mui/icons-material/WarningAmberOutlined";
 import type { Check, Flag, Sheet } from "../api/types";
 import { fmt } from "../lib/format";
 import { Fx, fxNodes, Unit } from "./Fx";
+import { RefLink } from "./Standards";
 import { Utilisation } from "./Status";
 
 export function Flags({ flags }: { flags: Flag[] }) {
@@ -17,7 +18,7 @@ export function Flags({ flags }: { flags: Flag[] }) {
         return (
           <div key={i} className="flex gap-2 px-2.5 py-1.5 rounded border text-[12.5px]" style={{ borderColor: `color-mix(in srgb, ${tone} 45%, transparent)`, background: `color-mix(in srgb, ${tone} 8%, transparent)` }} role={f.level === "error" ? "alert" : "note"}>
             <Icon sx={{ fontSize: 16, color: tone, mt: "1px" }} />
-            <span>{f.message}{f.ref && <span className="text-[var(--clp-ink-3)]"> [{f.ref}]</span>}</span>
+            <span>{f.message}{f.ref && <span className="text-[var(--clp-ink-3)]"> [<RefLink text={f.ref} />]</span>}</span>
           </div>
         );
       })}
@@ -43,7 +44,7 @@ export function CalcSheet({ sheet }: { sheet: Sheet }) {
             {section.items.map((it, i) => (
               // Narrow panels stack the clause above the line; from about 600 px it gets its own column.
               <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto] @xl:grid-cols-[168px_minmax(0,1fr)_auto] gap-x-3 px-2 py-1.5 border-b border-[var(--clp-border)] last:border-0">
-                <div className="col-span-2 @xl:col-span-1 text-[11px] text-[var(--clp-ink-3)]">{it.ref}</div>
+                <div className="col-span-2 @xl:col-span-1 text-[11px] text-[var(--clp-ink-3)]"><RefLink text={it.ref} /></div>
                 {it.kind === "step" ? (
                   <>
                     <div className="min-w-0">
@@ -97,7 +98,7 @@ export function ChecksTable({ sheet }: { sheet: Sheet }) {
           {sorted.map((c) => (
             <tr key={c.id} className="border-b border-[var(--clp-border)] last:border-0">
               <td className="py-1.5 pr-2">{fxNodes(c.title, true)}</td>
-              <td className="py-1.5 px-2 text-[11px] text-[var(--clp-ink-3)] whitespace-nowrap">{c.ref}</td>
+              <td className="py-1.5 px-2 text-[11px] text-[var(--clp-ink-3)] whitespace-nowrap"><RefLink text={c.ref} /></td>
               <td className="py-1.5 px-2 text-right num whitespace-nowrap">{fmt(c.lhs, c.dp)} <Unit>{c.unit}</Unit></td>
               <td className="py-1.5 px-2 text-right num whitespace-nowrap">{c.op === "<=" ? "≤" : "≥"} {fmt(c.rhs, c.dp)}</td>
               <td className="py-1.5 px-2"><Utilisation value={c.util} /></td>
