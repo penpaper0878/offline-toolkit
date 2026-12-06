@@ -20,6 +20,9 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Supports not wider than l_c/12 or 600 mm: clear span + d, not more than centre to centre",
             "The ... at support ...: clear projection, and its length to the centre of the support (the end of a continuous beam)",
         )),
+        "Cl. 22.3.1": (("continuous_beam",), (
+            "Relative stiffness of each span: the gross section of its web, constant along the span, the same definition for every span (the flange, common to all, left out); as a ratio to span 1",
+        )),
         "Cl. 22.4.1": (("continuous_beam",), (
             "Arrangements: dead load on every span with the imposed load on all spans, on alternate spans and on each pair of adjacent spans",
             "Moments and shears along the spans: elastic envelope of the load arrangements, scaled up where its peaks fall below the Table 12 and 13 values",
@@ -58,7 +61,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Span to effective depth",
         )),
         "Cl. 23.3": (("beam", "continuous_beam"), (
-            "Lateral stability, the longest span (...): clear span not above 60 b or 250 b^2/d",
+            "Lateral stability, ...: clear span not above 60 b or 250 b^2/d",
             "Lateral stability: clear projection not above 25 b or 100 b^2/d",
             "Lateral stability: clear span not above 60 b or 250 b^2/d",
         )),
@@ -139,11 +142,11 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "At least a third of the top steel runs beyond the point of inflection",
             "End span: no room for a lapped hanger, so the top bars over B run on to the end support",
             "Of ... run to the point of inflection; moment of resistance",
-            "Of ... run to the point of inflection; moment of resistance with ... as compression steel",
             "Span ...: no room for a lapped hanger, so the top bars over the interior support run on to the end support",
             "That is as far as the long bars go: no curtailment",
             "The cantilever's moment falls to nothing only at the tip, so every bar runs to the tip and into the span beyond the point of inflection: no curtailment",
             "Too few bars to curtail; all run to the point of inflection",
+            "Top bars over ... into the ... span: beyond the point of inflection by the greatest of d, 12 phi and l_c/16; not less than L_d from the face",
         )),
         "Cl. 26.2.5.1": (("continuous_beam", "column"), (
             "Lap length in compression: development length in compression, not less than 24 d_b",
@@ -531,6 +534,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
     "IS 875 (Part 1):1987": {
         "": (("beam", "continuous_beam", "slab"), (
             "Self-weight",
+            "Self-weight of each span",
             "Self-weight of the rib below the slab",
         )),
     },

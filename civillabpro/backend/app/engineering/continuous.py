@@ -152,24 +152,29 @@ def load_terms(load: SpanLoad, span: float) -> tuple[float, float]:
     return left, right
 
 
-def support_moments_loads(spans: list[float], loads: list[SpanLoad], ends: tuple[float, float] = (0.0, 0.0)) -> list[float]:
+def support_moments_loads(spans: list[float], loads: list[SpanLoad], ends: tuple[float, float] = (0.0, 0.0),
+                          inertia: list[float] | None = None) -> list[float]:
     """Moments at the n + 1 supports under any loads, by the three-moment equation, the end supports free to rotate.
 
-    At support j: M_(j-1) l_(j-1) + 2 M_j (l_(j-1) + l_j) + M_(j+1) l_j = -(6 A x / l of span j-1, x from its left end)
-    - (6 A x / l of span j, x from its right end); solved by the tridiagonal (Thomas) algorithm. ``ends`` are known moments at the
-    end supports (sagging positive): those of cantilevers beyond them, statically determinate, moved to the right-hand side.
+    At support j, with f_i = l_i / I_i the flexibility of span i (I constant within a span, E common):
+    M_(j-1) f_(j-1) + 2 M_j (f_(j-1) + f_j) + M_(j+1) f_j = -(6 A x / l of span j-1, x from its left end) / I_(j-1)
+    - (6 A x / l of span j, x from its right end) / I_j; solved by the tridiagonal (Thomas) algorithm. ``inertia``: the second
+    moment of area of each span, in any one unit (only their ratios count); all equal when omitted. ``ends`` are known moments at
+    the end supports (sagging positive): those of cantilevers beyond them, statically determinate, moved to the right-hand side.
     """
     n = len(spans)
     if n < 2:
         return [ends[0]] + [0.0] * (n - 1) + [ends[1]] if n else [0.0]
     m = n - 1
-    terms = [load_terms(ld, s) for ld, s in zip(loads, spans, strict=True)]
-    a = [spans[i] for i in range(m)]
-    bdiag = [2.0 * (spans[i] + spans[i + 1]) for i in range(m)]
-    c = [spans[i + 1] for i in range(m)]
+    inv = [1.0] * n if inertia is None else [inertia[0] / i for i in inertia]  # I_1 / I_i: 1 for every span when all are equal
+    f = [s * k for s, k in zip(spans, inv, strict=True)]
+    terms = [(t[0] * k, t[1] * k) for t, k in zip((load_terms(ld, s) for ld, s in zip(loads, spans, strict=True)), inv, strict=True)]
+    a = [f[i] for i in range(m)]
+    bdiag = [2.0 * (f[i] + f[i + 1]) for i in range(m)]
+    c = [f[i + 1] for i in range(m)]
     rhs = [-(terms[i][0] + terms[i + 1][1]) for i in range(m)]
-    rhs[0] -= ends[0] * spans[0]
-    rhs[m - 1] -= ends[1] * spans[n - 1]
+    rhs[0] -= ends[0] * f[0]
+    rhs[m - 1] -= ends[1] * f[n - 1]
     cp, dp = [0.0] * m, [0.0] * m
     for i in range(m):
         den = bdiag[i] - (a[i] * cp[i - 1] if i else 0.0)
@@ -243,14 +248,16 @@ def stations(span: float, load_points: list[float], steps: int = 200) -> list[fl
 
 
 def envelopes(spans: list[float], cases: list[list[SpanLoad]], fraction: float | list[float], steps: int = 200,
-              ends: list[tuple[float, float]] | None = None) -> tuple[list[SpanEnvelope], list[float], list[float]]:
+              ends: list[tuple[float, float]] | None = None,
+              inertia: list[float] | None = None) -> tuple[list[SpanEnvelope], list[float], list[float]]:
     """Moment and shear envelopes of every span over the arrangements, elastic and after redistribution of ``fraction`` (one, or one
     per support). ``ends``: the known end moments of each arrangement (cantilevers), if any; they are not redistributed.
+    ``inertia``: the relative second moment of area of each span (all equal when omitted).
 
     Returns the envelopes, the greatest elastic hogging at each support and the redistributed one (magnitudes, kN m).
     """
     ends = ends or [(0.0, 0.0)] * len(cases)
-    elastic = [support_moments_loads(spans, loads, e) for loads, e in zip(cases, ends, strict=True)]
+    elastic = [support_moments_loads(spans, loads, e, inertia) for loads, e in zip(cases, ends, strict=True)]
     if isinstance(fraction, list):
         fraction = [0.0, *fraction[1:-1], 0.0]
     else:

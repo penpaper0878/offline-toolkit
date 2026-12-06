@@ -4,7 +4,9 @@ Every span and every interior support has its own bars. Top bars over a support 
 span to their own extent; between them hangers lap in compression (Cl. 26.2.5.1(d)); where the support bars of a span
 would leave no room for that, they run on and lap with each other in tension (Cl. 26.2.5.1(c)), or in an end span run
 on to the end support. Rows of the schedule that are alike (same shape, size and lengths) are merged across spans and
-supports. Lengths follow IS 2502 practice as for the simple beam.
+supports. Lengths follow IS 2502 practice as for the simple beam. Each span has its own section (STR-048): the top is
+flush, the soffit steps at the supports, a support takes the larger section beside it, and a cantilever the section of
+the span next to it.
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ from app.engineering.drawing import DrawingModel
 from app.engineering.rebar import bar_unit_weight, bend_radius
 from app.engineering.trace import CalcSheet
 from app.modules.structural.domain.beam_detailing import cross_section, hook_allowance
-from app.modules.structural.domain.continuous_beam import support_widths
+from app.modules.structural.domain.continuous_beam import span_views, support_widths
 
 if TYPE_CHECKING:
     from app.modules.structural.domain.continuous_beam import ContinuousBeamInput
@@ -89,7 +91,8 @@ def _where(kind: str, nums: list[int]) -> str:
 
 
 def bar_schedule(inp: ContinuousBeamInput, reinf: dict[str, Any], sheet: CalcSheet) -> dict[str, Any]:
-    n, ws, b, D = reinf["spans"], support_widths(inp), inp.width_mm, inp.depth_mm
+    n, ws = reinf["spans"], support_widths(inp)
+    bs, Ds = [sp["b"] for sp in reinf["span"]], [sp["D"] for sp in reinf["span"]]
     fck, fy = float(inp.fck), float(inp.fy)
     cover = reinf["cover"]
     embeds = [w - cover for w in ws]  # the bars run to the far face of each support less cover
@@ -138,7 +141,6 @@ def bar_schedule(inp: ContinuousBeamInput, reinf: dict[str, Any], sheet: CalcShe
                 "span", i + 1, "straight", cut["curtailed"]["dia"], cut["curtailed"]["count"], {"A": c_len}, c_len, "A = clear span - both cut-off distances")
     # ---- top bars over each support that has them; over a cantilever's support they run to the tip and are bent down there
     cants = reinf.get("cantilever", {})
-    tip_leg = _ceil5(D - 2.0 * (cover + st[0]["dia"]))
     for j in range(n + 1):
         sup, tc = reinf["support"][j], cp["top"][j]
         if sup is None:
@@ -148,6 +150,7 @@ def bar_schedule(inp: ContinuousBeamInput, reinf: dict[str, Any], sheet: CalcShe
             a_c = cants[side]["lc"] - cover
             a_s = lay[0]["a_left"] if j == 0 else lay[n - 1]["a_right"]
             length = ws[j] + a_c + a_s
+            tip_leg = _ceil5(Ds[0 if j == 0 else n - 1] - 2.0 * (cover + st[0]["dia"]))  # the cantilever has the section of its span
             add(f"Top bars over the support and the {side} cantilever, {sup['top']['label']}, to the tip and {a_s:.0f} into the span", "support",
                 j + 1, "L-bend at the cantilever tip", sup["top"]["dia"], sup["top"]["count"], {"A": length, "B": tip_leg},
                 length + tip_leg - 2.0 * sup["top"]["dia"], "A + B - 2d (bent down at the tip)")
@@ -175,19 +178,19 @@ def bar_schedule(inp: ContinuousBeamInput, reinf: dict[str, Any], sheet: CalcShe
         run_c = c["lc"] - cover + ws[j] - cover
         add(f"Bottom bars of the {side} cantilever, 2-T{hd}, from the tip into the support", "support", j + 1, "straight", hd, 2, {"A": run_c},
             run_c, "A = projection + support - 2 x cover")
-    # ---- side face bars
-    side = reinf.get("side_face")
-    if side:
-        for i in range(n):
+    # ---- side face bars, in each span deeper than 750 mm
+    for i in range(n):
+        side = reinf["span"][i]["side_face"]
+        if side:
             run_s = reinf["span"][i]["lc"] + embeds[i] + embeds[i + 1]
             add(f"Side face bars, {side['label']}", "span", i + 1, "straight", side["dia"], 2 * side["per_face"], {"A": run_s}, run_s, "A")
-    # ---- stirrups
+    # ---- stirrups, each span's own
     dst = st[0]["dia"]
-    a_st, h_st = b - 2.0 * cover, D - 2.0 * cover
     hook = max(10.0 * dst, 75.0)
     formula = "2(A + B) + 2 x hook - 3 x 2d - 2 x 3d (three 90 deg and two 135 deg bends)"
     counts = []
     for i in range(n):
+        a_st, h_st = bs[i] - 2.0 * cover, Ds[i] - 2.0 * cover
         z = cp["zones"][i]
         per = len(z["positions"])
         counts.append(per)
@@ -208,6 +211,8 @@ def bar_schedule(inp: ContinuousBeamInput, reinf: dict[str, Any], sheet: CalcShe
         per = len(c["positions"])
         counts.append(per)
         num = (0 if side == "left" else n) + 1
+        k = 0 if side == "left" else n - 1
+        a_st, h_st = bs[k] - 2.0 * cover, Ds[k] - 2.0 * cover
         add(f"Stirrups of the {side} cantilever, T{dst} {inp.stirrup_legs}-legged at {c['spacing']:.0f} c/c, {per}", "support", num,
             "closed stirrup, 135 deg hooks", dst, per, {"A": a_st, "B": h_st, "hook": hook}, 2.0 * (a_st + h_st) + 2.0 * hook - 12.0 * dst, formula)
         if inp.stirrup_legs == 4:
@@ -239,6 +244,7 @@ def bar_schedule(inp: ContinuousBeamInput, reinf: dict[str, Any], sheet: CalcShe
         e["weight_kg"] += it["weight_kg"]
     summary = [{"dia": k, "length_m": round(v["length_m"], 2), "weight_kg": round(v["weight_kg"], 2)} for k, v in sorted(by_dia.items())]
     spans = ", ".join(f"{reinf['span'][i]['lc']:.0f}" for i in range(n))
+    uniform = len(set(zip(bs, Ds, strict=True))) == 1
     return {
         "member": inp.mark, "members": 1, "items": items, "summary": summary,
         "total_weight_kg": round(sum(x["weight_kg"] for x in summary), 2), "stirrup_count": sum(counts), "stirrups_per_span": counts,
@@ -250,53 +256,86 @@ def bar_schedule(inp: ContinuousBeamInput, reinf: dict[str, Any], sheet: CalcShe
             "(IS 456 Cl. 26.2.5.1(d)).",
             "Bottom bars run to the far face of each support less cover; at the end supports they are anchored as shown (Cl. 26.2.3.3).",
             "Cutting lengths to IS 2502:1963 practice, rounded up to 5 mm. Unit mass from 7850 kg/m3; no laps beyond those shown, no wastage.",
+            *([] if uniform else ["Sections of the spans, left to right (b x D): " + ", ".join(f"{b:.0f} x {d:.0f}" for b, d in zip(bs, Ds, strict=True))
+                                  + " mm; the top is flush and the soffit steps at the supports. Where the webs beside a support differ in width, the "
+                                  "top bars over it are spread across each web, the change made within the support."]),
         ],
     }
 
 
 def quantities(inp: ContinuousBeamInput, bbs: dict[str, Any]) -> dict[str, Any]:
-    rows, ws, b, D = inp.span_table, support_widths(inp), inp.width_mm, inp.depth_mm
+    """Concrete, formwork and steel of the whole beam, each span of its own section; a support takes the larger section beside it, and a
+    cantilever the section of the span next to it."""
+    rows, ws = inp.span_table, support_widths(inp)
+    n = len(rows)
     flanged = inp.section != "rectangular"
-    rib = D - inp.flange_thickness_mm if flanged else D
-    clear = sum(r.clear_span_mm for r in rows) + inp.cantilever_left_mm + inp.cantilever_right_mm
+    views = span_views(inp)
+    bs = [v.width_mm for v in views]
+    ribs = [v.depth_mm - inp.flange_thickness_mm if flanged else v.depth_mm for v in views]
+    Ds = [v.depth_mm for v in views]
+    areas = [b * r for b, r in zip(bs, ribs, strict=True)]
+    lengths = [r.clear_span_mm for r in rows]  # the clear length of each span; the cantilevers added to the end spans' sections
+    lengths[0] += inp.cantilever_left_mm
+    lengths[-1] += inp.cantilever_right_mm
+    zones = [max(areas[k] for k in (j - 1, j) if 0 <= k < n) for j in range(n + 1)]
+    clear = sum(lengths)
     length = clear + sum(ws)
-    concrete = b * rib * length * 1e-9
-    sides = rib + D if inp.section == "l_beam" else 2.0 * rib
-    formwork = (b + sides) * clear * 1e-6
+    concrete = (sum(a * x for a, x in zip(areas, lengths, strict=True)) + sum(z * w for z, w in zip(zones, ws, strict=True))) * 1e-9
+    sides = [r + d if inp.section == "l_beam" else 2.0 * r for r, d in zip(ribs, Ds, strict=True)]
+    formwork = sum((b + s_) * x for b, s_, x in zip(bs, sides, lengths, strict=True)) * 1e-6
+    steps = 0.0  # the face of a support's larger section left showing where a span of another section meets it
+    for j in range(1, n):
+        if (bs[j - 1], ribs[j - 1]) != (bs[j], ribs[j]):
+            steps += zones[j] - min(bs[j - 1], bs[j]) * min(ribs[j - 1], ribs[j])
+    formwork += steps * 1e-6
+    uniform = len(set(zip(bs, Ds, strict=True))) == 1
     steel = bbs["total_weight_kg"]
     return {
         "length_m": round(length / 1000.0, 3), "concrete_m3": round(concrete, 3), "formwork_m2": round(formwork, 3),
         "steel_kg": round(steel, 1), "steel_kg_per_m3": round(steel / concrete, 1) if concrete > 0 else None,
         "basis": [
-            "Concrete over the whole length, the supports included" + ("; the rib below the slab only." if flanged else "."),
-            "Formwork: soffit and sides over the clear spans and the cantilevers" + (" (an L-beam's outer face to the full depth)." if inp.section == "l_beam" else "."),
+            "Concrete over the whole length, the supports included" + ("; the rib below the slab only." if flanged else ".")
+            + ("" if uniform else " Each span of its own section; over a support the larger of the two beside it."),
+            "Formwork: soffit and sides over the clear spans and the cantilevers" + (" (an L-beam's outer face to the full depth)" if inp.section == "l_beam" else "")
+            + ("" if uniform else ", and the face of the step where the section changes at a support") + ".",
             "Steel from the bar bending schedule, the whole beam.",
         ],
     }
 
 
 def drawing(inp: ContinuousBeamInput, reinf: dict[str, Any], bbs: dict[str, Any]) -> dict[str, Any]:
-    """An elevation of every span, with its supports, and two cross-sections."""
-    n, ws, b, D = reinf["spans"], support_widths(inp), inp.width_mm, inp.depth_mm
+    """An elevation of every span, with its supports, and two cross-sections. Each span is drawn at its own depth, the top flush: over a
+    support of a deeper span the soffit steps down."""
+    n, ws = reinf["spans"], support_widths(inp)
+    bs, Ds = [sp["b"] for sp in reinf["span"]], [sp["D"] for sp in reinf["span"]]
+    uniform = len(set(zip(bs, Ds, strict=True))) == 1
+    zone = [max(Ds[k] for k in (j - 1, j) if 0 <= k < n) for j in range(n + 1)]  # a support takes the deeper section beside it
     cover = reinf["cover"]
     lay, cp, st = reinf["layout"], reinf["curtailment"], reinf["stirrups"]
     shape = reinf["section"]
     flanged = shape["kind"] != "rectangular"
     dst = st[0]["dia"]
     model = DrawingModel(f"Continuous beam {inp.mark}: reinforcement details")
-    sh = 0.5 * D
 
     for i in range(n):
         sp, s_, cut = reinf["span"][i], lay[i], cp["bottom"][i]
+        D = Ds[i]
+        sh = 0.5 * D
         lc = sp["lc"]
         wl, wr = ws[i], ws[i + 1]
         total = wl + lc + wr
+        y_l, y_r = D - zone[i], D - zone[i + 1]  # the soffits of the supports' zones (below 0 where a deeper span is beside)
+        y_low = min(0.0, y_l, y_r) - sh
         left, right = reinf["support"][i], reinf["support"][i + 1]
         el = model.view(f"elevation_{i + 1}", f"Span {i + 1}: support {i + 1} to support {i + 2}", "to scale")
         te = min(max(total / 55.0, 0.10 * D), 0.30 * D)
-        el.rect(0, -sh, wl, sh, "support")
-        el.rect(wl + lc, -sh, wr, sh, "support")
-        el.rect(0, 0, total, D, "concrete")
+        el.rect(0, y_l - sh, wl, sh, "support")
+        el.rect(wl + lc, y_r - sh, wr, sh, "support")
+        if y_l == 0.0 and y_r == 0.0:
+            el.rect(0, 0, total, D, "concrete")
+        else:
+            el.polyline([(0.0, y_l), (wl, y_l), (wl, 0.0), (wl + lc, 0.0), (wl + lc, y_r), (total, y_r), (total, D), (0.0, D)], closed=True,
+                        layer="concrete")
         if flanged:
             el.line(0, D - shape["df"], total, D - shape["df"], "centerline")
         bot = sp["bottom"]
@@ -362,14 +401,20 @@ def drawing(inp: ContinuousBeamInput, reinf: dict[str, Any], bbs: dict[str, Any]
         for x in xs[::max(1, math.ceil(len(xs) / 120))]:
             el.line(x, cover, x, D - cover, "stirrup")
         # dimensions and labels
-        el.dim(wl, -sh, wl + lc, -sh, -2.0 * te, f"{lc:.0f} clear", te)
-        el.dim(0, -sh, wl, -sh, -2.0 * te, f"{wl:.0f}", te)
-        el.dim(wl + lc, -sh, total, -sh, -2.0 * te, f"{wr:.0f}", te)
-        el.dim(0, 0, 0, D, -2.0 * te, f"{D:.0f}", te)
+        el.dim(wl, y_low, wl + lc, y_low, -2.0 * te, f"{lc:.0f} clear", te)
+        el.dim(0, y_low, wl, y_low, -2.0 * te, f"{wl:.0f}", te)
+        el.dim(wl + lc, y_low, total, y_low, -2.0 * te, f"{wr:.0f}", te)
+        if y_l == 0.0:
+            el.dim(0, 0, 0, D, -2.0 * te, f"{D:.0f}", te)
+        else:  # the support's zone is deeper: the span's depth at the face, and the zone's at the end
+            el.dim(wl, 0, wl, D, -2.0 * te, f"{D:.0f}", te)
+            el.dim(0, y_l, 0, D, -2.0 * te, f"{zone[i]:.0f}", te)
+        if y_r != 0.0:
+            el.dim(total, y_r, total, D, 2.0 * te, f"{zone[i + 1]:.0f}", te)
         z = cp["zones"][i]
         band_text = "; ".join(f"{x0_:.0f}-{x1_:.0f} @ {s:.0f}" for x0_, x1_, s in z["bands"])
-        el.text(wl + lc / 2.0, -sh - 5.0 * te, f"{bot['label']} bottom; stirrups {st[i]['label'].split(' @ ')[0]} @ {z['s_mid']:.0f}"
-                + (f", closer {band_text}" if band_text else ""), te, "middle")
+        el.text(wl + lc / 2.0, y_low - 5.0 * te, f"{bot['label']} bottom; stirrups {st[i]['label'].split(' @ ')[0]} @ {z['s_mid']:.0f}"
+                + (f", closer {band_text}" if band_text else "") + ("" if uniform else f"; section {bs[i]:.0f} x {D:.0f}"), te, "middle")
 
     # ------------------------------------------------------------------ cantilevers
     for side, c in reinf.get("cantilever", {}).items():
@@ -378,6 +423,8 @@ def drawing(inp: ContinuousBeamInput, reinf: dict[str, Any], bbs: dict[str, Any]
         lc = c["lc"]
         sw = ws[j]
         total = sw + lc
+        D = Ds[0 if j == 0 else n - 1]  # the section of the span next to it
+        sh = 0.5 * D
         te = min(max(total / 55.0, 0.08 * D), 0.25 * D)
         el = model.view(f"cantilever_{side}", f"The {side} cantilever at support {j + 1}", "to scale")
         # drawn with the support on the left whichever end it is; the free end on the right
@@ -405,18 +452,29 @@ def drawing(inp: ContinuousBeamInput, reinf: dict[str, Any], bbs: dict[str, Any]
     i_a = max(range(n), key=lambda k: reinf["span"][k]["bottom"]["area"])
     sp = reinf["span"][i_a]
     stir = {"dia": dst, "legs": st[i_a]["legs"], "label": st[i_a]["label"]}
-    inner_a = next((it["dims"]["A"] for it in bbs["items"] if it["description"].startswith("Inner stirrups")), None)
-    th, right_x = cross_section(sec, 0.0, b, D, cover, stir, sp["top"], sp["bottom"], 0.0, sp["gap"], shape, reinf.get("side_face"), inner_a,
+
+    def inner(k: int) -> float | None:
+        """The width of span k's inner stirrups (four legs), as the schedule has them."""
+        if st[k]["legs"] != 4:
+            return None
+        first = reinf["span"][k]["bottom"]
+        n1 = first["layers"][0]
+        return _ceil5((n1 - 3) * (bs[k] - 2.0 * cover - 2.0 * dst - first["dia"]) / (n1 - 1) + first["dia"] + 2.0 * dst)
+
+    th, right_x = cross_section(sec, 0.0, bs[i_a], Ds[i_a], cover, stir, sp["top"], sp["bottom"], 0.0, sp["gap"], shape, sp["side_face"], inner(i_a),
                                 f"A-A: span {i_a + 1}, greatest moment")
     e_l = 0.0
     if flanged:
         tee = shape["kind"] == "t_beam"
-        e_l = min((shape["bf"] - b) / (2.0 if tee else 1.0), max(1.2 * b, 300.0))
+        e_l = min((shape["bf"] - bs[i_a]) / (2.0 if tee else 1.0), max(1.2 * bs[i_a], 300.0))
     j_b = max((k for k in range(n + 1) if reinf["support"][k] is not None), key=lambda k: reinf["support"][k]["top"]["area"])
     sup = reinf["support"][j_b]
+    k_b = sup["governs"]  # the section of the span beside it that governs
     lo = min((k for k in (j_b - 1, j_b) if 0 <= k < n), key=lambda k: reinf["span"][k]["bottom"]["area"])
-    cross_section(sec, right_x + e_l + 4.0 * th, b, D, cover, stir, sup["top"], reinf["span"][lo]["bottom"], sup["gap"], reinf["span"][lo]["gap"],
-                  shape, reinf.get("side_face"), inner_a, f"B-B: over support {j_b + 1}")
+    two = len({(bs[k], Ds[k]) for k in (j_b - 1, j_b) if 0 <= k < n}) > 1
+    cross_section(sec, right_x + e_l + 4.0 * th, bs[k_b], Ds[k_b], cover, stir, sup["top"], reinf["span"][lo]["bottom"], sup["gap"],
+                  reinf["span"][lo]["gap"], shape, reinf["span"][k_b]["side_face"], inner(k_b),
+                  f"B-B: over support {j_b + 1}" + (f", at the face of span {k_b + 1}" if two else ""))
 
     model.notes = [
         f"Concrete M{inp.fck}; main bars Fe {inp.fy}; stirrups Fe {inp.fy_stirrup}.",
@@ -424,6 +482,8 @@ def drawing(inp: ContinuousBeamInput, reinf: dict[str, Any], bbs: dict[str, Any]
         "Supports numbered from the left; top bars over each support centred on it, extents from its faces. Full schedule for every span "
         "in the bar bending schedule.",
         *(["The flange is the slab, cast with the beam; its bars are the slab's. Dashed line in the elevations: slab soffit."] if flanged else []),
+        *([] if uniform else ["Each span has its own section (b x D: " + ", ".join(f"{b:.0f} x {d:.0f}" for b, d in zip(bs, Ds, strict=True))
+                              + "); the top is flush, and over a support the soffit of the deeper span runs through."]),
         "All dimensions in millimetres. Do not scale from the drawing.",
     ]
     return model.to_dict()

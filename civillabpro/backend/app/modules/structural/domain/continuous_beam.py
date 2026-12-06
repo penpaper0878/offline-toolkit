@@ -51,7 +51,7 @@ from app.modules.structural.domain.beam import (
 )
 
 ELEMENT_TYPE = "continuous_beam"
-ENGINE_VERSION = "1.7.0"
+ENGINE_VERSION = "1.8.0"
 CODE_BASIS = ("IS 456:2000", "SP 16:1980", "IS 2502:1963")
 REF = is456.CODE
 FIRST_STIRRUP_MM = 50.0
@@ -77,6 +77,16 @@ class SupportRow(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     width_mm: float = _f(300, "Width", "Supports", "mm", ge=100, le=2000, description="Along the beam")
+
+
+class SectionRow(BaseModel):
+    """A span of the elastic method whose section differs from the beam's (STR-048)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    span: int = _f(2, "Span", "Sections", ge=1, le=12, description="Counted from the left")
+    width_mm: float = _f(300, "Width b", "Sections", "mm", ge=150, le=2000, description="The web width b_w of a T or L beam")
+    depth_mm: float = _f(600, "Overall depth D", "Sections", "mm", ge=200, le=3000, description="Including the slab for a T or L beam")
 
 
 class PointLoad(BaseModel):
@@ -114,6 +124,9 @@ class ContinuousBeamInput(BaseModel):
     section: Literal["rectangular", "t_beam", "l_beam"] = _f("rectangular", "Section", "Geometry", labels=SECTION_LABELS)
     width_mm: float = _f(300, "Width b", "Geometry", "mm", ge=150, le=2000, description="The web width b_w of a T or L beam")
     depth_mm: float = _f(500, "Overall depth D", "Geometry", "mm", ge=200, le=3000, description="Including the slab for a T or L beam")
+    section_table: list[SectionRow] = _f([], "Spans of another section", "Geometry", "", _ELASTIC, max_length=12,
+                                         description="Blank: every span as above. Otherwise the spans whose width or depth differs; "
+                                                     "the flange is common to all")
     flange_thickness_mm: float = _f(120, "Flange thickness D_f", "Geometry", "mm", _FLANGED, ge=50, le=500, description="The slab thickness")
     flange_width_mm: float = _f(3000, "Flange width available", "Geometry", "mm", _FLANGED, ge=150, le=20000,
                                 description="T-beam: spacing of the beams; L-beam: web plus half the clear distance to the next beam")
@@ -174,6 +187,18 @@ class ContinuousBeamInput(BaseModel):
         if self.support_table and len(self.support_table) != n + 1:
             raise ValueError(f"The supports table has {len(self.support_table)} rows: it needs one per support, {n + 1} for {n} spans "
                              "(or none, for every support as wide as the support width).")
+        seen: set[int] = set()
+        for r in self.section_table:
+            if r.span > n:
+                raise ValueError(f"The sections table lists span {r.span}, but the beam has {n} spans.")
+            if r.span in seen:
+                raise ValueError(f"The sections table lists span {r.span} twice.")
+            seen.add(r.span)
+            if self.section != "rectangular":
+                if self.flange_thickness_mm > r.depth_mm - 100:
+                    raise ValueError(f"Span {r.span}: the flange must be at least 100 mm thinner than the overall depth of the beam.")
+                if self.flange_width_mm <= r.width_mm:
+                    raise ValueError(f"Span {r.span}: the flange width available must be more than the web width.")
         for side, proj in (("left", self.cantilever_left_mm), ("right", self.cantilever_right_mm)):
             if 0 < proj < 300:
                 raise ValueError(f"The {side} cantilever projects less than 300 mm: enter 0 for none.")
@@ -767,4 +792,18 @@ def support_widths(inp: ContinuousBeamInput) -> list[float]:
     if inp.support_table:
         return [r.width_mm for r in inp.support_table]
     return [inp.support_width_mm] * (len(inp.span_table) + 1)
+
+
+def span_views(inp: ContinuousBeamInput) -> list[ContinuousBeamInput]:
+    """The input as each span of the elastic method sees it: the beam's width and depth, or the span's own from the sections table
+    (STR-048). Every other field is the beam's."""
+    own = {r.span: r for r in inp.section_table}
+    out = []
+    for i in range(1, len(inp.span_table) + 1):
+        r = own.get(i)
+        if r is None or (r.width_mm == inp.width_mm and r.depth_mm == inp.depth_mm):
+            out.append(inp)
+        else:
+            out.append(inp.model_copy(update={"width_mm": r.width_mm, "depth_mm": r.depth_mm, "section_table": []}))
+    return out
 

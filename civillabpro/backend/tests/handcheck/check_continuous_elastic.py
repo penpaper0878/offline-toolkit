@@ -5,8 +5,11 @@ From the clauses of IS 456:2000 and SP 16, by a different route wherever one exi
 
   * effective spans by Cl. 22.2(b), typed again, with the greatest effective depth of one layer of bars;
   * the arrangements of Cl. 22.4.1 by Hardy Cross moment distribution with fixed-end moments for uniform and point
-    loads (w l^2/12, P a b^2/l^2, P a^2 b/l^2; end spans released to 3EI/l), the diagrams by statics from the
-    left reaction (engine: three-moment equation and superposition of free diagrams);
+    loads (w l^2/12, P a b^2/l^2, P a^2 b/l^2; end spans released to 3EI/l), each span's stiffness I/l with I = b D^3/12
+    of its own web (Cl. 22.3.1(a), STR-048), the diagrams by statics from the left reaction (engine: three-moment
+    equation with flexibilities l/I and superposition of free diagrams);
+  * spans of their own sections: each span's flexure, shear, deflection and cut-offs in its own section, and the top
+    bars over a support in the section of each span beside it, with d from the bars' centroid typed again;
   * redistribution by Cl. 37.1.1 as the code register states it: every arrangement's support hogging held to
     (1 - r) of its greatest elastic value, the design envelope not below 0.7 of the elastic one;
   * flexure by the stress block (bisection, SP 16 Table A for compression steel), Cl. 37.1.1(d) with the neutral
@@ -33,6 +36,7 @@ from app.modules.structural.domain.continuous_beam import ContinuousBeamInput, d
 
 BASE = dict(
     mark="CB1", analysis="elastic", spans=4, clear_span_mm=5000, support_width_mm=300, support_table=[], section="rectangular", width_mm=300,
+    section_table=[],
     depth_mm=500,
     flange_thickness_mm=120, flange_width_mm=3000, isolated_flange=False, l0_mm=None, fck=25, fy=500, fy_stirrup=500,
     exposure="moderate", clear_cover_mm=None, max_aggregate_mm=20, dead_load_kn_m=25, live_load_kn_m=15, include_self_weight=True,
@@ -84,12 +88,37 @@ CASES: list[tuple[str, dict]] = [
                                                     cantilever_left_mm=1500, depth_mm=550, span_table=spans(5000, 6000, 4500))),
     ("faces of unequal supports", dict(support_moments_at="faces", support_table=[dict(width_mm=300), dict(width_mm=600), dict(width_mm=400),
                                                                                   dict(width_mm=300)], span_table=spans(6000, 7000, 5000))),
+    # spans of their own sections (STR-048): stiffness by b D^3/12, each span and each side of a support in its own section
+    ("a deeper, stiffer middle span holds its supports: their moments fall", dict(span_table=spans(5000, 7500, 5000), point_loads=[],
+                                                               section_table=[dict(span=2, width_mm=300, depth_mm=650)])),
+    ("a wider, deeper long span and a left cantilever: top bars spread across each web",
+     dict(width_mm=230, depth_mm=450, span_table=spans(4500, 7000, 4500), point_loads=[], cantilever_left_mm=1500,
+          section_table=[dict(span=2, width_mm=300, depth_mm=600)])),
+    ("a shallower end span, 30 percent redistribution", dict(redistribution_pct=30.0, depth_mm=550,
+                                                             section_table=[dict(span=1, width_mm=300, depth_mm=450)])),
+    ("T-beam with one deep span: side face bars and four legs", dict(section="t_beam", flange_thickness_mm=125, flange_width_mm=3000, width_mm=350,
+                                                                    depth_mm=500, span_table=spans(6000, 9000, dl=35, ll=20), point_loads=[],
+                                                                    section_table=[dict(span=2, width_mm=350, depth_mm=800)], stirrup_legs=4,
+                                                                    stirrup_dia_mm=10)),
+    ("faces of monolithic supports, sections and supports of their own", dict(
+        support_moments_at="faces", support_table=[dict(width_mm=300), dict(width_mm=450), dict(width_mm=450), dict(width_mm=300)],
+        span_table=spans(6000, 7000, 5000), section_table=[dict(span=2, width_mm=300, depth_mm=600), dict(span=3, width_mm=250, depth_mm=500)])),
+    ("a right cantilever on a shallower end span, Fe 415", dict(fy=415, fy_stirrup=415, cantilever_right_mm=1800, cantilever_right_tip_kn=10,
+                                                               depth_mm=600, section_table=[dict(span=3, width_mm=300, depth_mm=500)])),
+    ("every span listed, one as the beam", dict(section_table=[dict(span=1, width_mm=300, depth_mm=500), dict(span=2, width_mm=300, depth_mm=600),
+                                                               dict(span=3, width_mm=300, depth_mm=450)])),
 ]
 
 STOPS: list[tuple[str, dict, str]] = [
     ("continuous deep beam", dict(span_table=spans(1000, 1200), point_loads=[], depth_mm=600), "An effective span is less than 2.5 times"),
     ("section too small", dict(depth_mm=300, width_mm=200, span_table=spans(7000, 7000, dl=80, ll=60), point_loads=[]), "No arrangement"),
+    ("one span a deep beam", dict(span_table=spans(5000, 3000, 5000), point_loads=[], section_table=[dict(span=2, width_mm=300, depth_mm=1400)]),
+     "An effective span is less than 2.5 times"),
 ]
+
+# Engines with a fault the check must find (STR-048): one that leaves out the spans' stiffness, and one that designs a support's
+# bars for the section of the span on its right only
+SABOTAGE_CASE = "a deeper, stiffer middle span holds its supports: their moments fall"
 
 BOND = {20: 1.2, 25: 1.4, 30: 1.5, 35: 1.7, 40: 1.9}
 COVER = {"mild": 20, "moderate": 30, "severe": 45, "very_severe": 50, "extreme": 75}
@@ -108,11 +137,13 @@ def fem(l: float, w: float, pts: list[tuple[float, float]]) -> tuple[float, floa
     return ml, mr
 
 
-def distribute(L: list[float], loads: list[tuple[float, list[tuple[float, float]]]], ends: tuple[float, float] = (0.0, 0.0)) -> list[float]:
+def distribute(L: list[float], loads: list[tuple[float, list[tuple[float, float]]]], ends: tuple[float, float] = (0.0, 0.0),
+               I: list[float] | None = None) -> list[float]:  # noqa: E741
     """Bending moments at the supports (sagging positive) by Hardy Cross; the end supports pinned, held at ``ends`` (a cantilever's
-    moment beyond them, known by statics)."""
+    moment beyond them, known by statics). ``I``: each span's second moment of area (all equal when omitted)."""
     n = len(L)
-    k = [3 / s if i in (0, n - 1) else 4 / s for i, s in enumerate(L)]
+    I = I or [1.0] * n  # noqa: E741
+    k = [(3 if i in (0, n - 1) else 4) * I[i] / s for i, s in enumerate(L)]
     mem = []
     for i, (s, (w, pts)) in enumerate(zip(L, loads, strict=True)):
         ml, mr = fem(s, w, pts)
@@ -152,30 +183,34 @@ class Hand:
 
     def __init__(self, s: dict, fr: list[float]) -> None:
         self.s = s
-        rows, D = s["span_table"], s["depth_mm"]
+        rows = s["span_table"]
         n = self.n = len(rows)
+        own = {r["span"]: r for r in s.get("section_table", [])}  # spans of another section (STR-048)
+        self.b = [own[i + 1]["width_mm"] if i + 1 in own else s["width_mm"] for i in range(n)]
+        self.D = [own[i + 1]["depth_mm"] if i + 1 in own else s["depth_mm"] for i in range(n)]
+        self.I = [b * D**3 / 12 for b, D in zip(self.b, self.D, strict=True)]
         ws = self.ws = [r["width_mm"] for r in s["support_table"]] or [s["support_width_mm"]] * (n + 1)
         cover = self.cover = s["clear_cover_mm"] or COVER[s["exposure"]]
         dst = s["stirrup_dia_mm"]
-        self.d_max = D - cover - dst - (s["main_bar_dia_mm"] or 12) / 2
+        self.d_max = [D - cover - dst - (s["main_bar_dia_mm"] or 12) / 2 for D in self.D]
         self.lc = [r["clear_span_mm"] for r in rows]
         self.l = []
-        for i, lc in enumerate(self.lc):  # Cl. 22.2, each span on its own two supports
+        for i, lc in enumerate(self.lc):  # Cl. 22.2, each span on its own two supports, with its own d
             if ws[i] <= min(lc / 12, 600) and ws[i + 1] <= min(lc / 12, 600):
-                self.l.append(min(lc + self.d_max, lc + ws[i] / 2 + ws[i + 1] / 2))
+                self.l.append(min(lc + self.d_max[i], lc + ws[i] / 2 + ws[i + 1] / 2))
             elif i in (0, n - 1):
-                self.l.append(lc + min(self.d_max / 2, (ws[0] if i == 0 else ws[n]) / 2))
+                self.l.append(lc + min(self.d_max[i] / 2, (ws[0] if i == 0 else ws[n]) / 2))
             else:
                 self.l.append(lc)
         self.off = [(le - c) / 2 for le, c in zip(self.l, self.lc, strict=True)]
         flanged = s["section"] != "rectangular"
-        rib = D - s["flange_thickness_mm"] if flanged else D
-        w_self = s["unit_weight_kn_m3"] * s["width_mm"] * rib / 1e6 if s["include_self_weight"] else 0.0
+        ribs = [D - s["flange_thickness_mm"] if flanged else D for D in self.D]
+        self.w_self = [s["unit_weight_kn_m3"] * b * rib / 1e6 if s["include_self_weight"] else 0.0 for b, rib in zip(self.b, ribs, strict=True)]
         g = s["load_factor"]
         self.dead, self.live = [], []
         for i, r in enumerate(rows):
             pl = [p for p in s["point_loads"] if p["span"] == i + 1]
-            self.dead.append((g * (r["dead_load_kn_m"] + w_self), [((self.off[i] + p["distance_mm"]) / 1000, g * p["dead_kn"]) for p in pl if p["dead_kn"]]))
+            self.dead.append((g * (r["dead_load_kn_m"] + self.w_self[i]), [((self.off[i] + p["distance_mm"]) / 1000, g * p["dead_kn"]) for p in pl if p["dead_kn"]]))
             self.live.append((g * r["live_load_kn_m"], [((self.off[i] + p["distance_mm"]) / 1000, g * p["live_kn"]) for p in pl if p["live_kn"]]))
         pats = [[True] * n, [i % 2 == 0 for i in range(n)], [i % 2 == 1 for i in range(n)]] + [[j in (i, i + 1) for j in range(n)] for i in range(n - 1)]
         Lm = [x / 1000 for x in self.l]
@@ -184,7 +219,8 @@ class Hand:
         for j, key in ((0, "left"), (n, "right")):
             if s.get(f"cantilever_{key}_mm", 0) > 0:
                 lc_c = s[f"cantilever_{key}_mm"]
-                self.cant[j] = dict(lc=lc_c, L=lc_c + ws[j] / 2, wd=g * (s[f"cantilever_{key}_dead_kn_m"] + w_self), wl=g * s[f"cantilever_{key}_live_kn_m"],
+                w_c = self.w_self[0 if j == 0 else n - 1]  # the section of the span next to it
+                self.cant[j] = dict(lc=lc_c, L=lc_c + ws[j] / 2, wd=g * (s[f"cantilever_{key}_dead_kn_m"] + w_c), wl=g * s[f"cantilever_{key}_live_kn_m"],
                                     P=g * s[f"cantilever_{key}_tip_kn"])
 
         def cant_m(j: int, loaded: bool, x_mm: float | None = None) -> float:
@@ -199,7 +235,7 @@ class Hand:
             loads = [(self.dead[i][0] + (self.live[i][0] if p[i] else 0.0), self.dead[i][1] + (self.live[i][1] if p[i] else [])) for i in range(n)]
             for a, b in states:
                 ends = (-cant_m(0, a) if 0 in self.cant else 0.0, -cant_m(n, b) if n in self.cant else 0.0)
-                self.cases.append((loads, distribute(Lm, loads, ends)))
+                self.cases.append((loads, distribute(Lm, loads, ends, self.I)))
         self.me = [max(max(-m[j], 0.0) for _, m in self.cases) for j in range(n + 1)]
         cap = [(1 - fr[j]) * x for j, x in enumerate(self.me)]
         self.red = [(loads, [-min(-m[j], cap[j]) if m[j] < 0 else m[j] for j in range(n + 1)]) for loads, m in self.cases]
@@ -253,10 +289,11 @@ def certain(g: dict) -> tuple[int, float]:
     return c, c * math.pi * g["dia"] ** 2 / 4
 
 
-def flange_width(s: dict, l_eff: float) -> float | None:
+def flange_width(s: dict, l_eff: float, b: float) -> float | None:
+    """Cl. 23.1.2 for a web b wide."""
     if s["section"] == "rectangular":
         return None
-    b, df, bact = s["width_mm"], s["flange_thickness_mm"], s["flange_width_mm"]
+    df, bact = s["flange_thickness_mm"], s["flange_width_mm"]
     l0 = s["l0_mm"] or 0.7 * l_eff
     if s["isolated_flange"]:
         bf = (1 if s["section"] == "t_beam" else 0.5) * l0 / (l0 / bact + 4) + b
@@ -276,6 +313,18 @@ def names(description: str, kind: str) -> list[int]:
     return [int(t) for t in tail.replace(" and ", ",").split(",") if t.strip().isdigit()]
 
 
+def top_ybar(g: dict, cover: float, dst: float, agg: float) -> float:
+    """Depth of the centroid of a group of top bars from the top face: the second layer a bar and the vertical gap of Cl. 26.3.2 below."""
+    y1 = cover + dst + g["dia"] / 2
+    if len(g["layers"]) == 1:
+        return y1
+    y2 = y1 + g["dia"] + max(15.0, 2 * agg / 3, g["dia"])
+    return (g["layers"][0] * y1 + g["layers"][1] * y2) / g["count"]
+
+
+S_MAX = {250: 300.0, 415: 180.0, 500: 150.0, 550: 136.0}  # Table 15, no redistribution (Fe 550 by 75 000 / f_y, rounded down)
+
+
 def ld(dia: float, fck: float, fy: float) -> float:
     tbd = BOND[max(g for g in BOND if g <= min(fck, 40))] * (1.6 if fy > 250 else 1.0)
     return dia * 0.87 * fy / (4 * tbd)
@@ -289,10 +338,15 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     fr = eng["redistribution_applied"]  # the engine steps down at a support whose section cannot meet Cl. 37.1.1(d)
     h = Hand(s, fr)
     cur = reinf["curtailment"]
-    n, b, D, fck, fy = h.n, s["width_mm"], s["depth_mm"], s["fck"], s["fy"]
+    n, fck, fy = h.n, s["fck"], s["fy"]
+    B, DD = h.b, h.D  # each span's web width and overall depth
     cover, dst = h.cover, s["stirrup_dia_mm"]
     bad: list[str] = []
     k = 0
+
+    def side_d(j: int, q: int) -> float:
+        """Effective depth of the top bars over support j in the section of span q beside it."""
+        return DD[q] - top_ybar(reinf["support"][j]["top"], cover, dst, s["max_aggregate_mm"])
 
     def near(label: str, e: float, hv: float, tol: float = 2e-3, abs_tol: float = 1e-3) -> None:
         nonlocal k
@@ -302,6 +356,8 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
 
     for i in range(n):
         near(f"l_eff {i + 1}", eng["l_eff"][i], h.l[i], 1e-9)
+        near(f"self-weight, span {i + 1}", eng["sections"][i]["w_self"], h.w_self[i], 1e-6, 1e-4)
+        near(f"relative stiffness, span {i + 1}", eng["sections"][i]["i_rel"], h.I[i] / h.I[0], 1e-6, 1e-6)
     for j in range(n + 1):
         near(f"elastic hogging at support {j + 1}", eng["m_sup_elastic_node"][j], h.me[j])
         near(f"design hogging at support {j + 1}", eng["m_sup_node"][j], h.m_sup[j])
@@ -335,11 +391,12 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
 
     # flexure: the bars provided carry the design moments; Cl. 37.1.1(d) where the resistance is below the elastic moment
     for i in range(n):
-        sp = reinf["span"][i]
+        sp, b = reinf["span"][i], B[i]
         _, _, ast = bars(sp["bottom"])
         _, tdia, asc = bars(sp["top"])
         d, dc = sp["d"], cover + dst + tdia / 2
-        bf = flange_width(s, h.l[i])
+        near(f"span {i + 1}: d", d, DD[i] - top_ybar(sp["bottom"], cover, dst, s["max_aggregate_mm"]), 1e-9, 0.01)
+        bf = flange_width(s, h.l[i], b)
         m = eng["m_span"][i]
         a_req, c_req = steel(m, b, d, fck, fy, dc, bf, s["flange_thickness_mm"])
         k += 2
@@ -349,41 +406,58 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
             bad.append(f"{name}: span {i + 1} resists less than {m:.1f} kN m")
     for j in tops:
         sup = reinf["support"][j]
-        _, _, ast = bars(sup["top"])
+        _, tdia, ast = bars(sup["top"])
         lo = min((q for q in (j - 1, j) if 0 <= q < n), key=lambda q: reinf["span"][q]["bottom"]["area"])
         _, cdia, asc = bars(reinf["span"][lo]["bottom"])
-        d, dc = sup["d"], D - reinf["span"][lo]["d"]
+        dc = DD[lo] - reinf["span"][lo]["d"]  # the bottom bars' centroid above the soffit
         m = msec[j]
-        a_req, c_req = steel(m, b, d, fck, fy, dc)
-        mr = resistance(fck, fy, b, d, ast, asc, dc)
-        k += 3
-        if ast < max(a_req, 0.85 * b * d / fy) * (1 - 6e-3) or asc < c_req * (1 - 1e-2):
-            bad.append(f"{name}: support {j + 1} steel {ast:.0f}/{asc:.0f} below the hand requirement {a_req:.0f}/{c_req:.0f}")
-        if mr * 1.003 < m:
-            bad.append(f"{name}: support {j + 1} resists {mr:.1f}, less than {m:.1f} kN m")
-        if fr[j] > 0 and mr < mesec[j] and m < mesec[j]:
-            red = 1 - m / mesec[j]
-            xu = eng["support"][j]["xu"]
-            if xu / d + red > 0.6 + 1e-6:
-                bad.append(f"{name}: support {j + 1}: x_u/d + dM/100 = {xu / d + red:.3f} > 0.6 (Cl. 37.1.1(d))")
-            if xu > xu_of(fck, fy, b, d, ast) + 1e-6:
-                bad.append(f"{name}: support {j + 1}: engine x_u {xu:.1f} above the value without compression steel")
+        beside = [q for q in (j - 1, j) if 0 <= q < n]
+        eng_sides = {e["span"] - 1: e for e in eng["support"][j]["sides"]}
+        k += 1
+        if sorted(eng_sides) != beside:
+            bad.append(f"{name}: support {j + 1} designed as spans {sorted(q + 1 for q in eng_sides)}, beside it {[q + 1 for q in beside]}")
+            continue
+        for q in beside:  # the same bars in the section of each span beside the support (STR-048)
+            b, d = B[q], side_d(j, q)
+            what = f"support {j + 1}" + ("" if len({(B[x], DD[x]) for x in beside}) == 1 else f" as span {q + 1}")
+            near(f"{what}: d", eng_sides[q]["d"], d, 1e-9, 0.01)
+            a_req, c_req = steel(m, b, d, fck, fy, dc)
+            mr = resistance(fck, fy, b, d, ast, asc, dc)
+            k += 4
+            if ast < max(a_req, 0.85 * b * d / fy) * (1 - 6e-3) or asc < c_req * (1 - 1e-2):
+                bad.append(f"{name}: {what} steel {ast:.0f}/{asc:.0f} below the hand requirement {a_req:.0f}/{c_req:.0f}")
+            if mr * 1.003 < m:
+                bad.append(f"{name}: {what} resists {mr:.1f}, less than {m:.1f} kN m")
+            if ast > 0.04 * b * DD[q] + 1e-6:
+                bad.append(f"{name}: {what}: top steel above 0.04 b D")
+            l0 = sup["top"]["layers"][0]
+            clear = (b - 2 * (cover + dst) - l0 * tdia) / (l0 - 1)  # spread across this web (Cl. 26.3.2, 26.3.3)
+            if clear < max(tdia, s["max_aggregate_mm"] + 5) - 1e-6 or clear > S_MAX[fy] + 1e-6:
+                bad.append(f"{name}: {what}: {l0} bars T{tdia} at {clear:.0f} clear in a {b:.0f} web")
+            if fr[j] > 0 and mr < mesec[j] and m < mesec[j]:
+                red = 1 - m / mesec[j]
+                xu = eng_sides[q]["xu"]
+                if xu / d + red > 0.6 + 1e-6:
+                    bad.append(f"{name}: {what}: x_u/d + dM/100 = {xu / d + red:.3f} > 0.6 (Cl. 37.1.1(d))")
+                if xu > xu_of(fck, fy, b, d, ast) + 1e-6:
+                    bad.append(f"{name}: {what}: engine x_u {xu:.1f} above the value without compression steel")
 
     # shear: every stirrup gap within the spacing the shear asks for there (critical sections at d; least tau_c along the span)
     fyv = min(s["fy_stirrup"], 415)
     asv = s["stirrup_legs"] * math.pi * dst**2 / 4
     for i in range(n):
-        sp, lc = reinf["span"][i], h.lc[i]
-        adj = [reinf["support"][j] for j in (i, i + 1) if reinf["support"][j]]
-        d_min = min([sp["d"]] + [a["d"] for a in adj])
-        a_min = min([certain(sp["bottom"])[1]] + [certain(a["top"])[1] for a in adj])
+        sp, lc, b = reinf["span"][i], h.lc[i], B[i]
+        adj = [j for j in (i, i + 1) if reinf["support"][j]]
+        d_min = min([sp["d"]] + [side_d(j, i) for j in adj])
+        a_min = min([certain(sp["bottom"])[1]] + [certain(reinf["support"][j]["top"])[1] for j in adj])
         tc = tau_c(fck, 100 * a_min / (b * d_min))
         pts = [p["distance_mm"] for p in s["point_loads"] if p["span"] == i + 1]
         x_lo = 0.0 if any(a < d_min for a in pts) else d_min
         x_hi = lc if any(lc - a < d_min for a in pts) else lc - d_min
         s_cap = min(0.87 * fyv * asv / (0.4 * b), 0.75 * d_min, 300.0)
 
-        def s_need(x: float, i: int = i, tc: float = tc, d_min: float = d_min, x_lo: float = x_lo, x_hi: float = x_hi, s_cap: float = s_cap) -> float:
+        def s_need(x: float, i: int = i, tc: float = tc, d_min: float = d_min, x_lo: float = x_lo, x_hi: float = x_hi, s_cap: float = s_cap,
+                   b: float = b) -> float:
             v = h.shear(i, min(max(x, x_lo), x_hi))
             vus = v - tc * b * d_min / 1e3
             return min(s_cap, 0.87 * fyv * asv * d_min / (vus * 1e3)) if vus > 0 else s_cap
@@ -410,7 +484,8 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         k += 1
         if ld(tdia, fck, fy) > avail + 1e-6:
             bad.append(f"{name}: the {key} cantilever's top bars (T{tdia}) cannot develop between the face and the tip")
-        d = sup["d"]
+        q = 0 if j == 0 else n - 1  # the cantilever has the section of the span next to it
+        b, d = B[q], side_d(j, q)
         v = (c["wd"] + c["wl"]) * max(c["lc"] - d, 0) / 1000 + c["P"]
         tc = tau_c(fck, 100 * ast / (b * d))
         vus = v - tc * b * d / 1e3
@@ -438,7 +513,7 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
             lc = h.lc[i]
             prof = [(x, h.hog(i, x if at_left else lc - x)) for x in [lc * q / 800 for q in range(801)]]
             x0 = next((x for x, m in prof if m <= 1e-9), lc)
-            a = min(max(x0 + max(sup["d"], 12 * tdia, lc / 16), ld(tdia, fck, fy)), lc)
+            a = min(max(x0 + max(side_d(j, i), 12 * tdia, lc / 16), ld(tdia, fck, fy)), lc)
             k += 1
             if abs(eng["ext"][j][side] - a) > lc / 400 + 1:
                 bad.append(f"{name}: top bars over support {j + 1} into span {i + 1}: engine {eng['ext'][j][side]:.0f}, hand {a:.0f}")
@@ -451,14 +526,14 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
             continue
         cnt, ldia, along = bars(t["long"])
         _, sdia, _ = bars(t["short"])
-        d_l = D - (cover + dst + ldia / 2)
         reach = [cur["bottom"][q]["continuing"] if cur["bottom"][q] else reinf["span"][q]["bottom"] for q in (j - 1, j)]
         comp = min(reach, key=lambda g: g["area"])
         _, cdia, casc = bars(comp)
-        m_r = resistance(fck, fy, b, d_l, along, casc, cover + dst + cdia / 2)
-        back = max(sup["d"], 12 * sdia)
         for side, i, at_left in (("left", j - 1, False), ("right", j, True)):
             lc = h.lc[i]
+            d_l = DD[i] - (cover + dst + ldia / 2)  # the long bars in span i's section
+            m_r = resistance(fck, fy, B[i], d_l, along, casc, cover + dst + cdia / 2)
+            back = max(side_d(j, i), 12 * sdia)
             x_cut = t["cut"][side]
             xf = x_cut - back
             m = h.hog(i, xf if at_left else lc - xf)
@@ -470,12 +545,12 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
 
     # bottom bars: cut-offs, and the anchorage of Cl. 26.2.3.3(c)
     for i in range(n):
-        sp, lc, t = reinf["span"][i], h.lc[i], cur["bottom"][i]
-        bf = flange_width(s, h.l[i])
+        sp, lc, t, b = reinf["span"][i], h.lc[i], cur["bottom"][i], B[i]
+        bf = flange_width(s, h.l[i], b)
         df = s["flange_thickness_mm"]
         grp = t["continuing"] if t else sp["bottom"]
         _, gdia, garea = bars(grp)
-        d = D - (cover + dst + gdia / 2) if t else sp["d"]
+        d = DD[i] - (cover + dst + gdia / 2) if t else sp["d"]
         if t:
             _, cutdia, _ = bars(t["curtailed"])
             _, tdia, tasc = bars(sp["top"])
@@ -537,8 +612,8 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     # in full up to the greater of d and 12 phi short of its end (Cl. 26.2.3.1); where the top bars of a span's two supports lap with
     # each other, each set counts in proportion to its embedment beyond the section, up to L_d (Cl. 26.2.1).
     for i in range(n):
-        sp, lc, lay_i = reinf["span"][i], h.lc[i], reinf["layout"][i]
-        bf, df = flange_width(s, h.l[i]), s["flange_thickness_mm"]
+        sp, lc, lay_i, b, D = reinf["span"][i], h.lc[i], reinf["layout"][i], B[i], DD[i]
+        bf, df = flange_width(s, h.l[i], b), s["flange_thickness_mm"]
         reach = cur["bottom"][i]["continuing"] if cur["bottom"][i] else sp["bottom"]
         _, rdia, rarea = bars(reach)
         r_y = cover + dst + rdia / 2
@@ -551,15 +626,15 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
             lg = t["long"] if t else sup["top"]
             _, ldia, larea = bars(lg)
             a_end = lay_i["a_left" if at_left else "a_right"]
-            back = max(sup["d"], 12 * ldia)
-            d_l = D - (cover + dst + ldia / 2) if t else sup["d"]
+            back = max(side_d(j, i), 12 * ldia)
+            d_l = D - (cover + dst + ldia / 2) if t else side_d(j, i)
             tops.append((larea, d_l, -math.inf if at_left else lc - a_end + back, a_end - back if at_left else math.inf,
                          a_end if at_left else lc - a_end, ld(ldia, fck, fy), at_left))
             if t:
                 _, sdia, sarea = bars(t["short"])
                 c = t["cut"]["right" if at_left else "left"]
-                back_s = max(sup["d"], 12 * sdia)
-                tops.append((sarea, sup["d"], -math.inf if at_left else lc - c + back_s, c - back_s if at_left else math.inf,
+                back_s = max(side_d(j, i), 12 * sdia)
+                tops.append((sarea, side_d(j, i), -math.inf if at_left else lc - c + back_s, c - back_s if at_left else math.inf,
                              c if at_left else lc - c, ld(sdia, fck, fy), at_left))
         meet = lay_i["kind"] == "meet"
         x_lap = (lc - lay_i["a_right"], lay_i["a_left"]) if meet else (math.inf, -math.inf)
@@ -594,7 +669,7 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
 
     # deflection: continuous, k_t (Fig. 4 closed form), k_c, k_f
     for i in range(n):
-        sp, e = reinf["span"][i], eng["span"][i]
+        sp, e, b = reinf["span"][i], eng["span"][i], B[i]
         bf = e["bf"]
         bd = bf or b
         _, _, ast = bars(sp["bottom"])
@@ -612,6 +687,32 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         if h.l[i] / sp["d"] > allow * 1.03 and res["status"] == "ok":
             bad.append(f"{name}: span {i + 1} fails the span/depth rule by hand but the engine reports OK")
     return k, bad
+
+
+def sabotage() -> dict[str, bool]:
+    """Run faulty engines on a case of unequal sections; the comparison must report each."""
+    from app.engineering import continuous as kernel
+    from app.modules.structural.domain import continuous_elastic as ce
+
+    s = dict(BASE, **dict(CASES)[SABOTAGE_CASE])
+    out = {}
+    real_env, real_sides = kernel.envelopes, ce.select_support_sides
+    try:
+        kernel.envelopes = lambda spans, cases, fraction, steps=200, ends=None, inertia=None: real_env(spans, cases, fraction, steps, ends, None)
+        _, bad = compare("stiffness left out", s, design_continuous_beam(ContinuousBeamInput(**s)))
+        out["stiffness left out"] = any(b.startswith("stiffness left out: elastic hogging at support") for b in bad)
+    finally:
+        kernel.envelopes = real_env
+    try:
+        def right_only(views, cover, kinds, *a, **k):  # noqa: ANN001, ANN002, ANN003, ANN202
+            found = real_sides(views[-1:], cover, kinds[-1:], *a, **k)
+            return found and [found[0]] * len(views)
+        ce.select_support_sides = right_only
+        _, bad = compare("support for one side only", s, design_continuous_beam(ContinuousBeamInput(**s)))
+        out["support designed for the right side only"] = any("as span" in b and ("resists" in b or "below the hand requirement" in b) for b in bad)
+    finally:
+        ce.select_support_sides = real_sides
+    return out
 
 
 def main() -> int:
@@ -646,12 +747,15 @@ def main() -> int:
         res = design_continuous_beam(ContinuousBeamInput(**dict(BASE, **ov)))
         if res["status"] != "stopped" or not (res["stop_message"] or "").startswith(want):
             bad.append(f"stop '{name}': got {res['status']} / {res['stop_message']}")
+    caught = sabotage()
+    bad += [f"sabotage '{what}' was not caught" for what, found in caught.items() if not found]
     for line in bad:
         print("BAD", line)
     if bad:
         return 1
     print(f"OK: {n_base} results agree with the independent hand check; "
-          f"{n_cases} values of {len(CASES)} alternative-input cases and {len(STOPS)} stop states correct.")
+          f"{n_cases} values of {len(CASES)} alternative-input cases and {len(STOPS)} stop states correct; "
+          f"{len(caught)} faulty engines caught.")
     return 0
 
 

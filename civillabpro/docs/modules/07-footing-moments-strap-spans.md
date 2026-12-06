@@ -109,7 +109,7 @@ A continuous beam often runs over a wall at one end and columns of different siz
   * the hangers and run-on bars at the end supports take their widths;
   * the quantities, the charts' positions and every elevation's support rectangles follow.
 
-**The section per span**, the other half of the backlog item, is split to STR-048. Each span's stiffness would enter the three-moment equation, and every span and support would be designed with its own section. That touches the whole engine, its detailing and its hand check, so it is better done as its own step.
+**The section per span**, the other half of the backlog item, is split to STR-048. Each span's stiffness would enter the three-moment equation, and every span and support would be designed with its own section. That touches the whole engine, its detailing and its hand check, so it is better done as its own step. Done in continuous beam 1.8.0: see [module note 10](10-continuous-beam-sections.md).
 
 **Validation.**
 

@@ -1,16 +1,18 @@
 """Continuous beam of any spans, uniform and point loads, by elastic analysis with redistribution (STR-036).
 
 The continuous beam element's second method (``analysis = "elastic"``). Two to twelve spans of their own clear
-span and uniform loads, point loads on any span, one section and one support width:
+span, section and uniform loads, point loads on any span, supports of their own widths:
 
 * effective spans by Cl. 22.2(b), with the greatest effective depth the bars allow (on the safe side);
-* the three-moment equation for every arrangement of imposed load of Cl. 22.4.1, the end supports free;
+* the three-moment equation for every arrangement of imposed load of Cl. 22.4.1, the end supports free, each
+  span's stiffness from the gross section of its web (Cl. 22.3.1(a)) where the sections differ (STR-048);
 * redistribution of the support moments by Cl. 37.1.1 (allowed with an elastic analysis by Cl. 22.7): in
   every arrangement the hogging at a support is held to (1 - r) of its greatest elastic value, the span
   moments following by statics (a); the design envelope is the larger of the redistributed one and 70 percent
   of the elastic one (b); no moment falls by more than 30 percent of the largest in the member (c); and the
   sections where the resistance is below the elastic moment satisfy x_u/d + dM/100 <= 0.6 (d);
-* each span and each support designed for its own moment; shear at d from the face (Cl. 22.6.2.1) from the
+* each span and each support designed for its own moment, a support as the section of each span beside it;
+  shear at d from the face (Cl. 22.6.2.1) from the
   envelope; deflection by Cl. 23.2.1; the extents and curtailment of the bars, the stirrup bands and the
   anchorage of the bottom bars (Cl. 26.2.3) from the same envelope.
 
@@ -63,6 +65,7 @@ from app.modules.structural.domain.continuous_beam import (
     _support_steps,
     design_loads,
     make_flange,
+    span_views,
     support_widths,
 )
 
@@ -145,13 +148,15 @@ class Beam:
         return next((x for x, m in prof if m <= 1e-9), lc)
 
 
-def effective_spans(inp: ContinuousBeamInput, d: float) -> list[SpanGeom]:
+def effective_spans(inp: ContinuousBeamInput, d: float | list[float]) -> list[SpanGeom]:
     """Cl. 22.2(b) for every span; a span whose two supports are both narrower than l_c/12 and 600 mm follows 22.2(a), its centre to
-    centre distance from the two widths; an end span's allowance takes the width of its discontinuous support."""
+    centre distance from the two widths; an end span's allowance takes the width of its discontinuous support. ``d``: one effective
+    depth, or one per span."""
     rows, ws = inp.span_table, support_widths(inp)
     n, out = len(rows), []
+    ds = d if isinstance(d, list) else [d] * n
     for i, row in enumerate(rows):
-        lc = row.clear_span_mm
+        lc, d = row.clear_span_mm, ds[i]
         sw_l, sw_r = ws[i], ws[i + 1]
         if max(sw_l, sw_r) <= min(lc / 12.0, 600.0):
             le, rule = min(lc + d, lc + (sw_l + sw_r) / 2.0), "a"
@@ -164,13 +169,15 @@ def effective_spans(inp: ContinuousBeamInput, d: float) -> list[SpanGeom]:
     return out
 
 
-def factored_loads(inp: ContinuousBeamInput, geo: list[SpanGeom], w_self: float) -> tuple[list[analysis.SpanLoad], list[analysis.SpanLoad]]:
-    """(dead, imposed) on every span, factored, point loads placed on the analysis span (kN/m, kN, m)."""
+def factored_loads(inp: ContinuousBeamInput, geo: list[SpanGeom], w_self: float | list[float]) -> tuple[list[analysis.SpanLoad], list[analysis.SpanLoad]]:
+    """(dead, imposed) on every span, factored, point loads placed on the analysis span (kN/m, kN, m). ``w_self``: the self-weight, one
+    for every span or one per span."""
     g = inp.load_factor
+    ws_ = w_self if isinstance(w_self, list) else [w_self] * len(geo)
     dead, imposed = [], []
     for i, (row, sg) in enumerate(zip(inp.span_table, geo, strict=True)):
         pts = [p for p in inp.point_loads if p.span == i + 1]
-        dead.append(analysis.SpanLoad(g * (row.dead_load_kn_m + w_self),
+        dead.append(analysis.SpanLoad(g * (row.dead_load_kn_m + ws_[i]),
                                       tuple(((sg.off + p.distance_mm) / 1000.0, g * p.dead_kn) for p in pts if p.dead_kn > 0)))
         imposed.append(analysis.SpanLoad(g * row.live_load_kn_m,
                                          tuple(((sg.off + p.distance_mm) / 1000.0, g * p.live_kn) for p in pts if p.live_kn > 0)))
@@ -198,13 +205,15 @@ class Cantilever:
         return (self.wd + self.wl) * x / 1000.0 + self.tip
 
 
-def cantilevers(inp: ContinuousBeamInput, n: int, w_self: float) -> dict[int, Cantilever]:
+def cantilevers(inp: ContinuousBeamInput, n: int, w_self: float | list[float]) -> dict[int, Cantilever]:
+    """The overhangs, each of the section of the span beside it (``w_self`` one per span, or one for all)."""
     g, ws = inp.load_factor, support_widths(inp)
+    ws_ = w_self if isinstance(w_self, list) else [w_self] * n
     out = {}
     for j, lc, dl, ll, tip in ((0, inp.cantilever_left_mm, inp.cantilever_left_dead_kn_m, inp.cantilever_left_live_kn_m, inp.cantilever_left_tip_kn),
                                (n, inp.cantilever_right_mm, inp.cantilever_right_dead_kn_m, inp.cantilever_right_live_kn_m, inp.cantilever_right_tip_kn)):
         if lc > 0:
-            out[j] = Cantilever(j, lc, lc + ws[j] / 2.0, g * (dl + w_self), g * ll, g * tip)
+            out[j] = Cantilever(j, lc, lc + ws[j] / 2.0, g * (dl + ws_[0 if j == 0 else n - 1]), g * ll, g * tip)
     return out
 
 
@@ -251,25 +260,51 @@ def select_support_bars(inp: ContinuousBeamInput, cover: float, kind: str, mu: f
                         ok_bar: Callable[[BarGroup], bool] | None = None) -> SupportSection | None:
     """Least top steel over a support (the web as a rectangle, the bottom bars as compression steel), with Cl. 37.1.1(d); ``ok_bar``
     passes over bars that could not be developed (a cantilever's top bars within its projection)."""
-    b, D, fck, fy = inp.width_mm, inp.depth_mm, float(inp.fck), float(inp.fy)
-    as_max = is456.max_steel(b, D)
+    found = select_support_sides([inp], cover, [kind], mu, comp, comp_y, m_elastic, ok_bar)
+    return found[0] if found else None
+
+
+def _side_section(v: ContinuousBeamInput, cover: float, kind: str, mu: float, comp: BarGroup, comp_y: float, red: float, m_elastic: float,
+                  top: BarGroup, ybar: float, clear: float, gap: float) -> SupportSection | None:
+    """The top bars ``top`` over a support, as the section of one span beside it (``v``) carries them; None where they do not suffice."""
+    b, D, fck, fy = v.width_mm, v.depth_mm, float(v.fck), float(v.fy)
+    d = D - ybar
+    if top.area > is456.max_steel(b, D) or top.area < is456.min_tension_steel(b, d, fy) or d <= comp_y:
+        return None
+    if clear > is456.max_clear_bar_spacing(fy) + 1e-9:  # spread across a wider web than the bars were chosen in (Cl. 26.3.3)
+        return None
+    fl = is456.design_rectangular(mu * 1e6, fck, fy, b, d, comp_y)
+    if top.area < fl.ast_req or comp.area < fl.asc_req:
+        return None
+    cap = is456.moment_capacity(fck, fy, b, d, top.area, comp.area, comp_y)
+    if cap.limited or cap.mu < mu * 1e6:
+        return None
+    if red > 0 and cap.mu < m_elastic * 1e6 and cap.xu / d + red > 0.6 + 1e-9:
+        return None
+    return SupportSection(kind, top, ybar, d, clear, gap, mu, comp, comp_y, fl, cap)
+
+
+def select_support_sides(views: list[ContinuousBeamInput], cover: float, kinds: list[str], mu: float, comp: BarGroup, comp_y: float,
+                         m_elastic: float, ok_bar: Callable[[BarGroup], bool] | None = None) -> list[SupportSection] | None:
+    """Least top steel over a support that every section beside it carries (STR-048): the bars are chosen to fit the narrowest web, spread
+    across each web, and checked as each span's section with the support's design moment. Returns one section per view, in order."""
+    narrow = min(views, key=lambda v: v.width_mm)
     red = max(0.0, 1.0 - mu / m_elastic) if m_elastic > 0 else 0.0
-    cands = sorted(tension_candidates(inp, cover), key=lambda c: (round(c[0].area, 3), len(c[0].layers), c[0].count))  # type: ignore[arg-type]
+    cands = sorted(tension_candidates(narrow, cover), key=lambda c: (round(c[0].area, 3), len(c[0].layers), c[0].count))  # type: ignore[arg-type]
+    dst = narrow.stirrup_dia_mm
     for top, ybar, clear, gap in cands:
-        d = D - ybar
-        if top.area > as_max or top.area < is456.min_tension_steel(b, d, fy) or d <= comp_y:
-            continue
-        fl = is456.design_rectangular(mu * 1e6, fck, fy, b, d, comp_y)
-        if top.area < fl.ast_req or comp.area < fl.asc_req:
-            continue
-        cap = is456.moment_capacity(fck, fy, b, d, top.area, comp.area, comp_y)
-        if cap.limited or cap.mu < mu * 1e6:
-            continue
-        if red > 0 and cap.mu < m_elastic * 1e6 and cap.xu / d + red > 0.6 + 1e-9:
-            continue
-        if ok_bar is not None and not ok_bar(top):
-            continue
-        return SupportSection(kind, top, ybar, d, clear, gap, mu, comp, comp_y, fl, cap)
+        out: list[SupportSection] = []
+        for v, kind in zip(views, kinds, strict=True):
+            c = clear if v.width_mm == narrow.width_mm else (v.width_mm - 2.0 * (cover + dst) - top.layers[0] * top.dia) / (top.layers[0] - 1)
+            same = next((o for o, w in zip(out, views, strict=False) if (w.width_mm, w.depth_mm) == (v.width_mm, v.depth_mm)), None)
+            sec = same if same is not None else _side_section(v, cover, kind, mu, comp, comp_y, red, m_elastic, top, ybar, c, gap)
+            if sec is None:
+                break
+            out.append(sec)
+        else:
+            if ok_bar is not None and not ok_bar(top):
+                continue
+            return out
     return None
 
 
@@ -282,13 +317,16 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
     sheet = CalcSheet()
     rows = inp.span_table
     n = len(rows)
-    b, D, fck, fy = inp.width_mm, inp.depth_mm, float(inp.fck), float(inp.fy)
+    fck, fy = float(inp.fck), float(inp.fy)
     ws, dst, legs = support_widths(inp), inp.stirrup_dia_mm, inp.stirrup_legs
     frac = inp.redistribution_pct / 100.0
     cover = effective_cover(inp)  # type: ignore[arg-type]
     fyv = is456.shear_fy(inp.fy_stirrup)
     flanged = inp.section != "rectangular"
     bw = "b_w" if flanged else "b"
+    views = span_views(inp)  # each span's section (STR-048); a cantilever takes the section of the span beside it
+    uniform = all(v is inp for v in views)
+    bs, Ds = [v.width_mm for v in views], [v.depth_mm for v in views]
 
     sheet.section("1. Materials and durability")
     sheet.step("Input", "Concrete grade and steel", "f_ck, f_y", "", f"M{inp.fck}, Fe {inp.fy}", "")
@@ -299,15 +337,19 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
                 ratio=False)
 
     # ------------------------------------------------------------------ spans, loads and analysis
-    w_self = design_loads(inp)[0]
-    d_max = D - cover - dst - (inp.main_bar_dia_mm or 12) / 2.0  # one layer of the smallest bar: the longest effective spans
-    geo = effective_spans(inp, d_max)
-    if min(g.l_eff / D for g in geo) < 2.5:
+    w_selfs = [design_loads(v)[0] for v in views]
+    w_self = w_selfs[0]
+    d_maxs = [Di - cover - dst - (inp.main_bar_dia_mm or 12) / 2.0 for Di in Ds]  # one layer of the smallest bar: the longest effective spans
+    d_max = d_maxs[0]
+    geo = effective_spans(inp, d_maxs)
+    if min(g.l_eff / Di for g, Di in zip(geo, Ds, strict=True)) < 2.5:
         return _stopped(sheet, "An effective span is less than 2.5 times the overall depth: that span is a continuous deep beam "
                                "(IS 456:2000, Cl. 29), which this engine does not design.")
-    dead, imposed = factored_loads(inp, geo, w_self)
+    dead, imposed = factored_loads(inp, geo, w_selfs)
     spans_m = [g.l_eff / 1000.0 for g in geo]
-    cant = cantilevers(inp, n, w_self)
+    # Cl. 22.3.1(a): relative stiffness from the gross section of each span's web, b D^3/12, the same definition for every span
+    inertia = None if uniform else [bi * Di**3 / 12.0 for bi, Di in zip(bs, Ds, strict=True)]
+    cant = cantilevers(inp, n, w_selfs)
     tops = [j for j in range(n + 1) if 0 < j < n or j in cant]  # supports with top bars: the interior ones and those of cantilevers
     # Cl. 22.4.1, with each cantilever's imposed load on or off in every arrangement: its moment at the support is known (statics)
     states = [(lo, ro) for lo in ((True, False) if 0 in cant else (False,)) for ro in ((True, False) if n in cant else (False,))]
@@ -328,7 +370,7 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
     min_bottom = [0.0] * n  # raised where a support needs more of a span's bottom bars as compression steel
     grown: dict[int, int] = {}  # span: the support it was raised for
     while True:
-        envs, hog_e, caps = analysis.envelopes(spans_m, [loads for _, loads, _ in cases], fr, STEPS, [e for _, _, e in cases])
+        envs, hog_e, caps = analysis.envelopes(spans_m, [loads for _, loads, _ in cases], fr, STEPS, [e for _, _, e in cases], inertia)
         beam = Beam(geo, envs)
         m_span = [beam.sag_peak(i) for i in range(n)]
         m_span_e = [max(e.sag_elastic) for e in envs]
@@ -354,7 +396,7 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
                 [(ws[n], beam.shear(i, geo[i].lc))] if i == n - 1 and n not in tops else [])
 
             def ok(g: BarGroup, d: float, flg: Flange | None) -> bool:
-                m1 = is456.moment_at_design_stress(fck, fy, b, d, g.area, flg.bf if flg else None, flg.df if flg else 0.0) / 1e6
+                m1 = is456.moment_at_design_stress(fck, fy, bs[i], d, g.area, flg.bf if flg else None, flg.df if flg else 0.0) / 1e6
                 if any(end_detail(w, cover, g.dia, fck, fy, m1, v, "straight") is None for w, v in ends):
                     return False
                 return all(anchorage_ok(g.dia, fck, fy, m1, v, max(d, 12.0 * g.dia), False)[0] for _, v in infl)
@@ -362,30 +404,35 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
 
         secs: list[SpanSection] = []
         for i in range(n):
-            sec = select_span_bars(inp, cover, f"span_{i + 1}", m_span[i], geo[i].l_eff, m_span_e[i], anchor_fn(i), min_bottom[i])
+            sec = select_span_bars(views[i], cover, f"span_{i + 1}", m_span[i], geo[i].l_eff, m_span_e[i], anchor_fn(i), min_bottom[i])
             if sec is None:
-                if select_span_bars(inp, cover, f"span_{i + 1}", m_span[i], geo[i].l_eff, m_span_e[i], None) is not None:
+                if select_span_bars(views[i], cover, f"span_{i + 1}", m_span[i], geo[i].l_eff, m_span_e[i], None) is not None:
                     return _stopped(sheet, f"The bottom bars that carry the moment of span {i + 1} are too large to be anchored at the end supports "
                                            "or the points of inflection (Cl. 26.2.3.3(c)): use a smaller bar size, wider supports or a deeper section.")
                 return _stopped(sheet, f"No arrangement of up to two layers of bars carries the moment of span {i + 1} within the steel limits of "
                                        "Cl. 26.5.1 and Cl. 37.1.1(d): increase the section, the concrete grade or the bar size, or redistribute less.")
             secs.append(sec)
         sups: list[SupportSection | None] = [None] * (n + 1)
+        sides: list[dict[int, SupportSection]] = [{} for _ in range(n + 1)]  # each support as the section of each span beside it
         short = []
         for j in tops:
-            beside = [secs[k] for k in (j - 1, j) if 0 <= k < n]
-            comp_sec = min(beside, key=lambda x: x.bottom.area)  # the lighter bars reach from both sides
-            sups[j] = select_support_bars(inp, cover, f"s{j + 1}", m_sup[j], comp_sec.bottom, comp_sec.ybar, m_sup_e[j],
-                                          (lambda g, j=j: tip_detail(j, g)) if j in cant else None)
-            if sups[j] is None:
+            ks = [k for k in (j - 1, j) if 0 <= k < n]
+            comp_sec = min((secs[k] for k in ks), key=lambda x: x.bottom.area)  # the lighter bars reach from both sides
+            two = len({(bs[k], Ds[k]) for k in ks}) > 1
+            found = select_support_sides([views[k] for k in ks], cover, [f"s{j + 1}" + (f"_span_{k + 1}" if two else "") for k in ks], m_sup[j],
+                                         comp_sec.bottom, comp_sec.ybar, m_sup_e[j], (lambda g, j=j: tip_detail(j, g)) if j in cant else None)
+            if found is None:
                 short.append(j)
+                continue
+            sides[j] = dict(zip(ks, found, strict=True))
+            sups[j] = min(found, key=lambda x: x.cap.mu)  # the side that governs: the least resistance
         if not short:
             break
         # first give the support more compression steel: the next heavier bottom bars of the lighter span beside it
         raised = False
         for j in short:
             k = min((k for k in (j - 1, j) if 0 <= k < n), key=lambda k: secs[k].bottom.area)
-            more = select_span_bars(inp, cover, f"span_{k + 1}", m_span[k], geo[k].l_eff, m_span_e[k], anchor_fn(k), secs[k].bottom.area + 1e-6)
+            more = select_span_bars(views[k], cover, f"span_{k + 1}", m_span[k], geo[k].l_eff, m_span_e[k], anchor_fn(k), secs[k].bottom.area + 1e-6)
             if more is not None:
                 min_bottom[k] = more.bottom.area
                 grown[k] = j
@@ -408,11 +455,15 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
 
     # ------------------------------------------------------------------ sheet: geometry, loads, analysis
     sheet.section("2. Section, spans and loads")
-    if flanged:
+    if uniform and flanged:
         sheet.step("Input", f"{SECTION_LABELS[inp.section]}: web width, overall depth, flange thickness", "b_w x D, D_f", "",
-                   f"{_n(b, 0)} x {_n(D, 0)}, {_n(inp.flange_thickness_mm, 0)}", "mm")
+                   f"{_n(inp.width_mm, 0)} x {_n(inp.depth_mm, 0)}, {_n(inp.flange_thickness_mm, 0)}", "mm")
+    elif uniform:
+        sheet.step("Input", "Width and overall depth", "b x D", "", f"{_n(inp.width_mm, 0)} x {_n(inp.depth_mm, 0)}", "mm")
     else:
-        sheet.step("Input", "Width and overall depth", "b x D", "", f"{_n(b, 0)} x {_n(D, 0)}", "mm")
+        sheet.step("Input", (f"{SECTION_LABELS[inp.section]}, flange {_n(inp.flange_thickness_mm, 0)} mm thick: web" if flanged else "Section")
+                   + " of each span, left to right (the top flush, the soffit stepping at the supports)", f"{bw} x D", "",
+                   ", ".join(f"{_n(bi, 0)} x {_n(Di, 0)}" for bi, Di in zip(bs, Ds, strict=True)), "mm")
     if len(set(ws)) == 1:
         sheet.step("Input", f"{n} spans on supports {_n(ws[0], 0)} mm wide: clear spans, left to right", "l_c", "",
                    ", ".join(_n(r.clear_span_mm, 0) for r in rows), "mm")
@@ -421,14 +472,18 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
         sheet.step("Input", f"Widths of the {n + 1} supports, left to right", "w_s", "", ", ".join(_n(w, 0) for w in ws), "mm")
     sheet.step(f"{REF}, Cl. 22.2(b)", "Effective spans, with the greatest effective depth the bars allow (one layer of "
                f"T{inp.main_bar_dia_mm or 12}), on the safe side: both supports narrow l_c + d, not more than centre to centre; wide supports "
-               "the clear span, or for an end span l_c + min(d/2, w_s/2) with its end support", "l", f"d = {_n(d_max, 1)}",
-               ", ".join(_n(g.l_eff, 0) for g in geo), "mm")
-    if inp.include_self_weight:
+               "the clear span, or for an end span l_c + min(d/2, w_s/2) with its end support", "l",
+               f"d = {_n(d_max, 1)}" if uniform else "d = " + ", ".join(_n(x, 1) for x in d_maxs), ", ".join(_n(g.l_eff, 0) for g in geo), "mm")
+    if inp.include_self_weight and uniform:
         if flanged:
             sheet.step("IS 875 (Part 1):1987", "Self-weight of the rib below the slab", "w_sw = gamma b_w (D - D_f)", "", w_self, "kN/m", 3)
         else:
             sheet.step("IS 875 (Part 1):1987", "Self-weight", "w_sw = gamma b D",
-                       f"{_n(inp.unit_weight_kn_m3, 0)} x {_n(b / 1000, 3)} x {_n(D / 1000, 3)}", w_self, "kN/m", 3)
+                       f"{_n(inp.unit_weight_kn_m3, 0)} x {_n(inp.width_mm / 1000, 3)} x {_n(inp.depth_mm / 1000, 3)}", w_self, "kN/m", 3)
+    elif inp.include_self_weight:
+        sheet.step("IS 875 (Part 1):1987", "Self-weight of each span" + (", the rib below the slab" if flanged else ""),
+                   "w_sw = gamma b_w (D - D_f)" if flanged else "w_sw = gamma b D", f"gamma = {_n(inp.unit_weight_kn_m3, 0)} kN/m3",
+                   ", ".join(_n(w, 3) for w in w_selfs), "kN/m")
     sheet.step(f"{REF}, Table 18", "Factored uniform loads on each span, dead (with self-weight, fixed) and imposed (not fixed)",
                "w_d = gamma_f (DL + w_sw), w_l = gamma_f LL", f"gamma_f = {_n(inp.load_factor)}",
                "; ".join(f"{_n(dl.udl, 2)} + {_n(il.udl, 2)}" for dl, il in zip(dead, imposed, strict=True)), "kN/m")
@@ -442,9 +497,14 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
                    "w_d, w_l, P", "", f"{_n(c.wd)} kN/m, {_n(c.wl)} kN/m, {_n(c.tip)} kN", "")
 
     sheet.section("3. Elastic analysis and redistribution of moments")
+    if inertia is not None:
+        sheet.step(f"{REF}, Cl. 22.3.1(a)", "Relative stiffness of each span: the gross section of its web, constant along the span, the same "
+                   "definition for every span (the flange, common to all, left out); as a ratio to span 1", "I/I_1 = b D^3 / (b_1 D_1^3)", "",
+                   ", ".join(_n(x / inertia[0], 3) for x in inertia), "")
     sheet.step(f"{REF}, Cl. 22.4.1", "Arrangements: dead load on every span with the imposed load on all spans, on alternate spans and on each "
                "pair of adjacent spans" + (", each with every cantilever loaded and unloaded" if cant else "") + f" ({len(cases)} arrangements); "
-               "three-moment equation, the end supports free" + (" but for the cantilevers' moments" if cant else ""), "", "", len(cases), "", 0)
+               "three-moment equation" + (" with each span's stiffness" if inertia is not None else "") + ", the end supports free"
+               + (" but for the cantilevers' moments" if cant else ""), "", "", len(cases), "", 0)
     for j, c in cant.items():
         sheet.step("Statics", f"Support {j + 1}: the {cant_label[j]}'s moment, loaded (statically determinate: not redistributed)",
                    "M = (w_d + w_l) l^2/2 + P l", f"l = {_n(c.length / 1000, 3)} m", c.moment(c.length), "kN m")
@@ -475,17 +535,26 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
                    ", ".join(f"{j + 1}: {_n(m_sup[j])}" for j in tops), "kN m")
 
     # ------------------------------------------------------------------ flexure
-    as_max = is456.max_steel(b, D)
     sheet.section("4. Flexure at the sections of greatest sagging")
     for i, sec in enumerate(secs):
-        _span_steps(sheet, inp, sec, f"Span {i + 1}", fck, fy, b, as_max, bw)
+        _span_steps(sheet, views[i], sec, f"Span {i + 1}", fck, fy, bs[i], is456.max_steel(bs[i], Ds[i]), bw)
         _redistribution_d(sheet, f"span_{i + 1}", f"Span {i + 1}", sec.mu, m_span_e[i], sec.cap.mu / 1e6, sec.cap.xu, sec.d)
     sheet.section("5. Flexure at the supports (top in tension: the web as a rectangle)")
     for j in tops:
         sup = sups[j]
         assert sup is not None
-        _support_steps(sheet, sup, f"Support {j + 1}" + (f" ({cant_label[j]})" if j in cant else ""), fck, fy, b, as_max, bw)
-        _redistribution_d(sheet, f"s{j + 1}", f"Support {j + 1}", sup.mu, m_sup_e[j], sup.cap.mu / 1e6, sup.cap.xu, sup.d)
+        label = f"Support {j + 1}" + (f" ({cant_label[j]})" if j in cant else "")
+        distinct = {id(x): (k, x) for k, x in sides[j].items()}
+        if len(distinct) == 1:
+            k = next(iter(sides[j]))
+            _support_steps(sheet, sup, label, fck, fy, bs[k], is456.max_steel(bs[k], Ds[k]), bw)
+            _redistribution_d(sheet, f"s{j + 1}", f"Support {j + 1}", sup.mu, m_sup_e[j], sup.cap.mu / 1e6, sup.cap.xu, sup.d)
+            continue
+        sheet.step("Practice", f"{label}: the spans beside it differ in section; the same top bars, spread across each web, are checked as "
+                   "the section of each span with the support's design moment", "", "", "", "")
+        for k, x in distinct.values():
+            _support_steps(sheet, x, f"{label}, as span {k + 1} ({_n(bs[k], 0)} x {_n(Ds[k], 0)})", fck, fy, bs[k], is456.max_steel(bs[k], Ds[k]), bw)
+            _redistribution_d(sheet, f"s{j + 1}_span_{k + 1}", f"Support {j + 1}, as span {k + 1}", x.mu, m_sup_e[j], x.cap.mu / 1e6, x.cap.xu, x.d)
 
     # ------------------------------------------------------------------ shear
     sheet.section("6. Shear (critical section at d from the face of the support)")
@@ -498,8 +567,9 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
         ends: dict[str, float] = {}
         worst = 0.0
         limits_all: dict[str, float] = {}
+        b = bs[i]
         for left in (True, False):
-            sup = sups[i] if left else sups[i + 1]
+            sup = sides[i].get(i) if left else sides[i + 1].get(i)  # the support as this span's section
             at = "left" if left else "right"
             d = sup.d if sup is not None else sec.d
             if sup is not None:  # top steel in tension: the bars that certainly reach d from the face
@@ -538,7 +608,7 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
     for j, c in cant.items():
         sup = sups[j]
         assert sup is not None
-        d = sup.d
+        d, b = sup.d, bs[0 if j == 0 else n - 1]
         x = max(c.lc - d, 0.0)  # d from the face, measured from the tip
         v = c.shear(x)
         tau = v * 1e3 / (b * d)
@@ -571,6 +641,7 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
     basic = is456.BASIC_SPAN_DEPTH["continuous"]
     defl: list[dict[str, float]] = []
     for i, sec in enumerate(secs):
+        b = bs[i]
         span_factor = 10000.0 / sec.l_eff if sec.l_eff > 10000.0 else 1.0
         fs = is456.service_steel_stress(fy, max(sec.fl.ast_req, 1e-9), sec.bottom.area)
         b_d = sec.flange.bf if sec.flange else b
@@ -591,6 +662,7 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
     for j, c in cant.items():
         sup = sups[j]
         assert sup is not None
+        b = bs[0 if j == 0 else n - 1]
         fs = is456.service_steel_stress(fy, max(sup.fl.ast_req, 1e-9), sup.top.area)
         pt = 100.0 * sup.top.area / (b * sup.d)
         kt = is456.tension_modification_factor(fs, pt)
@@ -617,11 +689,18 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
     big = max(g.dia for _, g, _ in groups)
     sheet.check("cover_bar", f"{REF}, Cl. 26.4.1", "Cover to main bars not less than the bar diameter", "c + d_st", cover + dst, ">=", "d_b",
                 float(big), "mm", 0, ratio=False)
-    i_long = max(range(n), key=lambda k: geo[k].lc)
-    bc = secs[i_long].flange.bf if secs[i_long].flange else b
-    ls_lim = min(60.0 * bc, 250.0 * bc * bc / secs[i_long].d)
-    sheet.check("lateral", f"{REF}, Cl. 23.3(a)", f"Lateral stability, the longest span ({i_long + 1}): clear span not above 60 b or 250 b^2/d"
-                + (" (b: the flange)" if flanged else ""), "l", geo[i_long].lc, "<=", "limit", ls_lim, "mm", 0)
+    def lateral_limit(k: int) -> float:
+        bc = secs[k].flange.bf if secs[k].flange else bs[k]
+        return min(60.0 * bc, 250.0 * bc * bc / secs[k].d)
+
+    if uniform:
+        i_long = max(range(n), key=lambda k: geo[k].lc)
+        where = f"the longest span ({i_long + 1})"
+    else:  # each span has its own section: the most slender governs
+        i_long = max(range(n), key=lambda k: geo[k].lc / lateral_limit(k))
+        where = f"the most slender span ({i_long + 1}, {_n(bs[i_long], 0)} x {_n(Ds[i_long], 0)})"
+    sheet.check("lateral", f"{REF}, Cl. 23.3(a)", f"Lateral stability, {where}: clear span not above 60 b or 250 b^2/d"
+                + (" (b: the flange)" if flanged else ""), "l", geo[i_long].lc, "<=", "limit", lateral_limit(i_long), "mm", 0)
 
     # extents of the top bars: beyond the point of inflection by the greatest of d, 12 phi and l_c/16, at least L_d (Cl. 26.2.3.4)
     ext: list[dict[str, float]] = [{} for _ in range(n + 1)]
@@ -641,32 +720,44 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
         for side, i, at_left in [t for t in (("left", j - 1, False), ("right", j, True)) if 0 <= t[1] < n]:
             lc = geo[i].lc
             x0 = beam.hog_extent(i, at_left)
-            a = min(max(x0 + max(sup.d, 12.0 * sup.top.dia, lc / 16.0), ld), lc)
+            a = min(max(x0 + max(sides[j][i].d, 12.0 * sup.top.dia, lc / 16.0), ld), lc)
             ext[j][side], ext[j][f"x0_{side}"] = a, x0
             sheet.step(f"{REF}, Cl. 26.2.3.4", f"Top bars over support {j + 1} into span {i + 1}: beyond the point of inflection by the greatest "
                        "of d, 12 phi and l_c/16; not less than L_d from the face", "a = max(x_0 + max(d, 12 phi, l_c/16), L_d)",
                        f"x_0 = {_n(x0, 0)}, L_d = {_n(ld, 0)}", a, "mm", 0)
 
-    side = None
-    if D > 750.0:
-        from app.modules.structural.domain.beam_detailing import side_face_bars
-        side = side_face_bars(inp, cover, max((s.bottom for s in secs), key=lambda g: g.area), max((s.top for s in inner_sups), key=lambda g: g.area),
-                              torsion=False)  # type: ignore[arg-type]
-        if side:
-            sheet.step(f"{REF}, Cl. 26.5.1.3", "Side face reinforcement: 0.1 % of the web area, half on each face", "A_s = 0.001 b D", "",
-                       0.001 * b * D, "mm2", 0)
+    # side face bars (Cl. 26.5.1.3) for each section deeper than 750 mm, from the heaviest bars of the spans of that section and of the
+    # supports beside them
+    side_faces: list[dict[str, Any] | None] = [None] * n
+    from app.modules.structural.domain.beam_detailing import side_face_bars
+    for key in dict.fromkeys(zip(bs, Ds, strict=True)):
+        if key[1] <= 750.0:
+            continue
+        ks = [k for k in range(n) if (bs[k], Ds[k]) == key]
+        near = [x for j in sorted({j for k in ks for j in (k, k + 1)}) for x in [sides[j].get(k) for k in ks] if x is not None]
+        found = side_face_bars(views[ks[0]], cover, max((secs[k].bottom for k in ks), key=lambda g: g.area),  # type: ignore[arg-type]
+                               max((x.top for x in near), key=lambda g: g.area) if near else secs[ks[0]].top, torsion=False)
+        for k in ks:
+            side_faces[k] = found
+        if found:
+            sheet.step(f"{REF}, Cl. 26.5.1.3", "Side face reinforcement: 0.1 % of the web area, half on each face"
+                       + ("" if uniform else f" (span{'s' if len(ks) > 1 else ''} {', '.join(str(k + 1) for k in ks)})"), "A_s = 0.001 b D", "",
+                       0.001 * key[0] * key[1], "mm2", 0)
+    side = next((x for x in side_faces if x), None)
 
     reinforcement: dict[str, Any] = {
         "method": "elastic", "spans": n, "cover": cover,
         "span": [{"bottom": _grp(s.bottom), "top": _grp(s.top), "gap": s.gap, "doubly": s.fl.doubly, "lc": geo[i].lc, "l": geo[i].l_eff,
-                  "d": s.d, "ybar": s.ybar} for i, s in enumerate(secs)],
+                  "d": s.d, "ybar": s.ybar, "b": bs[i], "D": Ds[i], "side_face": side_faces[i]} for i, s in enumerate(secs)],
         "support": [({"top": _grp(s.top), "gap": s.gap, "doubly": s.fl.doubly, "d": s.d, "into_left": ext[j].get("left", 0.0),
-                      "into_right": ext[j].get("right", 0.0)} if s is not None else None) for j, s in enumerate(sups)],
+                      "into_right": ext[j].get("right", 0.0), "governs": next(k for k, x in sides[j].items() if x is s),
+                      "d_left": sides[j][j - 1].d if j - 1 in sides[j] else None, "d_right": sides[j][j].d if j in sides[j] else None}
+                     if s is not None else None) for j, s in enumerate(sups)],
         "cantilever": {("left" if j == 0 else "right"): {"lc": c.lc, "length": c.length, "spacing": cant_stirrups[j]["spacing"],
                                                          "positions": cant_stirrups[j]["positions"]} for j, c in cant.items()},
         "stirrups": stirrups,
         "side_face": side,
-        "section": {"kind": inp.section, "bw": b, "D": D} | (
+        "section": {"kind": inp.section, "bw": inp.width_mm, "D": inp.depth_mm} | (
             {"df": inp.flange_thickness_mm, "bf": round(min(s.flange.bf for s in secs if s.flange), 1), "b_actual": inp.flange_width_mm}
             if flanged else {}),
     }
@@ -677,7 +768,7 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
             sheet.step(f"{REF}, Cl. 26.2.3.4", f"Span {i + 1}: no room for a lapped hanger, so the top bars over the interior support run on to the "
                        "end support", "", "", "", "")
 
-    cut_plan = plan(sheet, inp, cover, beam, geo, secs, sups, lay, stirrups, tops, set(cant))
+    cut_plan = plan(sheet, inp, cover, beam, geo, secs, sups, lay, stirrups, tops, set(cant), views, sides)
     reinforcement["curtailment"] = cut_plan["record"]
     meets = [i for i, s_ in enumerate(lay) if s_["kind"] == "meet"]
     if meets:
@@ -689,7 +780,7 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
         reach = BarGroup(bottom["continuing"]["dia"], tuple(bottom["continuing"]["layers"])) if bottom else secs[i].bottom
         sheet.step(f"{REF}, Cl. 26.2.5.1(c)", f"Span {i + 1}: the top bars from both supports meet; each runs past mid-span and they lap in tension "
                    f"by at least {_n(s_['lap'], 0)} mm", "a_left, a_right", "", f"{_n(s_['a_left'], 0)}, {_n(s_['a_right'], 0)}", "mm")
-        x_w, m_w, r_w = meet_resistance(inp, cover, beam, i, geo[i].lc, left, right, s_["a_left"], s_["a_right"], reach)
+        x_w, m_w, r_w = meet_resistance(views[i], cover, beam, i, geo[i].lc, sides[i][i], sides[i + 1][i], s_["a_left"], s_["a_right"], reach)
         sheet.check(f"lap_hogging_{i + 1}", f"{REF}, Cl. 26.2.1, 26.2.5.1(c)", f"Span {i + 1}: hogging within the resistance of the top bars "
                     f"developed at each section (each set in proportion to its embedment, up to L_d; worst at {_n(x_w, 0)} from the left face)",
                     "M_u", m_w, "<=", "M_u,R", r_w, "kN m")
@@ -700,7 +791,7 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
     # uplift: a support whose reaction turns downward in some arrangement must be held down (the analysis assumes it is)
     lifts = set()
     for _, loads, e in cases:
-        ms = analysis.support_moments_loads(spans_m, loads, e)
+        ms = analysis.support_moments_loads(spans_m, loads, e, inertia)
         for j in range(n + 1):
             r = (analysis.shear_in(ms[j], ms[j + 1], loads[j], spans_m[j], 0.0) if j < n else 0.0) - (
                 analysis.shear_in(ms[j - 1], ms[j], loads[j - 1], spans_m[j - 1], spans_m[j - 1]) if j > 0 else 0.0)
@@ -769,7 +860,13 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
                   "bf": round(s.flange.bf, 2) if s.flange else None} for s in secs],
         "support": [({"d": round(s.d, 2), "d_c": round(s.d_c, 2), "ast_req": round(s.fl.ast_req, 2), "asc_req": round(s.fl.asc_req, 2),
                       "ast_prov": round(s.top.area, 2), "asc_prov": round(s.compression.area, 2), "capacity": round(s.cap.mu / 1e6, 4),
-                      "xu": round(s.cap.xu, 3), "xu_max": round(s.fl.xu_max, 3), "doubly": s.fl.doubly} if s is not None else None) for s in sups],
+                      "xu": round(s.cap.xu, 3), "xu_max": round(s.fl.xu_max, 3), "doubly": s.fl.doubly,
+                      "sides": [{"span": k + 1, "d": round(x.d, 2), "clear": round(x.clear, 2), "ast_req": round(x.fl.ast_req, 2),
+                                 "asc_req": round(x.fl.asc_req, 2), "capacity": round(x.cap.mu / 1e6, 4), "xu": round(x.cap.xu, 3)}
+                                for k, x in sides[j].items()]}
+                     if s is not None else None) for j, s in enumerate(sups)],
+        "sections": [{"b": bs[i], "D": Ds[i], "w_self": round(w_selfs[i], 4), "d_max": round(d_maxs[i], 2),
+                      "i_rel": round(inertia[i] / inertia[0], 6) if inertia else 1.0} for i in range(n)],
         "stirrups": [{"left": s["left"], "right": s["right"]} for s in stirrups],
         "curtailment": cut_plan["summary"],
     }
@@ -821,16 +918,26 @@ def _redistribution_d(sheet: CalcSheet, key: str, label: str, md: float, me: flo
 
 def plan(sheet: CalcSheet, inp: ContinuousBeamInput, cover: float, beam: Beam, geo: list[SpanGeom], secs: list[SpanSection],
          sups: list[SupportSection | None], lay: list[dict[str, Any]], stirrups: list[dict[str, Any]], tops: list[int] | None = None,
-         cant: set[int] | None = None) -> dict[str, Any]:
+         cant: set[int] | None = None, views: list[ContinuousBeamInput] | None = None,
+         sides: list[dict[int, SupportSection]] | None = None) -> dict[str, Any]:
     """Stirrup bands, cut-offs of the top and bottom bars, and the anchorage of the bottom bars, from the design envelope. ``tops``: the
-    supports with top bars; ``cant``: those a cantilever springs from (for the bottom bars, interior supports)."""
-    n, b, D, dst = len(geo), inp.width_mm, inp.depth_mm, inp.stirrup_dia_mm
+    supports with top bars; ``cant``: those a cantilever springs from (for the bottom bars, interior supports). ``views``: each span's
+    section (the beam's when omitted); ``sides``: each support as the section of each span beside it (``sups`` when omitted)."""
+    n, dst = len(geo), inp.stirrup_dia_mm
     fck, fy, fyv = float(inp.fck), float(inp.fy), is456.shear_fy(inp.fy_stirrup)
     asv = inp.stirrup_legs * bar_area(dst)
     tops = list(range(1, n)) if tops is None else tops
     cant = cant or set()
+    views = views or [inp] * n
+    bs, Ds = [v.width_mm for v in views], [v.depth_mm for v in views]
+    if sides is None:
+        sides = [{k: s for k in (j - 1, j) if 0 <= k < n} if s is not None else {} for j, s in enumerate(sups)]
 
-    def tc_of(area: float, d: float) -> float:
+    def sup_as(j: int, i: int) -> SupportSection | None:
+        """Support j as the section of span i."""
+        return sides[j].get(i)
+
+    def tc_of(area: float, d: float, b: float) -> float:
         return is456.tau_c(fck, 100.0 * area / (b * d))
 
     def certain(g: BarGroup) -> BarGroup:  # the bars that reach the supports whatever the curtailment
@@ -840,17 +947,17 @@ def plan(sheet: CalcSheet, inp: ContinuousBeamInput, cover: float, beam: Beam, g
     sheet.section("9. Stirrup bands and curtailment")
     zones: list[dict[str, Any]] = []
     for i, sec in enumerate(secs):
-        lc = geo[i].lc
-        adj = [s for s in (sups[i], sups[i + 1]) if s is not None]
+        lc, b = geo[i].lc, bs[i]
+        adj = [s for s in (sup_as(i, i), sup_as(i + 1, i)) if s is not None]
         d_min = min(sec.d, *(s.d for s in adj))
         a_min = min(certain(sec.bottom).area, *(certain(s.top).area for s in adj))
-        tc = tc_of(a_min, d_min)
+        tc = tc_of(a_min, d_min, b)
         s_mid = practical_spacing(min(is456.stirrup_spacing_minimum_steel(fyv, asv, b), 0.75 * d_min, 300.0))
         pts = [p.distance_mm for p in inp.point_loads if p.span == i + 1]
         x_lo = 0.0 if any(a < d_min for a in pts) else d_min  # the critical sections (Cl. 22.6.2.1)
         x_hi = lc if any(lc - a < d_min for a in pts) else lc - d_min
 
-        def s_req(x: float, i: int = i, tc: float = tc, d_min: float = d_min, x_lo: float = x_lo, x_hi: float = x_hi) -> float:
+        def s_req(x: float, i: int = i, tc: float = tc, d_min: float = d_min, x_lo: float = x_lo, x_hi: float = x_hi, b: float = b) -> float:
             vus = beam.shear(i, min(max(x, x_lo), x_hi)) - tc * b * d_min / 1e3
             return math.inf if vus <= 0 else 0.87 * fyv * asv * d_min / (vus * 1e3)
 
@@ -881,13 +988,14 @@ def plan(sheet: CalcSheet, inp: ContinuousBeamInput, cover: float, beam: Beam, g
         z = zones[i]
         return min([s for x0, x1, s in z["shear_bands"] + z.get("cut_bands", []) if x0 - 1e-6 <= x <= x1 + 1e-6], default=z["s_mid"])
 
-    hoop = 2.0 * ((b - 2.0 * cover) + (D - 2.0 * cover)) + 2.0 * max(10.0 * dst, 75.0) - 12.0 * dst
-    hoop_kg = hoop / 1000.0 * bar_unit_weight(dst) * (2 if inp.stirrup_legs == 4 else 1)
+    hoop_kg = [(2.0 * ((bi - 2.0 * cover) + (Di - 2.0 * cover)) + 2.0 * max(10.0 * dst, 75.0) - 12.0 * dst) / 1000.0 * bar_unit_weight(dst)
+               * (2 if inp.stirrup_legs == 4 else 1) for bi, Di in zip(bs, Ds, strict=True)]  # each span's stirrups
 
     # ---------------------------------------------------------------- anchorage helpers (Cl. 26.2.3.3(c))
-    def m1_of(sec: SpanSection, d: float, area: float) -> float:
+    def m1_of(i: int, d: float, area: float) -> float:
+        sec = secs[i]
         bf = sec.flange.bf if sec.flange is not None else None
-        return is456.moment_at_design_stress(fck, fy, b, d, area, bf, sec.flange.df if bf else 0.0) / 1e6
+        return is456.moment_at_design_stress(fck, fy, bs[i], d, area, bf, sec.flange.df if bf else 0.0) / 1e6
 
     def end_shear(i: int, left: bool) -> float:
         return beam.shear(i, 0.0 if left else geo[i].lc)
@@ -909,27 +1017,30 @@ def plan(sheet: CalcSheet, inp: ContinuousBeamInput, cover: float, beam: Beam, g
         return ws[0] if left else ws[n]
 
     def bars_anchor(i: int, grp: BarGroup, d: float) -> bool:
-        m1 = m1_of(secs[i], d, grp.area)
+        m1 = m1_of(i, d, grp.area)
         if any(end_detail(end_width(left), cover, grp.dia, fck, fy, m1, end_shear(i, left), "straight") is None for left in end_sides(i)):
             return False
         return all(anchorage_ok(grp.dia, fck, fy, m1, v, max(d, 12.0 * grp.dia), False)[0] for _, _, v in infl_sides(i))
 
     # ---------------------------------------------------------------- bottom bars in each span
     def bottom_cut(i: int) -> dict[str, Any] | None:
-        sec, lc = secs[i], geo[i].lc
+        sec, lc, b = secs[i], geo[i].lc, bs[i]
         label = f"Span {i + 1} bottom bars"
         split = split_for_curtailment(sec.bottom)
         if split is None:
             sheet.step(f"{REF}, Cl. 26.2.3.3", f"{label}: {sec.bottom.label()}, too few bars to curtail", "", "", "", "")
             return None
         cont, cut = split
-        for sup in (s for s in (sups[i], sups[i + 1]) if s is not None):  # their compression steel: only the continuing bars reach them
+        for j in (i, i + 1):  # their compression steel: only the continuing bars reach the supports
+            sup = sup_as(j, i)
+            if sup is None:
+                continue
             cap = is456.moment_capacity(fck, fy, b, sup.d, sup.top.area, cont.area, cover + dst + cont.dia / 2.0)
             if cont.area < sup.fl.asc_req or cap.limited or cap.mu < sup.mu * 1e6:
-                sheet.step(f"{REF}, Cl. 38.1, Annex G-1.2", f"{label}: support {sup.kind} needs these bars as compression steel; {cont.label()} alone "
+                sheet.step(f"{REF}, Cl. 38.1, Annex G-1.2", f"{label}: support {j + 1} needs these bars as compression steel; {cont.label()} alone "
                            "would not do: no curtailment", "A_sc,req", "", sup.fl.asc_req, "mm2", 0)
                 return None
-        d_c = D - (cover + dst + cont.dia / 2.0)
+        d_c = Ds[i] - (cover + dst + cont.dia / 2.0)
         if sec.flange is not None:
             m_cont = is456.moment_capacity_flanged(fck, fy, sec.flange.bf, b, sec.flange.df, d_c, cont.area, sec.top.area, sec.d_c).mu / 1e6
         else:
@@ -957,8 +1068,8 @@ def plan(sheet: CalcSheet, inp: ContinuousBeamInput, cover: float, beam: Beam, g
         res: dict[str, Any] = {"cont": cont, "cut": cut, "left": xl, "right": xr, "bands": [], "conditions": [], "d_cont": d_c, "m_cont": m_cont}
         for side, xs in (("left", xl), ("right", lc - xr)):
             a_req = is456.design_rectangular(beam.sag(i, xs) * 1e6, fck, fy, b, d_c, sec.d_c).ast_req
-            cond, s_b = cutoff_condition(sheet, f"cut_{i + 1}_{side}", f"{label}, {side} cut-off", beam.shear(i, xs), tc_of(cont.area, d_c), b, d_c,
-                                         fyv, asv, spacing_at(i, xs), cont, cut, a_req)
+            cond, s_b = cutoff_condition(sheet, f"cut_{i + 1}_{side}", f"{label}, {side} cut-off", beam.shear(i, xs), tc_of(cont.area, d_c, b), b,
+                                         d_c, fyv, asv, spacing_at(i, xs), cont, cut, a_req)
             if cond is None:
                 return None
             res["conditions"].append({"side": side, "condition": cond, "s_b": s_b})
@@ -967,7 +1078,7 @@ def plan(sheet: CalcSheet, inp: ContinuousBeamInput, cover: float, beam: Beam, g
                 res["bands"].append((max(z[0], 0.0), min(z[1], lc), s_b))
         if res["bands"]:
             saved = (xl + xr) * cut.count / 1000.0 * bar_unit_weight(cut.dia)
-            extra = sum(max(1, math.ceil((z[1] - z[0]) / z[2])) for z in res["bands"]) * hoop_kg
+            extra = sum(max(1, math.ceil((z[1] - z[0]) / z[2])) for z in res["bands"]) * hoop_kg[i]
             if extra >= saved:
                 sheet.step("Practice", f"{label}: the closer stirrups would weigh as much as the steel saved: no curtailment", "", "", "", "")
                 return None
@@ -1000,17 +1111,26 @@ def plan(sheet: CalcSheet, inp: ContinuousBeamInput, cover: float, beam: Beam, g
             sheet.step(f"{REF}, Cl. 26.2.3.4", f"{label}: {sup.top.label()}, too few bars to curtail; all run to the point of inflection", "", "", "", "")
             return None
         long_, short = split
-        d_l = D - (cover + dst + long_.dia / 2.0)
         comp = min((reaching(j - 1), reaching(j)), key=lambda g: g.area)
         comp_y = cover + dst + comp.dia / 2.0
-        m_long = is456.moment_capacity(fck, fy, b, d_l, long_.area, comp.area, comp_y).mu / 1e6
+        long_as: dict[int, tuple[float, float]] = {}  # span beside the support: (d, moment of resistance) of the long bars in its section
+        for i in (j - 1, j):
+            d_i = Ds[i] - (cover + dst + long_.dia / 2.0)
+            long_as[i] = (d_i, is456.moment_capacity(fck, fy, bs[i], d_i, long_.area, comp.area, comp_y).mu / 1e6)
         ld = is456.development_length(short.dia, fck, fy)
-        beyond = max(sup.d, 12.0 * short.dia)
-        sheet.step(f"{REF}, Cl. 26.2.3.4", f"{label}: {long_.label()} of {sup.top.label()} run to the point of inflection; moment of resistance "
-                   f"with {comp.label()} as compression steel", "M_R,long", f"d = {d_l:.1f}", m_long, "kN m")
+        one = len(set(long_as.values())) == 1
+        for i, (d_i, m_i) in long_as.items():
+            if one and i == j:
+                break
+            sheet.step(f"{REF}, Cl. 26.2.3.4", f"{label}" + ("" if one else f", as span {i + 1}") + f": {long_.label()} of {sup.top.label()} run to "
+                       f"the point of inflection; moment of resistance with {comp.label()} as compression steel", "M_R,long", f"d = {d_i:.1f}", m_i, "kN m")
+        d_l, m_long = min(long_as.values(), key=lambda t: t[1])
         res: dict[str, Any] = {"long": long_, "short": short, "cut": {}, "bands": [], "conditions": [], "d_long": d_l, "m_long": m_long}
         for side, i, at_left in (("left", j - 1, False), ("right", j, True)):
-            lc = geo[i].lc
+            lc, b = geo[i].lc, bs[i]
+            d_l, m_long = long_as[i]
+            here = sup_as(j, i)
+            beyond = max(here.d if here is not None else sup.d, 12.0 * short.dia)
             ext = lay[i]["a_left" if at_left else "a_right"]
 
             def hog(x: float, i: int = i, at_left: bool = at_left, lc: float = lc) -> float:
@@ -1026,8 +1146,8 @@ def plan(sheet: CalcSheet, inp: ContinuousBeamInput, cover: float, beam: Beam, g
                 return None
             xs = x_cut if at_left else lc - x_cut
             a_req = is456.design_rectangular(hog(x_cut) * 1e6, fck, fy, b, d_l, comp_y).ast_req
-            cond, s_b = cutoff_condition(sheet, f"cut_s{j + 1}_{side}", f"{label}, into span {i + 1}", beam.shear(i, xs), tc_of(long_.area, d_l), b, d_l,
-                                         fyv, asv, spacing_at(i, xs), long_, short, a_req)
+            cond, s_b = cutoff_condition(sheet, f"cut_s{j + 1}_{side}", f"{label}, into span {i + 1}", beam.shear(i, xs), tc_of(long_.area, d_l, b), b,
+                                         d_l, fyv, asv, spacing_at(i, xs), long_, short, a_req)
             if cond is None:
                 return None
             res["conditions"].append({"span": i + 1, "side": side, "x_cut": x_cut, "condition": cond, "s_b": s_b})
@@ -1038,7 +1158,7 @@ def plan(sheet: CalcSheet, inp: ContinuousBeamInput, cover: float, beam: Beam, g
         if res["bands"]:
             saved = sum(lay[i]["a_left" if side == "right" else "a_right"] - res["cut"][side] for side, i in (("left", j - 1), ("right", j))) * \
                 short.count / 1000.0 * bar_unit_weight(short.dia)
-            extra = sum(max(1, math.ceil((z[1] - z[0]) / z[2])) for _, z in res["bands"]) * hoop_kg
+            extra = sum(max(1, math.ceil((z[1] - z[0]) / z[2])) * hoop_kg[i] for i, z in res["bands"])
             if extra >= saved:
                 sheet.step("Practice", f"{label}: the closer stirrups would weigh as much as the steel saved: no curtailment", "", "", "", "")
                 return None
@@ -1058,7 +1178,7 @@ def plan(sheet: CalcSheet, inp: ContinuousBeamInput, cover: float, beam: Beam, g
         res = bottoms[i]
         grp = res["cont"] if res else sec.bottom
         d = res["d_cont"] if res else sec.d
-        m1 = m1_of(sec, d, grp.area)
+        m1 = m1_of(i, d, grp.area)
         for left in end_sides(i):
             side = "left" if left else "right"
             v = end_shear(i, left)

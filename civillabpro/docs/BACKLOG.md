@@ -68,7 +68,7 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | STR-033 | Slab: unequal support moments of adjacent panels (Annex D-1.1 distribution) | ready | needs a panel group: several slabs sharing edges |
 | STR-034 | Footing: sloped and stepped footings | ready | Cl. 34.1.2, 34.4 frustum already in place |
 | STR-035 | Footing: pressure distribution with moments for bending (instead of the uniform maximum) | ready | lighter footings under large moments |
-| STR-048 | Continuous beam: a section (width, depth) for each span | ready | each span's stiffness in the three-moment equation; each span and support designed with its own section; split from STR-041 |
+| STR-048 | Continuous beam: a section (width, depth) for each span | done | continuous beam 1.8.0, interpretation 94b: a table of the spans of another section (elastic method); stiffness b D^3/12 of each web in the three-moment equation; each span designed, detailed and drawn in its own section, each support in the section of each span beside it; the soffit steps at the supports; module note 10 |
 | STR-043 | Continuous beam: the coefficient method on the per-span pipeline of the elastic method | ready | one detailing and curtailment path instead of two; outputs per span |
 | STR-018 | Beam: calculated deflection and crack width | later | Annex C, Annex F |
 | STR-019 | Ductile detailing | later | IS 13920:2016; needs frame context |

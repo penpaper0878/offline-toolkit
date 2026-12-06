@@ -178,15 +178,20 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
   await page.getByLabel('Analysis', { exact: true }).waitFor({ timeout: 15000 });
   await page.getByLabel('Analysis', { exact: true }).selectOption('elastic');
   await page.getByLabel('Member mark').fill('CB2');
-  await page.getByRole('table', { name: 'Spans' }).waitFor();
+  await page.getByRole('table', { name: 'Spans', exact: true }).waitFor();
   await page.getByText('Span 1: support 1 to support 2', { exact: true }).first().waitFor({ timeout: 15000 });
   await page.getByLabel('Clear span, row 3').fill('5500');
   await page.getByRole('button', { name: 'Add row' }).first().click(); // a fourth span, copying the third
+  // span 2 deeper than the rest (STR-048): its stiffness enters the analysis, and the soffit steps at its supports
+  await page.getByRole('table', { name: 'Spans of another section' }).locator('xpath=..').getByRole('button', { name: 'Add row' }).click();
+  await page.getByLabel('Overall depth D, row 1').fill('650');
+  await page.getByLabel('Overall depth D, row 1').press('Tab');
   // more views than drawing panels: each panel picks the one it shows, and its tab follows
   const picker = page.locator('select[id^="view-"]').first(); // the drawing tab in front (a saved layout may have either)
   await picker.locator('option', { hasText: 'Span 4: support 4 to support 5' }).waitFor({ state: 'attached', timeout: 15000 });
-  await picker.selectOption({ label: 'Span 4: support 4 to support 5' });
-  await page.getByText('Span 4: support 4 to support 5', { exact: true }).first().waitFor({ timeout: 10000 });
+  await picker.selectOption({ label: 'Span 3: support 3 to support 4' }); // the soffit steps down over support 3, where span 2 runs through
+  await page.getByText('Span 3: support 3 to support 4', { exact: true }).first().waitFor({ timeout: 10000 });
+  await page.getByText(/section 300 x 500/).first().waitFor({ timeout: 15000 });
   await page.waitForTimeout(500);
   await shot('continuous-elastic-1-elevation');
   await page.getByText('Charts', { exact: true }).first().click();
@@ -423,9 +428,9 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
   await page.getByText('Estimate saved').first().waitFor({ timeout: 10000 });
   await page.getByRole('link', { name: 'History', exact: true }).click();
   await page.waitForURL('**/history');
-  // 7.29 x 7240 = 52779.60 against 42209.20: excess 10570.40; Rs 96,082 to Rs 106,970 (3 % on 103,853.93 = 3,115.62), 11.33 percent
+  // 7.29 x 7240 = 52779.60 against 42209.20: excess 10570.40; with CB2's 484.1 kg of steel at 96.75 (46,836.68), Rs 91,717 to Rs 102,605 (3 % on 99,616.28 = 2,988.49), 11.87 percent
   await page.getByRole('cell', { name: '10,570.40' }).first().waitFor({ timeout: 10000 });
-  await page.getByText(/R1 is Rs 10,888 more than R0 \(11\.33 %\)/).waitFor({ timeout: 10000 });
+  await page.getByText(/R1 is Rs 10,888 more than R0 \(11\.87 %\)/).waitFor({ timeout: 10000 });
   await page.waitForTimeout(400);
   await shot('e7-history');
   {

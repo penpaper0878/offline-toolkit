@@ -70,7 +70,7 @@ def test_envelopes_have_stations_either_side_of_a_point_load():
 def test_worked_example():
     r = elastic()
     d, ch = r["data"], checks(r)
-    assert r["status"] == "ok" and r["engine_version"] == "1.7.0"
+    assert r["status"] == "ok" and r["engine_version"] == "1.8.0"
     # support moments: 15 percent below the elastic greatest, not below 70 percent of it (Cl. 37.1.1)
     for j in (1, 2):
         assert d["m_sup"][j] == pytest.approx(0.85 * d["m_sup_elastic"][j], rel=1e-6)
@@ -292,3 +292,129 @@ def test_supports_table_needs_a_row_per_support():
     # the coefficient method keeps one support width
     coef = ContinuousBeamInput(support_table=[{"width_mm": 300}] * 2)
     assert design_continuous_beam(coef)["status"] == "ok"
+
+
+# ----------------------------------------------------------------------------- spans of their own sections (STR-048)
+
+
+def test_three_moment_equation_with_a_stiffness_per_span():
+    # two spans of uniform load, pinned ends: M_B = -w (l1^3/I1 + l2^3/I2) / (8 (l1/I1 + l2/I2))
+    w, l1, l2, i1, i2 = 20.0, 5.0, 7.0, 1.0, 2.5
+    ms = an.support_moments_loads([l1, l2], [an.SpanLoad(w), an.SpanLoad(w)], inertia=[i1, i2])
+    assert ms[1] == pytest.approx(-w * (l1**3 / i1 + l2**3 / i2) / (8 * (l1 / i1 + l2 / i2)))
+    # only the ratios count, and equal ones give the result without them
+    assert an.support_moments_loads([l1, l2], [an.SpanLoad(w), an.SpanLoad(w)], inertia=[4.0, 10.0]) == pytest.approx(ms)
+    loads = [an.SpanLoad(10, ((1.5, 40.0),)), an.SpanLoad(12), an.SpanLoad(8)]
+    assert an.support_moments_loads([5.0, 6.0, 4.0], loads, (-15.0, 0.0), [3.0] * 3) == an.support_moments_loads([5.0, 6.0, 4.0], loads, (-15.0, 0.0))
+    # a very stiff middle span fixes its supports: the end spans become propped cantilevers, M = -w l^2 / 8
+    ms = an.support_moments_loads([5.0, 6.0, 5.0], [an.SpanLoad(10)] * 3, inertia=[1.0, 1e9, 1.0])
+    assert ms[1] == pytest.approx(-10 * 5.0**2 / 8, rel=1e-6)
+
+
+def test_sections_table_is_checked():
+    with pytest.raises(ValidationError, match="lists span 4, but the beam has 3 spans"):
+        ContinuousBeamInput(analysis="elastic", section_table=[{"span": 4, "width_mm": 300, "depth_mm": 600}])
+    with pytest.raises(ValidationError, match="lists span 2 twice"):
+        ContinuousBeamInput(analysis="elastic", section_table=[{"span": 2, "width_mm": 300, "depth_mm": 600}] * 2)
+    with pytest.raises(ValidationError, match="Span 2: the flange must be at least 100 mm thinner"):
+        ContinuousBeamInput(analysis="elastic", section="t_beam", flange_thickness_mm=150, section_table=[{"span": 2, "width_mm": 300, "depth_mm": 240}])
+    with pytest.raises(ValidationError, match="Span 1: the flange width available must be more than the web width"):
+        ContinuousBeamInput(analysis="elastic", section="l_beam", flange_width_mm=600, section_table=[{"span": 1, "width_mm": 600, "depth_mm": 600}])
+    # the coefficient method has one section: the table is not read
+    assert design_continuous_beam(ContinuousBeamInput(section_table=[{"span": 9, "width_mm": 300, "depth_mm": 600}]))["status"] == "ok"
+
+
+def test_a_span_listed_with_the_beams_own_section_changes_nothing():
+    plain = elastic()
+    listed = elastic(section_table=[{"span": 2, "width_mm": 300, "depth_mm": 500}])
+    for key in ("data", "reinforcement", "bbs", "quantities", "drawing", "key_results", "sheet"):
+        assert listed[key] == plain[key], key
+
+
+def test_a_deeper_middle_span_is_stiffer_and_heavier():
+    uniform = elastic(span_table=spans(5000, 7500, 5000), point_loads=[])
+    deep = elastic(span_table=spans(5000, 7500, 5000), point_loads=[], section_table=[{"span": 2, "width_mm": 300, "depth_mm": 650}])
+    assert deep["status"] == "ok"
+    sec = deep["data"]["sections"]
+    assert [x["D"] for x in sec] == [500, 650, 500]
+    assert sec[1]["i_rel"] == pytest.approx((650 / 500) ** 3)
+    assert sec[1]["w_self"] == pytest.approx(25 * 0.3 * 0.65) and sec[0]["w_self"] == pytest.approx(25 * 0.3 * 0.5)
+    # stiffer, the middle span restrains its supports: their moments fall and its own sagging rises, though it is heavier
+    assert deep["data"]["m_sup_elastic_node"][1] < uniform["data"]["m_sup_elastic_node"][1]
+    assert deep["data"]["m_span_elastic"][1] > uniform["data"]["m_span_elastic"][1]
+    # each span designed in its own section, each support in the section of each span beside it
+    span = deep["reinforcement"]["span"]
+    assert span[1]["d"] > span[0]["d"] + 140
+    sides = {e["span"]: e for e in deep["data"]["support"][1]["sides"]}
+    assert set(sides) == {1, 2} and sides[2]["d"] - sides[1]["d"] == pytest.approx(150)
+    assert deep["reinforcement"]["support"][1]["governs"] == 0  # the shallower span has the least resistance
+    titles = [i["title"] for s in deep["sheet"]["sections"] for i in s["items"]]
+    assert any("Relative stiffness of each span" in t for t in titles)
+    assert any(t.startswith("Support 2, as span 1 (300 x 500)") for t in titles)
+    assert "moment_s2_span_2" in checks(deep) and "moment_s2_span_1" in checks(deep)
+
+
+def test_a_wider_span_spreads_the_top_bars_and_details_its_own_stirrups():
+    res = elastic(width_mm=230, depth_mm=450, span_table=spans(4500, 7000, 4500), point_loads=[], cantilever_left_mm=1500,
+                  section_table=[{"span": 2, "width_mm": 300, "depth_mm": 600}])
+    assert res["status"] == "ok"
+    sides = {e["span"]: e for e in res["data"]["support"][1]["sides"]}
+    assert sides[2]["clear"] > sides[1]["clear"]  # the same bars across a wider web
+    # stirrups of each section: A = b - 2c, B = D - 2c; the cantilever takes span 1's section
+    stirrups = [i for i in res["bbs"]["items"] if i["description"].startswith("Stirrups")]
+    dims = {(i["dims"]["A"], i["dims"]["B"]) for i in stirrups}
+    assert {(230 - 60, 450 - 60), (300 - 60, 600 - 60)} <= dims
+    cant = next(i for i in stirrups if "left cantilever" in i["description"])
+    assert (cant["dims"]["A"], cant["dims"]["B"]) == (170, 390)
+    tip = next(i for i in res["bbs"]["items"] if "left cantilever" in i["description"] and i["description"].startswith("Top bars"))
+    assert tip["dims"]["B"] == pytest.approx(450 - 2 * (30 + 8), abs=5)
+    # concrete: each span its own section, a support the larger beside it, the cantilever span 1's
+    ws, lc = [300] * 4, [4500, 7000, 4500]
+    a1, a2 = 230 * 450, 300 * 600
+    vol = (a1 * (lc[0] + 1500) + a2 * lc[1] + a1 * lc[2] + a1 * ws[0] + a2 * ws[1] + a2 * ws[2] + a1 * ws[3]) * 1e-9
+    assert res["quantities"]["concrete_m3"] == pytest.approx(round(vol, 3))
+    form = ((230 + 900) * (lc[0] + 1500) + (300 + 1200) * lc[1] + (230 + 900) * lc[2] + 2 * (a2 - 230 * 450)) * 1e-6
+    assert res["quantities"]["formwork_m2"] == pytest.approx(round(form, 3))
+    # the elevation of span 1 steps down over support 2, where span 2's deeper section runs through
+    elev = res["drawing"]["views"][0]
+    outline = next(it for it in elev["items"] if it["t"] == "polyline" and it["layer"] == "concrete")
+    assert min(p[1] for p in outline["points"]) == pytest.approx(450 - 600)
+    assert any("Each span has its own section" in n for n in res["drawing"]["notes"])
+
+
+def test_side_face_bars_only_in_a_span_deeper_than_750():
+    res = elastic(section="t_beam", flange_thickness_mm=125, flange_width_mm=3000, width_mm=350, depth_mm=500, span_table=spans(6000, 9000, dl=35, ll=20),
+                  point_loads=[], section_table=[{"span": 2, "width_mm": 350, "depth_mm": 800}], stirrup_legs=4, stirrup_dia_mm=10)
+    assert res["status"] == "ok"
+    span = res["reinforcement"]["span"]
+    assert span[0]["side_face"] is None and span[1]["side_face"] is not None
+    side = [i for i in res["bbs"]["items"] if i["description"].startswith("Side face bars")]
+    assert len(side) == 1 and side[0]["description"].endswith("span 2")
+    sections = next(v for v in res["drawing"]["views"] if v["id"] == "sections")
+    assert any("B-B: over support 2, at the face of span" in it.get("text", "") for it in sections["items"])
+
+
+def test_a_deep_span_listed_stops_as_a_deep_beam():
+    res = elastic(span_table=spans(5000, 3000, 5000), point_loads=[], section_table=[{"span": 2, "width_mm": 300, "depth_mm": 1400}])
+    assert res["status"] == "stopped" and res["stop_message"].startswith("An effective span is less than 2.5 times")
+
+
+def test_sweep_of_sections_per_span_is_json_safe_and_never_raises():
+    rnd = random.Random(48)
+    statuses = set()
+    for _ in range(30):
+        n = rnd.randint(2, 5)
+        rows = spans(*[rnd.choice([3000, 4500, 6000, 7500]) for _ in range(n)], dl=rnd.choice([10, 25, 40]), ll=rnd.choice([0, 10, 20]))
+        listed = rnd.sample(range(1, n + 1), rnd.randint(1, n))
+        table = [dict(span=k, width_mm=rnd.choice([230, 300, 400]), depth_mm=rnd.choice([400, 550, 700, 850])) for k in listed]
+        b, D = rnd.choice([230, 300]), rnd.choice([450, 600])
+        r = elastic(span_table=rows, point_loads=[], redistribution_pct=rnd.choice([0, 15, 30]), depth_mm=D, width_mm=b,
+                    section=rnd.choice(["rectangular", "t_beam"]), section_table=table, cantilever_left_mm=rnd.choice([0, 1200]),
+                    stirrup_legs=rnd.choice([2, 4]), support_moments_at=rnd.choice(["centre", "faces"]))
+        json.dumps(r, allow_nan=False)
+        statuses.add(r["status"])
+        if r["status"] != "stopped":
+            own = {t["span"]: (t["width_mm"], t["depth_mm"]) for t in table}
+            assert [(x["b"], x["D"]) for x in r["data"]["sections"]] == [own.get(i + 1, (b, D)) for i in range(n)]
+            assert all(len(s["sides"]) in (1, 2) for s in r["data"]["support"] if s)
+    assert "ok" in statuses
