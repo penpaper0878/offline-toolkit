@@ -50,10 +50,13 @@ LEGS = 2
 STIRRUP_ALLOWANCE = 12.0  # the strap's effective depths allow for the largest stirrup, whichever is chosen (on the safe side)
 
 
-def _f(default: Any, title: str, group: str, unit: str = "", labels: dict[str, str] | None = None, **kw: Any) -> Any:
+def _f(default: Any, title: str, group: str, unit: str = "", labels: dict[str, str] | None = None, blank: str | None = None, **kw: Any) -> Any:
+    """A field with the property grid's metadata; ``blank`` is what an empty optional field means (the grid shows "auto" without it)."""
     extra: dict[str, Any] = {"group": group, "unit": unit}
     if labels:
         extra["labels"] = labels
+    if blank:
+        extra["blank"] = blank
     return Field(default, title=title, json_schema_extra=extra, **kw)
 
 
@@ -76,7 +79,7 @@ class StrapFootingInput(BaseModel):
     load_factor: float = _f(1.5, "Load factor", "Loading", "", ge=1.0, le=2.0, description="For design of the concrete, Table 18")
     self_weight_pct: float = _f(10, "Allowance for own weight", "Loading", "%", ge=0, le=40, description="Pads, strap and backfill, for sizing only")
     sbc_kn_m2: float = _f(200, "Safe bearing pressure", "Soil", "kN/m2", gt=0, le=5000, description="Net, from the soil investigation")
-    founding_depth_mm: float | None = _f(None, "Founding depth", "Soil", "mm", ge=300, le=10000,
+    founding_depth_mm: float | None = _f(None, "Founding depth", "Soil", "mm", blank="none", ge=300, le=10000,
                                          description="Ground to the underside of the footing, for the excavation and backfill. Blank: not measured")
 
     pad1_length_mm: float | None = _f(None, "Pad 1 length L_1", "Pad 1 (exterior)", "mm", ge=300, le=10000, description="Along the strap. Blank: chosen")

@@ -28,7 +28,7 @@ The sheet shows the moments in the resultant and the factored couples. A flag sa
   * the statics closing;
   * the jump in bending across a column equal to the factored couple.
 
-**Limits.** Moments across the footing and horizontal loads (sliding, the moment of the base shear) are STR-046.
+**Limits.** Moments across the footing and horizontal loads (sliding, the moment of the base shear) came in 1.3.0 (STR-046, [module note 12](12-combined-footing-moments-across.md)).
 
 ## STR-044: strap footing
 

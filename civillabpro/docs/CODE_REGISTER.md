@@ -422,7 +422,47 @@ IS 456 has no clause for combined footings as such. Section 34 is applied to the
 104. **Column moments along** (combined footing 1.1.0, STR-045).
     * Each column may carry a service moment in the plane of the footing's length, clockwise positive with column 1 on the left. It moves the resultant: x_r = (P_2 s + M_1 + M_2) / (P_1 + P_2). The plan is centred on that, so a constant moment gives uniform pressure again.
     * For design, each moment is factored by the one load factor and enters the statics as a couple at its column, spread over the column's depth (outside the column, the same as at its centre). The pressure that balances the loads and couples varies linearly.
-    * One load case: moments that reverse, as wind and earthquake do, need a design for each sense, and the sheet says so. Moments across the footing and horizontal loads are not covered (STR-046).
+    * One load case: moments that reverse, as wind and earthquake do, need a design for each sense, and the sheet says so. Moments across the footing and horizontal shears are interpretations 127 to 133 (STR-046, 1.3.0).
+
+### Combined footing engine 1.3.0: moments across and horizontal shears (STR-046)
+
+Each column may also carry a service moment across, horizontal shears along and across at the top of the footing, and its dead load; the soil a coefficient of friction. With none of them entered, the design is that of 1.2.0: the hand check's 26 designs were compared field by field (data, bars, schedule, quantities, key results). The code basis now lists IS 875 (Part 1), and a design with moments along gains two notes, on punching and on overturning.
+
+| Clause | Subject | Where |
+|---|---|---|
+| Cl. 20.1 | overturning: the restoring moment of 0.9 times the dead load not less than 1.2 times the dead load's and 1.4 times the imposed loads' overturning moments | `stability`, checks `overturning_along`, `overturning_across` |
+| Cl. 20.2 | sliding: a factor of safety of at least 1.4, with 0.9 times the dead load | `stability`, check `sliding` |
+| IS 875 (Part 1) | reinforced concrete at 25 kN/m3, for the footing's own weight in sliding and overturning | `CONCRETE_WEIGHT` |
+
+127. **Inputs and signs.**
+    * Moment across: in the plane of the width, positive pushing the top edge of the plan (as drawn) down.
+    * Horizontal shears: at the column base, which is the top of the footing; along positive to the right (toward column 2), across positive toward the top edge.
+    * Dead load: the dead part of each column's service load, for sliding and overturning only; both columns or neither. Horizontal shears are refused without them, since sliding cannot be checked otherwise.
+    * Coefficient of friction between the footing and the soil: an input (0.5 by default), from the soil investigation; IS 456 gives none.
+    * Like the moments along (interpretation 104), all of these are one load case as entered.
+128. **The shears' moment and the plan.**
+    * A shear H at the top of a footing D deep turns it by H D about its underside. Along, that joins the moments along in the pressure: e = a + x_r - L/2 + (H_x1 + H_x2) D / (P_1 + P_2). Across, M_y = M_y1 + M_y2 + (H_y1 + H_y2) D about the long axis.
+    * The plan is still centred on the loads and the moments along (interpretation 104), not on the shears' moment: that depends on the depth, and shears usually reverse. The left end that balances the moments along is chosen with the shears' share at the depth entered, or none.
+    * The service pressure is checked at the corners: q = P (1 + alpha)/(L B) +/- 6 P e/(B L^2) +/- 6 M_y/(L B^2), within the safe bearing pressure, with no loss of contact.
+    * The width is the least in 50 mm steps for that pressure at the depth the design takes. Since the depth follows the width, the width is found again at each depth taken until one comes round again. The narrowest width tried whose pressure is within limits at its own depth is kept; failing one, the widest is widened in 50 mm steps until it is. In the hand check's "shears along to the left" case, 2200 mm takes a depth of 950 mm, whose moment needs 2250 mm, and 2250 mm takes 900 mm: 2250 mm is the least that works, and the sheet says it was widened for the pressure at its own depth.
+129. **Bands across with moments across.** Each band carries its own column's factored load P_u and factored moment across M_ut = gamma_f (M_y + H_y D), as a line pressure across the width (the band model of interpretation 96, extended).
+    * The pressure is linear, P_u/B +/- 12 M_ut y/B^3, while |M_ut|/P_u is at most B/6.
+    * Beyond that, it is a triangle from the heavier edge over 3 (B/2 - e), with the same resultant, the soil taking no tension; the sheet flags it.
+    * Where |M_ut|/P_u reaches B/2, the band cannot bear. An automatic width grows in 50 mm steps until it can. An entered width stops, saying so.
+    * The moment at the column face on the heavier side, the band's one-way shear at d from that face, and the bars' development all take the heavier side. The bars are the same both sides, the full width.
+
+    This is the transverse-beam model, each band balancing its own column. Where the columns' moments across oppose, the footing also carries them from one column to the other by torsion along its length, which the model ignores: on the safe side for the heavier side of each band. The lighter side is given no bending.
+130. **Horizontal shears in the bending along.** Each shear's moment about the underside, H_x D, joins its column's couple along, factored by the one load factor (`Statics.mu`). The axial force the shear puts into the footing, resisted by friction along the base, is not added to its bending: it is at most H, small beside the bending of a footing. Moments across leave the bending along unchanged, since the bending along takes the pressure integrated across the width.
+131. **Sliding** (Cl. 20.2).
+    * The resistance is friction on 0.9 times the dead loads and the footing's own concrete, mu 0.9 (P_d1 + P_d2 + 25 L B D). The backfill over the footing and the passive pressure of the soil in front of it are left out, on the safe side.
+    * The resultant of the shears along and across, H, needs R/H at least 1.4.
+    * The imposed loads add no friction, as the clause counts only the dead load.
+132. **Overturning** (Cl. 20.1). About the edge the moments turn the footing over:
+    * along: about the right end if M_1 + M_2 + (H_x1 + H_x2) D is positive, the left end if negative;
+    * across: about the edge the moment across pushes down.
+
+    The restoring moment is that of the columns' dead loads at their positions and the footing's concrete at its centre. The imposed loads are left out, as the clause says. The dead and imposed parts of the moments are not entered, so the whole overturning moment takes the imposed factor, 1.4 (the dead factor is 1.2): 1.4 M_o is at most 0.9 M_r. Without the dead loads, overturning is not checked, and the sheet says so where moments are entered. A footing in full contact under the service loads may still fail this, since only 0.9 times the dead load restores (a unit test shows one).
+133. **Punching with moments** is checked for the column loads alone, as before. The soil pressure within a perimeter centred across is unchanged by the moment across. The share of a column's moment that a slab-column joint carries by eccentric shear on the perimeter (the flat slab clauses, Cl. 31.3.3 and 31.6.2 as we read them) is not added, as in the isolated footing; the sheet says so where moments are entered. STR-049 takes it up for both footings.
 
 ### Strap footing engine 1.0.0: clauses taken (STR-044)
 
@@ -463,6 +503,8 @@ IS 456 has no clause for strap footings; the statics are the standard ones, and 
 * That IS 456 indeed has no rule for the width of the band across under a column of a combined footing (Cl. 34.3.1 covers isolated footings).
 * Cl. 26.2.1: sigma_s "at the section considered" for the development length, as used for the stress at each section.
 * Cl. 34.2.4.1(b) applied to a perimeter cut by the footing's edge.
+* Cl. 20.1 and 20.2 (combined footing 1.3.0, interpretations 131 and 132): the factors 1.2, 1.4 and 0.9 and the sliding factor of 1.4 as used, and whether the clauses read on the dead load of the structure as a whole or allow the footing's own weight as here.
+* Cl. 31.3.3 and 31.6.2: the clause numbers and text for the moment a slab transfers to a column by eccentric shear, and whether they apply to a footing's punching perimeter (interpretation 133, STR-049).
 
 ## SP 16:1980, Design aids for reinforced concrete to IS 456:1978
 
@@ -482,7 +524,7 @@ Used for nominal bar sizes and unit mass (7850 kg/m3).
 
 ## IS 875 (Part 1):1987, Dead loads
 
-Used for the default unit weight of reinforced concrete, 25 kN/m3 (an input).
+Used for the default unit weight of reinforced concrete, 25 kN/m3 (an input in the beams and slabs; a constant for the combined footing's own weight in sliding and overturning).
 
 ## IS 1200, Method of measurement of building and civil engineering works; CPWD analysis of rates (estimation, EST-001 to EST-003)
 

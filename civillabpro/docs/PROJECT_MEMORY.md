@@ -21,7 +21,7 @@ Version 0.8.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever 
 | Structural: column engine 1.0.0 | built, independent hand check passing; code text not yet compared (see the code register) |
 | Structural: slab engine 1.0.0 (one-way, two-way) | built, independent hand check passing; Table 26 rows and Annex D extents to compare with the code |
 | Structural: isolated footing engine 1.2.0 (founding depth and earthwork, EST-007) | built, independent hand check passing; Cl. 34 wording to compare with the code |
-| Structural: combined footing engine 1.2.0 (two columns, rectangular, uniform depth; loads and moments along; earthwork) | built (0.6.0, moments 0.7.0), independent hand check passing; the band width across is an interpretation (no clause) |
+| Structural: combined footing engine 1.3.0 (two columns, rectangular, uniform depth; loads and moments along; moments across and horizontal shears, sliding and overturning; earthwork) | built (0.6.0, moments along 0.7.0, across 0.9.0), independent hand check passing; the band width across and the bands under moments across are interpretations (no clause); Cl. 20.1 and 20.2 to compare with the code |
 | Structural: strap footing engine 1.1.0 (exterior column at a property line, strap to an interior column; pad 2 by the isolated footing engine; earthwork) | built (0.7.0), independent hand check passing; pad 1's proportion and the strap's critical shear are interpretations |
 | Quantity estimation: schedules of rates (imported, none shipped), rate analysis (basic rates from a schedule, repriced by code), estimates with measured, entered and design quantities (a footing's earthwork among them), additions, four-eyes issue, revisions recorded as issued and compared item by item, Excel and PDF; measurement book with checked entries and progress; running account and final bills | built for 0.8.0 (EST-001 to EST-008), independent hand check passing |
 | Exports: PDF, Excel, DXF | built, reviewed page by page |
@@ -36,11 +36,11 @@ Test counts at 0.8.0: backend 475 passed and 1 skipped (the PostgreSQL-only migr
 
 ## NEXT STEPS
 
-1. **The ready items, in order**: STR-046, STR-047; UI-010 to UI-014; PLAT-016, PLAT-017, PLAT-019; IDN-010, IDN-012, IDN-014; the library's STD-004, STD-006, STD-007. Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
+1. **The ready items, in order**: STR-047; UI-010 to UI-014; PLAT-016, PLAT-017, PLAT-019; IDN-010, IDN-012, IDN-014; the library's STD-004, STD-006, STD-007. Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
 2. **STR-009, blocked: compare the column, slab and footing clauses with the code text** (the three "To cross-check" lists in the code register). It needs the user: either approval of a direct download of the public copy, or the pages pasted into the session. Do not work around a declined download. Fix anything that differs and re-run every hand check.
 3. **The continuous beam** has no open item: STR-043 put the coefficient method on the per-span pipeline (2.0.0). Its two cross-check entries (interpretations 125 and 126) join STR-009's list.
 4. **Desktop**: PLAT-022 code-signing (needs a certificate), PLAT-011 auto-update.
-5. **Footings**: STR-047 trapezoidal combined footing; STR-046 moments across combined footings and horizontal loads.
+5. **Footings**: STR-047 trapezoidal combined footing; STR-049 the moment a column transfers by eccentric shear on the punching perimeter (isolated and combined footings; the flat slab clauses to confirm against the code text). STR-046 is done (combined footing 1.3.0).
 
 ## Decisions (do not reopen without a reason recorded here)
 
@@ -49,7 +49,7 @@ Test counts at 0.8.0: backend 475 passed and 1 skipped (the PostgreSQL-only migr
 | D1 | Modular monolith, clean layers per module, boundaries enforced by a test | one transactional record, small team, desktop must be one process |
 | D2 | Engines are pure functions returning a calculation sheet | reproducible, auditable, testable without a server |
 | D3 | Element registry: one endpoint, one table, one exporter, one screen for all structural elements | modules grow by adding domain code only |
-| D4 | Property grid generated from the input model's JSON schema (`group`, `unit`, `show_if`, `labels`) | no per-element form code in the client |
+| D4 | Property grid generated from the input model's JSON schema (`group`, `unit`, `show_if`, `labels`, `blank`: what an empty optional field means, "auto" when absent) | no per-element form code in the client |
 | D5 | Drawing model of primitives rendered to SVG, DXF and PDF | one description, three outputs |
 | D6 | Portable schema: UUID, UTC timestamps, JSON documents; one Alembic history for PostgreSQL and SQLite | offline desktop without a second code path |
 | D7 | Synchronous SQLAlchemy sessions | calculations are CPU work; simpler and as fast here |
@@ -126,6 +126,23 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * Library versions at 0.1.0 are recent majors (React 19, MUI 9, Vite 8, Tailwind 4, TypeScript 7, dockview-react 8, recharts 3, FastAPI 0.16x, SQLAlchemy 2.1). Check the installed typings before assuming an older API.
 
 ## Log
+
+### 0.9.0 in progress (6 December 2026): STR-046 moments across a combined footing and horizontal shears
+
+* Built: combined footing 1.3.0.
+  * **Inputs.** Each column takes a moment across, horizontal shears along and across at the top of the footing, and its dead load (both or neither, required with shears); the soil takes a coefficient of friction (0.5 by default).
+  * **The shears' moment.** A shear's moment about the underside, H D, joins the moments along in the pressure and the statics, and the moments across about the long axis.
+  * **Soil and width.** The service pressure is checked at the corners. The width is the least at the depth the design takes: since the depth follows the width, it is found again at each depth taken, and the narrowest that passes at its own depth is kept.
+  * **Bands.** Each band carries its column's factored load and moment across as a pressure across the width: linear, or a triangle beyond B/6, the soil taking no tension. The face moment, the shear at d and the development are taken on the heavier side. A band that cannot bear widens an automatic width and stops an entered one.
+  * **Stability.** New section 7: sliding (Cl. 20.2), friction on 0.9 times the dead loads and the footing's concrete against 1.4 times the shears; overturning (Cl. 20.1), 0.9 times the dead loads' restoring moment against 1.4 times the moments, all taken as imposed. Both are made only where the dead loads are given; without them, a design with moments says that overturning is not checked.
+  * **Punching** is unchanged, and the sheet says the moment carried by eccentric shear is not added (STR-049, new).
+  * **Records.** Interpretations 127 to 133; Cl. 20.1, 20.2 and the flat slab clauses go on the cross-check list. Module note `docs/modules/12-combined-footing-moments-across.md`.
+* **Unchanged without the new inputs.** The hand check's 26 designs of 1.2.0 compared field by field (data, bars, schedule, quantities, key results): no difference. The code basis now lists IS 875 (Part 1), for the concrete's 25 kN/m3. A design with moments along gains the notes on punching and overturning.
+* **The property grid** gained a schema hint, `blank`: what an empty optional field means, shown as its placeholder instead of "auto" (D4 extended). The dead loads and the three footings' founding depths say "none". The shear fields are titled "Column 1 shear along" and "Column 1 shear across", so that the grid's labels can be told apart.
+* Validation:
+  * **Hand check, extended by its own routes.** Corner pressures by the middle-third formula; each band's pressure as a trapezoid or triangle, worked by resultant and centroid (the engine integrates a line pressure); the width checked as the least at its own depth; overturning from the centroid of the dead weight. 86 results of the worked example and 2905 values over 36 cases (11 new) agree, with 2 stop states and 11 earthwork values. One new case is worked by hand in the file (B = 2200 mm, q_max = 199.3 kN/m2, band 2 M_t = 376.0 kN m). It now runs three faulty engines every time and catches each: bands without the moments across, the shears' moment left out along, sliding on the whole service load.
+  * **Unit tests.** 9 new, 23 in all. The API test covers the new fields, the 422 for shears without dead loads, and a design with sliding. The frontend test covers the `blank` placeholder. `cited.py` is regenerated (Cl. 20.1, 20.2, IS 875 (Part 1) for the combined footing).
+  * **Report and browser.** The report was rendered with every new input and read page by page. The workspace was driven in a browser: shears without dead loads give the validation message; with them, section 7, the band steps and the notes show. The browser walkthrough passes (ERRORS 0).
 
 ### 0.9.0 in progress (6 December 2026): STR-043 the coefficient method on the per-span pipeline
 

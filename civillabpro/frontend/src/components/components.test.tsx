@@ -43,6 +43,7 @@ const PROPS: Record<string, SchemaProp> = {
   dead: { title: "Dead load", type: "number", minimum: 0, unit: "kN/m", group: "Loading", show_if: { mode: "loads" } },
   mu: { title: "Moment", anyOf: [{ type: "number", exclusiveMinimum: 0 }, { type: "null" }], unit: "kN m", group: "Loading", show_if: { mode: "forces" } },
   self: { title: "Add self-weight", type: "boolean", group: "Loading" },
+  founding: { title: "Founding depth", anyOf: [{ type: "number", minimum: 300 }, { type: "null" }], unit: "mm", group: "Geometry", blank: "none" },
 };
 
 describe("property grid", () => {
@@ -77,6 +78,7 @@ describe("property grid", () => {
     expect(screen.queryByLabelText("Moment")).toBeNull();
     expect(screen.getByRole("alert")).toHaveTextContent("Not less than 150.");
     expect(screen.getByLabelText("Cover")).toHaveAttribute("placeholder", "auto");
+    expect(screen.getByLabelText("Founding depth")).toHaveAttribute("placeholder", "none"); // what a blank means, where it is not "auto"
 
     fireEvent.change(screen.getByLabelText("Width b"), { target: { value: "300" } });
     expect(onChange).toHaveBeenLastCalledWith("width_mm", 300);

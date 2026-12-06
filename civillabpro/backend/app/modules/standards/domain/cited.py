@@ -10,6 +10,14 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
     },
     "IS 456:2000": {
         "": (("beam", "continuous_beam", "column", "slab", "footing", "combined_footing", "strap_footing"), ()),
+        "Cl. 20.1": (("combined_footing",), (
+            "Overturning about ...: the moments taken as imposed (interpretation 132)",
+            "Restoring moment of the dead loads and the footing about ...",
+        )),
+        "Cl. 20.2": (("combined_footing",), (
+            "Factor of safety against sliding",
+            "Resistance to sliding: friction on 0.9 times the dead load (interpretation 131)",
+        )),
         "Cl. 22.2": (("beam", "continuous_beam", "slab"), (
             "Effective length of the cantilever",
             "Effective span: clear span + d, or centre to centre of supports, whichever is less",
@@ -250,6 +258,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         )),
         "Cl. 34.2.3.2": (("footing", "combined_footing", "strap_footing"), (
             "Bending across at the face of the strap, over the length of the pad",
+            "Column ...: moment at its face on the heavier side, the ...",
             "Column ...: moment at its face, its load spread across the width",
             "Moment at the face of the column, bars along B (projection a_B, over length L)",
             "Moment at the face of the column, bars along L (projection a_L, over width B)",
@@ -409,14 +418,14 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Nominal cover to all reinforcement",
         )),
         "Table 18": (("beam", "continuous_beam", "slab", "footing", "combined_footing", "strap_footing"), (
+            "Column ...: factored moment across, with its horizontal shear across times D",
             "Design load",
             "Factored column loads",
+            "Factored column moments along with the horizontal shears' moments about the underside (interpretation 130), clockwise positive",
             "Factored column moments along, clockwise positive",
             "Factored dead load (fixed)",
             "Factored imposed load (not fixed)",
             "Factored load",
-            "Factored load of column 1 and reaction under pad 1",
-            "Factored uniform loads on each span, dead (with self-weight, fixed) and imposed (not fixed)",
         )),
         "Table 19": (("beam", "continuous_beam", "slab", "footing", "combined_footing", "strap_footing"), (
             "Design shear strength of concrete (interpolated)",
@@ -522,7 +531,8 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Annex G-2.2.2": (("beam",), ()),
     },
     "IS 875 (Part 1):1987": {
-        "": (("beam", "continuous_beam", "slab"), (
+        "": (("beam", "continuous_beam", "slab", "combined_footing"), (
+            "Own weight of the footing, its concrete only (the backfill left out)",
             "Self-weight",
             "Self-weight of each span",
             "Self-weight of the rib below the slab",

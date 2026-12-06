@@ -182,12 +182,12 @@ export function PropertyGrid({ properties, values, errors, onChange, disabled }:
                   const raw = e.target.value;
                   onChange(key, raw === "" ? null : typeof options[0] === "number" ? Number(raw) : raw);
                 }} className={`${cell} cursor-pointer`}>
-                  {isOptional(p) && <option value="">Auto</option>}
+                  {isOptional(p) && <option value="">{p.blank ? p.blank.charAt(0).toUpperCase() + p.blank.slice(1) : "Auto"}</option>}
                   {options.map((o) => <option key={String(o)} value={String(o)}>{p.labels?.[String(o)] ?? String(o)}</option>)}
                 </select>
               );
             } else if (c.type === "number" || c.type === "integer") {
-              control = <NumberCell id={id} value={typeof value === "number" ? value : null} onChange={(v) => onChange(key, v)} placeholder={isOptional(p) ? "auto" : undefined} disabled={disabled} />;
+              control = <NumberCell id={id} value={typeof value === "number" ? value : null} onChange={(v) => onChange(key, v)} placeholder={isOptional(p) ? p.blank ?? "auto" : undefined} disabled={disabled} />;
             } else {
               control = <input id={id} value={typeof value === "string" ? value : ""} onChange={(e) => onChange(key, e.target.value)} className={cell} />;
             }

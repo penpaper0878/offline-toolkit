@@ -15,7 +15,10 @@ Design, with the factored net pressure from the column loads (own weight acts ag
   each column (Cl. 31.6, 34.2.4.1(b)), the perimeter cut by the footing's ends or merged where two of them overlap;
 * development of every bar group beyond its critical sections at the stress there (Cl. 26.2.1, 34.2.4.3), with
   90 degree end bends where straight bars fall short (Cl. 26.2.2.1(b));
-* bearing at the base of each column (Cl. 34.4), edge thickness (Cl. 34.1.2), cover (Cl. 26.4.2.2).
+* bearing at the base of each column (Cl. 34.4), edge thickness (Cl. 34.1.2), cover (Cl. 26.4.2.2);
+* with moments across or horizontal shears at the column bases (1.3.0): the service pressure at the corners, the moment
+  of each shear about the underside, each band designed for its heavier side, sliding (Cl. 20.2) and overturning
+  (Cl. 20.1) where the dead loads are given.
 
 Worked example (the defaults): columns 400 x 400 (900 kN) and 450 x 450 (1200 kN) at 3.6 m, safe bearing pressure
 200 kN/m2, 10 percent for own weight, M25 / Fe 415. tests/handcheck/check_combined_footing.py reproduces it.
@@ -36,8 +39,8 @@ from app.engineering.trace import CalcSheet
 from app.modules.structural.domain.footing import FOOTING_BAR_DIAMETERS, FOOTING_MIN_COVER, PRACTICAL_MIN_SPACING, bars_across, bent_value
 
 ELEMENT_TYPE = "combined_footing"
-ENGINE_VERSION = "1.2.0"
-CODE_BASIS = ("IS 456:2000", "IS 2502:1963")
+ENGINE_VERSION = "1.3.0"
+CODE_BASIS = ("IS 456:2000", "IS 875 (Part 1):1987", "IS 2502:1963")
 REF = is456.CODE
 
 EDGE_MIN = 150.0  # Cl. 34.1.2, footings on soil
@@ -46,12 +49,16 @@ GRID = 25.0  # the left end is set out in 25 mm steps
 MIN_GAP = 300.0  # clear distance between the columns
 BAND_SPREAD = 0.75  # the band under a column reaches 0.75 d beyond each face (interpretation 96)
 MAX_SIZE = 20000.0
+CONCRETE_WEIGHT = 25.0  # kN/m3, IS 875 (Part 1): the footing's own weight for sliding and overturning
 
 
-def _f(default: Any, title: str, group: str, unit: str = "", labels: dict[str, str] | None = None, **kw: Any) -> Any:
+def _f(default: Any, title: str, group: str, unit: str = "", labels: dict[str, str] | None = None, blank: str | None = None, **kw: Any) -> Any:
+    """A field with the property grid's metadata; ``blank`` is what an empty optional field means (the grid shows "auto" without it)."""
     extra: dict[str, Any] = {"group": group, "unit": unit}
     if labels:
         extra["labels"] = labels
+    if blank:
+        extra["blank"] = blank
     return Field(default, title=title, json_schema_extra=extra, **kw)
 
 
@@ -66,18 +73,36 @@ class CombinedFootingInput(BaseModel):
     p1_service_kn: float = _f(900, "Column 1 service load", "Column 1 (left)", "kN", gt=0, le=1e5, description="Dead + imposed, unfactored")
     m1_service_knm: float = _f(0, "Column 1 moment along", "Column 1 (left)", "kN m", ge=-1e5, le=1e5,
                                description="Service, in the plane of the length; positive clockwise with column 1 on the left (pushes the right side down)")
+    m1_across_knm: float = _f(0, "Column 1 moment across", "Column 1 (left)", "kN m", ge=-1e5, le=1e5,
+                              description="Service, in the plane of the width; positive pushes the top edge of the plan down")
+    h1_along_kn: float = _f(0, "Column 1 shear along", "Column 1 (left)", "kN", ge=-1e5, le=1e5,
+                            description="Horizontal, service, at the top of the footing; positive to the right, toward column 2")
+    h1_across_kn: float = _f(0, "Column 1 shear across", "Column 1 (left)", "kN", ge=-1e5, le=1e5,
+                             description="Horizontal, service, at the top of the footing; positive toward the top edge of the plan")
+    pd1_service_kn: float | None = _f(None, "Column 1 dead load", "Column 1 (left)", "kN", blank="none", ge=0, le=1e5,
+                                      description="The dead part of the service load, for sliding and overturning (Cl. 20). Blank: not checked")
     column2_width_mm: float = _f(450, "Column 2 width b_2", "Column 2 (right)", "mm", ge=150, le=2000, description="Across the footing")
     column2_depth_mm: float = _f(450, "Column 2 depth D_2", "Column 2 (right)", "mm", ge=150, le=3000, description="Along the footing")
     p2_service_kn: float = _f(1200, "Column 2 service load", "Column 2 (right)", "kN", gt=0, le=1e5, description="Dead + imposed, unfactored")
     m2_service_knm: float = _f(0, "Column 2 moment along", "Column 2 (right)", "kN m", ge=-1e5, le=1e5,
                                description="Service, in the plane of the length; positive clockwise with column 1 on the left (pushes the right side down)")
+    m2_across_knm: float = _f(0, "Column 2 moment across", "Column 2 (right)", "kN m", ge=-1e5, le=1e5,
+                              description="Service, in the plane of the width; positive pushes the top edge of the plan down")
+    h2_along_kn: float = _f(0, "Column 2 shear along", "Column 2 (right)", "kN", ge=-1e5, le=1e5,
+                            description="Horizontal, service, at the top of the footing; positive to the right, toward column 2")
+    h2_across_kn: float = _f(0, "Column 2 shear across", "Column 2 (right)", "kN", ge=-1e5, le=1e5,
+                             description="Horizontal, service, at the top of the footing; positive toward the top edge of the plan")
+    pd2_service_kn: float | None = _f(None, "Column 2 dead load", "Column 2 (right)", "kN", blank="none", ge=0, le=1e5,
+                                      description="The dead part of the service load, for sliding and overturning (Cl. 20). Blank: not checked")
     spacing_mm: float = _f(3600, "Column spacing", "Columns", "mm", ge=600, le=15000, description="Centre to centre, along the footing")
 
     load_factor: float = _f(1.5, "Load factor", "Loading", "", ge=1.0, le=2.0, description="For design of the concrete, Table 18")
     self_weight_pct: float = _f(10, "Allowance for own weight", "Loading", "%", ge=0, le=40, description="Footing and backfill, for sizing only")
     sbc_kn_m2: float = _f(200, "Safe bearing pressure", "Soil", "kN/m2", gt=0, le=5000, description="Net, from the soil investigation")
-    founding_depth_mm: float | None = _f(None, "Founding depth", "Soil", "mm", ge=300, le=10000,
+    founding_depth_mm: float | None = _f(None, "Founding depth", "Soil", "mm", blank="none", ge=300, le=10000,
                                          description="Ground to the underside of the footing, for the excavation and backfill. Blank: not measured")
+    friction: float = _f(0.5, "Friction at the base", "Soil", "", ge=0.2, le=1.0,
+                         description="Coefficient of friction between the footing and the soil, for sliding, from the soil investigation")
 
     left_end_mm: float | None = _f(None, "Left end to column 1", "Size", "mm", ge=75, le=10000,
                                    description="From the left end to the centre of column 1, e.g. at a property line. Blank: chosen by the engine")
@@ -97,9 +122,26 @@ class CombinedFootingInput(BaseModel):
         """Distance from the centre of column 1 to the resultant of the service loads and moments, mm (a clockwise moment moves it right)."""
         return (self.spacing_mm * self.p2_service_kn + 1000.0 * (self.m1_service_knm + self.m2_service_knm)) / (self.p1_service_kn + self.p2_service_kn)
 
+    def horizontal(self) -> bool:
+        return any((self.h1_along_kn, self.h1_across_kn, self.h2_along_kn, self.h2_across_kn))
+
+    def across(self) -> bool:
+        """Whether anything acts across: a moment or a horizontal shear in the plane of the width."""
+        return any((self.m1_across_knm, self.m2_across_knm, self.h1_across_kn, self.h2_across_kn))
+
+    def dead_loads(self) -> bool:
+        return self.pd1_service_kn is not None and self.pd2_service_kn is not None
+
     @model_validator(mode="after")
     def _consistent(self) -> CombinedFootingInput:
         s, d1, d2 = self.spacing_mm, self.column1_depth_mm, self.column2_depth_mm
+        for i, (pd, p) in enumerate(((self.pd1_service_kn, self.p1_service_kn), (self.pd2_service_kn, self.p2_service_kn)), start=1):
+            if pd is not None and pd > p + 1e-9:
+                raise ValueError(f"Column {i}'s dead load cannot be more than its service load.")
+        if (self.pd1_service_kn is None) != (self.pd2_service_kn is None):
+            raise ValueError("Enter the dead load of both columns, or of neither.")
+        if self.horizontal() and not self.dead_loads():
+            raise ValueError("With horizontal shears, enter the dead load of each column: sliding counts only 0.9 times the dead load (Cl. 20.2).")
         if s - (d1 + d2) / 2 < MIN_GAP - 1e-9:
             raise ValueError(f"The columns must stand at least {MIN_GAP:.0f} mm apart, face to face: increase the spacing.")
         er = self.resultant_offset()
@@ -139,6 +181,10 @@ class Col:
     D: float  # along, mm
     p: float  # service load, kN
     m: float = 0.0  # service moment in the plane of the length, kN m, clockwise positive
+    my: float = 0.0  # service moment in the plane of the width, kN m, positive pushing the top edge of the plan down
+    hx: float = 0.0  # service horizontal shear along at the top of the footing, kN, positive to the right
+    hy: float = 0.0  # service horizontal shear across at the top of the footing, kN, positive toward the top edge of the plan
+    pd: float | None = None  # dead part of p, kN
 
     @property
     def lo(self) -> float:
@@ -158,39 +204,96 @@ class Plan:
 
 
 def make_plan(inp: CombinedFootingInput, a: float, L: float, B: float) -> Plan:
-    c1 = Col(a, inp.column1_width_mm, inp.column1_depth_mm, inp.p1_service_kn, inp.m1_service_knm)
-    c2 = Col(a + inp.spacing_mm, inp.column2_width_mm, inp.column2_depth_mm, inp.p2_service_kn, inp.m2_service_knm)
+    c1 = Col(a, inp.column1_width_mm, inp.column1_depth_mm, inp.p1_service_kn, inp.m1_service_knm, inp.m1_across_knm, inp.h1_along_kn,
+             inp.h1_across_kn, inp.pd1_service_kn)
+    c2 = Col(a + inp.spacing_mm, inp.column2_width_mm, inp.column2_depth_mm, inp.p2_service_kn, inp.m2_service_knm, inp.m2_across_knm,
+             inp.h2_along_kn, inp.h2_across_kn, inp.pd2_service_kn)
     return Plan(L, B, a, (c1, c2))
 
 
-def eccentricity(plan: Plan) -> float:
-    """Resultant of the column loads and moments less the footing's centre, mm (positive: to the right)."""
+def eccentricity(plan: Plan, D: float = 0.0) -> float:
+    """Resultant of the column loads and moments, with the moment of the horizontal shears about the underside of a footing D deep,
+    less the footing's centre, mm (positive: to the right)."""
     p = sum(c.p for c in plan.cols)
-    return (sum(c.p * c.x for c in plan.cols) + 1000.0 * sum(c.m for c in plan.cols)) / p - plan.L / 2.0
+    return (sum(c.p * c.x for c in plan.cols) + sum(1000.0 * c.m + c.hx * D for c in plan.cols)) / p - plan.L / 2.0
 
 
-def service_pressures(inp: CombinedFootingInput, plan: Plan) -> tuple[float, float]:
-    """Greatest and least gross service pressure, kN/m2: the own-weight allowance at the centre, the column loads and moments at their
-    resultant."""
+def moment_across(plan: Plan, D: float = 0.0) -> float:
+    """Service moment across about the long axis at the underside of a footing D deep, kN m: the columns' moments across and their
+    horizontal shears across times D (positive pushes the top edge of the plan down)."""
+    return sum(c.my + c.hy * D / 1000.0 for c in plan.cols)
+
+
+def service_pressures(inp: CombinedFootingInput, plan: Plan, D: float = 0.0) -> tuple[float, float]:
+    """Greatest and least gross service pressure, at opposite corners, kN/m2: the own-weight allowance at the centre, the column loads
+    and moments along at their resultant, the moment across about the long axis."""
     p = inp.p1_service_kn + inp.p2_service_kn
     Lm, Bm = plan.L / 1000.0, plan.B / 1000.0
     mean = p * (1 + inp.self_weight_pct / 100.0) / (Lm * Bm)
-    var = 6.0 * p * abs(eccentricity(plan)) / 1000.0 / (Bm * Lm * Lm)
+    var = 6.0 * p * abs(eccentricity(plan, D)) / 1000.0 / (Bm * Lm * Lm) + 6.0 * abs(moment_across(plan, D)) / (Lm * Bm * Bm)
     return mean + var, mean - var
+
+
+def pressure_ok(inp: CombinedFootingInput, plan: Plan, D: float) -> bool:
+    q_max, q_min = service_pressures(inp, plan, D)
+    return q_max <= inp.sbc_kn_m2 + 1e-9 and q_min >= -1e-9
+
+
+def across_pressure(pu: float, mu: float, B: float) -> tuple[float, float, float] | None:
+    """A column's factored load P_u (kN) and moment across M (kN m) spread across the width B (mm) as a line pressure under its band,
+    q(y) = A + K y kN/m with y in m from the long axis toward the heavier side, and nothing below y_0: linear while it stays in
+    compression (|M|/P_u at most B/6), otherwise a triangle with the same resultant, the soil taking no tension. Returns (A, K, y_0),
+    or None where |M|/P_u reaches half the width."""
+    h = B / 2000.0
+    e = abs(mu) / pu
+    if e <= 2.0 * h / 6.0 + 1e-12:
+        return pu / (2.0 * h), 12.0 * abs(mu) / (2.0 * h) ** 3, -h
+    if e >= h - 1e-9:
+        return None
+    contact = 3.0 * (h - e)
+    y0 = h - contact
+    k = 2.0 * pu / contact ** 2
+    return -k * y0, k, y0
+
+
+def across_force(pr: tuple[float, float, float], y1: float, h: float) -> float:
+    """The pressure across from y1 to the edge h (m), kN."""
+    a, k, y0 = pr
+    u = max(y1, y0)
+    if u >= h:
+        return 0.0
+    return a * (h - u) + k * (h * h - u * u) / 2.0
+
+
+def across_moment(pr: tuple[float, float, float], c: float, h: float) -> float:
+    """Moment at y = c (m) of the pressure across beyond it, to the edge h, kN m."""
+    a, k, y0 = pr
+    u = max(c, y0)
+    if u >= h:
+        return 0.0
+
+    def f(y: float) -> float:
+        return a * (y - c) ** 2 / 2.0 + k * (y ** 3 / 3.0 - c * y * y / 2.0)
+
+    return f(h) - f(u)
 
 
 class Statics:
     """Factored net pressure q(x) = q0 + k x (kN/m2, x in m) balancing the factored column loads and moments, and the shear and
     bending along the footing (kN, kN m; sagging, tension at the bottom, positive). Each column's load and moment are spread over
-    its depth; outside the columns that is the same as a point load and a couple at the centre."""
+    its depth; outside the columns that is the same as a point load and a couple at the centre. A horizontal shear at the top of a
+    footing D deep adds its moment about the underside to its column's couple (interpretation 130); the moments across, with the
+    shears across, are kept for the bands (``mb``)."""
 
-    def __init__(self, plan: Plan, gamma: float) -> None:
+    def __init__(self, plan: Plan, gamma: float, D: float = 0.0) -> None:
         self.plan = plan
+        self.D = D
         self.pu = [gamma * c.p for c in plan.cols]
-        self.mu = [gamma * c.m for c in plan.cols]
+        self.mu = [gamma * (c.m + c.hx * D / 1000.0) for c in plan.cols]
+        self.mb = [gamma * (c.my + c.hy * D / 1000.0) for c in plan.cols]
         total = sum(self.pu)
         Lm, Bm = plan.L / 1000.0, plan.B / 1000.0
-        e = eccentricity(plan) / 1000.0
+        e = eccentricity(plan, D) / 1000.0
         self.k = 12.0 * total * e / (Bm * Lm ** 3)
         self.q0 = total / (Lm * Bm) - self.k * Lm / 2.0
         self.Bm = Bm
@@ -272,6 +375,8 @@ class Band:
     v: float = 0.0
     tau: float = 0.0
     tc: float = 0.0
+    mb: float = 0.0  # factored moment across of the column, kN m, with its shear across times D
+    pr: tuple[float, float, float] = (0.0, 0.0, 0.0)  # the pressure across, see across_pressure
 
     @property
     def w(self) -> float:
@@ -328,6 +433,7 @@ class Trial:
     ok_shear: bool = True
     anchorage_blocked: bool = False  # the bars across cannot be developed: a wider footing helps
     along_blocked: bool = False  # the bars along cannot be developed within the overhangs
+    uplift: bool = False  # a column's moment across is at least its load times half the width: a wider footing helps
 
 
 def effective_cover(inp: CombinedFootingInput) -> float:
@@ -428,6 +534,12 @@ def trial(inp: CombinedFootingInput, plan: Plan, st: Statics, D: float, cover: f
     blocked = False
 
     # ------------------------------------------------------------------ across, under each column (outer layer)
+    # each column's load and moment across as a pressure across the width, the moment at the face on the heavier side (interpretation 129)
+    prs = [across_pressure(pu, mb, B) for pu, mb in zip(st.pu, st.mb, strict=True)]
+    if any(pr is None for pr in prs):
+        t = _failed(D, plan, m_pos, x_pos, m_hog, x_hog, blocked)
+        t.uplift = True
+        return t
     chosen_t: tuple[int, float, list[Band]] | None = None
     for allow_bent in (False, True):
         for dia in dias:
@@ -435,9 +547,10 @@ def trial(inp: CombinedFootingInput, plan: Plan, st: Statics, D: float, cover: f
             s_max = sl.max_spacing_main(d_t)
             bands = []
             ok = True
-            for (lo, hi), c, pu in zip(band_limits(plan, d_t), plan.cols, st.pu, strict=True):
+            for (lo, hi), c, mb, pr in zip(band_limits(plan, d_t), plan.cols, st.mb, prs, strict=True):
+                assert pr is not None
                 a_t = (B - c.b) / 2.0
-                m = pu / (B / 1000.0) * (a_t / 1000.0) ** 2 / 2.0
+                m = across_moment(pr, c.b / 2000.0, B / 2000.0)
                 w = hi - lo
                 if m * 1e6 > is456.limiting_moment(fck, fy, w, d_t):
                     return _failed(D, plan, m_pos, x_pos, m_hog, x_hog, blocked)
@@ -448,7 +561,7 @@ def trial(inp: CombinedFootingInput, plan: Plan, st: Statics, D: float, cover: f
                 req = is456.development_length(dia, fck, fy) * min(asf / g.area, 1.0)
                 straight, bent = _anchor(req, avail, dia, fy)
                 g.bent = not straight
-                band = Band(lo, hi, a_t, m, asf, asr, g, req, avail)
+                band = Band(lo, hi, a_t, m, asf, asr, g, req, avail, mb=mb, pr=pr)
                 bands.append(band)
                 if not _spacing_ok(g.s, dia, agg):
                     ok = False
@@ -540,9 +653,9 @@ def trial(inp: CombinedFootingInput, plan: Plan, st: Statics, D: float, cover: f
         tau = abs(v) * 1e3 / (B * d)
         shear.append(ShearSection(x, where, v, m, steel, d, tau, is456.tau_c(fck, 100.0 * g.area / (B * d))))
     # across, in each band, at d from the face of the column
-    for band, pu in zip(bands, st.pu, strict=True):
+    for band, c in zip(bands, plan.cols, strict=True):
         assert band.bars is not None
-        band.v = pu / (B / 1000.0) * max(band.a_t - d_t, 0.0) / 1000.0
+        band.v = across_force(band.pr, (c.b / 2.0 + d_t) / 1000.0, B / 2000.0)
         band.tau = band.v * 1e3 / (band.w * d_t)
         band.tc = is456.tau_c(fck, 100.0 * band.bars.area / (band.w * d_t))
     d_p = (d_t + d_lb) / 2.0
@@ -567,20 +680,33 @@ def passes(t: Trial) -> bool:
 
 @dataclass
 class Blocked:
-    """Why no depth passed, where the bars' development was the reason."""
+    """Why no depth passed, where the bars' development or a band's uplift was the reason."""
 
     across: bool = False  # a wider footing helps
     along: bool = False  # longer overhangs would help
+    uplift: bool = False  # a column's moment across reaches its load times half the width: a wider footing helps
+
+    def merge(self, other: Blocked) -> None:
+        self.across = self.across or other.across
+        self.along = self.along or other.along
+        self.uplift = self.uplift or other.uplift
 
 
-def select_depth(inp: CombinedFootingInput, plan: Plan, st: Statics, cover: float) -> tuple[Trial | None, Blocked]:
+def statics(inp: CombinedFootingInput, plan: Plan, D: float) -> Statics:
+    """The statics at depth D: the horizontal shears' moments depend on it, nothing else does."""
+    return Statics(plan, inp.load_factor, D if inp.horizontal() else 0.0)
+
+
+def select_depth(inp: CombinedFootingInput, plan: Plan, cover: float) -> tuple[Trial | None, Blocked]:
     """The least depth in 50 mm steps that passes (an entered depth as it is, unless it needs compression steel)."""
     why = Blocked()
     depths = [float(inp.depth_mm)] if inp.depth_mm else [float(d) for d in range(300, 3001, int(STEP))]
+    st0 = statics(inp, plan, 0.0)
     for D in depths:
-        t = trial(inp, plan, st, D, cover)
+        t = trial(inp, plan, statics(inp, plan, D) if inp.horizontal() else st0, D, cover)
         why.across = why.across or t.anchorage_blocked
         why.along = why.along or t.along_blocked
+        why.uplift = why.uplift or t.uplift
         if passes(t):
             return t, why
         if inp.depth_mm and t.ok_flexure and t.bottom is not None and t.top is not None and t.bands:
@@ -588,14 +714,14 @@ def select_depth(inp: CombinedFootingInput, plan: Plan, st: Statics, cover: floa
     return None, why
 
 
-def least_width(inp: CombinedFootingInput, L: float, a: float) -> float:
-    """The least width in 50 mm steps, 50 mm wider than the wider column each side, that keeps the pressure within limits."""
+def least_width(inp: CombinedFootingInput, L: float, a: float, D: float = 0.0) -> float:
+    """The least width in 50 mm steps, 50 mm wider than the wider column each side, that keeps the pressure within limits, with the
+    horizontal shears' moments for a footing D deep. Above it the pressure only falls, so every wider footing passes too."""
     b_min = max(inp.column1_width_mm, inp.column2_width_mm) + 2 * STEP
     p = (inp.p1_service_kn + inp.p2_service_kn) * (1 + inp.self_weight_pct / 100.0)
     B = max(b_min, math.ceil(p / inp.sbc_kn_m2 / (L / 1000.0) * 1000.0 / STEP - 1e-9) * STEP)
     while B <= MAX_SIZE:
-        q_max, q_min = service_pressures(inp, make_plan(inp, a, L, B))
-        if q_max <= inp.sbc_kn_m2 + 1e-9 and q_min >= -1e-9:
+        if pressure_ok(inp, make_plan(inp, a, L, B), D):
             return B
         B += STEP
     return math.inf
@@ -605,40 +731,78 @@ def least_width(inp: CombinedFootingInput, L: float, a: float) -> float:
 class Outcome:
     plan: Plan
     trial: Trial
-    B_bearing: float  # the width the bearing pressure needs
+    B_bearing: float  # the width the bearing pressure needs, at the depth chosen
     candidates: int
+    widened: str = ""  # why the footing is wider than B_bearing: "anchorage" (or a band's uplift), "pressure"
 
 
-def design_plan(inp: CombinedFootingInput, a: float, L: float, cover: float) -> tuple[Outcome | None, Blocked]:
-    """Design at one length and left end: the entered width, or the least the pressure allows, widened in 50 mm steps
-    where the bars across cannot be developed within the projections."""
-    if inp.width_mm is not None:
-        plan = make_plan(inp, a, L, float(inp.width_mm))
-        t, why = select_depth(inp, plan, Statics(plan, inp.load_factor), cover)
-        return (Outcome(plan, t, plan.B, 1) if t else None), why
-    B0 = least_width(inp, L, a)
-    if math.isinf(B0):
-        return None, Blocked()
+def _widen(inp: CombinedFootingInput, a: float, L: float, cover: float, B0: float) -> tuple[Outcome | None, Blocked]:
+    """The least depth at width B0, widened in 50 mm steps where the bars across cannot be developed within the projections or a
+    band's pressure would leave the soil."""
     B = B0
     seen = Blocked()
     while B <= B0 + 3000.0:
         plan = make_plan(inp, a, L, B)
-        t, why = select_depth(inp, plan, Statics(plan, inp.load_factor), cover)
+        t, why = select_depth(inp, plan, cover)
         seen.along = seen.along or why.along
         if t is not None:
-            return Outcome(plan, t, B0, 1), seen
-        if not why.across:
+            return Outcome(plan, t, B0, 1, ("anchorage" if seen.across else "uplift") if B > B0 else ""), seen
+        if not (why.across or why.uplift):
             return None, seen
-        seen.across = True
+        seen.across = seen.across or why.across
+        seen.uplift = seen.uplift or why.uplift
         B += STEP
     return None, seen
 
 
+def design_plan(inp: CombinedFootingInput, a: float, L: float, cover: float) -> tuple[Outcome | None, Blocked]:
+    """Design at one length and left end: the entered width, or the least the pressure allows, widened in 50 mm steps where the bars
+    across cannot be developed within the projections. The horizontal shears' moments depend on the depth, so the width is found again
+    at each depth the design takes, until a width comes round again; the narrowest of those tried whose pressure is within limits at its
+    own depth is kept, or failing one, the widest is widened in 50 mm steps until it is (interpretation 128). Without horizontal shears
+    the first width is the answer."""
+    if inp.width_mm is not None:
+        plan = make_plan(inp, a, L, float(inp.width_mm))
+        t, why = select_depth(inp, plan, cover)
+        return (Outcome(plan, t, plan.B, 1) if t else None), why
+    seen = Blocked()
+    tried: dict[float, Outcome] = {}
+    B0 = least_width(inp, L, a, float(inp.depth_mm) if inp.depth_mm else 0.0)
+    while B0 not in tried and len(tried) < 6:
+        if math.isinf(B0):
+            return None, seen
+        out, why = _widen(inp, a, L, cover, B0)
+        seen.merge(why)
+        if out is None:
+            return None, seen
+        tried[B0] = out
+        B0 = least_width(inp, L, a, out.trial.D)
+    good = [o for o in tried.values() if pressure_ok(inp, o.plan, o.trial.D)]
+    if good:
+        out = min(good, key=lambda o: o.plan.B)
+    else:
+        out = max(tried.values(), key=lambda o: o.plan.B)
+        while not pressure_ok(inp, out.plan, out.trial.D):
+            if out.plan.B + STEP > MAX_SIZE:
+                return None, seen
+            nxt, why = _widen(inp, a, L, cover, out.plan.B + STEP)
+            seen.merge(why)
+            if nxt is None:
+                return None, seen
+            nxt.widened = "pressure"
+            out = nxt
+    out.B_bearing = least_width(inp, L, a, out.trial.D)
+    if out.plan.B > out.B_bearing and not out.widened:
+        out.widened = "pressure"
+    return out, seen
+
+
 def balance(inp: CombinedFootingInput, a: float) -> float:
     """|greatest hogging - greatest sagging| along the footing for a left end a, centred on the resultant, kN m. The moments
-    along do not depend on the width (the load per metre is the column loads over the length) or on the depth."""
+    along do not depend on the width (the load per metre is the column loads over the length); the horizontal shears' share, which
+    depends on the depth, is taken with the depth entered, or none."""
     L = length_centred(a, inp.resultant_offset())
-    st = Statics(make_plan(inp, a, L, 1000.0), inp.load_factor)
+    st = Statics(make_plan(inp, a, L, 1000.0), inp.load_factor, float(inp.depth_mm or 0.0) if inp.horizontal() else 0.0)
     m_pos = max(max(st.moment(x) for x in st.faces()), 0.0)
     m_hog = max(-st.greatest_hogging()[1], 0.0)
     return abs(m_hog - m_pos)
@@ -675,14 +839,13 @@ def choose_plan(inp: CombinedFootingInput, cover: float) -> tuple[Outcome | None
 
     def rank(a: float) -> tuple[bool, float, float]:
         L = length_centred(a, er)
-        return (least_width(inp, L, a) > L, round(balance(inp, a), 6), a)  # a footing longer than it is wide first
+        return (least_width(inp, L, a, float(inp.depth_mm or 0.0)) > L, round(balance(inp, a), 6), a)  # a footing longer than it is wide first
 
     ranked = sorted(ends, key=rank)
     seen = Blocked()
     for a in ranked[:12]:
         out, why = design_plan(inp, a, length_centred(a, er), cover)
-        seen.across = seen.across or why.across
-        seen.along = seen.along or why.along
+        seen.merge(why)
         if out is not None and passes(out.trial):
             out.candidates = len(ends)
             return out, seen
@@ -691,6 +854,58 @@ def choose_plan(inp: CombinedFootingInput, cover: float) -> tuple[Outcome | None
 
 def _n(x: float, dp: int = 2) -> str:
     return f"{x:.{dp}f}"
+
+
+@dataclass
+class Overturning:
+    id: str
+    about: str
+    m_o: float  # overturning moment about the edge, kN m
+    m_r: float  # restoring moment of the dead loads and the footing about it, kN m
+    formula: str
+
+
+@dataclass
+class Stability:
+    w_f: float  # own weight of the footing's concrete, kN
+    pd: float  # dead loads of the columns, kN
+    hx: float  # horizontal shears along, kN
+    hy: float  # horizontal shears across, kN
+    h: float  # their resultant, kN
+    r: float  # resistance to sliding, kN
+    overturning: list[Overturning]
+
+    @property
+    def fs(self) -> float:
+        return self.r / self.h if self.h > 0 else math.inf
+
+
+def stability(inp: CombinedFootingInput, plan: Plan, D: float) -> Stability | None:
+    """Sliding (Cl. 20.2) and overturning (Cl. 20.1) of the footing, from the service loads; None without the dead loads.
+    Resisting: 0.9 times the columns' dead loads and the footing's own concrete (backfill and passive pressure left out). Overturning:
+    the column moments and the horizontal shears' moments about the underside, all taken as imposed (factor 1.4), about the edge they
+    turn the footing over (interpretations 131 and 132)."""
+    if not inp.dead_loads():
+        return None
+    Lm, Bm = plan.L / 1000.0, plan.B / 1000.0
+    w_f = CONCRETE_WEIGHT * Lm * Bm * D / 1000.0
+    pd = sum(c.pd or 0.0 for c in plan.cols)
+    hx, hy = sum(c.hx for c in plan.cols), sum(c.hy for c in plan.cols)
+    h = math.hypot(hx, hy)
+    out = []
+    m_x = sum(c.m + c.hx * D / 1000.0 for c in plan.cols)
+    if abs(m_x) > 1e-9:
+        if m_x > 0:
+            m_r = sum((c.pd or 0.0) * (plan.L - c.x) / 1000.0 for c in plan.cols) + w_f * Lm / 2.0
+            out.append(Overturning("overturning_along", "the right end", m_x, m_r, "M_r = P_d1 (L - x_1) + P_d2 (L - x_2) + W_f L/2"))
+        else:
+            m_r = sum((c.pd or 0.0) * c.x / 1000.0 for c in plan.cols) + w_f * Lm / 2.0
+            out.append(Overturning("overturning_along", "the left end", -m_x, m_r, "M_r = P_d1 x_1 + P_d2 x_2 + W_f L/2"))
+    m_y = moment_across(plan, D)
+    if abs(m_y) > 1e-9:
+        out.append(Overturning("overturning_across", "the top edge of the plan" if m_y > 0 else "the bottom edge of the plan", abs(m_y),
+                               (pd + w_f) * Bm / 2.0, "M_r = (P_d1 + P_d2 + W_f) B/2"))
+    return Stability(w_f, pd, hx, hy, h, inp.friction * 0.9 * (pd + w_f), out)
 
 
 def design_combined_footing(inp: CombinedFootingInput) -> dict[str, Any]:
@@ -737,6 +952,9 @@ def design_combined_footing(inp: CombinedFootingInput) -> dict[str, Any]:
         elif why.along:
             msg = ("The bottom bars along cannot be developed beyond the column faces within the overhangs, even with end bends (Cl. 26.2.1): "
                    "lengthen the overhangs, or leave the left end and the length blank.")
+        elif why.uplift:
+            msg = ("A column's moment across is at least its load times half the width, so its band would not bear on the soil: "
+                   + ("enter a larger width, or leave it blank." if inp.width_mm is not None else "check the moments and shears across."))
         else:
             msg = "No footing up to 20 m wide and 3 m deep carries these loads within the bearing pressure: check the loads and the soil."
         return _stopped(sheet, msg)
@@ -759,28 +977,58 @@ def design_combined_footing(inp: CombinedFootingInput) -> dict[str, Any]:
                f"{_n(c1.lo, 0)}, {_n(L - c2.hi, 0)}", "mm")
     if inp.width_mm is None:
         sheet.step("Selected", "Width: least in 50 mm steps, at least 50 mm beyond the wider column each side, that keeps the pressure within "
-                   "limits", "B", "", out.B_bearing, "mm", 0)
+                   "limits" + (" at the depth chosen" if inp.horizontal() else ""), "B", "", out.B_bearing, "mm", 0)
         if B > out.B_bearing:
-            sheet.step(f"{REF}, Cl. 26.2.1, 34.2.4.3", "Widened in 50 mm steps until the bars across can be developed beyond the column faces",
-                       "B", f"from {_n(out.B_bearing, 0)}", B, "mm", 0)
-            sheet.flag("info", f"The footing is {_n(B, 0)} mm wide, more than the {_n(out.B_bearing, 0)} mm the bearing pressure needs, so that "
-                               "the bars across can be anchored.")
+            if out.widened == "pressure":
+                sheet.step("Interpretation 128", "Widened in 50 mm steps until the pressure is within limits at the footing's own depth", "B",
+                           f"from {_n(out.B_bearing, 0)}", B, "mm", 0)
+            elif out.widened == "uplift":
+                sheet.step("Interpretation 129", "Widened in 50 mm steps until each column's moment across is less than its load times half the "
+                           "width, so that its band bears on the soil", "B", f"from {_n(out.B_bearing, 0)}", B, "mm", 0)
+                sheet.flag("info", f"The footing is {_n(B, 0)} mm wide, more than the {_n(out.B_bearing, 0)} mm the bearing pressure needs, so that "
+                                   "each column's band bears on the soil under its moment across.")
+            else:
+                sheet.step(f"{REF}, Cl. 26.2.1, 34.2.4.3", "Widened in 50 mm steps until the bars across can be developed beyond the column faces",
+                           "B", f"from {_n(out.B_bearing, 0)}", B, "mm", 0)
+                sheet.flag("info", f"The footing is {_n(B, 0)} mm wide, more than the {_n(out.B_bearing, 0)} mm the bearing pressure needs, so that "
+                                   "the bars across can be anchored.")
     else:
         sheet.step("Input", "Width", "B", "", B, "mm", 0)
-    e = eccentricity(plan)
-    q_max, q_min = service_pressures(inp, plan)
-    sheet.step("Statics", "Eccentricity of the loads from the centre of the footing", "e = a + x_r - L/2", f"{_n(a, 0)} + {_n(er, 1)} - {_n(L / 2, 0)}",
-               e, "mm", 1)
-    sheet.step("Statics", "Service pressures", "q = (P_1 + P_2)(1 + alpha)/(L B) +/- 6 (P_1 + P_2) e/(B L^2)",
-               f"L x B = {_n(L / 1000, 3)} x {_n(B / 1000, 3)} m", f"{_n(q_max, 1)}, {_n(q_min, 1)}", "kN/m2")
+    hx = [c.hx for c in plan.cols]
+    hy = [c.hy for c in plan.cols]
+    e = eccentricity(plan, t.D)
+    m_y = moment_across(plan, t.D)
+    q_max, q_min = service_pressures(inp, plan, t.D)
+    if any(hx):
+        sheet.step("Interpretation 130", "Moment along of the horizontal shears about the underside, D as chosen in section 3", "(H_x1 + H_x2) D",
+                   f"({_n(hx[0], 1)} + {_n(hx[1], 1)}) x {_n(t.D / 1000, 3)}", sum(hx) * t.D / 1000.0, "kN m", 2)
+        sheet.step("Statics", "Eccentricity of the loads from the centre of the footing, with the horizontal shears' moment",
+                   "e = a + x_r - L/2 + (H_x1 + H_x2) D / (P_1 + P_2)",
+                   f"{_n(a, 0)} + {_n(er, 1)} - {_n(L / 2, 0)} + {_n(sum(hx) * t.D / 1000.0, 2)} x 1000 / {_n(p, 1)}", e, "mm", 1)
+    else:
+        sheet.step("Statics", "Eccentricity of the loads from the centre of the footing", "e = a + x_r - L/2",
+                   f"{_n(a, 0)} + {_n(er, 1)} - {_n(L / 2, 0)}", e, "mm", 1)
+    if inp.across():
+        sheet.step("Statics", "Moment across, about the long axis at the underside: the columns' moments across and their horizontal shears "
+                   "across times D", "M_y = M_y1 + M_y2 + (H_y1 + H_y2) D",
+                   f"{_n(inp.m1_across_knm, 1)} + {_n(inp.m2_across_knm, 1)} + ({_n(hy[0], 1)} + {_n(hy[1], 1)}) x {_n(t.D / 1000, 3)}", m_y, "kN m", 2)
+        sheet.step("Statics", "Service pressures at the corners", "q = (P_1 + P_2)(1 + alpha)/(L B) +/- 6 (P_1 + P_2) e/(B L^2) +/- 6 M_y/(L B^2)",
+                   f"L x B = {_n(L / 1000, 3)} x {_n(B / 1000, 3)} m", f"{_n(q_max, 1)}, {_n(q_min, 1)}", "kN/m2")
+    else:
+        sheet.step("Statics", "Service pressures", "q = (P_1 + P_2)(1 + alpha)/(L B) +/- 6 (P_1 + P_2) e/(B L^2)",
+                   f"L x B = {_n(L / 1000, 3)} x {_n(B / 1000, 3)} m", f"{_n(q_max, 1)}, {_n(q_min, 1)}", "kN/m2")
     sheet.check("bearing_soil", "Soil", "Largest pressure within the safe bearing pressure", "q_max", q_max, "<=", "q_safe", inp.sbc_kn_m2, "kN/m2", 1)
     sheet.check("contact", "Soil", "No loss of contact (smallest pressure not negative)", "q_min", q_min, ">=", "0", 0.0, "kN/m2", 1, ratio=False)
 
     # ------------------------------------------------------------------ along
-    st = Statics(plan, gamma)
+    st = statics(inp, plan, t.D)
     sheet.section("3. Bending along the footing")
     sheet.step(f"{REF}, Table 18", "Factored column loads", "P_u1, P_u2 = gamma_f P", f"gamma_f = {_n(gamma)}", f"{_n(st.pu[0], 1)}, {_n(st.pu[1], 1)}", "kN")
-    if any(st.mu):
+    if any(hx):
+        sheet.step(f"{REF}, Table 18", "Factored column moments along with the horizontal shears' moments about the underside (interpretation "
+                   "130), clockwise positive", "M_u1, M_u2 = gamma_f (M + H_x D)", f"gamma_f = {_n(gamma)}, D = {_n(t.D, 0)}",
+                   f"{_n(st.mu[0], 1)}, {_n(st.mu[1], 1)}", "kN m")
+    elif any(st.mu):
         sheet.step(f"{REF}, Table 18", "Factored column moments along, clockwise positive", "M_u1, M_u2 = gamma_f M", f"gamma_f = {_n(gamma)}",
                    f"{_n(st.mu[0], 1)}, {_n(st.mu[1], 1)}", "kN m")
     sheet.step("Statics", "Factored net pressure at the left and right ends, varying linearly, from the column loads and moments only",
@@ -834,8 +1082,26 @@ def design_combined_footing(inp: CombinedFootingInput) -> dict[str, Any]:
         assert g is not None
         sheet.step("Interpretation 96", f"Band under column {i}: its depth plus 0.75 d_t each side, within the footing and the gap", "w",
                    f"{_n(c.D, 0)} + 1.5 x {_n(t.d_t, 1)}, from x = {_n(band.lo, 0)} to {_n(band.hi, 0)}", band.w, "mm", 0)
-        sheet.step(f"{REF}, Cl. 34.2.3.2", f"Column {i}: moment at its face, its load spread across the width", "M_t = (P_u / B) a_t^2 / 2",
-                   f"{_n(pu, 1)} / {_n(B / 1000, 3)} x {_n(band.a_t / 1000, 3)}^2 / 2", band.m, "kN m", 2)
+        if band.mb:
+            side = "top" if band.mb > 0 else "bottom"
+            qa, qk, y0 = band.pr
+            h = B / 2000.0
+            sheet.step(f"{REF}, Table 18", f"Column {i}: factored moment across, with its horizontal shear across times D", "M_ut = gamma_f (M_y + H_y D)",
+                       f"{_n(gamma)} x ({_n(c.my, 1)} + {_n(c.hy, 1)} x {_n(t.D / 1000, 3)})", band.mb, "kN m", 2)
+            if y0 <= -h + 1e-12:
+                sheet.step("Interpretation 129", f"Column {i}: its load and moment across as a pressure across the width, varying linearly, heavier "
+                           f"at the {side} edge", "q = P_u/B +/- 6 |M_ut|/B^2", f"{_n(pu, 1)} / {_n(B / 1000, 3)} +/- 6 x {_n(abs(band.mb), 2)} / "
+                           f"{_n(B / 1000, 3)}^2", f"{_n(qa + qk * h, 2)}, {_n(qa - qk * h, 2)}", "kN/m")
+            else:
+                ecc = abs(band.mb) / pu
+                sheet.step("Interpretation 129", f"Column {i}: e = |M_ut|/P_u = {_n(ecc * 1000, 0)} mm, more than B/6, so a triangle of pressure "
+                           f"from the {side} edge over 3 (B/2 - e) = {_n((h - y0) * 1000, 0)} mm, the soil taking no tension",
+                           "q_max = 2 P_u / (3 (B/2 - e))", f"2 x {_n(pu, 1)} / (3 x ({_n(h, 3)} - {_n(ecc, 3)}))", qa + qk * h, "kN/m", 2)
+            sheet.step(f"{REF}, Cl. 34.2.3.2", f"Column {i}: moment at its face on the heavier side, the {side}", "M_t = int q (y - b/2) dy, b/2 to B/2",
+                       "", band.m, "kN m", 2)
+        else:
+            sheet.step(f"{REF}, Cl. 34.2.3.2", f"Column {i}: moment at its face, its load spread across the width", "M_t = (P_u / B) a_t^2 / 2",
+                       f"{_n(pu, 1)} / {_n(B / 1000, 3)} x {_n(band.a_t / 1000, 3)}^2 / 2", band.m, "kN m", 2)
         sheet.check(f"mulim_band{i}", f"{REF}, Annex G-1.1(c)", f"Band {i}: no compression steel", "M_t", band.m, "<=", "M_u,lim",
                     is456.limiting_moment(fck, fy, band.w, t.d_t) / 1e6, "kN m", 2)
         sheet.step(f"{REF}, Annex G-1.1(b), Cl. 26.5.2.1", f"Band {i}: steel for the moment, not less than the minimum", "A_s,req",
@@ -863,8 +1129,10 @@ def design_combined_footing(inp: CombinedFootingInput) -> dict[str, Any]:
                     sc.tc, "N/mm2", 3)
     for i, band in enumerate(t.bands, start=1):
         if band.a_t > t.d_t:
-            sheet.check(f"shear_band{i}", f"{REF}, Cl. 34.2.4.1(a), Table 19", f"One-way shear across, band {i}, at d from the column face",
-                        "tau_v = (P_u/B)(a_t - d)/(w d)", band.tau, "<=", "tau_c", band.tc, "N/mm2", 3)
+            sheet.check(f"shear_band{i}", f"{REF}, Cl. 34.2.4.1(a), Table 19",
+                        f"One-way shear across, band {i}, at d from the column face" + (" on the heavier side" if band.mb else ""),
+                        "tau_v = V_u/(w d), V_u the pressure beyond d" if band.mb else "tau_v = (P_u/B)(a_t - d)/(w d)", band.tau, "<=", "tau_c",
+                        band.tc, "N/mm2", 3)
     for pz in t.punching:
         who = " and ".join(f"column {i + 1}" for i in pz.cols)
         sheet.step(f"{REF}, Cl. 31.6.1", f"Punching around {who}: perimeter at d/2 from the faces, within the footing", "b_0",
@@ -890,13 +1158,52 @@ def design_combined_footing(inp: CombinedFootingInput) -> dict[str, Any]:
         sheet.step(f"{REF}, Cl. 34.4.3", f"Column {i}: bars or dowels continued into the footing, at least 0.5 percent of the column", "A_s,dowel,min",
                    "", 0.005 * c.b * c.D, "mm2", 0)
 
+    # ------------------------------------------------------------------ stability
+    stab = stability(inp, plan, t.D)
+    if stab is not None and (stab.h > 0 or stab.overturning):
+        sheet.section("7. Sliding and overturning")
+        sheet.step("IS 875 (Part 1):1987", "Own weight of the footing, its concrete only (the backfill left out)", "W_f = 25 L B D",
+                   f"25 x {_n(L / 1000, 3)} x {_n(B / 1000, 3)} x {_n(t.D / 1000, 3)}", stab.w_f, "kN", 1)
+        sheet.step("Input", "Dead loads of the columns", "P_d1 + P_d2", f"{_n(plan.cols[0].pd or 0.0, 1)} + {_n(plan.cols[1].pd or 0.0, 1)}", stab.pd,
+                   "kN", 1)
+        if stab.h > 0:
+            sheet.step("Statics", "Horizontal shears at the column bases, their resultant", "H = sqrt((H_x1 + H_x2)^2 + (H_y1 + H_y2)^2)",
+                       f"sqrt({_n(stab.hx, 1)}^2 + {_n(stab.hy, 1)}^2)", stab.h, "kN", 1)
+            sheet.step(f"{REF}, Cl. 20.2", "Resistance to sliding: friction on 0.9 times the dead load (interpretation 131)",
+                       "R = mu 0.9 (P_d1 + P_d2 + W_f)", f"{_n(inp.friction, 2)} x 0.9 x ({_n(stab.pd, 1)} + {_n(stab.w_f, 1)})", stab.r, "kN", 1)
+            sheet.check("sliding", f"{REF}, Cl. 20.2", "Factor of safety against sliding", "R / H", stab.fs, ">=", "1.4", 1.4, "", 2)
+        for ot in stab.overturning:
+            what = "along" if ot.id.endswith("along") else "across"
+            c1, c2 = plan.cols
+            sub = (f"|{_n(c1.m, 1)} + {_n(c2.m, 1)} + ({_n(c1.hx, 1)} + {_n(c2.hx, 1)}) x {_n(t.D / 1000, 3)}|" if what == "along" else
+                   f"|{_n(c1.my, 1)} + {_n(c2.my, 1)} + ({_n(c1.hy, 1)} + {_n(c2.hy, 1)}) x {_n(t.D / 1000, 3)}|")
+            sheet.step("Statics", f"Overturning moment {what}, about {ot.about}: the column moments and the horizontal shears' moments about the "
+                       "underside", "M_o = |M_1 + M_2 + (H_x1 + H_x2) D|" if what == "along" else "M_o = |M_y1 + M_y2 + (H_y1 + H_y2) D|", sub,
+                       ot.m_o, "kN m", 2)
+            sheet.step(f"{REF}, Cl. 20.1", f"Restoring moment of the dead loads and the footing about {ot.about}", ot.formula, "", ot.m_r, "kN m", 2)
+            sheet.check(ot.id, f"{REF}, Cl. 20.1", f"Overturning about {ot.about}: the moments taken as imposed (interpretation 132)", "1.4 M_o",
+                        1.4 * ot.m_o, "<=", "0.9 M_r", 0.9 * ot.m_r, "kN m", 1)
+
     # ------------------------------------------------------------------ flags and outputs
-    sheet.flag("info", "The footing is taken as rigid: the soil pressure varies linearly along it and is uniform across it.")
+    moments = any((inp.m1_service_knm, inp.m2_service_knm, inp.m1_across_knm, inp.m2_across_knm)) or inp.horizontal()
+    sheet.flag("info", "The footing is taken as rigid: the soil pressure varies linearly along it and " +
+               ("across it." if inp.across() else "is uniform across it."))
     sheet.flag("info", "One-way shear uses tau_c of Table 19 without the enhancement for slabs, which is on the safe side.")
     if inp.depth_mm and not t.ok_shear:
         sheet.flag("warning", "The depth entered fails a shear check: increase it, or leave it blank for the engine to choose.")
-    if inp.m1_service_knm or inp.m2_service_knm:
-        sheet.flag("info", "The column moments are one load case as entered. Moments that reverse (wind, earthquake) need a design for each sense.")
+    if moments:
+        what = "moments and horizontal shears" if inp.horizontal() else "moments"
+        sheet.flag("info", f"The column {what} are one load case as entered. {what.capitalize()} that reverse (wind, earthquake) need a design for "
+                           "each sense.")
+        sheet.flag("info", "Punching is checked for the column loads: the part of a column's moment that the joint carries by eccentric shear on "
+                           "the perimeter is not added (interpretation 133).")
+        if not inp.dead_loads():
+            sheet.flag("info", "Overturning (Cl. 20.1) is not checked: enter the dead load of each column to check it.", f"{REF}, Cl. 20.1")
+    for i, band in enumerate(t.bands, start=1):
+        if band.pr[2] > -B / 2000.0 + 1e-12:
+            sheet.flag("info", f"Column {i}'s moment across is more than its load times B/6: its band is designed for a triangle of pressure over "
+                               f"{(B / 2000.0 - band.pr[2]) * 1000.0:.0f} mm from the heavier edge, the soil taking no tension, so the lighter side "
+                               "carries no bending.")
     if abs(e) > 1.0:
         sheet.flag("info", f"The resultant is {abs(e):.0f} mm from the centre of the footing, so the pressure varies along it; the design uses that "
                            "variation.")
@@ -923,6 +1230,7 @@ def design_combined_footing(inp: CombinedFootingInput) -> dict[str, Any]:
         {"label": "Top bars along", "sym": "", "value": reinforcement["top"]["label"], "unit": "", "dp": 0},
         {"label": "Bars across, bands", "sym": "", "value": " / ".join(b["label"] for b in reinforcement["bands"]), "unit": "", "dp": 0},
         {"label": "Punching ratio", "sym": "", "value": round(p_ratio, 3), "unit": "", "dp": 3},
+        *([{"label": "Sliding factor of safety", "sym": "R/H", "value": round(stab.fs, 2), "unit": "", "dp": 2}] if stab and stab.h > 0 else []),
         {"label": "Steel", "sym": "", "value": quantities["steel_kg"], "unit": "kg", "dp": 1},
         {"label": "Concrete", "sym": "", "value": quantities["concrete_m3"], "unit": "m3", "dp": 3},
     ]
@@ -930,6 +1238,7 @@ def design_combined_footing(inp: CombinedFootingInput) -> dict[str, Any]:
         "cover": cover, "L": L, "B": B, "a": a, "D": t.D, "x1": c1.x, "x2": c2.x, "e": round(e, 6), "x_r": round(er, 6),
         "q_max": round(q_max, 6), "q_min": round(q_min, 6), "q_u_left": round(st.q(0), 6), "q_u_right": round(st.q(L), 6),
         "pu1": round(st.pu[0], 6), "pu2": round(st.pu[1], 6), "mu1": round(st.mu[0], 6), "mu2": round(st.mu[1], 6),
+        "mb1": round(st.mb[0], 6), "mb2": round(st.mb[1], 6), "m_across": round(m_y, 6), "h_along": sum(hx), "h_across": sum(hy),
         "faces": st.faces(), "m_faces": [round(st.moment(x), 6) for x in st.faces()], "v_faces": [round(st.shear(x), 6) for x in st.faces()],
         "m_pos": round(t.m_pos, 6), "x_pos": t.x_pos, "m_hog": round(t.m_hog, 6), "x_hog": round(t.x_hog, 3),
         "d_t": round(t.d_t, 3), "d_b": round(t.d_lb, 3), "d_top": round(t.d_top, 3),
@@ -943,13 +1252,19 @@ def design_combined_footing(inp: CombinedFootingInput) -> dict[str, Any]:
         "bands": [{"lo": round(b.lo, 3), "hi": round(b.hi, 3), "w": round(b.w, 3), "a_t": b.a_t, "m": round(b.m, 6), "as_flex": round(b.as_flex, 4),
                    "as_req": round(b.as_req, 4), "as_prov": round(b.bars.area, 4) if b.bars else 0, "n": b.bars.n if b.bars else 0,
                    "s": b.bars.s if b.bars else 0, "bent": b.bars.bent if b.bars else False, "ld_req": round(b.ld_req, 3),
-                   "avail": round(b.avail, 3), "v": round(b.v, 6), "tau": round(b.tau, 6), "tc": round(b.tc, 6)} for b in t.bands],
+                   "avail": round(b.avail, 3), "v": round(b.v, 6), "tau": round(b.tau, 6), "tc": round(b.tc, 6), "mb": round(b.mb, 6),
+                   "q_heavy": round(b.pr[0] + b.pr[1] * B / 2000.0, 6), "q_light": round(max(b.pr[0] - b.pr[1] * B / 2000.0, 0.0), 6),
+                   "contact": round(B / 2000.0 * 1000.0 - b.pr[2] * 1000.0, 3)} for b in t.bands],
         "s_dist": t.dist.s,
         "shear": [{"x": round(s.x, 3), "where": s.where, "v": round(s.v, 6), "m": round(s.m, 6), "steel": s.steel, "d": round(s.d, 3),
                    "tau": round(s.tau, 6), "tc": round(s.tc, 6)} for s in t.shear],
         "punching": [{"cols": [i + 1 for i in pz.cols], "b0": round(pz.b0, 3), "vp": round(pz.vp, 6), "tau": round(pz.tau, 6), "ks": round(pz.ks, 6),
                       "allow": round(pz.allow, 6), "d": round(pz.d, 3)} for pz in t.punching],
         "bearing": [{"sigma": round(s, 6), "allow": round(al, 6), "ratio": round(r, 6)} for s, al, r in bearing],
+        "stability": None if stab is None else {
+            "w_f": round(stab.w_f, 6), "pd": round(stab.pd, 6), "h": round(stab.h, 6), "r": round(stab.r, 6),
+            "fs": round(stab.fs, 6) if stab.h > 0 else None,
+            "overturning": [{"id": o.id, "about": o.about, "m_o": round(o.m_o, 6), "m_r": round(o.m_r, 6)} for o in stab.overturning]},
     }
     return {
         "element_type": ELEMENT_TYPE, "engine_version": ENGINE_VERSION, "code_basis": list(CODE_BASIS),

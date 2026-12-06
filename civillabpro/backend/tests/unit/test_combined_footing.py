@@ -231,3 +231,180 @@ def test_column_moments_move_the_plan_and_enter_the_statics_as_couples():
     k_shift = st.k - load_only.k  # the pressure itself changes with the moments: take its share out
     q_part = st.Bm * k_shift * ((c.hi / 1000) ** 3 - (c.lo / 1000) ** 3) / 6 + st.Bm * (st.q0 - load_only.q0) * ((c.hi / 1000) ** 2 - (c.lo / 1000) ** 2) / 2
     assert jump - q_part == pytest.approx(1.5 * 200, rel=1e-9)
+
+
+# ---------------------------------------------------------------------------- moments across and horizontal shears (STR-046, 1.3.0)
+
+
+def _check(r, cid):
+    return next(i for s in r["sheet"]["sections"] for i in s["items"] if i["kind"] == "check" and i["id"] == cid)
+
+
+def test_nothing_new_entered_changes_nothing():
+    r = design_combined_footing(CombinedFootingInput())
+    d = r["data"]
+    assert r["engine_version"] == "1.3.0" and "IS 875 (Part 1):1987" in r["code_basis"]
+    assert d["stability"] is None and d["m_across"] == 0 and d["mb1"] == d["mb2"] == 0
+    assert all(b["contact"] == d["B"] and b["mb"] == 0 for b in d["bands"])
+    assert not any(s["title"].startswith("7.") for s in r["sheet"]["sections"])
+    assert not any("Punching is checked" in f["message"] or "Overturning" in f["message"] for f in r["sheet"]["flags"])
+
+
+def test_across_pressure_keeps_its_resultant_and_centroid():
+    pu, B = 1800.0, 2200.0
+    h = B / 2000
+    for mu in (0.0, 120.0, pu * B / 6000.0, 500.0, 900.0, -900.0):
+        pr = cf.across_pressure(pu, mu, B)
+        assert pr is not None
+        a, k, y0 = pr
+        assert cf.across_force(pr, -h, h) == pytest.approx(pu)
+        # the moment of the pressure about the axis is the column's moment, heavier side positive
+        moment = (a * (h * h - y0 * y0) / 2 + k * (h ** 3 - y0 ** 3) / 3)
+        assert moment == pytest.approx(abs(mu), abs=1e-9)
+        assert a + k * y0 >= -1e-9  # never tension
+        assert (y0 > -h) == (abs(mu) / pu > B / 6000.0 + 1e-12)
+    # continuous at the edge of the middle third, and none once the load leaves the width
+    at = cf.across_pressure(pu, pu * B / 6000.0, B)
+    past = cf.across_pressure(pu, pu * B / 6000.0 * (1 + 1e-9), B)
+    assert at is not None and past is not None
+    assert at[0] + at[1] * h == pytest.approx(past[0] + past[1] * h)
+    assert cf.across_pressure(pu, pu * h, B) is None
+    # uniform: the old formula; a moment adds 2 M a^2 (B + b/2)/B^3 on the heavier side
+    c = 0.225
+    uni = cf.across_moment(cf.across_pressure(pu, 0.0, B), c, h)
+    assert uni == pytest.approx(pu / 2.2 * (h - c) ** 2 / 2)
+    assert cf.across_moment(cf.across_pressure(pu, 180.0, B), c, h) - uni == pytest.approx(2 * 180 * (h - c) ** 2 * (2.2 + c) / 2.2 ** 3)
+
+
+def test_moment_across_widens_the_footing_and_designs_the_heavier_side():
+    r = design_combined_footing(CombinedFootingInput(m2_across_knm=120))
+    d = r["data"]
+    assert r["status"] == "ok" and (d["a"], d["L"], d["B"]) == (975, 6100, 2200)  # 1950 without the moment
+    Lm, Bm = 6.1, 2.2
+    mean = 2310 / (Lm * Bm)
+    along = 6 * 2100 * abs(d["e"]) / 1000 / (Bm * Lm * Lm)
+    assert d["q_max"] == pytest.approx(mean + along + 6 * 120 / (Lm * Bm * Bm))
+    assert d["q_max"] == pytest.approx(199.27, abs=0.01)
+    b2 = d["bands"][1]
+    assert b2["mb"] == pytest.approx(180) and b2["m"] == pytest.approx(376.0, abs=0.05)
+    assert b2["q_heavy"] == pytest.approx(1800 / 2.2 + 6 * 180 / 2.2 ** 2) and b2["q_light"] == pytest.approx(1800 / 2.2 - 6 * 180 / 2.2 ** 2)
+    # the bands do not care which side is heavier, nor does the soil
+    flipped = design_combined_footing(CombinedFootingInput(m2_across_knm=-120))["data"]
+    assert flipped["B"] == d["B"] and flipped["q_max"] == pytest.approx(d["q_max"])
+    assert [b["m"] for b in flipped["bands"]] == pytest.approx([b["m"] for b in d["bands"]])
+    # bending along is the integral across, which the moment across leaves alone
+    plain = design_combined_footing(CombinedFootingInput(width_mm=2200, length_mm=6100, left_end_mm=975))["data"]
+    turned = design_combined_footing(CombinedFootingInput(width_mm=2200, length_mm=6100, left_end_mm=975, m2_across_knm=120))["data"]
+    assert turned["m_faces"] == pytest.approx(plain["m_faces"]) and turned["m_hog"] == pytest.approx(plain["m_hog"])
+    assert [p["vp"] for p in turned["punching"]] == pytest.approx([p["vp"] for p in plain["punching"]])
+    assert any("across it." in f["message"] for f in r["sheet"]["flags"])
+
+
+def test_opposing_moments_across_make_a_triangle_and_widen_until_the_band_bears():
+    r = design_combined_footing(CombinedFootingInput(m1_across_knm=400, m2_across_knm=-400))
+    d = r["data"]
+    assert r["status"] == "ok" and d["B"] == 1950 and d["m_across"] == 0  # the soil sees no moment across
+    b1 = d["bands"][0]
+    e = 400 / 900
+    assert b1["contact"] == pytest.approx(3 * (0.975 - e) * 1000) and b1["q_light"] == 0
+    assert b1["q_heavy"] == pytest.approx(2 * 1350 / (3 * (0.975 - e)))
+    assert any("triangle of pressure" in f["message"] for f in r["sheet"]["flags"])
+    wide = design_combined_footing(CombinedFootingInput(m1_across_knm=950, m2_across_knm=-950))
+    assert wide["status"] == "ok" and wide["data"]["B"] == 2150 and 950 / 900 < 2.15 / 2 and 950 / 900 >= 2.10 / 2
+    assert any("bears on the soil" in f["message"] for f in wide["sheet"]["flags"])
+    stop = design_combined_footing(CombinedFootingInput(length_mm=6100, width_mm=1950, left_end_mm=975, m1_across_knm=950, m2_across_knm=-950))
+    assert stop["status"] == "stopped" and "enter a larger width" in stop["stop_message"]
+
+
+def test_horizontal_shears_turn_the_footing_about_its_underside():
+    kw = dict(h1_along_kn=40, h2_along_kn=60, h1_across_kn=25, h2_across_kn=-10, pd1_service_kn=600, pd2_service_kn=800)
+    inp = CombinedFootingInput(**kw)
+    r = design_combined_footing(inp)
+    d = r["data"]
+    assert r["status"] == "ok"
+    D = d["D"] / 1000
+    assert d["e"] == pytest.approx(d["a"] + d["x_r"] - d["L"] / 2 + 100 * d["D"] / 2100)
+    assert d["mu1"] == pytest.approx(1.5 * 40 * D) and d["mu2"] == pytest.approx(1.5 * 60 * D)
+    assert d["m_across"] == pytest.approx(15 * D) and d["mb1"] == pytest.approx(1.5 * 25 * D)
+    plan = cf.make_plan(inp, d["a"], d["L"], d["B"])
+    st = cf.Statics(plan, 1.5, d["D"])
+    assert st.moment(d["L"]) == pytest.approx(0, abs=1e-6) and st.shear(d["L"]) == pytest.approx(0, abs=1e-6)
+    # sliding: friction on 0.9 times the dead loads and the footing's concrete
+    w_f = 25 * d["L"] * d["B"] * d["D"] / 1e9
+    s = d["stability"]
+    assert s["w_f"] == pytest.approx(w_f) and s["h"] == pytest.approx(math.hypot(100, 15))
+    assert s["fs"] == pytest.approx(0.5 * 0.9 * (1400 + w_f) / math.hypot(100, 15))
+    assert _check(r, "sliding")["ok"] and r["key_results"][-3]["label"] == "Sliding factor of safety"
+    # overturning along about the right end (the shears push right), across about the top edge
+    ot = {o["id"]: o for o in s["overturning"]}
+    assert ot["overturning_along"]["about"] == "the right end" and ot["overturning_along"]["m_o"] == pytest.approx(100 * D)
+    x1, x2 = d["x1"] / 1000, d["x2"] / 1000
+    assert ot["overturning_along"]["m_r"] == pytest.approx(600 * (d["L"] / 1000 - x1) + 800 * (d["L"] / 1000 - x2) + w_f * d["L"] / 2000)
+    assert ot["overturning_across"]["about"] == "the top edge of the plan"
+    assert ot["overturning_across"]["m_r"] == pytest.approx((1400 + w_f) * d["B"] / 2000)
+    assert any("horizontal shears are one load case" in f["message"] for f in r["sheet"]["flags"])
+
+
+def test_sliding_and_overturning_fail_with_their_verdicts():
+    r = design_combined_footing(CombinedFootingInput(h1_along_kn=300, h2_along_kn=300, pd1_service_kn=500, pd2_service_kn=600, friction=0.3))
+    assert r["status"] == "not_ok" and not _check(r, "sliding")["ok"]
+    assert _check(r, "sliding")["util"] == pytest.approx(1.4 / r["data"]["stability"]["fs"], abs=1e-3)
+    # a large moment across on light dead loads: the soil bears it, overturning (with 0.9 and 1.4) does not
+    r = design_combined_footing(CombinedFootingInput(m1_across_knm=300, m2_across_knm=300, pd1_service_kn=100, pd2_service_kn=100))
+    c = _check(r, "overturning_across")
+    assert not c["ok"] and r["status"] == "not_ok" and r["data"]["q_min"] > 0
+    assert _failed(r) == ["overturning_across"]
+    assert design_combined_footing(CombinedFootingInput(m1_across_knm=300, m2_across_knm=300, pd1_service_kn=150, pd2_service_kn=200))["status"] == "ok"
+    # the moments to the left turn the footing about its left end
+    r = design_combined_footing(CombinedFootingInput(m1_service_knm=-100, m2_service_knm=-100, pd1_service_kn=600, pd2_service_kn=800))
+    assert r["data"]["stability"]["overturning"][0]["about"] == "the left end" and _check(r, "overturning_along")["ok"]
+
+
+def test_dead_loads_are_validated_and_needed_for_horizontal_shears():
+    with pytest.raises(ValidationError, match="enter the dead load of each column"):
+        CombinedFootingInput(h1_along_kn=50)
+    with pytest.raises(ValidationError, match="both columns, or of neither"):
+        CombinedFootingInput(pd1_service_kn=500)
+    with pytest.raises(ValidationError, match="cannot be more than its service load"):
+        CombinedFootingInput(pd1_service_kn=950, pd2_service_kn=800)
+    # moments without dead loads: designed, overturning not checked and said so
+    r = design_combined_footing(CombinedFootingInput(m2_across_knm=100))
+    assert r["data"]["stability"] is None and any("Overturning (Cl. 20.1) is not checked" in f["message"] for f in r["sheet"]["flags"])
+    assert any("eccentric shear" in f["message"] for f in r["sheet"]["flags"])
+
+
+def test_the_width_is_the_least_at_the_depth_it_takes():
+    kw = dict(h1_along_kn=-120, h2_along_kn=-80, h2_across_kn=60, pd1_service_kn=650, pd2_service_kn=850, fy=500, friction=0.4)
+    inp = CombinedFootingInput(**kw)
+    r = design_combined_footing(inp)
+    d = r["data"]
+    cover = cf.effective_cover(inp)
+    assert r["status"] == "ok" and cf.pressure_ok(inp, cf.make_plan(inp, d["a"], d["L"], d["B"]), d["D"])
+    # 50 mm narrower the footing is deeper, and the shears' moment then needs the width back
+    narrower = cf.make_plan(inp, d["a"], d["L"], d["B"] - 50)
+    t, _ = cf.select_depth(inp, narrower, cover)
+    assert t is not None and t.D > d["D"] and not cf.pressure_ok(inp, narrower, t.D)
+    assert cf.least_width(inp, d["L"], d["a"], d["D"]) == d["B"] - 50
+    assert any(i["title"].startswith("Widened in 50 mm steps until the pressure") for s in r["sheet"]["sections"] for i in s["items"])
+    # with the depth entered, the width is simply the least at that depth
+    r = design_combined_footing(CombinedFootingInput(**kw, depth_mm=1200))
+    d = r["data"]
+    assert d["D"] == 1200 and d["B"] == cf.least_width(inp, d["L"], d["a"], 1200.0)
+
+
+def test_sweep_of_moments_and_shears_never_breaks():
+    grid = itertools.product((0, 150), (-200, 0, 250), (0, 80), (0, -60))
+    n = 0
+    for m_along, m_across, hx, hy in grid:
+        kw = dict(m2_service_knm=m_along, m1_across_knm=m_across, m2_across_knm=m_across / 2, h1_along_kn=hx, h2_across_kn=hy)
+        if hx or hy:
+            kw.update(pd1_service_kn=600, pd2_service_kn=800)
+        r = design_combined_footing(CombinedFootingInput(**kw))
+        n += 1
+        json.dumps(r, allow_nan=False)
+        assert r["status"] == "ok", (kw, _failed(r), r["stop_message"])
+        d = r["data"]
+        assert d["q_max"] <= 200 + 1e-6 and d["q_min"] >= -1e-6
+        assert all(b["as_prov"] >= b["as_req"] - 1e-6 for b in d["bands"])
+        assert all(p["tau"] <= p["allow"] + 1e-9 for p in d["punching"])
+    assert n == 24

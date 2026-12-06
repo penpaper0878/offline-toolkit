@@ -255,6 +255,15 @@ def test_combined_footing_goes_through_the_same_life_cycle(client, team, project
     assert [v["id"] for v in calc["drawing"]["views"]] == ["plan", "elevation", "section"] and [c["id"] for c in calc["charts"]] == ["moments", "shear"]
     r = client.post("/api/v1/structural/combined_footing/calculate", headers=team["viewer"], json={"left_end_mm": 300, "p1_service_kn": 2000})
     assert r.status_code == 422 and "strap" in r.json()["error"]["message"]
+    # moments across and horizontal shears (STR-046): fields of the columns' groups; shears need the dead loads
+    props = cf["input_schema"]["properties"]
+    assert props["m2_across_knm"]["group"] == "Column 2 (right)" and props["friction"]["group"] == "Soil" and cf["defaults"]["pd1_service_kn"] is None
+    r = client.post("/api/v1/structural/combined_footing/calculate", headers=team["viewer"], json={"h1_along_kn": 50})
+    assert r.status_code == 422 and "dead load" in r.json()["error"]["message"]
+    calc = client.post("/api/v1/structural/combined_footing/calculate", headers=team["viewer"],
+                       json={"h1_along_kn": 50, "m2_across_knm": 100, "pd1_service_kn": 600, "pd2_service_kn": 800}).json()
+    assert calc["status"] == "ok" and calc["data"]["stability"]["fs"] > 1.4
+    assert any(s["title"] == "7. Sliding and overturning" for s in calc["sheet"]["sections"])
 
     d, revised, wb, doc = _life_cycle(client, team, project, "combined_footing", "CF1", {"left_end_mm": 200})
     assert revised["result"]["data"]["a"] == 200 and revised["result"]["data"]["L"] < d["result"]["data"]["L"]

@@ -11,7 +11,11 @@ From the clauses of IS 456:2000, by a different route where one exists:
   * steel areas: the stress block of Cl. 38.1 by bisection (engine: Annex G-1.1(b) closed form);
   * tau_c: the SP 16 closed form (engine: Table 19);
   * punching: each perimeter by cases, two overlapping ones by inclusion and exclusion (engine: strips of the union);
-  * bands, one-way shear, development at the stress of each section, bearing: recomputed line by line.
+  * bands, one-way shear, development at the stress of each section, bearing: recomputed line by line;
+  * moments across and horizontal shears (1.3.0): the corner pressures; each band's pressure across as a trapezoid, or a
+    triangle where it would pull, its moment and shear from the resultant and centroid of that shape (engine: integrals
+    of the line pressure); the width the least at the depth found; sliding and overturning from the centroid of the
+    dead loads (engine: moments of each load about the edge).
 
 Run:  python tests/handcheck/check_combined_footing.py
 """
@@ -27,9 +31,11 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from app.modules.structural.domain.combined_footing import CombinedFootingInput, design_combined_footing  # noqa: E402
 
 BASE = dict(
-    mark="CF1", column1_width_mm=400, column1_depth_mm=400, p1_service_kn=900, m1_service_knm=0, column2_width_mm=450, column2_depth_mm=450,
-    p2_service_kn=1200, m2_service_knm=0,
-    spacing_mm=3600, load_factor=1.5, self_weight_pct=10, sbc_kn_m2=200, founding_depth_mm=None, left_end_mm=None, length_mm=None, width_mm=None, depth_mm=None,
+    mark="CF1", column1_width_mm=400, column1_depth_mm=400, p1_service_kn=900, m1_service_knm=0, m1_across_knm=0, h1_along_kn=0, h1_across_kn=0,
+    pd1_service_kn=None, column2_width_mm=450, column2_depth_mm=450, p2_service_kn=1200, m2_service_knm=0, m2_across_knm=0, h2_along_kn=0,
+    h2_across_kn=0, pd2_service_kn=None,
+    spacing_mm=3600, load_factor=1.5, self_weight_pct=10, sbc_kn_m2=200, founding_depth_mm=None, friction=0.5, left_end_mm=None, length_mm=None,
+    width_mm=None, depth_mm=None,
     fck=25, fy=415, exposure="moderate", clear_cover_mm=None, max_aggregate_mm=20, bar_dia_mm=None,
 )
 
@@ -70,12 +76,37 @@ CASES: list[tuple[str, dict]] = [
                                       column2_width_mm=450, column2_depth_mm=450, spacing_mm=4000, fck=20, exposure="mild")),
     ("widened to develop the bars across", dict(sbc_kn_m2=600, p1_service_kn=600, p2_service_kn=2000, column1_width_mm=450, column1_depth_mm=450,
                                                 column2_width_mm=450, column2_depth_mm=450, spacing_mm=4000, fck=20, exposure="mild")),
+    # moments across and horizontal shears (STR-046): pressure varying across, bands for the heavier side, sliding and overturning
+    ("moment across at column 2", dict(m2_across_knm=120)),
+    ("moments across of both signs", dict(m1_across_knm=-60, m2_across_knm=150)),
+    ("opposing moments across, band 1 a triangle", dict(m1_across_knm=400, m2_across_knm=-400)),
+    ("opposing moments across, widened so band 1 bears", dict(m1_across_knm=950, m2_across_knm=-950)),
+    ("horizontal shears both ways", dict(h1_along_kn=40, h2_along_kn=60, h1_across_kn=25, h2_across_kn=-10, pd1_service_kn=600, pd2_service_kn=800)),
+    ("large shears across widen the footing", dict(h1_across_kn=100, h2_across_kn=150, pd1_service_kn=700, pd2_service_kn=900)),
+    ("moments both ways, overturning", dict(m1_service_knm=150, m2_service_knm=150, m2_across_knm=200, pd1_service_kn=300, pd2_service_kn=400)),
+    ("everything at a property line", dict(left_end_mm=200, m1_service_knm=80, m1_across_knm=90, h2_along_kn=-50, pd1_service_kn=500,
+                                           pd2_service_kn=700)),
+    ("shears along at an entered depth", dict(depth_mm=1200, h1_along_kn=150, h2_along_kn=150, pd1_service_kn=600, pd2_service_kn=800)),
+    ("shears along to the left, Fe 500", dict(h1_along_kn=-120, h2_along_kn=-80, h2_across_kn=60, pd1_service_kn=650, pd2_service_kn=850,
+                                              fy=500, friction=0.4)),
+    ("moments across on a given plan", dict(length_mm=6100, width_mm=2800, left_end_mm=975, m1_across_knm=-150, m2_across_knm=-180,
+                                            h1_across_kn=-30, pd1_service_kn=600, pd2_service_kn=800)),
 ]
 
 STOPS: list[tuple[str, dict, str]] = [
     ("thin entered depth", dict(length_mm=6100, width_mm=1950, depth_mm=200, p1_service_kn=3000, p2_service_kn=3000),
      "The depth entered needs compression steel"),
+    ("a band that cannot bear, width entered", dict(length_mm=6100, width_mm=1950, left_end_mm=975, m1_across_knm=900, m2_across_knm=-900),
+     "A column's moment across is at least its load times half the width"),
 ]
+
+# By hand, "moment across at column 2" (M_y2 = 120 kN m): the plan along is the base's (a = 975, L = 6100). Corner pressures with
+# B = 2150: 2310/(6.1 x 2.15) = 176.13, + 6 x 2100 x 17.86/1000/(2.15 x 6.1^2) = 2.80, + 6 x 120/(6.1 x 2.15^2) = 25.53, so 204.46 > 200;
+# B = 2200: 172.13 + 2.73 + 24.39 = 199.25 kN/m2, the least width. Band 2 (M_ut = 180, P_u = 1800): e = 0.1 m < B/6, so
+# q = 1800/2.2 +/- 6 x 180/2.2^2 = 818.18 +/- 223.14 kN/m; at the face (y = 0.225 m) q = 818.18 + 12 x 180 x 0.225/2.2^3 = 863.83;
+# over the overhang a = 0.875 m the trapezoid 863.83 to 1041.32 gives M = 0.875^2 x (863.83 + 2 x 1041.32)/6 = 376.0 kN m (without
+# the moment, 1800/2.2 x 0.875^2/2 = 313.2).
+WORKED_ACROSS = ("moment across at column 2", dict(B=2200.0, q_max=199.25), 376.0)
 
 
 def steel(m_knm: float, b: float, d: float, fck: float, fy: float) -> float:
@@ -104,14 +135,17 @@ def l_d(dia: float, fck: float, fy: float) -> float:
 
 
 class Hand:
-    """Point loads at the column centres on a trapezoid of factored pressure (kN, m inside)."""
+    """Point loads at the column centres on a trapezoid of factored pressure (kN, m inside). A horizontal shear at the top of a footing D
+    deep turns it by H D about the underside: that joins the column's couple along, and its moment across."""
 
-    def __init__(self, s: dict, a: float, L: float, B: float) -> None:
+    def __init__(self, s: dict, a: float, L: float, B: float, D: float = 0.0) -> None:
         self.s, self.L, self.B = s, L / 1000, B / 1000
         self.x = [a / 1000, (a + s["spacing_mm"]) / 1000]
         self.p = [s["p1_service_kn"], s["p2_service_kn"]]
         self.pu = [s["load_factor"] * p for p in self.p]
-        self.mu = [s["load_factor"] * s["m1_service_knm"], s["load_factor"] * s["m2_service_knm"]]  # couples, clockwise positive
+        g, Dm = s["load_factor"], D / 1000
+        self.mu = [g * (s[f"m{i}_service_knm"] + s[f"h{i}_along_kn"] * Dm) for i in (1, 2)]  # couples, clockwise positive
+        self.mb = [g * (s[f"m{i}_across_knm"] + s[f"h{i}_across_kn"] * Dm) for i in (1, 2)]
         P = sum(self.pu)
         xr = (sum(p * x for p, x in zip(self.pu, self.x, strict=True)) + sum(self.mu)) / P  # moments about the left end
         e = xr - self.L / 2
@@ -142,6 +176,74 @@ class Hand:
         return (-q0 + math.sqrt(q0 * q0 + 2 * k * self.pu[0] / self.B)) / k
 
 
+def horizontal(s: dict) -> bool:
+    return any(s[k] for k in ("h1_along_kn", "h2_along_kn", "h1_across_kn", "h2_across_kn"))
+
+
+def service_q(s: dict, Lm: float, Bm: float, e_mm: float, my: float) -> tuple[float, float]:
+    """Corner pressures: the mean, the eccentric load along and the moment across, each by the middle-third formula."""
+    P = s["p1_service_kn"] + s["p2_service_kn"]
+    mean = P * (1 + s["self_weight_pct"] / 100) / (Lm * Bm)
+    var = P * abs(e_mm) / 1000 * 6 / (Bm * Lm * Lm) + abs(my) * 6 / (Lm * Bm * Bm)
+    return mean + var, mean - var
+
+
+def shift(s: dict, D: float) -> tuple[float, float]:
+    """(the horizontal shears' share of the eccentricity along, mm; the service moment across at the underside, kN m) at depth D."""
+    P = s["p1_service_kn"] + s["p2_service_kn"]
+    return (s["h1_along_kn"] + s["h2_along_kn"]) * D / P, s["m1_across_knm"] + s["m2_across_knm"] + (s["h1_across_kn"] + s["h2_across_kn"]) * D / 1000
+
+
+def band_by_hand(pu: float, mb: float, Bm: float, c: float, d: float) -> tuple[float, float, bool]:
+    """(moment at the face on the heavier side, kN m; shear beyond d from it, kN; whether the pressure is a triangle) for a column's load
+    and moment across spread across the width. The pressure as a shape: a trapezoid, or a triangle with its resultant at e from the axis;
+    each part beyond a section taken as a trapezoid or triangle, by its resultant and centroid. c, d in m."""
+    h = Bm / 2
+    e = abs(mb) / pu
+    if e <= Bm / 6 + 1e-12:
+        y0, q_edge = -h, pu / Bm * (1 + 6 * e / Bm)
+
+        def q(y: float) -> float:
+            return pu / Bm * (1 + 12 * e * y / Bm ** 2)
+    else:
+        n = 3 * (h - e)  # length in contact
+        y0, q_edge = h - n, 2 * pu / n
+
+        def q(y: float) -> float:
+            return max(q_edge * (y - y0) / n, 0.0)
+
+    def part(y: float) -> tuple[float, float]:  # (resultant, its distance from y) of the pressure beyond y
+        start = max(y, y0)
+        if start >= h:
+            return 0.0, 0.0
+        a, q1 = h - start, q(start)
+        r = a * (q1 + q_edge) / 2
+        arm = (start - y) + a * (q1 + 2 * q_edge) / (3 * (q1 + q_edge))
+        return r, arm
+
+    r, arm = part(c)
+    return r * arm, part(c + d)[0], y0 > -h
+
+
+def stability_by_hand(s: dict, d: dict) -> dict:
+    """Sliding and overturning from the service loads (Cl. 20.1, 20.2), the dead weight about its own centroid."""
+    L, B, D = d["L"] / 1000, d["B"] / 1000, d["D"] / 1000
+    W = 25 * L * B * D
+    pd = [s["pd1_service_kn"], s["pd2_service_kn"]]
+    xs = [d["x1"] / 1000, d["x2"] / 1000]
+    dead = sum(pd) + W
+    x_dead = (pd[0] * xs[0] + pd[1] * xs[1] + W * L / 2) / dead  # centroid of the dead weight from the left end
+    hx, hy = s["h1_along_kn"] + s["h2_along_kn"], s["h1_across_kn"] + s["h2_across_kn"]
+    out = {"w_f": W, "pd": sum(pd), "h": math.hypot(hx, hy), "r": s["friction"] * 0.9 * dead, "overturning": []}
+    m_x = s["m1_service_knm"] + s["m2_service_knm"] + hx * D
+    if abs(m_x) > 1e-9:
+        out["overturning"].append(("overturning_along", abs(m_x), dead * ((L - x_dead) if m_x > 0 else x_dead)))
+    m_y = s["m1_across_knm"] + s["m2_across_knm"] + hy * D
+    if abs(m_y) > 1e-9:
+        out["overturning"].append(("overturning_across", abs(m_y), dead * B / 2))
+    return out
+
+
 def faces(s: dict, a: float) -> list[float]:
     d1, d2, sp = s["column1_depth_mm"], s["column2_depth_mm"], s["spacing_mm"]
     return [a - d1 / 2, a + d1 / 2, a + sp - d2 / 2, a + sp + d2 / 2]
@@ -150,7 +252,7 @@ def faces(s: dict, a: float) -> list[float]:
 def balance(s: dict, a: float) -> float:
     xr = (s["spacing_mm"] * s["p2_service_kn"] + 1000 * (s["m1_service_knm"] + s["m2_service_knm"])) / (s["p1_service_kn"] + s["p2_service_kn"])
     L = math.ceil(2 * (a + xr) / 50 - 1e-9) * 50
-    h = Hand(s, a, L, 1000)
+    h = Hand(s, a, L, 1000, (s["depth_mm"] or 0.0) if horizontal(s) else 0.0)  # the shears' share at the depth entered, or none
     m_pos = max(max(h.moment(f / 1000) for f in faces(s, a)), 0.0)
     g0, g1 = faces(s, a)[1] / 1000, faces(s, a)[2] / 1000
     xz = h.zero_shear()
@@ -222,12 +324,18 @@ def check(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         grid = [g for g in (a_min + 25 * k for k in range(int((s["spacing_mm"] + side) / 25) + 1))
                 if math.ceil(2 * (g + xr) / 50 - 1e-9) * 50 - g - s["spacing_mm"] >= s["column2_depth_mm"] / 2]
 
+        d0 = s["depth_mm"] or 0.0  # the ranking takes the horizontal shears' share at the depth entered, or none
+
         def longer(g: float) -> bool:  # the least width the pressure allows is no more than the length
             Lg = math.ceil(2 * (g + xr) / 50 - 1e-9) * 50
-            eg = (g + xr) - Lg / 2
+            de, my0 = shift(s, d0)
+            eg = (g + xr) - Lg / 2 + de
             area = pg / s["sbc_kn_m2"]  # m2; the eccentricity adds a little, so test the width that passes
             Bg = max(max(s["column1_width_mm"], s["column2_width_mm"]) + 100, math.ceil(area / (Lg / 1000) * 1000 / 50 - 1e-9) * 50)
-            while pg / (Lg / 1000 * Bg / 1000) + 6 * P * abs(eg) / 1000 / (Bg / 1000 * (Lg / 1000) ** 2) > s["sbc_kn_m2"] + 1e-9:
+            while True:
+                qa, qb = service_q(s, Lg / 1000, Bg / 1000, eg, my0)
+                if qa <= s["sbc_kn_m2"] + 1e-9 and qb >= -1e-9:
+                    break
                 Bg += 50
             return Bg <= Lg
 
@@ -240,22 +348,23 @@ def check(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         if balance(s, a) > best + 1e-6:
             bad.append(f"{name}: left end {a} does not balance the moments ({balance(s, a):.3f} against {best:.3f} kN m)")
     Lm, Bm = L / 1000, B / 1000
-    e = (a + xr) - L / 2
+    de, my = shift(s, D)  # the horizontal shears turn the footing about its underside, D below their line of action
+    e = (a + xr) - L / 2 + de
     same("e", d["e"], e, 1e-6)
-    q_max, q_min = pg / (Lm * Bm) + 6 * P * abs(e) / 1000 / (Bm * Lm * Lm), pg / (Lm * Bm) - 6 * P * abs(e) / 1000 / (Bm * Lm * Lm)
+    same("m_across", d["m_across"], my, 1e-6)
+    q_max, q_min = service_q(s, Lm, Bm, e, my)
     same("q_max", d["q_max"], q_max)
     same("q_min", d["q_min"], q_min)
     if q_max > s["sbc_kn_m2"] + 1e-6 or q_min < -1e-6:
         bad.append(f"{name}: pressures {q_max:.1f} / {q_min:.1f} outside the limits")
+    widened = any("widened" in i["title"].lower() for sec in res["sheet"]["sections"] for i in sec["items"])
     if s["width_mm"] is None:
         b_min = max(s["column1_width_mm"], s["column2_width_mm"]) + 100
-        Bl = (B - 50) / 1000
-        q_less = pg / (Lm * Bl) + 6 * P * abs(e) / 1000 / (Bl * Lm * Lm)
+        q_less, q_less_min = service_q(s, Lm, (B - 50) / 1000, e, my)
         n += 1
-        if B - 50 >= b_min and q_less <= s["sbc_kn_m2"] and not any("widened" in i["title"].lower() for sec in res["sheet"]["sections"]
-                                                                     for i in sec["items"]):
-            bad.append(f"{name}: width {B} is not the least ({B - 50} gives {q_less:.1f} kN/m2)")
-    h = Hand(s, a, L, B)
+        if B - 50 >= b_min and q_less <= s["sbc_kn_m2"] and q_less_min >= 0 and not widened:
+            bad.append(f"{name}: width {B} is not the least at its own depth ({B - 50} gives {q_less:.1f} kN/m2)")
+    h = Hand(s, a, L, B, D)
     same("q_u_left", d["q_u_left"], h.q_left)
     same("q_u_right", d["q_u_right"], h.q_right)
     # moments and shears at the faces (outside the columns the point loads give the same as the spread ones)
@@ -310,8 +419,21 @@ def check(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         lo, hi = (lo, min(hi, mid)) if i == 1 else (max(lo, mid), hi)
         same(f"band {i} width", bd["w"], hi - lo)
         a_t = (B - b) / 2
-        m_t = pu / Bm * (a_t / 1000) ** 2 / 2
+        mb = h.mb[i - 1]
+        same(f"band {i} moment across", bd["mb"], mb, 1e-6)
+        m_t, v_t, tri = band_by_hand(pu, mb, Bm, b / 2000, dt / 1000)
+        if not mb:
+            n += 1
+            if abs(m_t - pu / Bm * (a_t / 1000) ** 2 / 2) > 1e-9 * m_t:
+                bad.append(f"{name}: band {i} by shape {m_t} against the uniform formula")
         same(f"band {i} moment", bd["m"], m_t)
+        n += 1
+        if (bd["contact"] < B - 1e-6) != tri:
+            bad.append(f"{name}: band {i} contact {bd['contact']} of {B}, by hand {'a triangle' if tri else 'full'}")
+        if s["width_mm"] is None and any("bears on the soil" in f["message"] for f in res["sheet"]["flags"]):
+            n += 1
+            if not any(abs(m) / pu_ >= (B - 50) / 2000 - 1e-9 for m, pu_ in zip(h.mb, h.pu, strict=True)):
+                bad.append(f"{name}: widened for a band's uplift, yet {B - 50} would bear")
         asf = steel(m_t, hi - lo, dt, fck, fy)
         same(f"band {i} as_flex", bd["as_flex"], asf, 3e-3)
         req = max(asf, rmin * (hi - lo) * D)
@@ -325,7 +447,11 @@ def check(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         if want > cap * (1 + 3e-3):
             bad.append(f"{name}: band {i} bars not developed ({want:.0f} > {cap:.0f})")
         if a_t > dt:
-            v = pu / Bm * (a_t - dt) / 1000
+            v = v_t
+            if not mb:
+                n += 1
+                if abs(v - pu / Bm * (a_t - dt) / 1000) > 1e-9 * v:
+                    bad.append(f"{name}: band {i} shear by shape {v} against the uniform formula")
             same(f"band {i} shear", bd["v"], v)
             tau, tc = v * 1e3 / ((hi - lo) * dt), tau_c(fck, 100 * bd["as_prov"] / ((hi - lo) * dt))
             same(f"band {i} tau_c", bd["tc"], tc, 0.03)
@@ -378,6 +504,32 @@ def check(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         across = min(B, b + 4 * D) / b
         same(f"bearing ratio {i}", bg["ratio"], min(along, across, 2.0))
         same(f"bearing stress {i}", bg["sigma"], pu * 1e3 / (b * Dc))
+    # sliding and overturning, where the dead loads are given (Cl. 20.1, 20.2)
+    st = d["stability"]
+    if s["pd1_service_kn"] is None:
+        n += 1
+        if st is not None:
+            bad.append(f"{name}: stability reported without dead loads")
+        return n, bad
+    hs = stability_by_hand(s, d)
+    for k in ("w_f", "pd", "h", "r"):
+        same(f"stability {k}", st[k], hs[k])
+    checks = {i["id"]: i for sec in res["sheet"]["sections"] for i in sec["items"] if i["kind"] == "check"}
+    if hs["h"] > 0:
+        same("sliding factor", st["fs"], hs["r"] / hs["h"])
+        n += 1
+        if checks["sliding"]["ok"] != (hs["r"] / hs["h"] >= 1.4):
+            bad.append(f"{name}: sliding verdict")
+    n += 1
+    if [o["id"] for o in st["overturning"]] != [o[0] for o in hs["overturning"]]:
+        bad.append(f"{name}: overturning about {[o['about'] for o in st['overturning']]} against {[o[0] for o in hs['overturning']]}")
+    else:
+        for o, (oid, mo, mr) in zip(st["overturning"], hs["overturning"], strict=True):
+            same(f"{oid} M_o", o["m_o"], mo)
+            same(f"{oid} M_r", o["m_r"], mr)
+            n += 1
+            if checks[oid]["ok"] != (1.4 * mo <= 0.9 * mr):
+                bad.append(f"{name}: {oid} verdict")
     return n, bad
 
 
@@ -415,6 +567,39 @@ def earth(name: str, s: dict, res: dict, worked: dict[str, float] | None) -> tup
     return len(want), bad
 
 
+def sabotage() -> dict[str, bool]:
+    """Run faulty engines on the cases with moments across and horizontal shears; the comparison must report each."""
+    from app.modules.structural.domain import combined_footing as cf
+
+    def run(name: str) -> list[str]:
+        s = dict(BASE, **dict(CASES)[name])
+        return check(name, s, design_combined_footing(CombinedFootingInput(**s)))[1]
+
+    out = {}
+    real_pr, real_e, real_st = cf.across_pressure, cf.eccentricity, cf.stability
+    try:  # the bands designed for their column's load alone, the moment across left out
+        cf.across_pressure = lambda pu, mu, B: real_pr(pu, 0.0, B)
+        out["the bands without the moments across"] = any("band 2 moment engine" in b for b in run("moment across at column 2"))
+    finally:
+        cf.across_pressure = real_pr
+    try:  # the horizontal shears' moment about the underside left out of the pressure along
+        cf.eccentricity = lambda plan, D=0.0: real_e(plan, 0.0)
+        out["the shears' moment left out along"] = any(": e engine" in b for b in run("horizontal shears both ways"))
+    finally:
+        cf.eccentricity = real_e
+    try:  # sliding resisted by friction on the whole service load
+        def whole(inp: CombinedFootingInput, plan: object, D: float) -> object:
+            st = real_st(inp, plan, D)  # type: ignore[arg-type]
+            if st is not None:
+                st.r = inp.friction * 0.9 * (inp.p1_service_kn + inp.p2_service_kn + st.w_f)
+            return st
+        cf.stability = whole  # type: ignore[assignment]
+        out["sliding on the whole service load"] = any("stability r engine" in b for b in run("horizontal shears both ways"))
+    finally:
+        cf.stability = real_st
+    return out
+
+
 def main() -> int:
     bad: list[str] = []
     defaults = CombinedFootingInput().model_dump()
@@ -432,6 +617,15 @@ def main() -> int:
         n, b0 = check("base", BASE, base)
         n_total += n
         bad += b0
+    wname, wdata, wband = WORKED_ACROSS
+    wres = design_combined_footing(CombinedFootingInput(**dict(BASE, **dict(CASES)[wname])))
+    for key, want in wdata.items():
+        n_total += 1
+        if abs(wres["data"][key] - want) > 0.006 * max(1, abs(want)) / 100 + 0.006:
+            bad.append(f"{wname}: {key} engine {wres['data'][key]} worked by hand {want}")
+    n_total += 1
+    if abs(wres["data"]["bands"][1]["m"] - wband) > 0.05:
+        bad.append(f"{wname}: band 2 moment engine {wres['data']['bands'][1]['m']} worked by hand {wband}")
     n_cases = 0
     for name, ov in CASES:
         s = dict(BASE, **ov)
@@ -456,12 +650,15 @@ def main() -> int:
         res = design_combined_footing(CombinedFootingInput(**dict(BASE, **ov)))
         if res["status"] != "stopped" or not (res["stop_message"] or "").startswith(want):
             bad.append(f"stop '{name}': got {res['status']} / {res['stop_message']}")
+    caught = sabotage()
+    bad += [f"sabotage '{what}' was not caught" for what, found in caught.items() if not found]
     for line in bad:
         print("BAD", line)
     if bad:
         return 1
     print(f"OK: {n_total} results of the worked example and {n_cases} values of {len(CASES)} alternative-input cases agree with the "
-          f"independent hand check; {n_earth} earthwork values of {len(EARTH)} cases and {len(STOPS)} stop state{'' if len(STOPS) == 1 else 's'} correct.")
+          f"independent hand check; {n_earth} earthwork values of {len(EARTH)} cases and {len(STOPS)} stop state{'' if len(STOPS) == 1 else 's'} correct; "
+          f"{len(caught)} faulty engines caught.")
     return 0
 
 

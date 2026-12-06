@@ -49,12 +49,15 @@ def bent_value(straight: float, dia: float, fy: float) -> float:
 
 
 def _f(default: Any, title: str, group: str, unit: str = "", show_if: dict[str, Any] | None = None, labels: dict[str, str] | None = None,
-       **kw: Any) -> Any:
+       blank: str | None = None, **kw: Any) -> Any:
+    """A field with the property grid's metadata; ``blank`` is what an empty optional field means (the grid shows "auto" without it)."""
     extra: dict[str, Any] = {"group": group, "unit": unit}
     if show_if:
         extra["show_if"] = show_if
     if labels:
         extra["labels"] = labels
+    if blank:
+        extra["blank"] = blank
     return Field(default, title=title, json_schema_extra=extra, **kw)
 
 
@@ -74,7 +77,7 @@ class FootingInput(BaseModel):
     self_weight_pct: float = _f(10, "Allowance for own weight", "Loading", "%", ge=0, le=40, description="Footing and backfill, for sizing only")
 
     sbc_kn_m2: float = _f(200, "Safe bearing pressure", "Soil", "kN/m2", gt=0, le=5000, description="Net, from the soil investigation")
-    founding_depth_mm: float | None = _f(None, "Founding depth", "Soil", "mm", ge=300, le=10000,
+    founding_depth_mm: float | None = _f(None, "Founding depth", "Soil", "mm", blank="none", ge=300, le=10000,
                                          description="Ground to the underside of the footing, for the excavation and backfill. Blank: not measured")
 
     length_mm: float | None = _f(None, "Length L", "Size", "mm", ge=500, le=20000, description="Blank: sized by the engine, equal projections")
