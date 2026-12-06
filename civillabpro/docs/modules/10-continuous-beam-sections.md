@@ -73,4 +73,4 @@ The top is flush and the soffit steps at the supports: over a support, the deepe
 
 * A haunch, or a change of section within a span: the section is constant along each span.
 * A flange that differs from span to span.
-* The coefficient method on the per-span pipeline (STR-043): it keeps one section, as Tables 12 and 13 require.
+* A section per span for the coefficient method: it keeps one section, as Tables 12 and 13 require. (Its move onto the per-span pipeline, STR-043, is done: module note 11.)

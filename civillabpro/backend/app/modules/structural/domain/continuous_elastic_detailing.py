@@ -16,8 +16,9 @@ from typing import TYPE_CHECKING, Any
 
 from app.engineering import is456
 from app.engineering.drawing import DrawingModel
-from app.engineering.rebar import bar_unit_weight, bend_radius
+from app.engineering.rebar import BarGroup, bar_unit_weight, bend_radius
 from app.engineering.trace import CalcSheet
+from app.modules.structural.domain.beam import split_for_curtailment
 from app.modules.structural.domain.beam_detailing import cross_section, hook_allowance
 from app.modules.structural.domain.continuous_beam import span_views, support_widths
 
@@ -64,7 +65,19 @@ def layout(inp: ContinuousBeamInput, reinf: dict[str, Any]) -> list[dict[str, An
             else:
                 lt = lap_tension(max(left["top"]["dia"], right["top"]["dia"]), fck, fy)
                 half = (lc + lt) / 2.0
-                out.append({"kind": "meet", "a_left": max(a_l, half), "a_right": max(a_r, half), "hanger": 0.0, "lap": lt})
+
+                def reach(a: float, mine: dict[str, Any], other: dict[str, Any], half: float = half, lc: float = lc) -> float:
+                    """Interpretation 126: a set whose extent is the whole span (no point of inflection short of the far support) is
+                    continued by the tension lap with the far support's set (Cl. 26.2.5.1(c)), as long as the far set's bars that
+                    certainly run to the lap carry at least a third of this set's steel on (Cl. 26.2.3.4); otherwise it runs to its
+                    extent, and at least past mid-span."""
+                    far = BarGroup(other["top"]["dia"], tuple(other["top"]["layers"]))
+                    through = (split_for_curtailment(far) or (far, None))[0]
+                    if a >= lc - 1e-6 and through.area >= mine["top"]["area"] / 3.0 - 1e-6:
+                        return half
+                    return max(a, half)
+
+                out.append({"kind": "meet", "a_left": reach(a_l, left, right), "a_right": reach(a_r, right, left), "hanger": 0.0, "lap": lt})
         elif right:  # first span: the end support at its left
             sw = ws[0]
             if lc - a_r > lap:

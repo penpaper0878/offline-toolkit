@@ -32,9 +32,8 @@ def test_three_moment_equation_with_point_loads_against_closed_forms():
     # P at a in one span only: M_B = -P a b (l + a) / (4 l^2)
     P, a, s = 50.0, 2.0, 6.0
     assert an.support_moments_loads([s, s], [an.SpanLoad(0, ((a, P),)), an.SpanLoad()])[1] == pytest.approx(-P * a * (s - a) * (s + a) / (4 * s * s))
-    # uniform loads: the same as the routine of the coefficient method
-    assert an.support_moments_loads([5.0, 6.0, 4.0], [an.SpanLoad(10), an.SpanLoad(12), an.SpanLoad(8)]) == pytest.approx(
-        an.support_moments([5.0, 6.0, 4.0], [10, 12, 8]))
+    # uniform loads on three spans: M_1 = M_2 = -w l^2/10, as in every handbook
+    assert an.support_moments_loads([4.0] * 3, [an.SpanLoad(12.0)] * 3)[1:3] == pytest.approx([-0.1 * 12 * 16] * 2)
 
 
 def test_free_diagrams_and_statics():
@@ -70,7 +69,7 @@ def test_envelopes_have_stations_either_side_of_a_point_load():
 def test_worked_example():
     r = elastic()
     d, ch = r["data"], checks(r)
-    assert r["status"] == "ok" and r["engine_version"] == "1.8.0"
+    assert r["status"] == "ok" and r["engine_version"] == "2.0.0"
     # support moments: 15 percent below the elastic greatest, not below 70 percent of it (Cl. 37.1.1)
     for j in (1, 2):
         assert d["m_sup"][j] == pytest.approx(0.85 * d["m_sup_elastic"][j], rel=1e-6)
@@ -141,9 +140,9 @@ def test_stops_and_input_errors():
         ContinuousBeamInput(spans=2)
 
 
-def test_coefficient_method_is_the_default_and_unchanged():
+def test_coefficient_method_is_the_default():
     r = design_continuous_beam(ContinuousBeamInput())
-    assert "method" not in r["data"] and r["key_results"][2]["value"] == "5-T16"
+    assert r["data"]["method"] == "coefficients" and r["reinforcement"]["span"][0]["bottom"]["label"] == "5-T16"
 
 
 def test_sweep_is_json_safe_and_never_raises():

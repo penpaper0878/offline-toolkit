@@ -297,13 +297,14 @@ def test_continuous_beam_goes_through_the_same_life_cycle(client, team, project)
     assert cb["title"] == "RCC continuous beam" and cb["defaults"]["spans"] == 4 and any("Cl. 22.5.1" in x for x in cb["limitations"])
     calc = client.post("/api/v1/structural/continuous_beam/calculate", headers=team["viewer"], json={}).json()
     assert calc["status"] == "ok" and calc["key_results"][2]["value"] == "5-T16"
-    assert [v["id"] for v in calc["drawing"]["views"]] == ["elevation", "sections"]
+    assert [v["id"] for v in calc["drawing"]["views"]] == ["elevation_1", "elevation_2", "elevation_3", "elevation_4", "sections"]
+    assert calc["data"]["method"] == "coefficients" and len(calc["charts"]) == 2  # the envelopes, fitted to Tables 12 and 13
     r = client.post("/api/v1/structural/continuous_beam/calculate", headers=team["viewer"], json={"spans": 2})
     assert r.status_code == 422 and r.json()["error"]["details"][0]["field"] == "spans"
 
     d, revised, wb, doc = _life_cycle(client, team, project, "continuous_beam", "CB1", {"live_load_kn_m": 20})
-    assert revised["result"]["data"]["m_b"] > d["result"]["data"]["m_b"]
-    assert wb["BBS"]["B8"].value.startswith("Bottom bars, end spans")
+    assert revised["result"]["data"]["m_sup"][1] > d["result"]["data"]["m_sup"][1]
+    assert wb["BBS"]["B8"].value.startswith("Bottom bars, ") and wb["BBS"]["B8"].value.endswith("spans 1 and 4")
     assert "CLP-REBAR" in {layer.dxf.name for layer in doc.layers}
 
 

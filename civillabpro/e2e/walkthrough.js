@@ -141,7 +141,7 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
     { name: 'footing', link: /New RCC isolated footing/, key: '2200 x 2050 x 450', first: 'Plan', second: 'Section along L' },
     { name: 'combined-footing', link: /New RCC combined footing/, key: '6100 x 1950 x 900', first: 'Plan', second: 'Section along the footing' },
     { name: 'strap-footing', link: /New RCC strap footing/, key: '1600 x 3200 x 700', first: 'Plan', second: 'Section along the strap' },
-    { name: 'continuous', link: /New RCC continuous beam/, key: '10-T12 (6+4)', first: 'Elevation: end span and half of span 2',
+    { name: 'continuous', link: /New RCC continuous beam/, key: '10-T12 (6+4)', first: 'Span 1: support 1 to support 2',
       second: 'Sections A-A and B-B' },
   ]) {
     step(el.name);
@@ -166,7 +166,11 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
       await dl.saveAs(`${out}/export-${el.name}${ext}`);
       console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-${el.name}${ext}`).size);
     }
-    await page.getByText(el.second, { exact: true }).first().click();
+    if (el.name === 'continuous') { // an elevation of every span (STR-043): more views than panels, the panel's picker chooses
+      await page.locator('select[id^="view-"]').first().selectOption({ label: el.second });
+    } else {
+      await page.getByText(el.second, { exact: true }).first().click();
+    }
     await page.getByText('Bar schedule', { exact: true }).first().click();
     await page.waitForTimeout(500);
     await shot(`${el.name}-2-section-bbs`);
@@ -428,9 +432,9 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
   await page.getByText('Estimate saved').first().waitFor({ timeout: 10000 });
   await page.getByRole('link', { name: 'History', exact: true }).click();
   await page.waitForURL('**/history');
-  // 7.29 x 7240 = 52779.60 against 42209.20: excess 10570.40; with CB2's 484.1 kg of steel at 96.75 (46,836.68), Rs 91,717 to Rs 102,605 (3 % on 99,616.28 = 2,988.49), 11.87 percent
+  // 7.29 x 7240 = 52779.60 against 42209.20: excess 10570.40; with CB2's 432.5 kg of steel at 96.75 (41,844.38), Rs 86,575 to Rs 97,463 (3 % on 94,623.98 = 2,838.72), 12.58 percent
   await page.getByRole('cell', { name: '10,570.40' }).first().waitFor({ timeout: 10000 });
-  await page.getByText(/R1 is Rs 10,888 more than R0 \(11\.87 %\)/).waitFor({ timeout: 10000 });
+  await page.getByText(/R1 is Rs 10,888 more than R0 \(12\.58 %\)/).waitFor({ timeout: 10000 });
   await page.waitForTimeout(400);
   await shot('e7-history');
   {

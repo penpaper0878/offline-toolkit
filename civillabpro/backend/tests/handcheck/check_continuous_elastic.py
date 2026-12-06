@@ -30,7 +30,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-from check_continuous_beam import resistance, steel, tau_c  # noqa: E402  (the stress block and SP 16 by hand)
+from beam_by_hand import resistance, steel, tau_c  # noqa: E402  (the stress block and SP 16 by hand)
 
 from app.modules.structural.domain.continuous_beam import ContinuousBeamInput, design_continuous_beam  # noqa: E402
 
@@ -240,6 +240,7 @@ class Hand:
         cap = [(1 - fr[j]) * x for j, x in enumerate(self.me)]
         self.red = [(loads, [-min(-m[j], cap[j]) if m[j] < 0 else m[j] for j in range(n + 1)]) for loads, m in self.cases]
         self.m_sup = [max(cap[j], 0.7 * self.me[j]) for j in range(n + 1)]
+        self.me_design = self.me  # what Cl. 37.1.1(d) measures the redistribution from
         self.Lm = Lm
 
     def _vals(self, i: int, xf: float, cases: list) -> tuple[list[float], list[float]]:
@@ -333,10 +334,13 @@ def ld(dia: float, fck: float, fy: float) -> float:
 # ----------------------------------------------------------------------------- comparison
 
 
-def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
+def compare(name: str, s: dict, res: dict, h: Hand | None = None) -> tuple[int, list[str]]:
+    """The engine's result against the hand's envelopes ``h`` (by default the elastic ones of ``s``): the analysis, then the
+    sections, bars, shear, extents, cut-offs, anchorage and deflection. check_continuous_beam.py passes its own, fitted to
+    Tables 12 and 13."""
     eng, reinf = res["data"], res["reinforcement"]
     fr = eng["redistribution_applied"]  # the engine steps down at a support whose section cannot meet Cl. 37.1.1(d)
-    h = Hand(s, fr)
+    h = h or Hand(s, fr)
     cur = reinf["curtailment"]
     n, fck, fy = h.n, s["fck"], s["fy"]
     B, DD = h.b, h.D  # each span's web width and overall depth
@@ -363,7 +367,7 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         near(f"design hogging at support {j + 1}", eng["m_sup_node"][j], h.m_sup[j])
     # the sections the supports are designed for: the centre lines, or the faces where the construction is monolithic (Cl. 22.6.2)
     faces = s.get("support_moments_at") == "faces"
-    msec, mesec = list(h.m_sup), list(h.me)
+    msec, mesec = list(h.m_sup), list(h.me_design)
     tops = [j for j in range(n + 1) if 0 < j < n or j in h.cant]
     k += 1
     if [j for j in range(n + 1) if reinf["support"][j] is not None] != tops:
@@ -517,9 +521,16 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
             k += 1
             if abs(eng["ext"][j][side] - a) > lc / 400 + 1:
                 bad.append(f"{name}: top bars over support {j + 1} into span {i + 1}: engine {eng['ext'][j][side]:.0f}, hand {a:.0f}")
-            # the long bars reach at least that far
+            # the long bars reach at least that far; where the extent is the whole span and the far support's set runs a third of
+            # this set's steel on through the lap with it, they stop a tension lap past mid-span (interpretation 126)
             a_lay = lay[i]["a_left" if at_left else "a_right"]
-            if a_lay < eng["ext"][j][side] - 0.1:  # the record is rounded to 0.1 mm
+            need = eng["ext"][j][side]  # checked against the hand's extent above
+            far = reinf["support"][j + 1 if at_left else j - 1]
+            if lay[i]["kind"] == "meet" and a >= lc - 1e-6 and far and certain(far["top"])[1] >= bars(sup["top"])[2] / 3 - 1e-6:
+                dmax = max(tdia, far["top"]["dia"])
+                need = (lc + max(ld(dmax, fck, fy), 30 * dmax)) / 2
+            k += 1
+            if a_lay < need - 0.1:  # the record is rounded to 0.1 mm
                 bad.append(f"{name}: top bars over support {j + 1} stop short of their extent in span {i + 1}")
         t = cur["top"][j]
         if not t:

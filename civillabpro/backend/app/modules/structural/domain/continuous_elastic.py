@@ -67,6 +67,8 @@ from app.modules.structural.domain.continuous_beam import (
     make_flange,
     span_views,
     support_widths,
+    table_forces,
+    tables_view,
 )
 
 REF = is456.CODE
@@ -146,6 +148,30 @@ class Beam:
         lc = self.geo[i].lc
         prof = self.scan(i, (lambda x: self.hog(i, x)) if at_left else (lambda x: self.hog(i, lc - x)), 0.0, lc)
         return next((x for x, m in prof if m <= 1e-9), lc)
+
+
+def fit_to_tables(beam: Beam, m_span: list[float], m_sup: list[float], v_face: list[tuple[float, float]]) -> dict[str, list[Any]]:
+    """Interpretation 125 (STR-043): for the coefficient method, the elastic envelope fitted to Tables 12 and 13, in place: the tables
+    fix the size, the analysis the shape (where the moments change sign, where the shear falls). In each span the sagging is scaled so
+    that its peak is the span's Table 12 moment; the hogging of each half so that at the support's centre line it is that support's
+    Table 12 moment; the shear of each half moved by a constant so that at that face it is Table 13 (and so, d from the face, the
+    table's value less the load over d), never below nothing. Returns the factors and the shifts of shear (kN)."""
+    k_sag, k_hog, dv = [], [], []
+    for i, g in enumerate(beam.geo):
+        xs, half = beam.xs[i], g.lc / 2.0
+        sag, hog, shear = beam.cols["sag"][i], beam.cols["hog"][i], beam.cols["shear"][i]
+        ks = m_span[i] / max(sag) if max(sag) > 1e-9 else 1.0
+        kl = m_sup[i] / hog[0] if m_sup[i] > 0 and hog[0] > 1e-9 else 1.0  # hog[0]: the left support's centre line
+        kr = m_sup[i + 1] / hog[-1] if m_sup[i + 1] > 0 and hog[-1] > 1e-9 else 1.0
+        dl = v_face[i][0] - beam.shear(i, 0.0)
+        dr = v_face[i][1] - beam.shear(i, g.lc)
+        beam.cols["sag"][i] = [ks * m for m in sag]
+        beam.cols["hog"][i] = [(kl if x <= half else kr) * m for x, m in zip(xs, hog, strict=True)]
+        beam.cols["shear"][i] = [max(v + (dl if x <= half else dr), 0.0) for x, v in zip(xs, shear, strict=True)]
+        k_sag.append(ks)
+        k_hog.append((kl, kr))
+        dv.append((dl, dr))
+    return {"k_sag": k_sag, "k_hog": k_hog, "dv": dv}
 
 
 def effective_spans(inp: ContinuousBeamInput, d: float | list[float]) -> list[SpanGeom]:
@@ -314,6 +340,9 @@ def select_support_sides(views: list[ContinuousBeamInput], cover: float, kinds: 
 def design(inp: ContinuousBeamInput) -> dict[str, Any]:
     from app.modules.structural.domain import continuous_elastic_detailing as detailing
 
+    tables = inp.analysis == "coefficients"  # Tables 12 and 13 (STR-043): this pipeline, the forces from the tables
+    if tables:
+        inp = tables_view(inp)
     sheet = CalcSheet()
     rows = inp.span_table
     n = len(rows)
@@ -369,13 +398,23 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
     stepped: list[tuple[int, float]] = []
     min_bottom = [0.0] * n  # raised where a support needs more of a span's bottom bars as compression steel
     grown: dict[int, int] = {}  # span: the support it was raised for
+    if tables:  # Table 12 near the middle of each span and at each support, Table 13 at each face (Cl. 22.5.1, 22.5.2)
+        t_span, t_sup, t_v = table_forces(n, [g.l_eff for g in geo], dead[0].udl, imposed[0].udl)
+    fit: dict[str, list[Any]] = {}
     while True:
         envs, hog_e, caps = analysis.envelopes(spans_m, [loads for _, loads, _ in cases], fr, STEPS, [e for _, _, e in cases], inertia)
         beam = Beam(geo, envs)
-        m_span = [beam.sag_peak(i) for i in range(n)]
-        m_span_e = [max(e.sag_elastic) for e in envs]
-        m_node = [max(caps[j], ELASTIC_FLOOR * hog_e[j]) for j in range(n + 1)]
-        if inp.support_moments_at == "faces":  # Cl. 22.6.2: monolithic construction, the greater of the two faces
+        if tables:  # the design moments are the tables'; the envelope, fitted to them, places the bars (interpretation 125)
+            fit = fit_to_tables(beam, t_span, t_sup, t_v)
+            m_span = m_span_e = list(t_span)
+            m_node = list(t_sup)
+        else:
+            m_span = [beam.sag_peak(i) for i in range(n)]
+            m_span_e = [max(e.sag_elastic) for e in envs]
+            m_node = [max(caps[j], ELASTIC_FLOOR * hog_e[j]) for j in range(n + 1)]
+        if tables:
+            m_sup = m_sup_e = m_node
+        elif inp.support_moments_at == "faces":  # Cl. 22.6.2: monolithic construction, the greater of the two faces
             def face(j: int, col: str, beam: Beam = beam) -> float:
                 sides = ([beam.at(col, j - 1, geo[j - 1].lc)] if j > 0 else []) + ([beam.at(col, j, 0.0)] if j < n else [])
                 if j in cant:
@@ -464,7 +503,12 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
         sheet.step("Input", (f"{SECTION_LABELS[inp.section]}, flange {_n(inp.flange_thickness_mm, 0)} mm thick: web" if flanged else "Section")
                    + " of each span, left to right (the top flush, the soffit stepping at the supports)", f"{bw} x D", "",
                    ", ".join(f"{_n(bi, 0)} x {_n(Di, 0)}" for bi, Di in zip(bs, Ds, strict=True)), "mm")
-    if len(set(ws)) == 1:
+    if tables:
+        sheet.step("Input", f"{n} spans of equal clear span on supports {_n(ws[0], 0)} mm wide", "n x l_c", "", f"{n} x {_n(rows[0].clear_span_mm, 0)}",
+                   "mm")
+        sheet.step(f"{REF}, Cl. 22.5.1", "Three or more spans, differing by not more than 15 percent, uniform load: Tables 12 and 13 apply",
+                   "n", "", n, "", 0)
+    elif len(set(ws)) == 1:
         sheet.step("Input", f"{n} spans on supports {_n(ws[0], 0)} mm wide: clear spans, left to right", "l_c", "",
                    ", ".join(_n(r.clear_span_mm, 0) for r in rows), "mm")
     else:
@@ -473,7 +517,8 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
     sheet.step(f"{REF}, Cl. 22.2(b)", "Effective spans, with the greatest effective depth the bars allow (one layer of "
                f"T{inp.main_bar_dia_mm or 12}), on the safe side: both supports narrow l_c + d, not more than centre to centre; wide supports "
                "the clear span, or for an end span l_c + min(d/2, w_s/2) with its end support", "l",
-               f"d = {_n(d_max, 1)}" if uniform else "d = " + ", ".join(_n(x, 1) for x in d_maxs), ", ".join(_n(g.l_eff, 0) for g in geo), "mm")
+               f"d = {_n(d_max, 1)}" if uniform else "d = " + ", ".join(_n(x, 1) for x in d_maxs),
+               f"{_n(geo[0].l_eff, 0)} (end spans), {_n(geo[1].l_eff, 0)} (interior spans)" if tables else ", ".join(_n(g.l_eff, 0) for g in geo), "mm")
     if inp.include_self_weight and uniform:
         if flanged:
             sheet.step("IS 875 (Part 1):1987", "Self-weight of the rib below the slab", "w_sw = gamma b_w (D - D_f)", "", w_self, "kN/m", 3)
@@ -484,9 +529,15 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
         sheet.step("IS 875 (Part 1):1987", "Self-weight of each span" + (", the rib below the slab" if flanged else ""),
                    "w_sw = gamma b_w (D - D_f)" if flanged else "w_sw = gamma b D", f"gamma = {_n(inp.unit_weight_kn_m3, 0)} kN/m3",
                    ", ".join(_n(w, 3) for w in w_selfs), "kN/m")
-    sheet.step(f"{REF}, Table 18", "Factored uniform loads on each span, dead (with self-weight, fixed) and imposed (not fixed)",
-               "w_d = gamma_f (DL + w_sw), w_l = gamma_f LL", f"gamma_f = {_n(inp.load_factor)}",
-               "; ".join(f"{_n(dl.udl, 2)} + {_n(il.udl, 2)}" for dl, il in zip(dead, imposed, strict=True)), "kN/m")
+    if tables:
+        sheet.step(f"{REF}, Table 18", "Factored dead load (fixed)", "w_d = gamma_f (DL + w_sw)",
+                   f"{_n(inp.load_factor)} x ({_n(rows[0].dead_load_kn_m)} + {_n(w_self, 3)})", dead[0].udl, "kN/m", 3)
+        sheet.step(f"{REF}, Table 18", "Factored imposed load (not fixed)", "w_l = gamma_f LL", f"{_n(inp.load_factor)} x {_n(rows[0].live_load_kn_m)}",
+                   imposed[0].udl, "kN/m", 3)
+    else:
+        sheet.step(f"{REF}, Table 18", "Factored uniform loads on each span, dead (with self-weight, fixed) and imposed (not fixed)",
+                   "w_d = gamma_f (DL + w_sw), w_l = gamma_f LL", f"gamma_f = {_n(inp.load_factor)}",
+                   "; ".join(f"{_n(dl.udl, 2)} + {_n(il.udl, 2)}" for dl, il in zip(dead, imposed, strict=True)), "kN/m")
     for k, p in enumerate(inp.point_loads, 1):
         sheet.step(f"{REF}, Table 18", f"Point load {k}: span {p.span}, {_n(p.distance_mm, 0)} mm from the left face; factored dead and imposed",
                    "P_d, P_l", "", f"{_n(inp.load_factor * p.dead_kn)}, {_n(inp.load_factor * p.live_kn)}", "kN")
@@ -496,43 +547,46 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
         sheet.step(f"{REF}, Table 18", f"The {cant_label[j]}: factored dead load with self-weight, imposed load, and dead load at the tip",
                    "w_d, w_l, P", "", f"{_n(c.wd)} kN/m, {_n(c.wl)} kN/m, {_n(c.tip)} kN", "")
 
-    sheet.section("3. Elastic analysis and redistribution of moments")
-    if inertia is not None:
-        sheet.step(f"{REF}, Cl. 22.3.1(a)", "Relative stiffness of each span: the gross section of its web, constant along the span, the same "
-                   "definition for every span (the flange, common to all, left out); as a ratio to span 1", "I/I_1 = b D^3 / (b_1 D_1^3)", "",
-                   ", ".join(_n(x / inertia[0], 3) for x in inertia), "")
-    sheet.step(f"{REF}, Cl. 22.4.1", "Arrangements: dead load on every span with the imposed load on all spans, on alternate spans and on each "
-               "pair of adjacent spans" + (", each with every cantilever loaded and unloaded" if cant else "") + f" ({len(cases)} arrangements); "
-               "three-moment equation" + (" with each span's stiffness" if inertia is not None else "") + ", the end supports free"
-               + (" but for the cantilevers' moments" if cant else ""), "", "", len(cases), "", 0)
-    for j, c in cant.items():
-        sheet.step("Statics", f"Support {j + 1}: the {cant_label[j]}'s moment, loaded (statically determinate: not redistributed)",
-                   "M = (w_d + w_l) l^2/2 + P l", f"l = {_n(c.length / 1000, 3)} m", c.moment(c.length), "kN m")
-    sheet.step(f"{REF}, Cl. 22.7, 37.1.1", "Redistribution: in every arrangement the hogging at each support is held to (1 - r) of its greatest "
-               "elastic value; the span moments follow from statics, so equilibrium holds (37.1.1(a))", "r", "", frac * 100.0, "%", 1)
-    for j in sorted({j for j, _ in stepped}):
-        sheet.step(f"{REF}, Cl. 37.1.1(d)", f"Support {j + 1}: no arrangement of top bars meets x_u/d + dM/100 <= 0.6 with the redistribution "
-                   "entered, so less is applied there", "r", "", fr[j] * 100.0, "%", 1)
+    if tables:
+        _table_steps(sheet, n, geo, dead[0].udl, imposed[0].udl, t_span, t_sup, t_v, fit)
+    else:
+        sheet.section("3. Elastic analysis and redistribution of moments")
+        if inertia is not None:
+            sheet.step(f"{REF}, Cl. 22.3.1(a)", "Relative stiffness of each span: the gross section of its web, constant along the span, the same "
+                       "definition for every span (the flange, common to all, left out); as a ratio to span 1", "I/I_1 = b D^3 / (b_1 D_1^3)", "",
+                       ", ".join(_n(x / inertia[0], 3) for x in inertia), "")
+        sheet.step(f"{REF}, Cl. 22.4.1", "Arrangements: dead load on every span with the imposed load on all spans, on alternate spans and on each "
+                   "pair of adjacent spans" + (", each with every cantilever loaded and unloaded" if cant else "") + f" ({len(cases)} arrangements); "
+                   "three-moment equation" + (" with each span's stiffness" if inertia is not None else "") + ", the end supports free"
+                   + (" but for the cantilevers' moments" if cant else ""), "", "", len(cases), "", 0)
+        for j, c in cant.items():
+            sheet.step("Statics", f"Support {j + 1}: the {cant_label[j]}'s moment, loaded (statically determinate: not redistributed)",
+                       "M = (w_d + w_l) l^2/2 + P l", f"l = {_n(c.length / 1000, 3)} m", c.moment(c.length), "kN m")
+        sheet.step(f"{REF}, Cl. 22.7, 37.1.1", "Redistribution: in every arrangement the hogging at each support is held to (1 - r) of its greatest "
+                   "elastic value; the span moments follow from statics, so equilibrium holds (37.1.1(a))", "r", "", frac * 100.0, "%", 1)
+        for j in sorted({j for j, _ in stepped}):
+            sheet.step(f"{REF}, Cl. 37.1.1(d)", f"Support {j + 1}: no arrangement of top bars meets x_u/d + dM/100 <= 0.6 with the redistribution "
+                       "entered, so less is applied there", "r", "", fr[j] * 100.0, "%", 1)
+        m_member = max([*hog_e, *m_span_e])
+        for j in range(1, n):
+            sheet.step(f"{REF}, Cl. 37.1.1", f"Support {j + 1}: greatest elastic hogging, and after redistribution", "M_e, (1 - r) M_e", "",
+                       f"{_n(hog_e[j])}, {_n(caps[j])}", "kN m")
+            sheet.check(f"redistribution_{j + 1}", f"{REF}, Cl. 37.1.1(c)", f"Support {j + 1}: reduction not more than 30 percent of the largest "
+                        "elastic moment in the member", "dM", hog_e[j] - caps[j], "<=", "0.3 M_max", 0.3 * m_member, "kN m")
+        sheet.step(f"{REF}, Cl. 37.1.1(b)", "Design envelope: the larger of the redistributed envelope and 70 percent of the elastic one, so that the "
+                   "resistance provided is nowhere below 70 percent of the elastic moment", "M_d = max(M_r, 0.7 M_e)", "", "", "")
+        sheet.step("Design moments", "Greatest sagging in each span (design envelope), and in the elastic envelope", "M_span", "",
+                   "; ".join(f"{_n(m)} ({_n(e)})" for m, e in zip(m_span, m_span_e, strict=True)), "kN m")
+        if inp.support_moments_at == "faces":
+            sheet.step(f"{REF}, Cl. 22.6.2", "Monolithic construction: the support sections are designed for the moment at the faces of the "
+                       "supports, the greater of the two faces (design envelope; elastic envelope in brackets)", "M_face", "",
+                       "; ".join(f"{_n(m_sup[j])} ({_n(m_sup_e[j])})" for j in tops), "kN m")
+        else:
+            sheet.step("Design moments", "Hogging at the supports with top bars (design), at their centre lines", "M_sup", "",
+                       ", ".join(f"{j + 1}: {_n(m_sup[j])}" for j in tops), "kN m")
     for k, j in sorted(grown.items()):
         sheet.step(f"{REF}, Annex G-1.2", f"Span {k + 1}: its bottom bars are increased beyond what its own moment needs, to give support {j + 1} "
                    "the compression steel it needs", "A_st", "", secs[k].bottom.area, "mm2", 0)
-    m_member = max([*hog_e, *m_span_e])
-    for j in range(1, n):
-        sheet.step(f"{REF}, Cl. 37.1.1", f"Support {j + 1}: greatest elastic hogging, and after redistribution", "M_e, (1 - r) M_e", "",
-                   f"{_n(hog_e[j])}, {_n(caps[j])}", "kN m")
-        sheet.check(f"redistribution_{j + 1}", f"{REF}, Cl. 37.1.1(c)", f"Support {j + 1}: reduction not more than 30 percent of the largest "
-                    "elastic moment in the member", "dM", hog_e[j] - caps[j], "<=", "0.3 M_max", 0.3 * m_member, "kN m")
-    sheet.step(f"{REF}, Cl. 37.1.1(b)", "Design envelope: the larger of the redistributed envelope and 70 percent of the elastic one, so that the "
-               "resistance provided is nowhere below 70 percent of the elastic moment", "M_d = max(M_r, 0.7 M_e)", "", "", "")
-    sheet.step("Design moments", "Greatest sagging in each span (design envelope), and in the elastic envelope", "M_span", "",
-               "; ".join(f"{_n(m)} ({_n(e)})" for m, e in zip(m_span, m_span_e, strict=True)), "kN m")
-    if inp.support_moments_at == "faces":
-        sheet.step(f"{REF}, Cl. 22.6.2", "Monolithic construction: the support sections are designed for the moment at the faces of the "
-                   "supports, the greater of the two faces (design envelope; elastic envelope in brackets)", "M_face", "",
-                   "; ".join(f"{_n(m_sup[j])} ({_n(m_sup_e[j])})" for j in tops), "kN m")
-    else:
-        sheet.step("Design moments", "Hogging at the supports with top bars (design), at their centre lines", "M_sup", "",
-                   ", ".join(f"{j + 1}: {_n(m_sup[j])}" for j in tops), "kN m")
 
     # ------------------------------------------------------------------ flexure
     sheet.section("4. Flexure at the sections of greatest sagging")
@@ -746,7 +800,7 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
     side = next((x for x in side_faces if x), None)
 
     reinforcement: dict[str, Any] = {
-        "method": "elastic", "spans": n, "cover": cover,
+        "method": inp.analysis, "spans": n, "cover": cover,
         "span": [{"bottom": _grp(s.bottom), "top": _grp(s.top), "gap": s.gap, "doubly": s.fl.doubly, "lc": geo[i].lc, "l": geo[i].l_eff,
                   "d": s.d, "ybar": s.ybar, "b": bs[i], "D": Ds[i], "side_face": side_faces[i]} for i, s in enumerate(secs)],
         "support": [({"top": _grp(s.top), "gap": s.gap, "doubly": s.fl.doubly, "d": s.d, "into_left": ext[j].get("left", 0.0),
@@ -787,7 +841,7 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
     bbs = detailing.bar_schedule(inp, reinforcement, sheet)
     quantities = detailing.quantities(inp, bbs)
     drawing = detailing.drawing(inp, reinforcement, bbs)
-    charts = _charts(inp, beam, geo, cant)
+    charts = _charts(inp, beam, geo, cant, tables)
     # uplift: a support whose reaction turns downward in some arrangement must be held down (the analysis assumes it is)
     lifts = set()
     for _, loads, e in cases:
@@ -809,7 +863,9 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
                            + (f" ({inp.redistribution_pct:.0f} entered; less where Cl. 37.1.1(d) allows no more)" if stepped else "")
                            + "; the span moments rise to keep equilibrium, and nowhere is the resistance below 70 percent of the elastic moment.",
                    f"{REF}, Cl. 37.1.1")
-    if inp.support_moments_at == "faces":
+    if tables:
+        sheet.flag("info", "The coefficients of Table 12 do not allow redistribution of moments (Cl. 22.5.1).", f"{REF}, Cl. 22.5.1")
+    elif inp.support_moments_at == "faces":
         sheet.flag("info", "Support sections are designed for the moments at the faces of the supports (Cl. 22.6.2): the beam must be cast "
                            "monolithically with its supports.", f"{REF}, Cl. 22.6.2")
     else:
@@ -830,14 +886,14 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
     key_results = [
         {"label": f"Greatest span moment (span {i_max + 1})", "sym": "M_span", "value": round(m_span[i_max], 2), "unit": "kN m", "dp": 2},
         {"label": f"Greatest support moment (support {j_max + 1})", "sym": "M_sup", "value": round(m_sup[j_max], 2), "unit": "kN m", "dp": 2},
-        {"label": "Redistribution, least at a support" if stepped else "Redistribution", "sym": "r",
-         "value": round(100.0 * min(fr[1:n]), 1), "unit": "%", "dp": 1},
+        *([] if tables else [{"label": "Redistribution, least at a support" if stepped else "Redistribution", "sym": "r",
+                              "value": round(100.0 * min(fr[1:n]), 1), "unit": "%", "dp": 1}]),
         *({"label": f"Span {i + 1} bottom", "sym": "", "value": s.bottom.label(), "unit": "", "dp": 0} for i, s in enumerate(secs)),
         *({"label": f"Top over support {j + 1}", "sym": "", "value": s.top.label(), "unit": "", "dp": 0} for j, s in enumerate(sups) if s),
         {"label": "Steel", "sym": "", "value": quantities["steel_kg"], "unit": "kg", "dp": 1},
     ]
     data: dict[str, Any] = {
-        "method": "elastic", "cover": cover, "w_self": round(w_self, 4), "d_max": round(d_max, 2), "redistribution": frac,
+        "method": inp.analysis, "cover": cover, "w_self": round(w_self, 4), "d_max": round(d_max, 2), "redistribution": frac,
         "redistribution_applied": [round(x, 6) for x in fr],
         "l_eff": [round(g.l_eff, 2) for g in geo], "rules": [g.rule for g in geo],
         "m_span": [round(m, 4) for m in m_span], "m_span_elastic": [round(m, 4) for m in m_span_e],
@@ -870,6 +926,11 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
         "stirrups": [{"left": s["left"], "right": s["right"]} for s in stirrups],
         "curtailment": cut_plan["summary"],
     }
+    if tables:
+        data["tables"] = {"wd": round(dead[0].udl, 4), "wl": round(imposed[0].udl, 4), "m_span": [round(m, 4) for m in t_span],
+                          "m_sup": [round(m, 4) for m in t_sup], "v_face": [[round(a, 4), round(b, 4)] for a, b in t_v],
+                          "k_sag": [round(k, 6) for k in fit["k_sag"]], "k_hog": [[round(a, 6), round(b, 6)] for a, b in fit["k_hog"]],
+                          "dv": [[round(a, 4), round(b, 4)] for a, b in fit["dv"]]}
     return {
         "element_type": ELEMENT_TYPE, "engine_version": ENGINE_VERSION, "code_basis": list(CODE_BASIS),
         "status": "ok" if ok else "not_ok", "stop_message": None,
@@ -878,6 +939,38 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
         "key_results": key_results, "data": data, "reinforcement": reinforcement, "sheet": sheet.to_dict(),
         "bbs": bbs, "quantities": quantities, "drawing": drawing, "charts": charts,
     }
+
+
+def _table_steps(sheet: CalcSheet, n: int, geo: list[SpanGeom], wd: float, wl: float, m_span: list[float], m_sup: list[float],
+                 v: list[tuple[float, float]], fit: dict[str, list[Any]]) -> None:
+    """Section 3 of the coefficient method: the moments and shears of Tables 12 and 13, and the envelope fitted to them."""
+    l1, l2 = geo[0].l_eff / 1000.0, geo[1].l_eff / 1000.0
+    sheet.section("3. Moments and shears (Tables 12 and 13)")
+    sheet.step(f"{REF}, Table 12", f"Near the middle of the end spans (1 and {n})", "M_1 = (w_d/12 + w_l/10) l_1^2",
+               f"({_n(wd, 3)}/12 + {_n(wl, 3)}/10) x {_n(l1, 3)}^2", m_span[0], "kN m")
+    sheet.step(f"{REF}, Table 12", f"At the supports next to the end supports (2 and {n}), hogging: the average over the two spans",
+               "M_B = (w_d/10 + w_l/9)(l_1^2 + l_2^2)/2", f"({_n(wd, 3)}/10 + {_n(wl, 3)}/9) x ({_n(l1, 3)}^2 + {_n(l2, 3)}^2)/2", m_sup[1], "kN m")
+    sheet.step(f"{REF}, Table 12", "At the middle of the interior spans" + (f" (2 to {n - 1})" if n > 4 else " (2 and 3)" if n == 4 else " (2)"),
+               "M_2 = (w_d/16 + w_l/12) l_2^2",
+               f"({_n(wd, 3)}/16 + {_n(wl, 3)}/12) x {_n(l2, 3)}^2", m_span[1], "kN m")
+    if n >= 4:
+        sheet.step(f"{REF}, Table 12", f"At the other interior supports (3 to {n - 1}), hogging" if n > 4 else "At the middle support (3), hogging",
+                   "M_C = (w_d/12 + w_l/9) l_2^2", f"({_n(wd, 3)}/12 + {_n(wl, 3)}/9) x {_n(l2, 3)}^2", m_sup[2], "kN m")
+    sheet.step(f"{REF}, Table 13", "At the end supports", "V_A = (0.40 w_d + 0.45 w_l) l_1", "", v[0][0], "kN")
+    sheet.step(f"{REF}, Table 13", "At the supports next to the end supports, outer side", "V_B1 = (0.60 w_d + 0.60 w_l) l_1", "", v[0][1], "kN")
+    sheet.step(f"{REF}, Table 13", "At the supports next to the end supports, inner side", "V_B2 = (0.55 w_d + 0.60 w_l) l_2", "", v[1][0], "kN")
+    if n >= 4:
+        sheet.step(f"{REF}, Table 13", "At the other interior supports", "V_C = (0.50 w_d + 0.60 w_l) l_2", "", v[1][1], "kN")
+    half = (n + 1) // 2  # the beam is symmetrical
+    which = f"spans 1 to {half}, the others by symmetry" if half > 1 else "span 1"
+    sheet.step(f"{REF}, Cl. 22.4.1", "Moments along the spans, for the extents and curtailment of the bars and their anchorage: the elastic envelope "
+               "of dead load on every span with the imposed load on all spans, on alternate spans and on each pair of adjacent spans (three-moment "
+               "equation), the sagging scaled by k_s and the hogging of each half by k_h so that the peaks are those of Table 12 "
+               f"({which})", "k_s; k_h,left, k_h,right", "",
+               "; ".join(f"{_n(fit['k_sag'][i], 3)}; {_n(fit['k_hog'][i][0], 3)}, {_n(fit['k_hog'][i][1], 3)}" for i in range(half)), "")
+    sheet.step(f"{REF}, Table 13, Cl. 22.6.2.1", "Shear along the spans, for the critical sections and the stirrups: the elastic envelope moved in "
+               f"each half by dV so that at the face it is that of Table 13 ({which})", "dV_left, dV_right", "",
+               "; ".join(f"{_n(fit['dv'][i][0])}, {_n(fit['dv'][i][1])}" for i in range(half)), "kN")
 
 
 def meet_resistance(inp: ContinuousBeamInput, cover: float, beam: Beam, i: int, lc: float, left: SupportSection, right: SupportSection,
@@ -1240,7 +1333,8 @@ def plan(sheet: CalcSheet, inp: ContinuousBeamInput, cover: float, beam: Beam, g
 # ------------------------------------------------------------------------------ charts
 
 
-def _charts(inp: ContinuousBeamInput, beam: Beam, geo: list[SpanGeom], cant: dict[int, Cantilever] | None = None) -> list[dict[str, Any]]:
+def _charts(inp: ContinuousBeamInput, beam: Beam, geo: list[SpanGeom], cant: dict[int, Cantilever] | None = None,
+            tables: bool = False) -> list[dict[str, Any]]:
     """Design envelopes along the beam, x from the face of the first support (or the tip of a left cantilever)."""
     ws, n = support_widths(inp), len(geo)
     cant = cant or {}
@@ -1277,11 +1371,13 @@ def _charts(inp: ContinuousBeamInput, beam: Beam, geo: list[SpanGeom], cant: dic
         cantilever(cant[n], x0, False)
     where = "x from the tip of the left cantilever" if 0 in cant else "x from the face of the first support"
     return [
-        {"id": "moments", "title": "Design moment envelope (after redistribution, not below 0.7 of the elastic)",
+        {"id": "moments", "title": "Moment envelope: the shape of the elastic, the size of Table 12" if tables else
+         "Design moment envelope (after redistribution, not below 0.7 of the elastic)",
          "x": {"label": "x", "unit": "m"}, "y": {"label": "M_u", "unit": "kN m"},
          "series": [{"name": "Greatest sagging", "kind": "line", "points": sag}, {"name": "Greatest hogging", "kind": "line", "points": hog}],
          "note": f"Clear spans and cantilevers only, {where}; hogging drawn negative. The supports lie between them."},
-        {"id": "shear", "title": "Design shear envelope", "x": {"label": "x", "unit": "m"}, "y": {"label": "V_u", "unit": "kN"},
-         "series": [{"name": "Greatest shear", "kind": "line", "points": shear}],
-         "note": "Greatest shear in any arrangement after redistribution, clear spans and cantilevers only."},
+        {"id": "shear", "title": "Shear envelope: the elastic, moved to Table 13 at the faces" if tables else "Design shear envelope", "x": {"label": "x", "unit": "m"},
+         "y": {"label": "V_u", "unit": "kN"}, "series": [{"name": "Greatest shear", "kind": "line", "points": shear}],
+         "note": "Greatest shear in any arrangement, " + ("that of Table 13 at the faces, clear spans only." if tables else
+                                                          "after redistribution, clear spans and cantilevers only.")},
     ]
