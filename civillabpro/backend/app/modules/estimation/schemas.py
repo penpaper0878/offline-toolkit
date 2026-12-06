@@ -225,6 +225,77 @@ class EstimateOut(EstimateSummary):
     result: dict  # type: ignore[type-arg]  # quantities, amounts, abstract, stale design links
 
 
+class EstimateRevisionSummary(BaseModel):
+    """A revision in the estimate's history: an issued one as recorded, or the current one."""
+
+    revision: int
+    title: str
+    status: Literal["draft", "issued"]
+    current: bool
+    total: float
+    item_count: int
+    prepared_by_name: str
+    issued_by_name: str
+    issued_at: datetime | None
+    notes: str
+
+
+class EstimateHistory(BaseModel):
+    estimate_id: uuid.UUID
+    title: str
+    revisions: list[EstimateRevisionSummary]  # newest first
+    not_kept: list[int]  # earlier revisions issued before the history was kept
+
+
+class RevisionSide(BaseModel):
+    no: str
+    quantity: float
+    rate: float
+    amount: float
+
+
+class CompareLineOut(BaseModel):
+    item_id: str
+    kind: Literal["added", "omitted", "changed", "unchanged"]
+    no: str
+    description: str
+    unit: str
+    unit_a: str | None
+    a: RevisionSide | None
+    b: RevisionSide | None
+    quantity_change: float | None
+    rate_change: float | None
+    change: float
+    excess: float
+    saving: float
+
+
+class AbstractLineOut(BaseModel):
+    label: str
+    pct_a: float | None
+    pct_b: float | None
+    a: float | None
+    b: float | None
+    excess: float
+    saving: float
+
+
+class EstimateComparison(BaseModel):
+    estimate_id: uuid.UUID
+    title: str
+    rev_a: int
+    rev_b: int
+    status_a: Literal["draft", "issued"]
+    status_b: Literal["draft", "issued"]
+    lines: list[CompareLineOut]
+    abstract: list[AbstractLineOut]
+    excess: float  # the items' excesses together
+    saving: float
+    change: float  # of the figure carried, to the rupee
+    change_pct: float | None
+    counts: dict[str, int]
+
+
 class DesignQuantities(BaseModel):
     design_id: uuid.UUID
     name: str

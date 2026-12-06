@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import BigInteger, Date, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.database import Base, IdMixin, JSONDoc, TimestampMixin, UTCDateTime
+from app.core.database import Base, IdMixin, JSONDoc, TimestampMixin, UTCDateTime, utcnow
 
 
 class SorBook(IdMixin, TimestampMixin, Base):
@@ -75,6 +75,26 @@ class Estimate(IdMixin, TimestampMixin, Base):
     issued_by_name: Mapped[str] = mapped_column(String(200), default="")
     issued_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     notes: Mapped[str] = mapped_column(Text, default="")
+
+
+class EstimateRevision(IdMixin, Base):
+    """An issued revision of an estimate, recorded as it was issued: its document and the figures worked out from it, so a later
+    revision can be compared with it and its documents printed again (EST-008)."""
+
+    __tablename__ = "estimate_revisions"
+    __table_args__ = (UniqueConstraint("estimate_id", "revision"),)
+
+    estimate_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("estimates.id", ondelete="CASCADE"), index=True)
+    revision: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(200))
+    doc: Mapped[dict[str, Any]] = mapped_column(JSONDoc)  # items, additions, as issued
+    result: Mapped[dict[str, Any]] = mapped_column(JSONDoc)  # items' quantities and amounts, and the abstract, as issued
+    total_paise: Mapped[int] = mapped_column(BigInteger, default=0)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    prepared_by_name: Mapped[str] = mapped_column(String(200), default="")
+    issued_by_name: Mapped[str] = mapped_column(String(200), default="")
+    issued_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)  # when it was recorded
 
 
 class MbEntry(IdMixin, TimestampMixin, Base):

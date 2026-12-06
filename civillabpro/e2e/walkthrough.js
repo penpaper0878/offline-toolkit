@@ -408,6 +408,31 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
   }
   await page.goto(estimateUrl + '/measurement-book');
   await page.getByRole('cell', { name: 'bill 1' }).waitFor({ timeout: 10000 });
+
+  step('revision history: the estimate revised for a fifth footing, compared with R0 as issued');
+  await page.goto(estimateUrl);
+  await page.getByRole('button', { name: 'Revise', exact: true }).click();
+  await page.getByText('Revision R1 opened').first().waitFor({ timeout: 10000 });
+  await page.getByRole('button', { name: '1 measurement line', exact: true }).first().click();
+  await page.getByLabel('Nos, item 1 line 1').fill('5');
+  await page.getByRole('cell', { name: '7.29' }).first().waitFor({ timeout: 10000 }); // 5 x 1.8 x 1.8 x 0.45 = 7.29
+  await page.waitForTimeout(800);
+  await page.keyboard.press('Control+s');
+  await page.getByText('Estimate saved').first().waitFor({ timeout: 10000 });
+  await page.getByRole('link', { name: 'History', exact: true }).click();
+  await page.waitForURL('**/history');
+  // 7.29 x 7240 = 52779.60 against 42209.20: excess 10570.40; Rs 96,082 to Rs 106,970 (3 % on 103,853.93 = 3,115.62), 11.33 percent
+  await page.getByRole('cell', { name: '10,570.40' }).first().waitFor({ timeout: 10000 });
+  await page.getByText(/R1 is Rs 10,888 more than R0 \(11\.33 %\)/).waitFor({ timeout: 10000 });
+  await page.waitForTimeout(400);
+  await shot('e7-history');
+  {
+    const [file] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }),
+      page.getByRole('button', { name: 'PDF', exact: true }).click()]);
+    await file.saveAs(`${out}/comparison.pdf`);
+    if (fs.readFileSync(`${out}/comparison.pdf`).subarray(0, 4).toString('latin1') !== '%PDF') throw new Error('the comparison is not a PDF');
+    console.log('download', file.suggestedFilename(), fs.statSync(`${out}/comparison.pdf`).size);
+  }
   await page.goto(designUrl);
   await page.locator('[data-ribbon="project"]').waitFor({ timeout: 15000 });
 

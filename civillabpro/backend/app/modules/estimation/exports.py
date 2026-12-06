@@ -293,3 +293,71 @@ def build_bill_pdf(meta: dict[str, str], bill: dict[str, Any]) -> bytes:
                    "checked": bill["passed_by_name"] or "-", "revision": meta["revision"]}
     pdf.build(s, canvasmaker=lambda *a, **k: _NumberedCanvas(*a, title_block=title_block, labels=labels, **k))
     return buf.getvalue()
+
+
+def _qty(x: float) -> str:
+    return f"{x:,.3f}".rstrip("0").rstrip(".")
+
+
+def build_compare_pdf(meta: dict[str, str], cmp: dict[str, Any]) -> bytes:
+    """The comparative statement of two revisions: each item in both, its excess or saving, then the abstracts side by side."""
+    buf = io.BytesIO()
+    width = A4[0] - 30 * mm
+    ra, rb = f"R{cmp['rev_a']}", f"R{cmp['rev_b']}"
+    pdf = BaseDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=36 * mm, bottomMargin=16 * mm,
+                          title=f"Comparative statement {ra} and {rb}: {meta['calculation']} - {meta['project']}", author=meta["designed"],
+                          subject="Comparative statement of an estimate's revisions")
+    pdf.addPageTemplates([PageTemplate(id="page", frames=[Frame(pdf.leftMargin, pdf.bottomMargin, width, A4[1] - 52 * mm, id="body", leftPadding=0,
+                                                                rightPadding=0, topPadding=0, bottomPadding=0)])])
+    right = ParagraphStyle("r", parent=BODY, alignment=2)
+    tiny = ParagraphStyle("tiny", parent=BODY, fontSize=7, leading=9)
+    tiny_r = ParagraphStyle("tiny_r", parent=tiny, alignment=2)
+    num = ParagraphStyle("num", parent=right, fontSize=7.5, leading=9.5)
+
+    def state(k: str) -> str:
+        return "as issued" if cmp[f"status_{k}"] == "issued" else "draft, not issued"
+
+    c = cmp["counts"]
+    s: list[Any] = [Paragraph(f"<b>Comparative statement: {html.escape(meta['calculation'])}</b>", ParagraphStyle("t", parent=BODY, fontSize=13, leading=17)),
+                    Paragraph(f"{ra} ({state('a')}) against {rb} ({state('b')}). {c['changed']} items changed, {c['added']} added, "
+                              f"{c['omitted']} omitted, {c['unchanged']} unchanged.", BODY)]
+    s.append(Paragraph("Items", H2))
+    head = ["No.", "Description", "Unit", f"Qty {ra}", f"Rate {ra}", f"Amount {ra}", f"Qty {rb}", f"Rate {rb}", f"Amount {rb}", "Excess", "Saving"]
+    rows: list[list[Any]] = [[Paragraph(f"<b>{h}</b>", tiny_r if k > 2 else tiny) for k, h in enumerate(head)]]
+    for ln in cmp["lines"]:
+        note = {"added": f" (added in {rb})", "omitted": f" (omitted in {rb})"}.get(ln["kind"], "")
+        if ln["a"] and ln["b"] and ln["unit_a"] != ln["unit"]:
+            note += f" (unit was {html.escape(ln['unit_a'] or '')})"
+        cells: list[Any] = [ln["no"], Paragraph(html.escape(ln["description"][:140]) + f'<font size="7" color="#5b6675">{note}</font>', BODY), ln["unit"]]
+        for side in (ln["a"], ln["b"]):
+            cells += ([Paragraph(_qty(side["quantity"]), num), Paragraph(_money(side["rate"]), num), Paragraph(_money(side["amount"]), num)]
+                      if side else ["", "", ""])
+        cells += [Paragraph(_money(ln["excess"]) if ln["excess"] else "", num), Paragraph(_money(ln["saving"]) if ln["saving"] else "", num)]
+        rows.append(cells)
+    rows.append(["", Paragraph("<b>Items together</b>", BODY), "", "", "", "", "", "", "", Paragraph(f"<b>{_money(cmp['excess'])}</b>", num),
+                 Paragraph(f"<b>{_money(cmp['saving'])}</b>", num)])
+    s.append(_table(rows, [width * f for f in (0.04, 0.21, 0.045, 0.055, 0.09, 0.1, 0.055, 0.09, 0.1, 0.1075, 0.1075)],
+                    extra=[("FONT", (0, -1), (-1, -1), BOLD, 8.5)]))
+    s.append(Paragraph("Abstract", H2))
+    arows: list[list[Any]] = [["", f"{ra} (Rs)", f"{rb} (Rs)", "Excess (Rs)", "Saving (Rs)"]]
+    for x in cmp["abstract"]:
+        pct = ""
+        if x["pct_a"] is not None or x["pct_b"] is not None:
+            pa, pb = x["pct_a"], x["pct_b"]
+            pct = f" @ {pb:g} percent" if pa in (None, pb) else (f" @ {pa:g} percent" if pb is None else f" @ {pa:g}, then {pb:g} percent")
+        bold = x["label"] in ("Sub-total", "Total", "Say (rounded to the rupee)")
+        lab = f"<b>{html.escape(x['label'])}</b>" if bold else html.escape(x["label"]) + pct
+        arows.append([Paragraph(lab, BODY), *(Paragraph("" if v is None else _money(v), right) for v in (x["a"], x["b"])),
+                      Paragraph(_money(x["excess"]) if x["excess"] else "", right), Paragraph(_money(x["saving"]) if x["saving"] else "", right)])
+    s.append(_table(arows, [width * 0.36, width * 0.16, width * 0.16, width * 0.16, width * 0.16]))
+    change = cmp["change"]
+    pct = f" ({abs(cmp['change_pct']):g} percent)" if cmp["change_pct"] is not None and change else ""
+    verdict = (f"{rb} is Rs {abs(change):,.0f} {'more' if change > 0 else 'less'} than {ra}{pct}." if change else f"{rb} carries the same figure as {ra}.")
+    s.append(Spacer(1, 2 * mm))
+    s.append(Paragraph(f"<b>{verdict}</b>", BODY))
+    s.append(Spacer(1, 4 * mm))
+    s.append(Paragraph("Items are matched by their identifier in the estimate, which an item keeps from revision to revision; each amount is as its "
+                       "revision worked it out. Excess is a rise in an item's amount, saving a fall. Additions are matched by their label.", SMALL))
+    labels = {"calculation": "Estimate", "designed": "Prepared", "checked": "Issued"}
+    pdf.build(s, canvasmaker=lambda *a, **k: _NumberedCanvas(*a, title_block=meta, labels=labels, **k))
+    return buf.getvalue()

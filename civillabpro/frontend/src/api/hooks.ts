@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 import type {
-  Bill, BillSummary, DashboardSummary, Design, DesignQuantities, MeasurementBook, DesignResult, DesignSummary, ElementSpec, Estimate, EstimateDoc, EstimateResult, EstimateSummary, Me, Project,
+  Bill, BillSummary, DashboardSummary, Design, DesignQuantities, MeasurementBook, DesignResult, DesignSummary, ElementSpec, Estimate, EstimateComparison, EstimateDoc, EstimateHistory, EstimateResult, EstimateSummary, Me, Project,
   ProjectPage, RateAnalysis, RoleInfo, SearchHit, SorBook, SorItem, User,
 } from "./types";
 
@@ -95,6 +95,11 @@ export function useEstimatePreview(id: string | undefined, doc: EstimateDoc | nu
 }
 export const useMeasurementBook = (estimateId: string | undefined) => useQuery({
   queryKey: ["measurement-book", estimateId ?? ""], queryFn: () => api<MeasurementBook>(`/estimates/${estimateId}/measurement-book`), enabled: !!estimateId });
+export const useEstimateHistory = (estimateId: string | undefined) => useQuery({
+  queryKey: ["estimate", estimateId ?? "", "history"], queryFn: () => api<EstimateHistory>(`/estimates/${estimateId}/history`), enabled: !!estimateId });
+export const useEstimateComparison = (estimateId: string | undefined, a: number | null, b: number | null) => useQuery({
+  queryKey: ["estimate", estimateId ?? "", "compare", a, b], queryFn: () => api<EstimateComparison>(`/estimates/${estimateId}/compare?a=${a}&b=${b}`),
+  enabled: !!estimateId && a !== null && b !== null && a !== b });
 export const useBills = (estimateId: string | undefined) => useQuery({
   queryKey: ["bills", estimateId ?? ""], queryFn: () => api<BillSummary[]>(`/estimates/${estimateId}/bills`), enabled: !!estimateId });
 export const useBill = (billId: string | undefined) => useQuery({

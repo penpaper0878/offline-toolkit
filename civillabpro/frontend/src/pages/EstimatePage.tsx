@@ -202,6 +202,7 @@ export function EstimatePage() {
           <Button variant="outlined" disabled={action.isPending} onClick={() => action.mutate("revise", { onSuccess: (x) => notify(`Revision R${x.revision} opened`, "success"), onError: fail })}>Revise</Button>
         )}
         {(e.status === "issued" || e.revision > 0) && <Button component={Link} to={`/estimates/${e.id}/measurement-book`}>Measurement book</Button>}
+        {(e.status === "issued" || e.revision > 0) && <Button component={Link} to={`/estimates/${e.id}/history`}>History</Button>}
         <Tooltip describeChild title={dirty ? "The workbook is of the saved estimate" : "Abstract with live formulas, and the measurements"}>
           <Button startIcon={<DownloadOutlined />} onClick={() => download(`/estimates/${e.id}/estimate.xlsx`, "estimate.xlsx").catch(fail)}>Excel</Button>
         </Tooltip>

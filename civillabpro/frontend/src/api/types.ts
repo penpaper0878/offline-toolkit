@@ -132,6 +132,24 @@ export interface ItemProgress {
 }
 export interface Deduction { label: string; pct: number }
 export interface BillInput { kind: "running" | "final"; upto: string; premium_pct: number; deductions: Deduction[]; notes: string }
+/** A revision in an estimate's history: an issued one as recorded, or the current one (EST-008). */
+export interface EstimateRevisionSummary {
+  revision: number; title: string; status: "draft" | "issued"; current: boolean; total: number; item_count: number;
+  prepared_by_name: string; issued_by_name: string; issued_at: string | null; notes: string;
+}
+export interface EstimateHistory { estimate_id: string; title: string; revisions: EstimateRevisionSummary[]; not_kept: number[] }
+export interface RevisionSide { no: string; quantity: number; rate: number; amount: number }
+export interface CompareLine {
+  item_id: string; kind: "added" | "omitted" | "changed" | "unchanged"; no: string; description: string; unit: string; unit_a: string | null;
+  a: RevisionSide | null; b: RevisionSide | null; quantity_change: number | null; rate_change: number | null; change: number; excess: number; saving: number;
+}
+export interface AbstractCompareLine { label: string; pct_a: number | null; pct_b: number | null; a: number | null; b: number | null; excess: number; saving: number }
+export interface EstimateComparison {
+  estimate_id: string; title: string; rev_a: number; rev_b: number; status_a: "draft" | "issued"; status_b: "draft" | "issued";
+  lines: CompareLine[]; abstract: AbstractCompareLine[]; excess: number; saving: number; change: number; change_pct: number | null;
+  counts: Record<"added" | "omitted" | "changed" | "unchanged", number>;
+}
+
 export interface BillSummary {
   id: string; estimate_id: string; number: number; kind: "running" | "final"; upto: string; status: "draft" | "passed"; net: number;
   prepared_by_name: string; passed_by_name: string; passed_at: string | null; updated_at: string;

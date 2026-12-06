@@ -23,7 +23,7 @@ Version 0.7.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever 
 | Structural: isolated footing engine 1.2.0 (founding depth and earthwork, EST-007) | built, independent hand check passing; Cl. 34 wording to compare with the code |
 | Structural: combined footing engine 1.2.0 (two columns, rectangular, uniform depth; loads and moments along; earthwork) | built (0.6.0, moments 0.7.0), independent hand check passing; the band width across is an interpretation (no clause) |
 | Structural: strap footing engine 1.1.0 (exterior column at a property line, strap to an interior column; pad 2 by the isolated footing engine; earthwork) | built (0.7.0), independent hand check passing; pad 1's proportion and the strap's critical shear are interpretations |
-| Quantity estimation: schedules of rates (imported, none shipped), rate analysis (basic rates from a schedule, repriced by code), estimates with measured, entered and design quantities (a footing's earthwork among them), additions, four-eyes issue, revisions, Excel and PDF; measurement book with checked entries and progress; running account and final bills | built for 0.8.0 (EST-001 to EST-007), independent hand check passing |
+| Quantity estimation: schedules of rates (imported, none shipped), rate analysis (basic rates from a schedule, repriced by code), estimates with measured, entered and design quantities (a footing's earthwork among them), additions, four-eyes issue, revisions recorded as issued and compared item by item, Excel and PDF; measurement book with checked entries and progress; running account and final bills | built for 0.8.0 (EST-001 to EST-008), independent hand check passing |
 | Exports: PDF, Excel, DXF | built, reviewed page by page |
 | Deployment | single-process mode verified; Dockerfile and compose file written, compose validated, image not built (no Docker daemon in the build session) |
 | Desktop app (Electron) | built: shell, PyInstaller server bundle, Linux AppImage verified here (packaged smoke test, a killed shell's server stops itself); Windows NSIS built and smoke-tested by CI only (`civillabpro-desktop.yml`) |
@@ -35,7 +35,7 @@ Test counts at 0.7.0: backend 385 passed and 1 skipped (the PostgreSQL-only migr
 
 ## NEXT STEPS
 
-1. **Estimation follow-ups**: EST-008 revision history (EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, are later). Then the standards library (STD-001 to STD-003) and release 0.8.0.
+1. **Standards library** (STD-001 to STD-003), then release 0.8.0. Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
 2. **STR-009, blocked: compare the column, slab and footing clauses with the code text** (the three "To cross-check" lists in the code register). It needs the user: either approval of a direct download of the public copy, or the pages pasted into the session. Do not work around a declined download. Fix anything that differs and re-run every hand check.
 3. **The continuous beam's follow-ups**: STR-048 a section per span, STR-043 the coefficient method on the per-span path.
 4. **Desktop**: PLAT-022 code-signing (needs a certificate), PLAT-011 auto-update.
@@ -83,6 +83,7 @@ Test counts at 0.7.0: backend 385 passed and 1 skipped (the PostgreSQL-only migr
 | D36 | A combined footing with its plan left to the engine is centred on the resultant with the left end that balances the greatest sagging and hogging along it, among footings no wider than they are long, and the least width the bearing allows; its bands across are the column's depth plus 0.75 d each side | least concrete always pushed a column to the footing's end; balanced moments is the textbook economy and gives the least steel in the worked example; the band width is the middle of the published range (b + d to b + 2d) |
 | D37 | A strap footing's pad 1 is the shortest no wider than twice its length; its strap takes column 1's width unless no depth suits it, then the least cross-section; pad 2 is the isolated footing engine's design for R_2 | the least eccentricity alone always wants the thinnest, widest pad, and the narrowest strap that works can be absurdly deep; reusing the isolated footing keeps one hand-checked path for every pad |
 | D38 | An estimate is one JSON document (items, measurement lines, design links, additions) worked out whole by the server, also for the unsaved document being edited (`preview`); money in exact decimals and paise; a design link records the design's revision and value, is flagged stale when the design changes and is refreshed only on request; schedules of rates are imported by the organisation, none shipped | the client never repeats the arithmetic, so the screen, the PDF and the workbook agree to the paisa; an issued estimate must keep the quantities it was priced on; schedules are copyright and go out of date |
+| D40 | An estimate's revision is recorded when it is issued (document and figures), and history, comparison and reprints read the record, never a recalculation; an estimate issued before is recorded at its next revision; an estimate once issued is not deleted | an issued estimate is a document others acted on, and a later change of the rules or of a design must not change what it said |
 | D39 | A bill keeps no rows of its own: a draft is worked out from the measurement book whenever it is read, and passing it stores its figures and the entries it paid in its document and marks those entries; what earlier bills paid comes from the last bill passed, as passed | a draft follows checks and corrections without a recalculation step; a passed bill never changes, and a later change of rate is settled in the next bill, as departments do |
 
 Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not here.
@@ -121,6 +122,12 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * Library versions at 0.1.0 are recent majors (React 19, MUI 9, Vite 8, Tailwind 4, TypeScript 7, dockview-react 8, recharts 3, FastAPI 0.16x, SQLAlchemy 2.1). Check the installed typings before assuming an older API.
 
 ## Log
+
+### 0.8.0 in progress (6 December 2026): EST-008 revision history and the comparative statement
+
+* Built: `estimate_revisions` (migration 0005), a row written when an estimate is issued (and, for one issued before, when it is next revised); `domain/compare.py`, the comparative statement of two revisions (items by identifier, excess and saving, differences only in one unit, additions by label, the change in percent); `GET /estimates/{id}/history`, `compare`, `compare.pdf` and `revisions/{rev}/estimate.pdf`; the History page; revisions in project archives, a file whose revisions do not hang together refused. A revised draft is no longer deletable (it would take its issued revisions with it). Interpretation 122, D40; EST-012 (a reason per deviation) added as later.
+* Hand check: 3573 values (40 random pairs of revisions and the worked one added). Four sabotages fail it; the rounding sabotage passed at first, for want of a case of exactly half a hundredth of a percent: added.
+* The walkthrough revises the estimate after its bill for a fifth footing and finds Rs 10,888 more, 11.33 percent, on the History page, and downloads the PDF.
 
 ### 0.8.0 in progress (3 December 2026): EST-007 earthwork of footings
 

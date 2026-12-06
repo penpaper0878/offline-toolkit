@@ -84,6 +84,21 @@ class BillRecord(BaseModel):
     updated_at: datetime
 
 
+class EstimateRevisionRecord(BaseModel):
+    """An issued revision of an estimate, as recorded when it was issued (EST-008)."""
+
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(ge=0)
+    title: str = Field(min_length=1, max_length=200)
+    doc: dict[str, Any]
+    result: dict[str, Any]  # its figures as issued
+    notes: str = Field("", max_length=4000)
+    prepared_by_name: str = Field("", max_length=200)
+    issued_by_name: str = Field("", max_length=200)
+    issued_at: datetime | None = None
+    created_at: datetime
+
+
 class EstimateRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=1, max_length=200)
@@ -98,6 +113,7 @@ class EstimateRecord(BaseModel):
     updated_at: datetime
     measurements: list[MbEntryRecord] = Field(default_factory=list, max_length=20_000)  # its measurement book
     bills: list[BillRecord] = Field(default_factory=list, max_length=1000)  # running account and final bills
+    revisions: list[EstimateRevisionRecord] = Field(default_factory=list, max_length=1000)  # issued revisions as recorded
 
 
 class ProjectRecord(ProjectBase):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import copy
 import csv
 import io
 import re
@@ -20,11 +21,12 @@ from app.core.database import utcnow
 from app.core.errors import Conflict, Invalid, NotFound
 from app.modules.estimation.domain.abstract import DESIGN_QUANTITIES, Addition, abstract, amount, canonical_unit, unit_factor
 from app.modules.estimation.domain.billing import BillItem, make_bill
+from app.modules.estimation.domain.compare import Comparison, RevFigures, RevItem, compare
 from app.modules.estimation.domain.measure import MeasureLine, item_quantity, line_quantity
 from app.modules.estimation.domain.money import dec, rupees_in_words
 from app.modules.estimation.domain.progress import item_progress
 from app.modules.estimation.domain.rates import AnalysisLine, analyse
-from app.modules.estimation.models import Bill, Estimate, MbEntry, RateAnalysis, SorBook, SorItem
+from app.modules.estimation.models import Bill, Estimate, EstimateRevision, MbEntry, RateAnalysis, SorBook, SorItem
 from app.modules.estimation.schemas import (
     BillIn,
     EstimateDoc,
@@ -449,6 +451,7 @@ def issue_estimate(db: Session, actor: User, estimate_id: uuid.UUID) -> Estimate
     if e.created_by == actor.id and not get_settings().allow_self_approval:
         raise Conflict("An estimate is checked and issued by someone other than the one who prepared it.")
     e.status, e.issued_by_name, e.issued_at = "issued", actor.full_name, utcnow()
+    _record_revision(db, e, res)
     audit(db, actor, "estimate.issued", "estimate", e.id, f"Estimate {e.title} R{e.revision} issued: Rs {res['abstract']['rounded']:,.0f}")
     return e
 
@@ -457,6 +460,8 @@ def revise_estimate(db: Session, actor: User, estimate_id: uuid.UUID) -> Estimat
     e = get_estimate(db, actor.org_id, estimate_id)
     if e.status != "issued":
         raise Conflict("Only an issued estimate is revised; a draft is simply edited.")
+    if _recorded(db, e).get(e.revision) is None:  # issued before the history was kept: recorded now, as it stands
+        _record_revision(db, e, compute(db, e))
     e.status, e.revision, e.issued_by_name, e.issued_at = "draft", e.revision + 1, "", None
     audit(db, actor, "estimate.revised", "estimate", e.id, f"Estimate {e.title} reopened as R{e.revision}")
     return e
@@ -466,12 +471,101 @@ def delete_estimate(db: Session, actor: User, estimate_id: uuid.UUID) -> None:
     e = get_estimate(db, actor.org_id, estimate_id)
     if e.status == "issued":
         raise Conflict("An issued estimate is kept: revise it, or keep it as the record.")
+    if e.revision > 0 or _recorded(db, e):
+        raise Conflict("The estimate has been issued before: its issued revisions are kept as the record.")
     if db.scalar(select(func.count()).select_from(MbEntry).where(MbEntry.estimate_id == e.id)):
         raise Conflict("The estimate has entries in its measurement book: it is kept as their record.")
     if db.scalar(select(func.count()).select_from(Bill).where(Bill.estimate_id == e.id)):
         raise Conflict("The estimate has bills: it is kept as their record.")
     audit(db, actor, "estimate.deleted", "estimate", e.id, f"Estimate {e.title} deleted")
     db.delete(e)
+
+
+# ----------------------------------------------------------------------------- revision history (EST-008)
+
+
+def _record_revision(db: Session, e: Estimate, res: dict[str, Any]) -> None:
+    """Record the estimate's current revision as issued: its document and figures, without the marks of designs changed since."""
+    items = [{k: v for k, v in it.items() if k != "design_now"} | {"stale": False} for it in res["items"]]
+    db.add(EstimateRevision(estimate_id=e.id, revision=e.revision, title=e.title, doc=copy.deepcopy(e.doc),
+                            result={"items": items, "stale": 0, "abstract": res["abstract"]},
+                            total_paise=paise(Decimal(str(res["abstract"]["rounded"]))), notes=e.notes, prepared_by_name=e.prepared_by_name,
+                            issued_by_name=e.issued_by_name, issued_at=e.issued_at))
+    db.flush()
+
+
+def _recorded(db: Session, e: Estimate) -> dict[int, EstimateRevision]:
+    return {r.revision: r for r in db.scalars(select(EstimateRevision).where(EstimateRevision.estimate_id == e.id))}
+
+
+def estimate_history(db: Session, org_id: uuid.UUID, estimate_id: uuid.UUID) -> dict[str, Any]:
+    """Every revision recorded, newest first, with the current one where it is not recorded (a draft, or issued before the
+    history was kept); and the earlier revisions that were not recorded."""
+    e = get_estimate(db, org_id, estimate_id)
+    rec = _recorded(db, e)
+    revs = []
+    if e.revision not in rec:
+        revs.append({"revision": e.revision, "title": e.title, "status": e.status, "current": True, "total": rupees(e.total_paise),
+                     "item_count": len(e.doc.get("items", [])), "prepared_by_name": e.prepared_by_name, "issued_by_name": e.issued_by_name,
+                     "issued_at": e.issued_at, "notes": e.notes})
+    for r in sorted(rec.values(), key=lambda r: -r.revision):
+        revs.append({"revision": r.revision, "title": r.title, "status": "issued", "current": r.revision == e.revision, "total": rupees(r.total_paise),
+                     "item_count": len(r.doc.get("items", [])), "prepared_by_name": r.prepared_by_name, "issued_by_name": r.issued_by_name,
+                     "issued_at": r.issued_at, "notes": r.notes})
+    return {"estimate_id": e.id, "title": e.title, "revisions": revs, "not_kept": [k for k in range(e.revision) if k not in rec]}
+
+
+def estimate_revision(db: Session, org_id: uuid.UUID, estimate_id: uuid.UUID, rev: int) -> tuple[Estimate, dict[str, Any]]:
+    """A revision's document, figures and record: as recorded when issued, or the current one as it stands."""
+    e = get_estimate(db, org_id, estimate_id)
+    r = _recorded(db, e).get(rev)
+    if r is not None:
+        return e, {"revision": rev, "status": "issued", "title": r.title, "doc": r.doc, "result": r.result, "notes": r.notes,
+                   "prepared_by_name": r.prepared_by_name, "issued_by_name": r.issued_by_name, "issued_at": r.issued_at}
+    if rev == e.revision:
+        return e, {"revision": rev, "status": e.status, "title": e.title, "doc": e.doc, "result": compute(db, e), "notes": e.notes,
+                   "prepared_by_name": e.prepared_by_name, "issued_by_name": e.issued_by_name, "issued_at": e.issued_at}
+    if 0 <= rev < e.revision:
+        raise NotFound(f"R{rev} of this estimate was issued before its history was kept, and is not recorded.")
+    raise NotFound(f"The estimate has no revision R{rev}.")
+
+
+def _figures(doc: dict[str, Any], result: dict[str, Any]) -> RevFigures:
+    items = [RevItem(it["id"], res["no"], it["description"], it["unit"], dec(res["quantity"]), dec(it["rate"]), dec(res["amount"]))
+             for it, res in zip(doc["items"], result["items"], strict=True)]
+    ab = result["abstract"]
+    return RevFigures(items, [(x["label"], x["pct"], dec(x["amount"])) for x in ab["additions"]], dec(ab["subtotal"]), dec(ab["total"]),
+                      dec(ab["rounded"]))
+
+
+def _comparison_out(e: Estimate, ra: dict[str, Any], rb: dict[str, Any], c: Comparison) -> dict[str, Any]:
+    def side(it: RevItem | None) -> dict[str, Any] | None:
+        return None if it is None else {"no": it.no, "quantity": float(it.quantity), "rate": float(it.rate), "amount": float(it.amount)}
+
+    def f(x: Decimal | None) -> float | None:
+        return None if x is None else float(x)
+
+    lines = []
+    for ln in c.lines:
+        it = ln.b or ln.a
+        assert it is not None
+        lines.append({"item_id": ln.item_id, "kind": ln.kind, "no": it.no, "description": it.description, "unit": it.unit,
+                      "unit_a": ln.a.unit if ln.a else None, "a": side(ln.a), "b": side(ln.b), "quantity_change": f(ln.quantity_change),
+                      "rate_change": f(ln.rate_change), "change": float(ln.change), "excess": float(ln.excess), "saving": float(ln.saving)})
+    return {"estimate_id": e.id, "title": e.title, "rev_a": ra["revision"], "rev_b": rb["revision"], "status_a": ra["status"], "status_b": rb["status"],
+            "lines": lines,
+            "abstract": [{"label": x.label, "pct_a": x.pct_a, "pct_b": x.pct_b, "a": f(x.a), "b": f(x.b), "excess": float(x.excess),
+                          "saving": float(x.saving)} for x in c.abstract],
+            "excess": float(c.excess), "saving": float(c.saving), "change": float(c.change), "change_pct": f(c.change_pct), "counts": c.counts}
+
+
+def compare_revisions(db: Session, org_id: uuid.UUID, estimate_id: uuid.UUID, a: int, b: int) -> dict[str, Any]:
+    """The comparative statement of revision a against revision b (interpretation 122)."""
+    if a == b:
+        raise Invalid("Choose two different revisions to compare.")
+    e, ra = estimate_revision(db, org_id, estimate_id, a)
+    _, rb = estimate_revision(db, org_id, estimate_id, b)
+    return _comparison_out(e, ra, rb, compare(_figures(ra["doc"], ra["result"]), _figures(rb["doc"], rb["result"])))
 
 
 # ----------------------------------------------------------------------------- measurement book

@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app import __version__
 from app.core.database import get_engine
 from app.core.errors import Conflict, Invalid
-from app.modules.estimation.models import Bill, Estimate, MbEntry
+from app.modules.estimation.models import Bill, Estimate, EstimateRevision, MbEntry
 from app.modules.estimation.schemas import BillIn, EstimateDoc, Measurement
 from app.modules.estimation.service import bill_out, paise
 from app.modules.estimation.service import compute as compute_estimate
@@ -31,6 +31,7 @@ from app.modules.transfer.schemas import (
     BillRecord,
     DesignRecord,
     EstimateRecord,
+    EstimateRevisionRecord,
     MbEntryRecord,
     ProjectArchive,
     ProjectRecord,
@@ -83,6 +84,9 @@ def _estimate_record(db: Session, e: Estimate) -> EstimateRecord:
         bills=[BillRecord(number=b.number, kind=b.kind, upto=b.upto, status=b.status, doc=b.doc, notes=b.notes,  # type: ignore[arg-type]
                           prepared_by_name=b.prepared_by_name, passed_by_name=b.passed_by_name, passed_at=b.passed_at,
                           created_at=b.created_at, updated_at=b.updated_at) for b in bills],
+        revisions=[EstimateRevisionRecord(revision=r.revision, title=r.title, doc=r.doc, result=r.result, notes=r.notes, prepared_by_name=r.prepared_by_name,
+                                          issued_by_name=r.issued_by_name, issued_at=r.issued_at, created_at=r.created_at)
+                   for r in db.scalars(select(EstimateRevision).where(EstimateRevision.estimate_id == e.id).order_by(EstimateRevision.revision))],
     )
 
 
@@ -106,6 +110,28 @@ def _check_bills(e: EstimateRecord) -> None:
             raise bad from err
     if any(m.bill_no is not None and (m.bill_no not in passed or m.status != "checked") for m in e.measurements):
         raise bad
+
+
+def _check_revisions(e: EstimateRecord) -> list[EstimateDoc]:
+    """The recorded revisions of an estimate in the file hang together: each once, earlier than the current revision (or the
+    current one if it is issued), each readable, with figures for each of its items. Returns their documents."""
+    bad = Invalid(f"Estimate {e.title}: its revisions do not hang together; the file has been altered or damaged.")
+    numbers = [r.revision for r in e.revisions]
+    if len(set(numbers)) != len(numbers) or any(n > e.revision or (n == e.revision and e.status != "issued") for n in numbers):
+        raise bad
+    docs = []
+    for r in e.revisions:
+        try:
+            doc = EstimateDoc.model_validate(r.doc)
+            items, ab = r.result["items"], r.result["abstract"]
+            if (len(items) != len(doc.items) or not all(isinstance(x[k], int | float) for x in items for k in ("quantity", "amount"))
+                    or not all(isinstance(x["no"], str) for x in items) or len(ab["additions"]) != len(doc.additions)
+                    or not all(isinstance(ab[k], int | float) for k in ("subtotal", "total", "rounded"))):
+                raise bad
+        except (ValueError, KeyError, TypeError) as err:
+            raise bad from err
+        docs.append(doc)
+    return docs
 
 
 def _free_code(db: Session, org_id: uuid.UUID, code: str) -> str:
@@ -147,7 +173,7 @@ def import_project(db: Session, actor: User, archive: ProjectArchive) -> tuple[P
         except ValueError as err:
             raise Invalid(f"Estimate {e.title}: its measurement book is not readable; the file has been altered or damaged.") from err
         _check_bills(e)
-        docs.append(doc)
+        docs.append((doc, _check_revisions(e)))
     data = archive.project.model_dump()
     code = _free_code(db, actor.org_id, data["code"].strip())
     project = Project(org_id=actor.org_id, created_by=actor.id, **{**data, "code": code})
@@ -171,15 +197,23 @@ def import_project(db: Session, actor: User, archive: ProjectArchive) -> tuple[P
                                             engine_version=r.engine_version, inputs=r.inputs, result=r.result, saved_by_name=r.saved_by_name,
                                             created_at=r.created_at))
             n_rev += 1
-    for e, doc in zip(archive.estimates, docs, strict=True):
+    for e, (doc, rev_docs) in zip(archive.estimates, docs, strict=True):
         for it in doc.items:
             if it.design is not None:
                 it.design.design_id = new_ids[str(it.design.design_id)]
+        for rd in rev_docs:  # an earlier revision may name a design deleted since: its quantity is recorded, the link left as it was
+            for it in rd.items:
+                if it.design is not None and str(it.design.design_id) in new_ids:
+                    it.design.design_id = new_ids[str(it.design.design_id)]
         est = Estimate(org_id=actor.org_id, project_id=project.id, title=e.title, status=e.status, revision=e.revision, doc=doc.model_dump(mode="json"),
                        notes=e.notes, created_by=None, prepared_by_name=e.prepared_by_name, issued_by_name=e.issued_by_name, issued_at=e.issued_at,
                        created_at=e.created_at, updated_at=e.updated_at)
         db.add(est)
         db.flush()
+        for r, rd in zip(e.revisions, rev_docs, strict=True):
+            db.add(EstimateRevision(estimate_id=est.id, revision=r.revision, title=r.title, doc=rd.model_dump(mode="json"), result=r.result,
+                                    total_paise=paise(Decimal(str(r.result["abstract"]["rounded"]))), notes=r.notes,
+                                    prepared_by_name=r.prepared_by_name, issued_by_name=r.issued_by_name, issued_at=r.issued_at, created_at=r.created_at))
         bills: dict[int, Bill] = {}
         for b in e.bills:
             bills[b.number] = Bill(org_id=actor.org_id, estimate_id=est.id, number=b.number, kind=b.kind, upto=b.upto, status=b.status, doc=b.doc,

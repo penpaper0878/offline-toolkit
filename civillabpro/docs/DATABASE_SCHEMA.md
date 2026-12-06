@@ -33,6 +33,7 @@ erDiagram
     estimates }o..o{ structural_designs : "takes quantities from (in doc)"
     estimates ||--o{ mb_entries : "measured in"
     estimates ||--o{ bills : "paid by"
+    estimates ||--o{ estimate_revisions : "issued as"
     bills |o--o{ mb_entries : pays
 ```
 
@@ -226,6 +227,25 @@ Running account and final bills on an estimate (interpretation 119).
 | prepared_by_name, passed_by_name | varchar(200) | |
 | passed_at | timestamptz null | |
 | created_at, updated_at | timestamptz | |
+
+### estimate_revisions (0005)
+Each issued revision of an estimate, recorded when it is issued (EST-008, interpretation 122). Like `structural_design_revisions`, it has no `org_id` of its own: it is reached only through its estimate, which carries the tenancy.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid PK | |
+| estimate_id | uuid FK | indexed; unique (estimate_id, revision); cascade |
+| revision | integer | the R number issued |
+| title | varchar(200) | as issued |
+| doc | json | the estimate's document as issued |
+| result | json | the items' quantities and amounts and the abstract, as worked out when issued |
+| total_paise | bigint | the figure carried, for lists |
+| notes | text | |
+| prepared_by_name, issued_by_name | varchar(200) | |
+| issued_at | timestamptz null | |
+| created_at | timestamptz | when it was recorded |
+
+An estimate issued before 0005 has no row for its earlier revisions; its current one is recorded when it is next revised.
 
 A bill's figures are not kept in rows of their own (no `bill_lines`): a draft is worked out from the book when read, and a passed bill keeps the figures it was passed with in its document.
 

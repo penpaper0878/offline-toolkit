@@ -9,7 +9,10 @@ By exact fractions and a rounding of their own (half up, to the paisa), against 
   * abstract: each amount to the paisa, the additions on the sub-total, the total rounded to the rupee;
   * bills: a chain of running account bills, each item's amount up to date to the paisa, the tender premium on the value
     (below the estimate negative, half away from zero), this bill as the total up to date less the last bill's, deductions
-    on this bill to the paisa and the net to the rupee; a change of rate between bills.
+    on this bill to the paisa and the net to the rupee; a change of rate between bills;
+  * comparative statement of two revisions: items matched by identifier (kept, added, omitted, changed), each item's excess or
+    saving as the rise or fall of its amount, quantity and rate differences only where the units are one, additions matched
+    by label, and the change of the figure carried as a percentage of the earlier, to 0.01, half away from zero.
 
 The figures of the worked examples are illustrative, not taken from any published schedule.
 
@@ -28,6 +31,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
 from app.modules.estimation.domain.abstract import Addition, abstract, amount  # noqa: E402
 from app.modules.estimation.domain.billing import BillItem, make_bill  # noqa: E402
+from app.modules.estimation.domain.compare import RevFigures, RevItem, compare  # noqa: E402
 from app.modules.estimation.domain.measure import MeasureLine, item_quantity, line_quantity  # noqa: E402
 from app.modules.estimation.domain.progress import item_progress  # noqa: E402
 from app.modules.estimation.domain.rates import AnalysisLine, analyse  # noqa: E402
@@ -50,6 +54,11 @@ def half_away(x: F, places: int = 2) -> F:
 
 def f(x: float) -> F:
     return F(repr(x))
+
+
+def exact(x: F) -> Decimal:
+    """A fraction of whole paise (or finer) as the exact decimal the engine takes."""
+    return Decimal(x.numerator) / Decimal(x.denominator)
 
 
 # a rate analysis of 1 m3 of reinforced concrete work, constituents and rates illustrative
@@ -214,11 +223,105 @@ def main() -> int:
     # half a rupee is paid as a rupee; a recovery of half a rupee as a rupee recovered
     same("half a rupee", make_bill([BillItem("a", Decimal("1.00"), 100.5)], 0.0, 0, []).net_rounded, F(101))
     same("half a rupee back", make_bill([BillItem("a", Decimal("-1.00"), 100.5)], 0.0, 0, []).net_rounded, F(-101))
+    # comparative statements of two revisions: each side's amounts and abstract worked by the hand, the differences by the hand
+    same_unit = {"cum": "m3", "m3": "m3", "sqm": "m2", "m2": "m2", "kg": "kg", "t": "t", "nos": "no"}
+    labels = ["Contingencies", "Work-charged establishment", "Cost index", "GST", "Labour cess"]
+    for case in range(40):
+        ids = [f"i{k}" for k in range(rng.randint(1, 12))]
+        a_ids = [i for i in ids if rng.random() < 0.8] or ids[:1]
+        b_ids = [i for i in ids if (i in a_ids and rng.random() < 0.85) or (i not in a_ids)]
+        rng.shuffle(b_ids)
+        base = {i: (rng.choice(list(same_unit)), round(rng.uniform(0.01, 400), 3), round(rng.uniform(1, 15000), 2)) for i in ids}
+
+        def side(chosen: list[str], later: bool, base: dict[str, tuple[str, float, float]]) -> tuple[RevFigures, dict[str, tuple[str, F, F, F]], F, list[tuple[str, F, F]], F]:
+            items, hand = [], {}
+            for k, i in enumerate(chosen):
+                unit, q, r = base[i]
+                if later and rng.random() < 0.5:  # a revision changes the quantity, the rate, or the unit (a tonne for a kg, say)
+                    q = round(q * rng.uniform(0.5, 1.6), 3) if rng.random() < 0.6 else q
+                    r = round(r * rng.uniform(0.8, 1.3), 2) if rng.random() < 0.5 else r
+                    unit = rng.choice(list(same_unit)) if rng.random() < 0.15 else unit
+                amt = half_up(f(q) * f(r))
+                hand[i] = (unit, f(q), f(r), amt)
+                items.append(RevItem(i, str(k + 1), f"Item {i}", unit, Decimal(repr(q)), Decimal(repr(r)), exact(amt)))
+            sub = sum((h[3] for h in hand.values()), F(0))
+            adds = [(lb, rng.choice([1.0, 2.0, 3.0, 5.0, 18.0])) for lb in rng.sample(labels, rng.randint(0, 3))]
+            hand_adds = [(lb, f(p), half_up(sub * f(p) / 100)) for lb, p in adds]
+            total = sub + sum((x[2] for x in hand_adds), F(0))
+            fig = RevFigures(items, [(lb.upper() if later and rng.random() < 0.3 else lb, float(p), exact(v)) for lb, p, v in hand_adds],
+                             exact(sub), exact(total), exact(half_up(total, 0)))
+            return fig, hand, sub, hand_adds, half_up(total, 0)
+
+        fa, ha, sub_a, adds_a, ra = side(a_ids, False, base)
+        fb, hb, sub_b, adds_b, rb = side(b_ids, True, base)
+        c = compare(fa, fb)
+        order = b_ids + [i for i in a_ids if i not in hb]
+        if [ln.item_id for ln in c.lines] != order:
+            bad.append(f"compare {case}: order {[ln.item_id for ln in c.lines]} hand {order}")
+            continue
+        tag = f"compare {case}"
+        exc_sum = sav_sum = F(0)
+        for ln in c.lines:
+            x, y = ha.get(ln.item_id), hb.get(ln.item_id)
+            change = (y[3] if y else F(0)) - (x[3] if x else F(0))
+            exc, sav = (change, F(0)) if change > 0 else (F(0), -change)
+            exc_sum, sav_sum = exc_sum + exc, sav_sum + sav
+            kind = "added" if x is None else "omitted" if y is None else "unchanged" if x == y else "changed"
+            if ln.kind != kind:
+                bad.append(f"{tag} {ln.item_id}: kind {ln.kind} hand {kind}")
+            same(f"{tag} {ln.item_id} excess", ln.excess, exc)
+            same(f"{tag} {ln.item_id} saving", ln.saving, sav)
+            one_unit = x is not None and y is not None and same_unit[x[0]] == same_unit[y[0]]
+            if one_unit:
+                same(f"{tag} {ln.item_id} quantity change", ln.quantity_change, y[1] - x[1])
+                same(f"{tag} {ln.item_id} rate change", ln.rate_change, y[2] - x[2])
+            elif ln.quantity_change is not None or ln.rate_change is not None:
+                bad.append(f"{tag} {ln.item_id}: a difference across units or sides")
+        same(f"{tag} items' excess", c.excess, exc_sum)
+        same(f"{tag} items' saving", c.saving, sav_sum)
+        same(f"{tag} excess less saving is the change of the sub-total", c.excess - c.saving, sub_b - sub_a)
+        by_a = {lb.lower(): v for lb, _p, v in adds_a}
+        by_b = {lb.lower(): v for lb, _p, v in adds_b}
+        for row in c.abstract[1:-2]:
+            k = row.label.lower()
+            if (row.a is None) != (k not in by_a) or (row.b is None) != (k not in by_b):
+                bad.append(f"{tag}: addition {row.label} matched wrongly")
+                continue
+            same(f"{tag} {row.label} change", row.change, by_b.get(k, F(0)) - by_a.get(k, F(0)))
+        if len(c.abstract) - 3 != len(set(by_a) | set(by_b)):
+            bad.append(f"{tag}: {len(c.abstract) - 3} additions, hand {len(set(by_a) | set(by_b))}")
+        same(f"{tag} change carried", c.change, rb - ra)
+        if ra:
+            same(f"{tag} change percent", c.change_pct, half_away((rb - ra) * 100 / ra))
+        elif c.change_pct is not None:
+            bad.append(f"{tag}: a percentage of a change from nothing")
+    # by hand (tests/api/test_estimate_history.py): items' excess 21,415.04, saving 820.82; Rs 96,927 to Rs 120,434, 24.25 percent
+    wa = RevFigures([RevItem("a", "1", "", "cum", Decimal("5.83"), Decimal("7240"), Decimal("42209.20")),
+                     RevItem("b", "2", "", "kg", Decimal("527.9"), Decimal("96.75"), Decimal("51074.33")),
+                     RevItem("c", "3", "", "sqm", Decimal("18.04"), Decimal("45.5"), Decimal("820.82"))],
+                    [("Contingencies", 3.0, Decimal("2823.13"))], Decimal("94104.35"), Decimal("96927.48"), Decimal("96927"))
+    wb = RevFigures([RevItem("a", "1", "", "cum", Decimal("7.29"), Decimal("7240"), Decimal("52779.60")),
+                     RevItem("b", "2", "", "kg", Decimal("527.9"), Decimal("98.35"), Decimal("51918.97")),
+                     RevItem("d", "3", "", "m3", Decimal("40"), Decimal("250"), Decimal("10000.00"))],
+                    [("Contingencies", 3.0, Decimal("3440.96")), ("Work-charged establishment", 2.0, Decimal("2293.97"))],
+                    Decimal("114698.57"), Decimal("120433.50"), Decimal("120434"))
+    wc = compare(wa, wb)
+    same("worked comparison excess", wc.excess, F("21415.04"))
+    same("worked comparison saving", wc.saving, F("820.82"))
+    same("worked comparison change", wc.change, F(23507))
+    same("worked comparison percent", wc.change_pct, F("24.25"))
+    # exactly half a hundredth of a percent: a rupee on 800 is 0.125 percent, half up (and a fall, half away from zero)
+    for later, want in ((801, "0.13"), (799, "-0.13"), (803, "0.38")):
+        one = compare(RevFigures([RevItem("a", "1", "", "no", Decimal(1), Decimal(800), Decimal(800))], [], Decimal(800), Decimal(800), Decimal(800)),
+                      RevFigures([RevItem("a", "1", "", "no", Decimal(1), Decimal(later), Decimal(later))], [], Decimal(later), Decimal(later),
+                                 Decimal(later)))
+        same(f"percent of {later} on 800", one.change_pct, F(want))
     for line in bad:
         print("BAD", line)
     if bad:
         return 1
-    print(f"OK: {n} values of measurements, analyses of rates, abstracts, progress and bills agree with the independent hand check.")
+    print(f"OK: {n} values of measurements, analyses of rates, abstracts, progress, bills and comparisons of revisions agree with the "
+          "independent hand check.")
     return 0
 
 

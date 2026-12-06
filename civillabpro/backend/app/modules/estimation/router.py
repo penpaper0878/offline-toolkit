@@ -16,8 +16,10 @@ from app.modules.estimation.schemas import (
     BillOut,
     BillSummary,
     DesignQuantities,
+    EstimateComparison,
     EstimateCreate,
     EstimateDoc,
+    EstimateHistory,
     EstimateOut,
     EstimateSave,
     EstimateSummary,
@@ -212,6 +214,44 @@ def export_pdf(estimate_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_R
     e = service.get_estimate(db, user.org_id, estimate_id)
     body = exports.build_pdf(_meta(db, user, e), e.doc, service.compute(db, e), e.status, e.notes)
     return Response(body, media_type="application/pdf", headers={"Content-Disposition": _filename(e, ".pdf")})
+
+
+# ----------------------------------------------------------------------------- revision history (EST-008)
+
+
+@router.get("/estimates/{estimate_id}/history", response_model=EstimateHistory, summary="The estimate's revisions, newest first")
+def history(estimate_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_READ)), db: Session = DB) -> dict[str, Any]:
+    return service.estimate_history(db, user.org_id, estimate_id)
+
+
+@router.get("/estimates/{estimate_id}/compare", response_model=EstimateComparison, summary="Comparative statement of two revisions")
+def compare(estimate_id: uuid.UUID, a: int = Query(ge=0), b: int = Query(ge=0), user: User = Depends(require(P.ESTIMATE_READ)),
+            db: Session = DB) -> dict[str, Any]:
+    return service.compare_revisions(db, user.org_id, estimate_id, a, b)
+
+
+def _revision_meta(db: Session, user: User, e: Estimate, r: dict[str, Any]) -> dict[str, str]:
+    when = r["issued_at"] or e.updated_at
+    return {**_meta(db, user, e), "calculation": r["title"], "revision": f"R{r['revision']}" + ("" if r["status"] == "issued" else " (draft)"),
+            "designed": r["prepared_by_name"] or "-", "checked": r["issued_by_name"] or "-", "date": when.strftime("%d %b %Y")}
+
+
+@router.get("/estimates/{estimate_id}/compare.pdf", response_class=Response, summary="Comparative statement of two revisions (PDF, A4)")
+def export_compare_pdf(estimate_id: uuid.UUID, a: int = Query(ge=0), b: int = Query(ge=0), user: User = Depends(require(P.ESTIMATE_READ)),
+                       db: Session = DB) -> Response:
+    cmp = service.compare_revisions(db, user.org_id, estimate_id, a, b)
+    e, rb = service.estimate_revision(db, user.org_id, estimate_id, b)
+    body = exports.build_compare_pdf(_revision_meta(db, user, e, rb), cmp)
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"comparison_{e.title}_R{a}_R{b}").strip("_")
+    return Response(body, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{stem}.pdf"'})
+
+
+@router.get("/estimates/{estimate_id}/revisions/{rev}/estimate.pdf", response_class=Response, summary="A revision of the estimate as issued (PDF, A4)")
+def export_revision_pdf(estimate_id: uuid.UUID, rev: int, user: User = Depends(require(P.ESTIMATE_READ)), db: Session = DB) -> Response:
+    e, r = service.estimate_revision(db, user.org_id, estimate_id, rev)
+    body = exports.build_pdf(_revision_meta(db, user, e, r), r["doc"], r["result"], r["status"], r["notes"])
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"estimate_{r['title']}_R{rev}").strip("_")
+    return Response(body, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{stem}.pdf"'})
 
 
 # ----------------------------------------------------------------------------- measurement book

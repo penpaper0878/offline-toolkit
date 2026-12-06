@@ -1,4 +1,4 @@
-# Module note: quantity estimation (EST-001 to EST-007)
+# Module note: quantity estimation (EST-001 to EST-008)
 
 Built 21 November 2026, for 0.8.0. The first module of phase 2 beyond the platform: an estimate priced from the organisation's schedules of rates and rate analyses, with quantities measured or taken from the project's designs, worked out by the server, issued by a second person and carried with the project. The measurement book (EST-004) records the work done against an issued estimate, and running account and final bills (EST-005, 3 December 2026) pay for it.
 
@@ -11,8 +11,9 @@ Built 21 November 2026, for 0.8.0. The first module of phase 2 beyond the platfo
 | EST-005 running account and final bills: tender premium, deductions, passed by a second person, the final bill closing the book; PDF, project archives | done |
 | EST-006 rate analyses priced from a schedule's basic rates, repriced from a new schedule by item code | done |
 | EST-007 the levelling course, excavation and backfill of a footing design, for an estimate item | done |
+| EST-008 revision history: each revision recorded as issued, two revisions compared item by item, as a PDF too | done |
 
-The rules are interpretations 111 to 121 in [CODE_REGISTER.md](../CODE_REGISTER.md); the decisions are D38 and D39 in [PROJECT_MEMORY.md](../PROJECT_MEMORY.md).
+The rules are interpretations 111 to 122 in [CODE_REGISTER.md](../CODE_REGISTER.md); the decisions are D38 and D39 in [PROJECT_MEMORY.md](../PROJECT_MEMORY.md).
 
 ## Schedules of rates (EST-001)
 
@@ -74,6 +75,17 @@ The isolated, combined and strap footings take a **founding depth** (Soil group)
 
 A founding depth above the footing's top is a warning, and excavation and backfill are left out. An estimate item links to any of them as to concrete; if the founding depth is later removed, the item stands stale ("no longer reports this quantity") and a refresh is refused until the link is changed. Working space, slopes, dewatering, lift and lead and disposal are measured items of the estimator's own. Worked for the base isolated footing (2200 x 2050 x 450 under a 300 x 450 column) founded at 1500: levelling course 2.5 x 2.35 x 0.075 = 0.441 m3; excavation 2.5 x 2.35 x 1.575 = 9.253 m3; backfill 9.253 - 0.441 - 2.030 - 0.3 x 0.45 x 1.05 = 6.641 m3.
 
+### History and the comparative statement (EST-008)
+
+Each revision is recorded as it is issued: its document and its figures, which are not worked out again (interpretation 122). **History** on an issued or revised estimate opens its page:
+
+* **Revisions**: each recorded revision and the current one, newest first, with its total, items, preparer, issuer and notes, and its PDF as issued (`GET /estimates/{id}/revisions/{rev}/estimate.pdf`).
+* **Comparative statement**: two revisions chosen (the newest against the one before, to start), item by item: each side's quantity, rate and amount, the excess or saving, items added and omitted, quantity and rate differences where the unit is the same; then the abstracts side by side, and the change of the figure carried in rupees and percent. As a PDF too (`compare.pdf`).
+
+Items are matched by the identifier they keep from revision to revision. A draft is compared as it stands. An estimate issued before this version has its earlier revisions reported as not kept; its current one is recorded when it is next revised. An estimate once issued is not deleted, even as a revised draft. Revisions travel in the project archive.
+
+Worked (the API test): R0 of Rs 96,927 (5.83 cum at 7240, 527.9 kg at 96.75, 18.04 sqm at 45.50, contingencies 3 percent) against R1 of Rs 1,20,434 (a fifth footing, steel at 98.35, the anti-termite item omitted, 40 m3 of excavation at 250 added, work-charged establishment 2 percent added): excess 10,570.40 + 844.64 + 10,000.00 = 21,415.04, saving 820.82, the figure carried up Rs 23,507, 24.25 percent.
+
 ## Measurement book (EST-004)
 
 Once an estimate is issued, **Measurement book** on its page opens the book: work done is recorded against the items of the estimate's current revision, entry by entry (**Record a measurement**: the item, the date, the location, and the lines, measured as in the estimate, their quantities worked out by the server as they are typed).
@@ -109,7 +121,7 @@ Worked example (the API test and the hand check): 5.83 cum at 6544.15 = 38,152.3
 | `GET /rate-analyses`, `GET /rate-analyses/{id}`, `POST /rate-analyses/calculate` | estimate:read |
 | `POST /rate-analyses`, `PUT` and `DELETE /rate-analyses/{id}`, `POST /rate-analyses/reprice` (with `apply: false` it only reports) | rates:manage |
 | `GET /estimates`, `GET /projects/{id}/estimates`, `GET /projects/{id}/design-quantities`, `GET /estimates/{id}`, `POST /estimates/{id}/preview`, `GET /estimates/{id}/estimate.xlsx`, `GET /estimates/{id}/estimate.pdf` | estimate:read |
-| `POST /projects/{id}/estimates`, `PUT /estimates/{id}`, `POST /estimates/{id}/refresh`, `POST /estimates/{id}/revise`, `DELETE /estimates/{id}` (drafts) | estimate:write |
+| `POST /projects/{id}/estimates`, `PUT /estimates/{id}`, `POST /estimates/{id}/refresh`, `POST /estimates/{id}/revise`, `DELETE /estimates/{id}` (drafts never issued) | estimate:write |
 | `POST /estimates/{id}/issue` | estimate:issue |
 | `GET /estimates/{id}/measurement-book`, `GET /estimates/{id}/measurement-book.pdf`, `POST /measurement-book/calculate` | estimate:read |
 | `POST /estimates/{id}/measurement-book`, `PUT` and `DELETE /mb-entries/{id}` (recorded entries) | estimate:write |
@@ -117,12 +129,13 @@ Worked example (the API test and the hand check): 5.83 cum at 6544.15 = 38,152.3
 | `GET /estimates/{id}/bills`, `GET /bills/{id}`, `GET /bills/{id}/bill.pdf` | estimate:read |
 | `POST /estimates/{id}/bills`, `PUT` and `DELETE /bills/{id}` (drafts) | estimate:write |
 | `POST /bills/{id}/pass` | estimate:issue |
+| `GET /estimates/{id}/history`, `GET /estimates/{id}/compare?a=&b=`, `GET /estimates/{id}/compare.pdf?a=&b=`, `GET /estimates/{id}/revisions/{rev}/estimate.pdf` | estimate:read |
 
 Every service filters by organisation; another tenant's schedule, analysis or estimate is "not found", and a design of another project cannot be linked.
 
 ## Code
 
-* `backend/app/modules/estimation/domain/`: `money.py` (exact decimals, half-up rounding), `measure.py`, `rates.py` (the analysis), `abstract.py` (amounts, additions, design quantities and unit factors), `progress.py` (the measurement book against the estimate), `billing.py` (a bill from the quantities up to date and the last bill passed); `money.py` also gives an amount in words. Pure: no framework imports.
+* `backend/app/modules/estimation/domain/`: `money.py` (exact decimals, half-up rounding), `measure.py`, `rates.py` (the analysis), `abstract.py` (amounts, additions, design quantities and unit factors), `progress.py` (the measurement book against the estimate), `billing.py` (a bill from the quantities up to date and the last bill passed), `compare.py` (the comparative statement of two revisions); `money.py` also gives an amount in words. Pure: no framework imports.
 * `models.py`, migrations `0002_quantity_estimation.py` (`sor_books`, `sor_items`, `rate_analyses`, `estimates`) `0003_measurement_book.py` (`mb_entries`) and `0004_bills.py` (`bills`, `mb_entries.bill_id`); see DATABASE_SCHEMA.md.
 * `service.py` (import parser, links, compute, issue), `exports.py`, `router.py`.
 * Client: `pages/EstimationPage.tsx` (estimates, schedules, analyses), `pages/EstimatePage.tsx` (the editor), `components/Estimation.tsx` (schedule picker, import dialog, rate analysis dialog, reprice dialog), `components/EstimateCommon.tsx`, `pages/MeasurementBookPage.tsx` (with the bills), `pages/BillPage.tsx`, `components/Bills.tsx` (the bill dialog); the Estimates card on the project page. Alt 4 opens the module.
@@ -131,9 +144,10 @@ Every service filters by organisation; another tenant's schedule, analysis or es
 
 * Hand check `tests/handcheck/check_estimate.py`: 1185 values. Measurement lines, analyses, abstracts and progress worked in exact fractions with a half-up rounding of its own, against the engine's decimals: 60 random analyses, 200 random measurement lines, 40 random abstracts, 60 random items' progress, the worked analysis above, a worked measurement with a deduction (8.12 + 0.65 - 0.23 = 8.54) and a worked excess (14.97 of 10 cum: 4.97 x 6544.15 = 32,524.43, 149.7 percent). Two sabotaged progress engines (an excess not valued, a balance below zero) each fail it. Bills (EST-005): 25 random chains of up to four bills on up to six items, with rates changed between bills, premiums above and below and up to three deductions, each bill started from the engine's last as the service does; the two worked bills above; half a rupee paid and recovered. 2507 values in all. Four sabotaged billing engines (deductions on the total, this bill's amount as its quantity times the rate, a premium below the estimate off by a paisa, the net rounded half to even) each fail it.
 * Unit tests of the domain; API tests: import from CSV and Excel with skipped rows reported, analyses, the whole estimate flow (preview, stale design, refresh, four-eyes issue, revise, exports), tampered design links, tenant isolation, roles; analyses repriced from a new schedule (found, unchanged, missing, unit differs; seen before it is saved; one analysis or all; another organisation's schedule or analysis not found); project archives with estimates and design links remapped; bills worked by hand (two bills with a change of rate between them, a tender below the estimate), four-eyes passing, drafts only changed, one draft, the final bill closing the book, archives with bills and tampered ones refused, tenant isolation. Run on SQLite and PostgreSQL 16.
+* Comparisons of revisions (EST-008): the estimate hand check works 40 random pairs of revisions (items kept, added, omitted, changed in quantity, rate or unit; additions matched by label in another case) with amounts by its own rounding, and the worked pair above; 3573 values in all. Four sabotages (a difference across units, omitted items dropped, the percentage rounded half to even, additions matched by exact label) each fail it; the third needed cases of exactly half a hundredth of a percent, added. API tests: the worked pair, the other way round, issuing R1, the PDFs, refusals, tenant isolation; an archive from before the history (not kept, recorded at the next revision); revisions in archives and five tampered ones refused.
 * Earthwork (EST-007): the three footing hand checks re-derive the levelling course, excavation and backfill by another arrangement of the volumes (the ring beside the footing, then the plan above it; for the strap, zone by zone along it), for five cases each including a worked one, no founding depth, and one above the footing's top. Unit tests of `earthwork()` and of the three engines; an API test links excavation, backfill and levelling course into an estimate, then takes the founding depth away.
-* The browser walkthrough gives the isolated footing a founding depth and shows its earthwork, imports a schedule, writes a rate analysis with cement taken from the schedule, imports the next year's schedule and reprices the analysis from it, writes an estimate with a measured item and a design quantity, saves it, downloads the Excel and PDF; adds a reviewer, who issues it in a second session; records a measurement, which the reviewer checks; downloads the measurement book; prepares a running account bill, which the reviewer passes, and downloads it; and exports the project with the estimate, its book and its bill. The figures on screen agree with a hand calculation (5.83 cum x 7240 = 42,209.20; 527.9 kg x 96.75 = 51,074.33; 3 percent of 93,283.53 = 2,798.51; say Rs 96,082).
+* The browser walkthrough gives the isolated footing a founding depth and shows its earthwork, revises the estimate for a fifth footing after its bill and finds the comparison on screen as by hand (Rs 96,082 to Rs 1,06,970, 11.33 percent) and downloads it, imports a schedule, writes a rate analysis with cement taken from the schedule, imports the next year's schedule and reprices the analysis from it, writes an estimate with a measured item and a design quantity, saves it, downloads the Excel and PDF; adds a reviewer, who issues it in a second session; records a measurement, which the reviewer checks; downloads the measurement book; prepares a running account bill, which the reviewer passes, and downloads it; and exports the project with the estimate, its book and its bill. The figures on screen agree with a hand calculation (5.83 cum x 7240 = 42,209.20; 527.9 kg x 96.75 = 51,074.33; 3 percent of 93,283.53 = 2,798.51; say Rs 96,082).
 
 ## Not yet
 
-EST-008 comparing revisions (the documents of earlier revisions are not yet kept), EST-009 advances, recoveries of materials issued and price variation in bills, EST-010 estimate items offered their analysis's new rate, EST-011 the levelling course's sizes and a working space as inputs.
+EST-009 advances, recoveries of materials issued and price variation in bills, EST-010 estimate items offered their analysis's new rate, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
