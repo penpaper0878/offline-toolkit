@@ -10,16 +10,18 @@
 //   1. start the API, on a fresh database (the backup step needs one organisation alone), and the web client (see README.md)
 //   2. node e2e/walkthrough.js <folder for screenshots> [base URL, default http://127.0.0.1:5173]
 //
-// Needs the `playwright` package and a Chromium it can launch. Exits non-zero on any failure
-// and prints every browser console error it saw.
+// Needs the `playwright` package (`npm ci` in e2e/ installs the version CI uses) and a Chromium it can launch. Exits
+// non-zero on any failure and prints every browser console error it saw; on a failure it also saves each open page as
+// FAILED-<n>.png. CI runs it against the built client served by the API (UI-014, the walkthrough job).
 const { chromium } = require('playwright');
 const out = process.argv[2] || '.';
 const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
+const errors = [];
+let browser = null;
 (async () => {
-  const browser = await chromium.launch();
+  browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(process.env.DSF || 1), acceptDownloads: true, colorScheme: 'light' });
   const page = await ctx.newPage();
-  const errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   const shot = (n) => page.screenshot({ path: `${out}/${n}.png` });
@@ -587,4 +589,11 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
   for (const e of errors) console.log('  ', e.slice(0, 300));
   await browser.close();
   if (errors.length) process.exit(1);
-})().catch((e) => { console.error('FAILED', e.message.slice(0, 600)); process.exit(1); });
+})().catch(async (e) => {
+  console.error('FAILED', e.message.slice(0, 600));
+  for (const x of errors) console.error('  ', x.slice(0, 300));
+  // Every page open when it failed (the owner's and, in the review steps, the reviewer's), as it was.
+  const pages = browser ? browser.contexts().flatMap((c) => c.pages()) : [];
+  for (const [i, p] of pages.entries()) await p.screenshot({ path: `${out}/FAILED-${i + 1}.png`, fullPage: true }).catch(() => {});
+  process.exit(1);
+});

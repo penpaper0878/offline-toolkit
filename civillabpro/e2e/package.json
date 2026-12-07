@@ -1,0 +1,11 @@
+{
+  "name": "civillabpro-e2e",
+  "private": true,
+  "description": "The browser walkthrough (walkthrough.js): run by CI against the built client and the API in one process.",
+  "scripts": {
+    "walkthrough": "node walkthrough.js"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

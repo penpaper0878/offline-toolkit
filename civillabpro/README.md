@@ -144,7 +144,7 @@ Create an organisation on the sign-in screen, add a project, then choose **New R
 cd backend  && ruff check app tests alembic && pytest     # pytest runs every hand check in tests/handcheck/ too
 for f in tests/handcheck/check_*.py; do python "$f"; done   # the same hand checks, with their reports
 cd frontend && npm run typecheck && npm run lint && npm test && npm run build   # once: npm run lint:install
-node e2e/walkthrough.js <folder for screenshots>      # both servers running
+node e2e/walkthrough.js <folder for screenshots>      # both servers running; CI runs it too (npm ci in e2e/ for its Playwright)
 ```
 
 ## Documents

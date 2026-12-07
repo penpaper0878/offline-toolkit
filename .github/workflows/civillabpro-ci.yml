@@ -73,3 +73,66 @@ jobs:
           npm run lint
       - run: npm test
       - run: npm run build
+
+  walkthrough:
+    # UI-014: e2e/walkthrough.js in Chromium, against the built client served by the API in one process (as deployed),
+    # on a fresh SQLite database. It designs every element, prices, measures, bills and compares an estimate, opens a
+    # clause, exports and imports a project and downloads a backup, and fails on any browser console error.
+    name: Browser walkthrough (built client and API, Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: civillabpro/backend/pyproject.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            civillabpro/frontend/package-lock.json
+            civillabpro/e2e/package-lock.json
+      - name: API
+        working-directory: civillabpro/backend
+        run: pip install -e .
+      - name: Web client
+        working-directory: civillabpro/frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Playwright and Chromium
+        working-directory: civillabpro/e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Start the API with the client, on a fresh database
+        working-directory: civillabpro/backend
+        env:
+          CLP_DATABASE_URL: sqlite:///${{ runner.temp }}/walkthrough.db
+          CLP_STATIC_DIR: ${{ github.workspace }}/civillabpro/frontend/dist
+        run: |
+          alembic upgrade head
+          nohup uvicorn app.main:app --port 8000 > "$RUNNER_TEMP/api.log" 2>&1 &
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:8000/api/v1/health && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/api.log"; exit 1
+      - name: Walkthrough
+        working-directory: civillabpro
+        run: |
+          mkdir -p "$RUNNER_TEMP/walkthrough"
+          node e2e/walkthrough.js "$RUNNER_TEMP/walkthrough" http://127.0.0.1:8000 | tee "$RUNNER_TEMP/walkthrough/walkthrough.log"
+      - name: Keep the screenshots, downloads and logs
+        if: always()
+        run: cp "$RUNNER_TEMP/api.log" "$RUNNER_TEMP/walkthrough/" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: civillabpro-walkthrough
+          path: ${{ runner.temp }}/walkthrough
+          retention-days: 7
+          if-no-files-found: ignore

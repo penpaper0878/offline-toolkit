@@ -239,10 +239,11 @@ Copyright: most Indian Standards are copyrighted by BIS. The library stores clau
 | Architecture | layering rules | `tests/unit/test_architecture.py` |
 | API | auth, roles, tenancy, revisions, approval, exports | `tests/api/` on SQLite and PostgreSQL |
 | Schema | migrations equal models | `tests/api/test_migrations.py` |
-| Client | calculator, markup, property grid, sheet, drawing | `src/**/*.test.ts(x)` |
+| Client | calculator, markup, property grid, sheet, drawing, state that follows a prop | `src/**/*.test.ts(x)` |
+| Lint | the React hooks rules and the compiler's checks, no warnings | `npm run lint` (`frontend/lint/`) |
 | End to end | a browser walkthrough of the whole flow | `e2e/walkthrough.js` |
 
-CI (`.github/workflows/civillabpro-ci.yml`) runs all but the last on every push.
+CI (`.github/workflows/civillabpro-ci.yml`) runs every level on every push, the walkthrough in Chromium against the built client served by the API.
 
 ## 11. Decisions still open
 
