@@ -1,5 +1,5 @@
 // End-to-end walkthrough in a real browser: register, create a project, design a beam, a column, a slab,
-// isolated, combined and strap footings, a continuous beam (by coefficients and by elastic analysis), save, import a schedule of rates,
+// isolated, combined, trapezoidal and strap footings, a continuous beam (by coefficients and by elastic analysis), save, import a schedule of rates,
 // write a rate analysis and an estimate (measured and design quantities), have a reviewer issue it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
 // clause from a calculation (with an entry, a note and a bookmark),
@@ -140,6 +140,8 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
     { name: 'slab', link: /New RCC slab/, key: 'Two-way, Table 26 case 4', first: 'Plan', second: 'Section across the short span' },
     { name: 'footing', link: /New RCC isolated footing/, key: '2200 x 2050 x 450', first: 'Plan', second: 'Section along L' },
     { name: 'combined-footing', link: /New RCC combined footing/, key: '6100 x 1950 x 900', first: 'Plan', second: 'Section along the footing' },
+    { name: 'trapezoidal-footing', link: /New RCC trapezoidal footing/, key: '4925 x 3300/1500 x 1050', first: 'Plan',
+      second: 'Section along the footing' },
     { name: 'strap-footing', link: /New RCC strap footing/, key: '1600 x 3200 x 700', first: 'Plan', second: 'Section along the strap' },
     { name: 'continuous', link: /New RCC continuous beam/, key: '10-T12 (6+4)', first: 'Span 1: support 1 to support 2',
       second: 'Sections A-A and B-B' },

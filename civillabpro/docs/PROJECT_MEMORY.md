@@ -10,7 +10,7 @@ It lives in `civillabpro/` of the `offline-toolkit` repository. The rest of that
 
 ## Current status
 
-Version 0.8.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever and continuous, with curtailment, stirrup zones and anchorage at supports), columns, slabs, and isolated, combined and strap footings are designed, hand-checked and issued from one workspace. The desktop app runs on Windows and Linux, with backup and restore. 0.8.0 opens phase 2 with quantity estimation (schedules of rates, rate analysis, estimates priced with quantities from the designs and the footings' earthwork, the measurement book, running account and final bills, revisions compared item by item) and the standards library (register, the engines' clause index, references in calculations opening their clause, notes, bookmarks). Still open from phase 1: the comparison of the clauses with the printed code (STR-009, blocked on the code text).
+Version 0.8.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever and continuous, with curtailment, stirrup zones and anchorage at supports), columns, slabs, and isolated, combined, trapezoidal and strap footings are designed, hand-checked and issued from one workspace. The desktop app runs on Windows and Linux, with backup and restore. 0.8.0 opens phase 2 with quantity estimation (schedules of rates, rate analysis, estimates priced with quantities from the designs and the footings' earthwork, the measurement book, running account and final bills, revisions compared item by item) and the standards library (register, the engines' clause index, references in calculations opening their clause, notes, bookmarks). Still open from phase 1: the comparison of the clauses with the printed code (STR-009, blocked on the code text).
 
 | Area | State |
 |---|---|
@@ -23,6 +23,7 @@ Version 0.8.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever 
 | Structural: isolated footing engine 1.2.0 (founding depth and earthwork, EST-007) | built, independent hand check passing; Cl. 34 wording to compare with the code |
 | Structural: combined footing engine 1.3.0 (two columns, rectangular, uniform depth; loads and moments along; moments across and horizontal shears, sliding and overturning; earthwork) | built (0.6.0, moments along 0.7.0, across 0.9.0), independent hand check passing; the band width across and the bands under moments across are interpretations (no clause); Cl. 20.1 and 20.2 to compare with the code |
 | Structural: strap footing engine 1.1.0 (exterior column at a property line, strap to an interior column; pad 2 by the isolated footing engine; earthwork) | built (0.7.0), independent hand check passing; pad 1's proportion and the strap's critical shear are interpretations |
+| Structural: trapezoidal footing engine 1.0.0 (two columns, the heavier at a property line; a trapezoid with its centroid on the resultant; fanned bars along, bands across; earthwork) | built (0.9.0), independent hand check passing and cross-checked against the combined footing with equal ends; Cl. 6.2.2 for a nib, Cl. 26.3.2(a) at converging bars and the bands' development to compare with the code |
 | Quantity estimation: schedules of rates (imported, none shipped), rate analysis (basic rates from a schedule, repriced by code), estimates with measured, entered and design quantities (a footing's earthwork among them), additions, four-eyes issue, revisions recorded as issued and compared item by item, Excel and PDF; measurement book with checked entries and progress; running account and final bills | built for 0.8.0 (EST-001 to EST-008), independent hand check passing |
 | Exports: PDF, Excel, DXF | built, reviewed page by page |
 | Deployment | single-process mode verified; Dockerfile and compose file written, compose validated, image not built (no Docker daemon in the build session) |
@@ -36,11 +37,11 @@ Test counts at 0.8.0: backend 475 passed and 1 skipped (the PostgreSQL-only migr
 
 ## NEXT STEPS
 
-1. **The ready items, in order**: STR-047; UI-010 to UI-014; PLAT-016, PLAT-017, PLAT-019; IDN-010, IDN-012, IDN-014; the library's STD-004, STD-006, STD-007. Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
+1. **The ready items, in order**: UI-010 to UI-014; PLAT-016, PLAT-017, PLAT-019; IDN-010, IDN-012, IDN-014; the library's STD-004, STD-006, STD-007. Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
 2. **STR-009, blocked: compare the column, slab and footing clauses with the code text** (the three "To cross-check" lists in the code register). It needs the user: either approval of a direct download of the public copy, or the pages pasted into the session. Do not work around a declined download. Fix anything that differs and re-run every hand check.
 3. **The continuous beam** has no open item: STR-043 put the coefficient method on the per-span pipeline (2.0.0). Its two cross-check entries (interpretations 125 and 126) join STR-009's list.
 4. **Desktop**: PLAT-022 code-signing (needs a certificate), PLAT-011 auto-update.
-5. **Footings**: STR-047 trapezoidal combined footing; STR-049 the moment a column transfers by eccentric shear on the punching perimeter (isolated and combined footings; the flat slab clauses to confirm against the code text). STR-046 is done (combined footing 1.3.0).
+5. **Footings**: STR-049 the moment a column transfers by eccentric shear on the punching perimeter (isolated, combined and trapezoidal footings; the flat slab clauses to confirm against the code text). STR-046 (combined footing 1.3.0) and STR-047 (trapezoidal footing 1.0.0) are done. The trapezoid takes no moments across or horizontal shears; a steep taper that crowds its fanned bars stops (bars parallel to the axis, cut by the sloping sides, would be a later item if wanted).
 
 ## Decisions (do not reopen without a reason recorded here)
 
@@ -126,6 +127,37 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * Library versions at 0.1.0 are recent majors (React 19, MUI 9, Vite 8, Tailwind 4, TypeScript 7, dockview-react 8, recharts 3, FastAPI 0.16x, SQLAlchemy 2.1). Check the installed typings before assuming an older API.
 
 ## Log
+
+### 0.9.0 in progress (7 December 2026): STR-047 trapezoidal combined footing
+
+* Built: trapezoidal footing 1.0.0, a new element (`trapezoidal_footing`, "RCC trapezoidal footing"): a domain module, its detailing and a registry entry, with nothing new outside the domain.
+  * **Plan** (interpretations 134, 135). The left end at the property line, the right end on column 2's outer face unless a length is entered, and widths whose centroid is on the resultant, B_1 = (2A/L)(2 - 3 x_R/L) and B_2 = (2A/L)(3 x_R/L - 1). The wider end is rounded up in 50 mm steps, the narrower in proportion, and the least passing the pressure with each column 50 mm inside each side is taken.
+  * **Refused:** loads a centred rectangle would carry past column 2 (use the combined footing); a resultant outside the middle third (use the strap footing); one width only.
+  * **Statics.** The combined footing's, with the line load q_u B(x) quadratic. Its `up_force` and `up_moment` became hooks, and its `punching_zones` takes the width as a function. Its results are unchanged: the hand check agrees on the same 86 and 2905 values.
+  * **Along** (interpretations 136, 137).
+    * Sagging is designed at the faces. A nib shorter than the cover is checked as plain concrete (Cl. 6.2.2).
+    * Hogging is designed at every section between the columns over its own width, by a scan refined by golden sections. The greatest hogging over the least width, on the safe side, crowded steep tapers for nothing.
+    * The fanned bars count A_s cos phi along the axis, at the least steel of the widest section. They are at most s_max apart at the wide end and clear by Cl. 26.3.2(a) at the narrow end.
+  * **Across** (interpretation 138).
+    * Each column's load is spread over its band's trapezoid, and the moment taken for the band's widest strip.
+    * Each bar is developed at its own strip's stress, ending c/cos phi inside the side; the first or the last bar governs. Taking every bar at the band's narrowest section stopped steep tapers whose bars there carry almost nothing.
+  * **Shear, punching, bearing** (interpretation 139): punching cut by the ends and the sloping sides, and merged.
+  * **Widening and stops.** Where no depth designs, the plan widens in 50 mm steps up to 3000 mm, and the sheet says why: the bars across, the bars along at the narrow end, or both. Beyond that it stops with every reason seen. An entered depth is reported as needing compression steel only where that is why it fails.
+  * **Outputs** (interpretation 140): the schedule of varying sets at their mean, the take-off, and a drawing of the plan, a section along and a section across.
+  * **Records.** Interpretations 134 to 140 with their cross-check entries. Module note `docs/modules/13-trapezoidal-footing.md`. The client's planned list and the walkthrough include the footing.
+* Validation:
+  * **Hand check** (`check_trapezoidal_footing.py`), by its own routes:
+    * the plan as a rectangle and a triangle;
+    * point loads and Simpson's rule;
+    * steel by bisection;
+    * a 10 mm then 0.05 mm scan for the top steel;
+    * every band bar by brute force;
+    * punching by cases.
+
+    It agrees on 149 results of the worked example and 2941 values over 21 cases, 46 schedule and earthwork values, 3 stop states and 5 refusals. A trapezoid of equal ends agrees with the combined footing on 59 values. Four faulty engines are caught every run: the mean width along, bands at their narrowest, fanned bars at their whole area, and the top at the greatest hogging only. The default is worked by hand in the file (4925 x 3300/1500, q_max = 195.65 kN/m2).
+  * **Unit tests.** 14 new, including a sweep of 48 combinations. The API test covers the list, the schema, a design, two 422 refusals and the life cycle with the PDF, workbook and DXF. `cited.py` is regenerated.
+  * **Drawings.** Rendered and read for the default, a steep taper and a footing wider at column 2.
+  * **Full checks.** ruff; the backend suite, 513 tests on SQLite with the PostgreSQL-only one skipped; every hand check; the frontend's type-check, 24 tests and build. The browser walkthrough designs the footing (28 of 28 checks) and downloads its report, schedule and drawing (ERRORS 0).
 
 ### 0.9.0 in progress (6 December 2026): STR-046 moments across a combined footing and horizontal shears
 

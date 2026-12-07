@@ -27,6 +27,7 @@ Worked example (the defaults): columns 400 x 400 (900 kN) and 450 x 450 (1200 kN
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -302,16 +303,22 @@ class Statics:
     def q(self, x: float) -> float:
         return self.q0 + self.k * x / 1000.0
 
+    def up_force(self, t: float) -> float:
+        """The soil's factored net pressure from the left end to t (m), kN; a footing whose width varies overrides it."""
+        return self.Bm * (self.q0 * t + self.k * t * t / 2.0)
+
+    def up_moment(self, t: float) -> float:
+        """The moment of that pressure about the section at t (m), kN m."""
+        return self.Bm * (self.q0 * t * t / 2.0 + self.k * t ** 3 / 6.0)
+
     def shear(self, x: float) -> float:
-        t = x / 1000.0
-        v = self.Bm * (self.q0 * t + self.k * t * t / 2.0)
+        v = self.up_force(x / 1000.0)
         for c, pu in zip(self.plan.cols, self.pu, strict=True):
             v -= pu * min(max((x - c.lo) / c.D, 0.0), 1.0)
         return v
 
     def moment(self, x: float) -> float:
-        t = x / 1000.0
-        m = self.Bm * (self.q0 * t * t / 2.0 + self.k * t ** 3 / 6.0)
+        m = self.up_moment(x / 1000.0)
         for c, pu, mu in zip(self.plan.cols, self.pu, self.mu, strict=True):
             if x >= c.hi:
                 m -= pu * (x - c.x) / 1000.0
@@ -479,12 +486,15 @@ def band_limits(plan: Plan, d_t: float) -> list[tuple[float, float]]:
     return out
 
 
-def punching_zones(plan: Plan, st: Statics, d: float) -> list[Punch]:
+def punching_zones(plan: Any, st: Statics, d: float, width: Callable[[float, float], float] | None = None) -> list[Punch]:
     """Punching at d/2 from the faces of each column (Cl. 31.6.1), the perimeter cut where it would leave the footing.
-    Where the two perimeters overlap, the columns are checked together on the outline of the union."""
+    Where the two perimeters overlap, the columns are checked together on the outline of the union. ``width(lo, hi)`` is the
+    footing's least width from x = lo to hi: a constant B for this footing, the narrower end of the stretch for a trapezoid."""
+    least = width or (lambda lo, hi: plan.B)
     rects = []
     for i, c in enumerate(plan.cols):
-        rects.append((i, max(c.lo - d / 2, 0.0), min(c.hi + d / 2, plan.L), min(c.b + d, plan.B)))
+        lo, hi = max(c.lo - d / 2, 0.0), min(c.hi + d / 2, plan.L)
+        rects.append((i, lo, hi, min(c.b + d, least(lo, hi))))
     groups: list[list[tuple[int, float, float, float]]] = []
     for r in sorted(rects, key=lambda r: r[1]):
         if groups and r[1] < groups[-1][-1][2] - 1e-9:
@@ -504,7 +514,7 @@ def punching_zones(plan: Plan, st: Statics, d: float) -> list[Punch]:
         inside = 0.0  # kN of soil pressure within the outline
         for i in range(len(xs) - 1):
             h, ln = heights[i], xs[i + 1] - xs[i]
-            if h < plan.B - 1e-9:
+            if h < least(xs[i], xs[i + 1]) - 1e-9:
                 b0 += 2.0 * ln  # the two long sides, unless on the footing's edges
             inside += st.q((xs[i] + xs[i + 1]) / 2) * ln * h / 1e6
         for j, x in enumerate(xs):  # the ends and the steps between rectangles of different widths

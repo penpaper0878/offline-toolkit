@@ -40,7 +40,7 @@ Exit: beam, column, slab and isolated footing designed, hand-checked and issued 
 * Job queue (Redis, Celery) and WebSocket notifications.
 * **Standards library**: register of IS, IRC, CPHEEO, MoRTH and NBC with status and amendments; clause index; search; bookmarks; organisation notes. **Done for 0.8.0** (STD-001 to STD-003): the register with the built-in entries for the standards the engines cite, the engines' clause index, references in calculations opening their clause and the designs citing it, search, notes and bookmarks; no code text shipped. Other publishers' references are parsed when an engine first cites them (STD-005).
 * **Quantity estimation**: SOR import (CPWD DSR, MoRTH, GWSSB, Gujarat R&B first), rate analysis, BOQ, abstract and detailed estimates, measurement book, running and final bills. Quantities flow in from designs. **Schedules, analyses (repriced from a new schedule), estimates with footings' earthwork and a history of revisions compared item by item, the measurement book and bills done for 0.8.0** (EST-001 to EST-008; the organisation imports its own schedule, none is shipped).
-* Remaining structural members: combined footing (**done at 0.6.0**; column moments at 0.7.0), strap footing (**done at 0.7.0**), trapezoidal footing, pile cap, staircase, retaining wall.
+* Remaining structural members: combined footing (**done at 0.6.0**; column moments at 0.7.0), strap footing (**done at 0.7.0**), trapezoidal footing (**done for 0.9.0**), pile cap, staircase, retaining wall.
 
 Exit: a consultant can design a building frame's members, price them against a state SOR and issue the estimate, on a laptop with no network.
 

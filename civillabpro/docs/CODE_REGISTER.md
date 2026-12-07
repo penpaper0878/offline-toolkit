@@ -506,6 +506,70 @@ IS 456 has no clause for strap footings; the statics are the standard ones, and 
 * Cl. 20.1 and 20.2 (combined footing 1.3.0, interpretations 131 and 132): the factors 1.2, 1.4 and 0.9 and the sliding factor of 1.4 as used, and whether the clauses read on the dead load of the structure as a whole or allow the footing's own weight as here.
 * Cl. 31.3.3 and 31.6.2: the clause numbers and text for the moment a slab transfers to a column by eccentric shear, and whether they apply to a footing's punching perimeter (interpretation 133, STR-049).
 
+### Trapezoidal footing engine 1.0.0: clauses taken (STR-047)
+
+IS 456 has no clause for trapezoidal footings. The plan follows from statics (the centroid on the resultant), and Section 34 and the slab clauses apply to the parts, as for the rectangular combined footing.
+
+| Clause | Subject | Where |
+|---|---|---|
+| Table 5, Cl. 26.4.2.2, Table 16 | grade for the exposure; cover in footings at least 50 mm | checks `grade`, `cover` |
+| Cl. 34.1.2 | edge thickness | check `edge` |
+| Cl. 6.2.2 | flexural strength of plain concrete, 0.7 sqrt(f_ck), for a nib past a column shorter than the cover, which no bar reaches | check `nib_<x>` |
+| Cl. 34.2.3.2, Annex G-1.1 | bending along at the column faces and at every section between the columns; across at the column faces, in bands | checks `mulim_*`, steps |
+| Cl. 26.5.2.1 | the least steel, 0.12 percent (0.15 for Fe 250), of the widest section for the fanned bars, of the band for the bars across | checks `as_*`, step outside the bands |
+| Cl. 26.3.3(b) | spacing of the bars along at the wide end, and of the bands | checks `spacing_*` |
+| Cl. 26.3.2(a) | clear spacing of the bars along at the narrow end, where they converge, square to them | checks `clear_bottom`, `clear_top` |
+| Cl. 26.2.1, 26.2.2.1(b), 34.2.4.3 | development at the stress of each section; end bends | checks `anchor_bottom_<x>`, `anchor_top`, `anchor_band<i>` |
+| Cl. 34.2.4.1(a), Table 19 | one-way shear along at d from each face over the width there, and in each band | checks `shear_<x>`, `shear_band<i>` |
+| Cl. 31.6.1, 31.6.3 | punching at d/2 from the column faces, cut by the ends and the sloping sides, merged where the perimeters overlap | checks `punching_<i>` |
+| Cl. 34.4, 34.4.3 | bearing at the base of each column; dowels | checks `bearing1`, `bearing2` |
+| IS 2502 | the schedule of the fanned and the cut bars | `trapezoidal_footing_detailing.bar_schedule` |
+
+### Trapezoidal footing engine: interpretations
+
+134. **The plan.**
+    * The left end is the property line: by default on the outer face of column 1 (a = D_1/2), or entered.
+    * The length, left blank, puts the right end on the outer face of column 2, L = a + s + D_2/2: the shortest trapezoid, whose ends are the least unequal. Where a rectangle centred on the resultant would reach past column 2's outer face, the input is refused with the rectangular combined footing as the remedy. An entered length must reach past column 2.
+    * The widths, left blank, are the exact widths of interpretation 135 rounded: the wider end in 50 mm steps up from its exact value, the narrower in proportion to the nearest 50 mm. The least that keeps the service pressure within the safe bearing pressure, with no loss of contact, and each column at least 50 mm inside each side under both its faces is taken. The rounding moves the centroid slightly off the resultant, and the pressure is checked with that eccentricity.
+    * Where no depth designs that plan, because the bars across cannot be developed (interpretation 138) or the bars along cannot pass the narrow end (interpretation 137), the wider end grows in 50 mm steps, the narrower in proportion, up to 3000 mm beyond what the bearing needs. The sheet says why. Beyond that the engine stops, naming the reasons, with entered widths, a shorter entered length or a strap footing as the remedy.
+    * Entered widths are kept as they are. The resultant may then be off the centroid, and the pressure is linear along.
+135. **Widths and statics.**
+    * With the centroid on the resultant at x_R from the left end, B_1 + B_2 = 2 A/L and B_2/(B_1 + B_2) = 3 x_R/L - 1, so B_1 = (2 A/L)(2 - 3 x_R/L) and B_2 = (2 A/L)(3 x_R/L - 1). Both are positive only for L/3 < x_R < 2L/3. Without entered widths, a resultant outside the middle third is refused with the strap footing as the remedy.
+    * The footing is rigid. The factored net pressure, from the column loads and moments only, is linear about the plan's centroid: q_u = P_u/A + P_u e (x - x_c)/I, with A = (B_1 + B_2) L/2, x_c = L (B_1 + 2 B_2)/(3 (B_1 + B_2)) and I = L^3 (B_1^2 + 4 B_1 B_2 + B_2^2)/(36 (B_1 + B_2)). It is uniform across.
+    * The soil's line load q_u(x) B(x) is quadratic along. Its shear and moment are exact integrals. Each column's load is spread over its depth along, as in the combined footing.
+136. **Bending along.**
+    * Sagging is designed at the column faces, each over the width there. Where the overhang beyond a face is shorter than the cover, no bar reaches it: the nib is checked as plain concrete, its moment within 0.7 sqrt(f_ck) B D^2/6 (the flexural strength of Cl. 6.2.2 on the gross section).
+    * Hogging is designed at every section between the inner faces, each for its moment over its own width: the top steel is the most any section needs. The sections are scanned in 200 steps, and the best refined by golden sections. Whether the top needs compression steel is decided at the section where M/B is greatest. The greatest hogging over the least width between the columns would be on the safe side, but on a steep taper it crowds the narrow end for no reason.
+    * Every fanned bar crosses every section with the same area along the axis, so the least steel of Cl. 26.5.2.1 is that of the widest section.
+    * The bottom bars are developed beyond each sagging face at the stress there, within the overhang to the end less the cover. The top bars are developed each side of every section between the columns at the stress there. The section with the least margin governs, and a bend adds the same to every section's.
+137. **Fanned bars along.**
+    * Each set runs from end to end, evenly spread across every section. The outer bars run parallel to the sloping sides, at the cover square to them.
+    * Their area along the axis is A_s cos phi, with tan phi = |B_1 - B_2|/(2 L).
+    * They are set out at the wide end, at most s_max (Cl. 26.3.3(b)) and at least 100 mm apart. At the narrow end, where they converge, their clear spacing square to the bars, s cos phi - phi, is at least that of Cl. 26.3.2(a). The fewest bars are taken, then more where the wide end's spacing exceeds s_max.
+    * Bars of each set are of varying length. The schedule gives each set at the mean of its lengths, with the shortest and the longest (interpretation 140).
+138. **Bars across, in bands.**
+    * The band under each column is the column's depth plus 0.75 d_t each side, within the footing and the gap (interpretation 96).
+    * The column's factored load is spread over the band's area: q_b = P_u/(w (B_lo + B_hi)/2), a trapezoid w long.
+    * The moment at the column face is that of the band's widest strip: M_t = q_b w a_t^2/2, with a_t = (B_w - b)/2. The band's steel is designed for it, not less than the minimum.
+    * Each bar is developed beyond the column face at the stress of its own strip: the band's steel under the moment of a strip as wide as the band, projecting as far as that bar does. Its end is c/cos phi inside the sloping side. The margin is concave in the projection: the steel grows faster than the moment, which grows as its square, and no strip projects further than the widest the steel is designed for. Since the projection is linear along, the first or the last bar of the band governs. Taking every bar at the band's narrowest section instead would stop steep tapers whose bars there carry almost nothing.
+    * The band's one-way shear is q_b w (a_t - d) at d from the face on the widest strip.
+    * Outside the bands, the least steel, each bar cut to the width at its place.
+139. **Shear, punching and bearing.**
+    * One-way shear along is taken at d from each face, over the width there, with tau_c from the bars in tension there.
+    * The punching perimeter is at d/2 from the column faces, d the mean of the two layers. Across, it reaches b + d, but no more than the least width over its length: where a sloping side comes within it, that side is not counted. It is cut by the ends and merged where two perimeters overlap, as in the combined footing. The pressure within is taken at its middle.
+    * Bearing at each column base (Cl. 34.4) takes sqrt(A_1/A_2) = min(2 min(x, L - x)/D, B_c/b, 1 + 4 D/max(b, D), 2), not less than 1, with B_c the least width under the column.
+140. **Schedule and take-off.**
+    * A set of varying bars (the fanned bars, and the bars across cut to the width) is scheduled at the mean of its cutting lengths, each rounded up to 5 mm, with the shortest and the longest.
+    * Concrete is (B_1 + B_2) L D/2. Formwork covers the two ends and the two sloping sides.
+    * The levelling course and the excavation are measured on the mean width, 150 mm beyond each end and each side measured across.
+
+### Trapezoidal footing engine: to cross-check against a printed copy
+
+* That IS 456 has no clause for trapezoidal footings (the statics and Section 34 are used).
+* Cl. 6.2.2: the flexural strength 0.7 sqrt(f_ck) as used for a nib that no bar reaches.
+* Cl. 26.3.2(a): the clear spacing taken square to converging bars.
+* Cl. 26.2.1: sigma_s "at the section considered", as used for each bar of a band at the stress of its own strip.
+
 ## SP 16:1980, Design aids for reinforced concrete to IS 456:1978
 
 Handbook, not a code; still the standard reference for IS 456:2000 flexure and shear aids. Used for: Table A (steel stress at strain, in both hand checks), Table E (limiting moment factors, in tests), Table F (compression steel stress, in tests), Cl. 2.3.2 (doubly reinforced sections), Cl. 4.1 (closed form behind Table 19, in tests and the hand check).

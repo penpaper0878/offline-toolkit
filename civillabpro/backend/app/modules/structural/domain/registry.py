@@ -14,7 +14,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from app.modules.structural.domain import beam, column, combined_footing, continuous_beam, footing, slab, strap_footing
+from app.modules.structural.domain import beam, column, combined_footing, continuous_beam, footing, slab, strap_footing, trapezoidal_footing
 
 
 @dataclass(frozen=True)
@@ -141,13 +141,32 @@ ELEMENTS: dict[str, ElementSpec] = {
         input_model=combined_footing.CombinedFootingInput,
         design=combined_footing.design_combined_footing,
         limitations=(
-            "Two rectangular columns on the footing's long axis; service loads and moments in the plane of the length, one load case. Moments "
-            "across the footing and horizontal loads are not covered (STR-046).",
-            "Rigid footing: the pressure varies linearly along it and is uniform across it. Settlement is not checked.",
+            "Two rectangular columns on the footing's long axis; service loads, moments along and across, and horizontal shears at the column "
+            "bases, one load case. Sliding and overturning are checked where the dead loads are entered.",
+            "Rigid footing: the pressure varies linearly each way. Each band across balances its own column; torsion along the footing is not "
+            "modelled. Settlement is not checked.",
             "Uniform depth and no shear reinforcement: the depth is chosen for shear. The width is the least the bearing pressure allows; enter "
             "a wider one for a shallower footing.",
-            "Bars along run the full length uncurtailed. For a heavier column at a property line use the strap footing; trapezoidal footings "
-            "are in the backlog.",
+            "Bars along run the full length uncurtailed. For a heavier column at a property line use the trapezoidal or the strap footing.",
+        ),
+    ),
+    trapezoidal_footing.ELEMENT_TYPE: ElementSpec(
+        type=trapezoidal_footing.ELEMENT_TYPE,
+        title="RCC trapezoidal footing",
+        description="Combined footing for a heavier column at a property line: a trapezoid whose centroid stands on the loads' resultant, bending "
+                    "and shear along with the width of each section, bands across under the columns, punching within the sloping sides, fanned bars along.",
+        engine_version=trapezoidal_footing.ENGINE_VERSION,
+        code_basis=trapezoidal_footing.CODE_BASIS,
+        input_model=trapezoidal_footing.TrapezoidalFootingInput,
+        design=trapezoidal_footing.design_trapezoidal_footing,
+        limitations=(
+            "Two rectangular columns on the footing's long axis, column 1 at the property line; service loads and moments in the plane of the "
+            "length, one load case. Moments across and horizontal shears are not covered: use the rectangular combined footing for them.",
+            "Rigid footing: the pressure varies linearly along it and is uniform across it. Settlement is not checked.",
+            "A trapezoid symmetric about the axis, of uniform depth, without shear reinforcement. The resultant must lie in the middle third of the "
+            "length; nearer the property line, use the strap footing.",
+            "The bars along fan from end to end, at the minimum steel of the widest section; where a steep taper crowds them at the narrow "
+            "end the footing is widened up to 3 m, and beyond that the engine stops. The bars along run the full length uncurtailed.",
         ),
     ),
     strap_footing.ELEMENT_TYPE: ElementSpec(

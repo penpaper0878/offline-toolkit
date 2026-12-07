@@ -18,7 +18,7 @@ def design(client, team, project):
 
 def test_elements_registry_describes_the_beam(client, owner):
     elements = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=owner).json()}
-    assert list(elements) == ["beam", "continuous_beam", "column", "slab", "footing", "combined_footing", "strap_footing"]
+    assert list(elements) == ["beam", "continuous_beam", "column", "slab", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"]
     beam = elements["beam"]
     assert beam["type"] == "beam" and beam["code_basis"][0] == "IS 456:2000" and beam["limitations"]
     assert beam["defaults"]["clear_span_mm"] == 4000
@@ -268,6 +268,25 @@ def test_combined_footing_goes_through_the_same_life_cycle(client, team, project
     d, revised, wb, doc = _life_cycle(client, team, project, "combined_footing", "CF1", {"left_end_mm": 200})
     assert revised["result"]["data"]["a"] == 200 and revised["result"]["data"]["L"] < d["result"]["data"]["L"]
     assert wb["BBS"]["B8"].value.startswith("Bars along, bottom")
+    assert {"CLP-REBAR", "CLP-SUPPORT", "CLP-CONCRETE"} <= {layer.dxf.name for layer in doc.layers}
+
+
+def test_trapezoidal_footing_goes_through_the_same_life_cycle(client, team, project):
+    tf = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=team["viewer"]).json()}["trapezoidal_footing"]
+    assert tf["title"] == "RCC trapezoidal footing" and tf["defaults"]["p1_service_kn"] == 1200 and tf["defaults"]["width_left_mm"] is None
+    assert tf["input_schema"]["properties"]["width_right_mm"]["group"] == "Size" and any("middle third" in x for x in tf["limitations"])
+
+    calc = client.post("/api/v1/structural/trapezoidal_footing/calculate", headers=team["viewer"], json={}).json()
+    assert calc["status"] == "ok" and calc["key_results"][0]["value"] == "4925 x 3300/1500 x 1050"
+    assert [v["id"] for v in calc["drawing"]["views"]] == ["plan", "elevation", "section"] and [c["id"] for c in calc["charts"]] == ["moments", "shear"]
+    r = client.post("/api/v1/structural/trapezoidal_footing/calculate", headers=team["viewer"], json={"p1_service_kn": 900, "p2_service_kn": 1200})
+    assert r.status_code == 422 and "combined footing" in r.json()["error"]["message"]
+    r = client.post("/api/v1/structural/trapezoidal_footing/calculate", headers=team["viewer"], json={"width_left_mm": 3000})
+    assert r.status_code == 422 and "both widths" in r.json()["error"]["message"]
+
+    d, revised, wb, doc = _life_cycle(client, team, project, "trapezoidal_footing", "TF1", {"sbc_kn_m2": 250})
+    assert revised["result"]["data"]["B1"] < d["result"]["data"]["B1"] and revised["result"]["data"]["L"] == d["result"]["data"]["L"]
+    assert wb["BBS"]["B8"].value.startswith("Bars along, bottom, T16 fanned")
     assert {"CLP-REBAR", "CLP-SUPPORT", "CLP-CONCRETE"} <= {layer.dxf.name for layer in doc.layers}
 
 

@@ -15,8 +15,9 @@ An Indian civil engineering operating system: design to Indian Standards, estima
 | Structural design: RCC slab (one-way, two-way) to IS 456:2000 | built (engine 1.0.0); Table 26 rows still to be compared with the printed code |
 | Structural design: RCC isolated footing to IS 456:2000 | built (engine 1.1.0) |
 | Structural design: RCC combined footing under two columns | built (engine 1.1.0) |
+| Structural design: RCC trapezoidal footing (two columns, the heavier at a property line) | built for 0.9.0 (engine 1.0.0) |
 | Structural design: RCC strap footing (a column at a property line) | built (engine 1.0.0) |
-| Structural design: trapezoidal footing, staircase, retaining wall and others | phase 2 |
+| Structural design: staircase, retaining wall and others | phase 2 |
 | Quantity estimation: schedules of rates, rate analysis, estimates with quantities from the designs, measurement book, running account and final bills | built |
 | Standards library: register, clause index, the designs citing a clause, notes and bookmarks | built (no code text shipped) |
 | Water, sewerage, highway, laboratory, GIS, project management, AI assistant | designed, not started |
@@ -133,7 +134,7 @@ npm ci
 npm run dev                              # http://127.0.0.1:5173
 ```
 
-Create an organisation on the sign-in screen, add a project, then choose **New RCC beam**, **New RCC continuous beam**, **New RCC column**, **New RCC slab**, **New RCC isolated footing**, **New RCC combined footing** or **New RCC strap footing**. **Quantity estimation** (Alt 4) imports a schedule of rates and prices estimates; **Standards library** (Alt 5) loads the built-in register.
+Create an organisation on the sign-in screen, add a project, then choose **New RCC beam**, **New RCC continuous beam**, **New RCC column**, **New RCC slab**, **New RCC isolated footing**, **New RCC combined footing**, **New RCC trapezoidal footing** or **New RCC strap footing**. **Quantity estimation** (Alt 4) imports a schedule of rates and prices estimates; **Standards library** (Alt 5) loads the built-in register.
 
 **Desktop:** `desktop/` holds the Electron app (Windows and Linux installers, the data in a SQLite file in the user's folder); see [desktop/README.md](desktop/README.md). SQLite is the default database and needs nothing installed. For PostgreSQL set `CLP_DATABASE_URL` (see `backend/.env.example`). To run the API and the built client as one process: `npm run build` in `frontend`, then start the API with `CLP_STATIC_DIR=../frontend/dist`. Containers: see `deploy/docker-compose.yml`.
 
