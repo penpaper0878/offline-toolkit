@@ -1,11 +1,14 @@
+import { readFileSync } from "node:fs";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig } from "vitest/config";
 
 const API = process.env.VITE_DEV_API ?? "http://127.0.0.1:8000";
+const VERSION = (JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 export default defineConfig({
+  define: { __CLP_VERSION__: JSON.stringify(VERSION) },
   plugins: [
     react(),
     tailwindcss(),

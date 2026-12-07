@@ -1,5 +1,6 @@
 """The one-process entry point the desktop shell starts: a fresh SQLite file is migrated, then the API and client are served."""
 
+import json
 import os
 import socket
 import sqlite3
@@ -28,7 +29,7 @@ def test_server_process_migrates_and_serves_api_and_client(tmp_path):
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     env = {**os.environ, "CLP_DATABASE_URL": f"sqlite:///{tmp_path / 'desk.db'}", "CLP_STATIC_DIR": str(client), "CLP_ENV": "production",
-           "CLP_ALLOW_SQLITE": "1", "CLP_JWT_SECRET": "x" * 64, "CLP_CORS_ORIGINS": "[]"}
+           "CLP_ALLOW_SQLITE": "1", "CLP_JWT_SECRET": "x" * 64, "CLP_CORS_ORIGINS": "[]", "CLP_LOG_LEVEL": "INFO"}
     proc = subprocess.Popen([sys.executable, "-m", "app.serve", "--port", str(port)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     try:
         base = f"http://127.0.0.1:{port}"
@@ -46,9 +47,15 @@ def test_server_process_migrates_and_serves_api_and_client(tmp_path):
         assert '"database"' in health or "ok" in health
         with urllib.request.urlopen(f"{base}/projects/anything", timeout=2) as r:  # client routes fall back to index.html
             assert "<title>CivilLabPro OS</title>" in r.read().decode()
+            rid = r.headers["X-Request-ID"]
     finally:
         proc.terminate()
         proc.wait(timeout=10)
+    # In production the log is JSON lines, uvicorn's own included, and the access line carries the response's request id.
+    lines = [json.loads(line) for line in proc.stdout.read().decode().splitlines() if line.strip()]
+    assert any(x["logger"].startswith("uvicorn") for x in lines)
+    access = next(x for x in lines if x["logger"] == "clp.access")
+    assert access["request_id"] == rid and access["route"] == "/{path}" and access["path"] == "/projects/anything" and access["status"] == 200
 
 
 def test_server_stops_when_the_process_that_started_it_ends(tmp_path):

@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEV_SECRET = "development-only-secret-change-me-0000000000"
@@ -30,6 +30,30 @@ class Settings(BaseSettings):
     # Built web client (frontend/dist). When set, this process also serves the UI: one process for
     # a desktop install or a small server. Leave unset when a web server or CDN serves the client.
     static_dir: Path | None = None
+    # The log (stderr): one line per request and per error. JSON for a log collector, text for a file a person reads (the
+    # desktop's). Unset: JSON in production, text otherwise.
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    log_format: Literal["json", "text"] | None = None
+    # GET /api/v1/metrics (Prometheus text) answers only when this is set, and only to "Authorization: Bearer <token>".
+    metrics_token: str | None = None
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _upper(cls, v: object) -> object:
+        return v.upper() if isinstance(v, str) else v
+
+    @field_validator("metrics_token", mode="before")
+    @classmethod
+    def _token(cls, v: object) -> object:
+        if isinstance(v, str) and not v.strip():
+            return None
+        if isinstance(v, str) and len(v) < 32:
+            raise ValueError("CLP_METRICS_TOKEN must be a random value of at least 32 characters.")
+        return v
+
+    @property
+    def log_style(self) -> Literal["json", "text"]:
+        return self.log_format or ("json" if self.env == "production" else "text")
 
     @model_validator(mode="after")
     def _production_is_configured(self) -> Settings:

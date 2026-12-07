@@ -14,12 +14,15 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import text
 
 from app import __version__
+from app.core import logs
 from app.core.config import get_settings
 from app.core.database import get_engine
 from app.core.errors import NotFound, install_handlers
+from app.core.metrics import Metrics
+from app.core.telemetry import HEADER as REQUEST_ID_HEADER
+from app.core.telemetry import RequestTelemetry
 from app.modules.dashboard.router import router as dashboard_router
 from app.modules.estimation.router import router as estimation_router
 from app.modules.identity.router import auth as auth_router
@@ -28,6 +31,7 @@ from app.modules.identity.router import users as users_router
 from app.modules.projects.router import router as projects_router
 from app.modules.standards.router import router as standards_router
 from app.modules.structural.router import router as structural_router
+from app.modules.system.router import router as system_router
 from app.modules.transfer.router import router as transfer_router
 
 
@@ -66,6 +70,7 @@ def _serve_client(app: FastAPI, static_dir: Path) -> None:
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    logs.configure(settings.log_level, settings.log_style)
     app = FastAPI(
         title="CivilLabPro OS API",
         version=__version__,
@@ -75,19 +80,15 @@ def create_app() -> FastAPI:
         openapi_url="/api/openapi.json",
         redoc_url=None,
     )
+    app.state.metrics = Metrics()
+    # Added first, so it runs inside CORS: its error response and its X-Request-ID reach a browser on another origin too.
+    app.add_middleware(RequestTelemetry, metrics=app.state.metrics)
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False, allow_methods=["*"], allow_headers=["*"],
-                       expose_headers=["Content-Disposition"])
+                       expose_headers=["Content-Disposition", REQUEST_ID_HEADER])
     install_handlers(app)
 
     v1 = APIRouter(prefix="/api/v1")
-
-    @v1.get("/health", tags=["system"])
-    def health() -> dict[str, Any]:
-        with get_engine().connect() as conn:
-            conn.execute(text("SELECT 1"))
-        return {"status": "ok", "version": __version__, "database": get_engine().dialect.name, "environment": settings.env}
-
-    for r in (auth_router, users_router, organization_router, transfer_router, projects_router, structural_router, estimation_router, standards_router, dashboard_router):
+    for r in (system_router, auth_router, users_router, organization_router, transfer_router, projects_router, structural_router, estimation_router, standards_router, dashboard_router):
         v1.include_router(r)
     app.include_router(v1)
     if settings.static_dir is not None:

@@ -1,6 +1,6 @@
-# Operations: backup, restore and moving projects
+# Operations: backup, restore, moving projects, logs and metrics
 
-What to keep, how to keep it, and how to bring it back, for each way CivilLabPro OS runs.
+What to keep, how to keep it, and how to bring it back, for each way CivilLabPro OS runs; and how to see what the server is doing.
 
 ## What holds your data
 
@@ -72,3 +72,52 @@ The import:
 The file is not signed. The check catches damage and careless edits, not a deliberate forgery, so check a calculation that comes from outside as you would any other.
 
 Approvals travel as a record: the approver's name and date. A revision lapses an approval as it always does.
+
+## Logs, error references and metrics
+
+**Where the log is.**
+
+| Installation | Log |
+|---|---|
+| Desktop app | `logs/server.log` in the data folder, as text. Open it from the menu: **Open server log**. A log over 5 MB is moved to `server.log.1` at the next start, so at most two are kept. |
+| Container | the container's output, as JSON lines: `docker compose -f deploy/docker-compose.yml logs app` |
+| Single process | stderr, as text, or as JSON with `CLP_LOG_FORMAT=json` |
+
+Each line has the time (UTC), the level, the source and the request id.
+
+* `clp.access` writes one line per request: the method, the path and its route template, the status, the time taken, and the user's and organisation's ids.
+* `clp.error` writes an unexpected error with its traceback.
+* `clp.client` writes an error a user's screen reported.
+* Bodies, query strings, tokens, passwords, client addresses, names and emails are never written.
+* `CLP_LOG_LEVEL=DEBUG` adds the health checks, which are otherwise written only when they fail.
+
+**A user reports "Something went wrong on the server. Quote reference 3f9c...".** The reference is the request's id. Search the log for it:
+
+```bash
+grep 3f9c2d1e7a4b4c0d9e8f7a6b5c4d3e2f "%APPDATA%/CivilLabPro OS/logs/server.log"           # desktop, from Git Bash
+docker compose -f deploy/docker-compose.yml logs app | grep 3f9c2d1e7a4b4c0d9e8f7a6b5c4d3e2f   # container
+```
+
+The `clp.error` line has the traceback and the `clp.access` line has who and where. A reverse proxy that sets `X-Request-ID` makes its own log and this one share the id.
+
+**A screen stopped working.** The user sees "This screen stopped working" with **Try again** and **Reload**. If they were signed in, a `clp.client` line holds the message, the stack, the screen and the client's version.
+
+**Metrics.** Set `CLP_METRICS_TOKEN` (at least 32 random characters) and scrape `GET /api/v1/metrics` with that bearer token. The endpoint is not found while the token is unset. A Prometheus scrape job:
+
+```yaml
+- job_name: civillabpro
+  metrics_path: /api/v1/metrics
+  authorization: { credentials: <the token> }
+  static_configs: [{ targets: ["civillabpro.example.in:8000"] }]
+```
+
+| Series | What it counts |
+|---|---|
+| `clp_http_requests_total{method,route,status}` | requests answered, by route template (`unmatched` for no route) |
+| `clp_http_request_duration_seconds{method,route}` | a histogram of the time taken, 5 ms to 10 s |
+| `clp_http_requests_in_progress` | requests being answered now |
+| `clp_unhandled_errors_total` | unexpected errors (each is in the log under its reference) |
+| `clp_client_errors_total` | errors reported from users' screens |
+| `clp_build_info{version,database}`, `clp_process_start_time_seconds` | what is running and since when |
+
+The counts belong to the process and start again at a restart. Run one server process per scrape target, as the container does.

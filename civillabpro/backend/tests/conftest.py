@@ -7,6 +7,7 @@ import os
 os.environ.setdefault("CLP_ENV", "test")
 os.environ.setdefault("CLP_JWT_SECRET", "test-secret-test-secret-test-secret-0123456789")
 os.environ.setdefault("CLP_DATABASE_URL", "sqlite://")
+os.environ.setdefault("CLP_LOG_LEVEL", "WARNING")  # the access log is tested where it matters (tests/api/test_telemetry.py)
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

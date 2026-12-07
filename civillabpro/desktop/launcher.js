@@ -60,6 +60,7 @@ function serverEnv(p, secret, base) {
     CLP_STATIC_DIR: p.staticDir,
     CLP_JWT_SECRET: secret,
     CLP_CORS_ORIGINS: '[]', // the window loads the client from the server itself
+    CLP_LOG_FORMAT: 'text', // the log is a file a person opens from the menu, not one a collector reads
     PYTHONUNBUFFERED: '1',
     PYTHONDONTWRITEBYTECODE: '1',
   };
@@ -98,9 +99,25 @@ async function choosePort(stateFile) {
   return port;
 }
 
+const LOG_LIMIT = 5 * 1024 * 1024;
+
+/**
+ * Keep the log from growing without end: at a start, a log over the limit becomes server.log.1 (replacing the one before),
+ * so at most two files of about the limit each are kept. Returns whether it rotated.
+ */
+function rotateLog(file, limit = LOG_LIMIT) {
+  let size = 0;
+  try { size = fs.statSync(file).size; } catch { return false; /* no log yet */ }
+  if (size <= limit) return false;
+  fs.rmSync(`${file}.1`, { force: true });
+  fs.renameSync(file, `${file}.1`);
+  return true;
+}
+
 /** Start the server, its output appended to the log. It watches this process and stops if the shell ever dies without stopping it. */
 function startServer(p, port, env, parentPid = process.pid) {
   fs.mkdirSync(p.logDir, { recursive: true });
+  rotateLog(p.serverLog);
   const log = fs.openSync(p.serverLog, 'a');
   fs.writeSync(log, `\n--- ${new Date().toISOString()} starting on 127.0.0.1:${port}\n`);
   const child = spawn(p.server.command, [...p.server.args, '--host', '127.0.0.1', '--port', String(port), '--parent-pid', String(parentPid)], {
@@ -187,4 +204,4 @@ function restoreDatabase(p, backupFile, stamp) {
   return { kept: moved.length ? kept : null, undo };
 }
 
-module.exports = { paths, sqliteUrl, ensureSecret, serverEnv, choosePort, startServer, waitForHealth, stopServer, splashHtml, isSqlite, restoreDatabase };
+module.exports = { paths, sqliteUrl, ensureSecret, serverEnv, choosePort, rotateLog, startServer, waitForHealth, stopServer, splashHtml, isSqlite, restoreDatabase };

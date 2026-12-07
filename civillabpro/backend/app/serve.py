@@ -90,7 +90,9 @@ def main(argv: list[str] | None = None) -> int:
 
     from app.main import app
 
-    server = uvicorn.Server(uvicorn.Config(app, host=args.host, port=args.port, log_level="info", access_log=False))
+    # The application configured the log when it was created (app.core.logs): uvicorn's own lines go through the same
+    # handler, and its access log stays off because the application writes one with the request id.
+    server = uvicorn.Server(uvicorn.Config(app, host=args.host, port=args.port, log_config=None, log_level="info", access_log=False))
     if args.parent_pid:
         watch_parent(args.parent_pid, server)
     server.run()

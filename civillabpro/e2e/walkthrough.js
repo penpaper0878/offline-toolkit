@@ -24,6 +24,9 @@ let browser = null;
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+  // A screen that failed and was caught by an error boundary reports itself to the server: that is a failure here too.
+  const clientErrors = (who) => (r) => { if (r.url().includes('/api/v1/client-errors')) errors.push(`${who}client error reported: ${r.postData()}`); };
+  ctx.on('request', clientErrors(''));
   const shot = (n) => page.screenshot({ path: `${out}/${n}.png` });
   const step = (s) => console.log('STEP', s);
 
@@ -36,7 +39,9 @@ let browser = null;
   await page.getByLabel('Your name').fill('Asha Kulkarni');
   await page.getByLabel('Email').fill(`asha${Date.now()}@sahyadri.example`);
   await page.getByLabel('Password').fill('Structure2026');
-  await page.getByRole('button', { name: 'Create organisation' }).click();
+  const [registered] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/api/v1/auth/register')),
+    page.getByRole('button', { name: 'Create organisation' }).click()]);
+  if (!/^[0-9a-f]{32}$/.test(registered.headers()['x-request-id'] ?? '')) throw new Error(`no request id on the API's answer: ${JSON.stringify(registered.headers())}`);
   await page.getByRole('heading', { name: /Welcome, Asha/ }).waitFor();
   await shot('02-dashboard-empty');
 
@@ -433,6 +438,7 @@ let browser = null;
   const rctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(process.env.DSF || 1), acceptDownloads: true, colorScheme: 'light' });
   const rpage = await rctx.newPage();
   rpage.on('pageerror', (e) => errors.push('reviewer pageerror: ' + e.message));
+  rctx.on('request', clientErrors('reviewer '));
   rpage.on('console', (m) => { if (m.type() === 'error') errors.push('reviewer console: ' + m.text()); });
   rpage.on('dialog', (d) => d.accept());
   await rpage.goto(BASE + '/login');

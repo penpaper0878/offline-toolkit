@@ -161,6 +161,7 @@ flowchart TB
 * **Web**: stateless application containers behind a proxy; PostgreSQL holds all state. Built and verified (without the proxy, Redis and workers, which nothing uses yet).
 * **Single-process mode**: with `CLP_STATIC_DIR` set, the API process also serves the built client. `python -m app.serve` brings the database to the latest schema and then serves; it is the small-server deployment and exactly what the desktop shell starts. Built and verified end to end in a browser.
 * **Desktop**: an Electron shell (`desktop/`) starts the server bundled by PyInstaller against a SQLite file in the user's data folder, on `127.0.0.1` at a port kept from start to start, and shows the client in its window. The server watches the shell and stops if it dies. Linux AppImage and Windows NSIS installers are built and smoke-tested in CI (`civillabpro-desktop.yml`); see `desktop/README.md`.
+* **Observability**: every request has an id (`X-Request-ID`) and a line in the log (JSON in production, text on the desktop); an unexpected error is logged with its traceback and the user is given the id as a reference; Prometheus metrics at `/api/v1/metrics` behind a token; screens report their own failures to the log. See `docs/OPERATIONS.md` and module note 21.
 * **PWA**: manifest and service worker are generated at build. The shell loads offline; API calls need the server. Offline editing with sync is a later decision (see section 11).
 
 ### 5.1 Long-running work (designed)
@@ -192,7 +193,9 @@ Full schema: [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md).
 | Four-eyes rule | A design is approved by someone other than its designer, and only when every check is OK; revising it withdraws the approval |
 | Tenancy | Organisation filter in every service; cross-tenant access returns 404 |
 | Input | Pydantic validation at the edge and again in the domain; unknown fields are rejected |
-| Errors | One envelope `{"error": {"code", "message", "details"}}`; no stack traces leave the server |
+| Errors | One envelope `{"error": {"code", "message", "details"}}`; no stack traces leave the server; an unexpected error answers only with a reference (the request id) that finds its traceback in the log |
+| Logs | Ids only: no bodies, query strings, tokens, passwords, client addresses, names or emails; uvicorn's access log is off |
+| Metrics | Off unless `CLP_METRICS_TOKEN` is set; then only for that bearer token, compared in constant time |
 | Production guard | The server refuses to start in production with the development secret or (unless explicitly allowed) SQLite |
 | Static files | Path traversal out of the client folder is blocked and tested |
 
@@ -268,7 +271,7 @@ civillabpro/
     pyproject.toml  alembic.ini  alembic/versions/
     app/
       main.py                    assembles routers; optional client serving
-      core/                      config, database, security, errors, dependencies
+      core/                      config, database, security, errors, dependencies, logs, telemetry (request ids, access log), metrics
       engineering/               trace, is456, is456_slabs, continuous, rebar, drawing, rc_section   (pure)
       assets/fonts/              report fonts
       modules/
@@ -279,6 +282,7 @@ civillabpro/
           exports/               pdf_report, docx_report, raster (its pictures), bbs_xlsx, dxf, letterhead (shared with estimation)
           models, schemas, service, router
         dashboard/               router (read models, search)
+        system/                  router (health, metrics, client error reports)
         transfer/                schemas, service, router (project archive, database backup)
         models_registry.py
     tests/  unit/  api/  handcheck/

@@ -5,6 +5,8 @@ import DialogTitle from "@mui/material/DialogTitle";
 import Snackbar from "@mui/material/Snackbar";
 import { Suspense, useEffect } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { reportError } from "../app/errorReporting";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { useUi } from "../stores/ui";
 import { CommandPalette } from "./CommandPalette";
 import { FloatingCalculator } from "./FloatingCalculator";
@@ -47,9 +49,11 @@ export function AppShell() {
         <div className="flex-1 min-w-0 flex flex-col">
           <TabBar />
           <main className="flex-1 min-h-0 overflow-auto">
-            <Suspense fallback={<div className="p-6 text-[var(--clp-ink-3)]">Loading</div>}>
-              <Outlet />
-            </Suspense>
+            <ErrorBoundary key={pathname} report={reportError}>
+              <Suspense fallback={<div className="p-6 text-[var(--clp-ink-3)]">Loading</div>}>
+                <Outlet />
+              </Suspense>
+            </ErrorBoundary>
           </main>
         </div>
       </div>

@@ -34,6 +34,9 @@ services:
       CLP_JWT_SECRET: ${CLP_JWT_SECRET:?set CLP_JWT_SECRET in deploy/.env}
       CLP_ALLOW_SELF_REGISTRATION: ${CLP_ALLOW_SELF_REGISTRATION:-true}
       CLP_CORS_ORIGINS: '[]'
+      CLP_LOG_LEVEL: ${CLP_LOG_LEVEL:-INFO}
+      # Empty: GET /api/v1/metrics is off. Set it to scrape the metrics with that bearer token.
+      CLP_METRICS_TOKEN: ${CLP_METRICS_TOKEN:-}
     ports:
       - "${CLP_PORT:-8000}:8000"
 

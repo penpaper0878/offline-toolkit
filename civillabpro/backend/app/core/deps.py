@@ -10,7 +10,7 @@ from fastapi import Depends
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
-from app.core import security
+from app.core import logs, security
 from app.core.database import get_db
 from app.core.errors import Forbidden, Unauthorized
 from app.modules.identity.models import User
@@ -30,6 +30,7 @@ def current_user(token: str | None = Depends(oauth2_scheme), db: Session = Depen
     user = db.get(User, user_id)
     if user is None or not user.is_active:
         raise Unauthorized("Session expired. Sign in again.")
+    logs.bind_user(user.id, user.org_id)
     return user
 
 

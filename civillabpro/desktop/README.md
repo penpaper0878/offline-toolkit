@@ -20,7 +20,7 @@ The window stays on the local server; links elsewhere open in the system browser
 | What | Where |
 |---|---|
 | Database | `civillabpro.db` in the data folder |
-| Server log | `logs/server.log` in the data folder (File, Open server log) |
+| Server log | `logs/server.log` in the data folder (File, Open server log), as text with a request id on each line; over 5 MB it becomes `server.log.1` at the next start |
 | Data folder | Windows `%APPDATA%\CivilLabPro OS`; Linux `~/.config/CivilLabPro OS`; or `CLP_DESKTOP_DATA` (a portable copy, a test) |
 
 On the first start, create an organisation as on the web. Approving a design still needs a second person (the

@@ -12,7 +12,7 @@ from app.modules import models_registry  # noqa: F401  (imports every model so m
 
 config = context.config
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)  # keep the application's loggers (app.core.logs) working
 
 target_metadata = Base.metadata
 

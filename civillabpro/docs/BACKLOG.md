@@ -126,7 +126,7 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | PLAT-015 | WebSocket channel for notifications and job progress | later | with PLAT-014 |
 | PLAT-016 | Word export of reports | done | 0.9.0: `report.docx` for every element and every revision, from the same generic result as the PDF (python-docx); the title block in the page header, page numbers as fields, the drawings and charts as pictures drawn by `raster.py` exactly as the PDF draws them; a Report Word button in the ribbon and the revision panel; module note 19 |
 | PLAT-017 | Organisation branding on reports (logo, address, title block) | done | 0.9.0: the owner's Organisation page (name, type, address, contact line, logo, a preview of the title block); the logo in a panel of every PDF and Word title block, the address and contact at the foot of every page, the name, address and contact at the top right of the Excel schedules; the browser print too; module note 20 |
-| PLAT-019 | Structured request logging, metrics, error tracking | ready | |
+| PLAT-019 | Structured request logging, metrics, error tracking | done | 0.9.0: a request id on every answer; an access line per request (JSON in production, text on the desktop) with the route, status, time and the user's ids, nothing personal; an unexpected error logged with its traceback and answered with the id as a reference; Prometheus metrics behind `CLP_METRICS_TOKEN`; screens that fail show what failed and report it to the log; the desktop log rotated at 5 MB; module note 21 |
 | PLAT-020 | Indian number formatting and optional Hindi / Gujarati interface | later | |
 
 ## Epic IDN: identity and access

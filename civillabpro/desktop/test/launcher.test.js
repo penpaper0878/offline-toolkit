@@ -34,7 +34,22 @@ test('SQLite URLs on both platforms, and the server environment', () => {
   assert.equal(env.CLP_ENV, 'production');
   assert.equal(env.CLP_ALLOW_SQLITE, '1');
   assert.equal(env.CLP_STATIC_DIR, '/r/web');
+  assert.equal(env.CLP_LOG_FORMAT, 'text');
   assert.equal(env.PATH, '/bin');
+});
+
+test('a log over the limit is set aside at a start, and only one old log is kept', () => {
+  const file = path.join(tmp(), 'server.log');
+  assert.equal(launcher.rotateLog(file, 10), false); // no log yet
+  fs.writeFileSync(file, 'short');
+  assert.equal(launcher.rotateLog(file, 10), false);
+  fs.writeFileSync(file, 'first long log');
+  assert.equal(launcher.rotateLog(file, 10), true);
+  assert.equal(fs.existsSync(file), false);
+  fs.writeFileSync(file, 'second long log');
+  assert.equal(launcher.rotateLog(file, 10), true);
+  assert.equal(fs.readFileSync(`${file}.1`, 'utf8'), 'second long log');
+  assert.deepEqual(fs.readdirSync(path.dirname(file)).sort(), ['server.log.1']);
 });
 
 test('the key is made once, private, and kept', () => {
@@ -79,7 +94,9 @@ test('the server starts on a fresh data folder, answers, and stops', { skip: !fs
     launcher.stopServer(child);
     await new Promise((r) => (child.exitCode !== null || child.signalCode !== null ? r() : child.once('exit', r)));
   }
-  assert.match(fs.readFileSync(dev.serverLog, 'utf8'), /starting on 127\.0\.0\.1/);
+  const log = fs.readFileSync(dev.serverLog, 'utf8');
+  assert.match(log, /starting on 127\.0\.0\.1/);
+  assert.match(log, /Z INFO +uvicorn\.error Uvicorn running on/); // the server's own lines, as text
 });
 
 test('the server is told which process to outlive no longer', async () => {

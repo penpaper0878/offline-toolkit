@@ -7,7 +7,9 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { ApiError } from "./api/client";
 import { App } from "./App";
+import { installErrorReporting, reportError } from "./app/errorReporting";
 import { theme } from "./app/theme";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -21,6 +23,8 @@ const queryClient = new QueryClient({
   },
 });
 
+installErrorReporting();
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <StyledEngineProvider enableCssLayer>
@@ -29,7 +33,9 @@ createRoot(document.getElementById("root")!).render(
         <CssBaseline />
         <QueryClientProvider client={queryClient}>
           <BrowserRouter>
-            <App />
+            <ErrorBoundary report={reportError}>
+              <App />
+            </ErrorBoundary>
           </BrowserRouter>
         </QueryClientProvider>
       </ThemeProvider>
