@@ -51,7 +51,7 @@ function Group({ group }: { group: RibbonGroup }) {
 
 export function Ribbon() {
   const navigate = useNavigate();
-  const { me, refreshToken, clear } = useAuth();
+  const { me, session, clear } = useAuth();
   const ui = useUi();
   const theme = useThemeToggle();
   const [active, setActive] = useState<string>(ui.ribbonTab ?? "Home");
@@ -85,7 +85,7 @@ export function Ribbon() {
   const groups = active === "Home" || !ui.ribbonTab ? home : ui.ribbonGroups;
 
   async function signOut() {
-    if (refreshToken) await api("/auth/logout", { method: "POST", body: { refresh_token: refreshToken }, auth: false }).catch(() => undefined);
+    if (session) await api("/auth/logout", { method: "POST", auth: false }).catch(() => undefined); // revokes the cookie's token and removes it
     clear();
     navigate("/login");
   }

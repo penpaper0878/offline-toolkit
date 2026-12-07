@@ -646,6 +646,11 @@ let browser = null;
   await shot('14-users');
 
   step('reload restores session');
+  // the refresh token is an httpOnly cookie for the auth endpoints alone, out of reach of the page's script (IDN-012)
+  const session = (await ctx.cookies()).find((c) => c.name === 'clp_refresh');
+  if (!session || !session.httpOnly || session.sameSite !== 'Strict' || session.path !== '/api/v1/auth') throw new Error('no httpOnly session cookie: ' + JSON.stringify(session));
+  const visible = await page.evaluate(() => [document.cookie, Object.keys(localStorage).join(',')]);
+  if (visible[0].includes('clp_refresh') || visible[1].includes('clp.refresh')) throw new Error('the refresh token is readable by the page: ' + visible.join(' | '));
   await page.reload();
   await page.getByRole('heading', { name: 'Users and roles' }).waitFor({ timeout: 10000 });
 

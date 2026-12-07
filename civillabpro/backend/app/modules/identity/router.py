@@ -7,9 +7,10 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import current_user, require
-from app.core.errors import Invalid
+from app.core.errors import Invalid, Unauthorized
 from app.modules.identity import service
 from app.modules.identity.logo import MAX_BYTES
 from app.modules.identity.models import Organization, User
@@ -38,24 +39,66 @@ def _agent(request: Request) -> str:
     return request.headers.get("user-agent", "")
 
 
+# The refresh token's two modes (IDN-012, D49). A client that sends ``X-CLP-Session: cookie`` (the web client, the desktop's
+# too) gets it as an httpOnly cookie that script cannot read, and none in the body; any other client gets it in the body and
+# sends it back in the body, as before. The cookie goes only to the auth endpoints, never cross-site (SameSite=Strict), and a
+# cross-origin page cannot send the header without a preflight that CORS refuses.
+SESSION_HEADER = "X-CLP-Session"
+COOKIE = "clp_refresh"
+COOKIE_PATH = "/api/v1/auth"
+
+
+def _cookie_mode(request: Request) -> bool:
+    return request.headers.get(SESSION_HEADER, "").strip().lower() == "cookie"
+
+
+def _secure(request: Request) -> bool:
+    # Secure over HTTPS (behind a proxy, uvicorn's --proxy-headers sets the scheme); the desktop app is plain http on 127.0.0.1.
+    return request.url.scheme == "https"
+
+
+def _issue(request: Request, response: Response, pair: TokenPair) -> TokenPair:
+    if not _cookie_mode(request) or pair.refresh_token is None:
+        return pair
+    response.set_cookie(COOKIE, pair.refresh_token, max_age=get_settings().refresh_token_days * 86400, path=COOKIE_PATH, httponly=True,
+                        samesite="strict", secure=_secure(request))
+    return pair.model_copy(update={"refresh_token": None})
+
+
+def _token(request: Request, data: RefreshIn | None) -> str:
+    """The refresh token sent: in the body (either mode; a cookie client sends one once, to move a token an earlier version kept),
+    else, in cookie mode, the cookie."""
+    if data is not None:
+        return data.refresh_token
+    token = request.cookies.get(COOKIE, "") if _cookie_mode(request) else ""
+    if not 20 <= len(token) <= 200:
+        raise Unauthorized("Your session has ended. Sign in again.")
+    return token
+
+
 @auth.post("/register", response_model=TokenPair, status_code=status.HTTP_201_CREATED, summary="Create an organisation and its owner")
-def register(data: RegisterIn, request: Request, db: Session = Depends(get_db, scope="function")) -> TokenPair:
-    return service.register(db, data, _agent(request))
+def register(data: RegisterIn, request: Request, response: Response, db: Session = Depends(get_db, scope="function")) -> TokenPair:
+    return _issue(request, response, service.register(db, data, _agent(request)))
 
 
 @auth.post("/login", response_model=TokenPair, summary="OAuth2 password grant: username is the email")
-def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db, scope="function")) -> TokenPair:
-    return service.login(db, form.username, form.password, _agent(request))
+def login(request: Request, response: Response, form: OAuth2PasswordRequestForm = Depends(),
+          db: Session = Depends(get_db, scope="function")) -> TokenPair:
+    return _issue(request, response, service.login(db, form.username, form.password, _agent(request)))
 
 
-@auth.post("/refresh", response_model=TokenPair, summary="Rotate the refresh token")
-def refresh(data: RefreshIn, request: Request, db: Session = Depends(get_db, scope="function")) -> TokenPair:
-    return service.refresh(db, data.refresh_token, _agent(request))
+@auth.post("/refresh", response_model=TokenPair, summary="Rotate the refresh token (from the body, or the cookie with X-CLP-Session: cookie)")
+def refresh(request: Request, response: Response, data: RefreshIn | None = None, db: Session = Depends(get_db, scope="function")) -> TokenPair:
+    return _issue(request, response, service.refresh(db, _token(request, data), _agent(request)))
 
 
-@auth.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
-def logout(data: RefreshIn, db: Session = Depends(get_db, scope="function")) -> None:
-    service.logout(db, data.refresh_token)
+@auth.post("/logout", status_code=status.HTTP_204_NO_CONTENT, summary="End this session (the token in the body, or the cookie)")
+def logout(request: Request, response: Response, data: RefreshIn | None = None, db: Session = Depends(get_db, scope="function")) -> None:
+    token = data.refresh_token if data is not None else request.cookies.get(COOKIE) if _cookie_mode(request) else None
+    if _cookie_mode(request):
+        response.delete_cookie(COOKIE, path=COOKIE_PATH, httponly=True, samesite="strict", secure=_secure(request))
+    if token:
+        service.logout(db, token)
 
 
 @auth.get("/me", response_model=MeOut)

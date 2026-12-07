@@ -1,6 +1,7 @@
 // Mirrors the backend response models (app/modules/*/schemas.py).
 
-export interface TokenPair { access_token: string; refresh_token: string; token_type: "bearer"; expires_in: number }
+/** `refresh_token` is null for this client: it asks for the token as an httpOnly cookie (IDN-012). */
+export interface TokenPair { access_token: string; refresh_token: string | null; token_type: "bearer"; expires_in: number }
 export type Role = "owner" | "admin" | "engineer" | "reviewer" | "viewer";
 export interface User { id: string; email: string; full_name: string; designation: string; role: Role; is_active: boolean; last_login_at: string | null; created_at: string }
 export type OrgKind = "consultant" | "contractor" | "government" | "laboratory" | "academic";

@@ -14,7 +14,7 @@ Version 0.8.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever 
 
 | Area | State |
 |---|---|
-| Platform core (identity, roles, audit, projects with a settings page, UI-010; the organisation's letterhead, PLAT-017; projects restricted to their members, IDN-010) | built, tested on SQLite and PostgreSQL 16 |
+| Platform core (identity, roles, audit, projects with a settings page, UI-010; the organisation's letterhead, PLAT-017; projects restricted to their members, IDN-010; the refresh token in an httpOnly cookie, IDN-012) | built, tested on SQLite and PostgreSQL 16 |
 | Shell and client (a revision history panel in the design workspace, UI-011; printing a calculation from the browser, UI-012; ESLint with the React hooks rules in CI, UI-013; the browser walkthrough in CI, UI-014) | built, walked through in a browser in light and dark, by CI on every push; linted with no warnings |
 | Structural: beam engine 1.4.0 (rectangular, T, L; curtailment, stirrup zones, anchorage with bends and U-hooks) | built, independent hand check passing; Fig. 6, Cl. 23.1.2(c), (d) and 26.2.3 to compare with the code |
 | Structural: continuous beam engine 2.0.0 (Tables 12 and 13, or elastic analysis of any spans, point loads and cantilever ends with redistribution, optional face moments, supports and spans of their own widths and sections; both methods on one per-span pipeline with curtailment, zones, anchorage, U-hooks) | built, independent hand check passing; Table 13 and Cl. 22.2(b), 22.3.1, 22.4.1, 26.2.3 to compare with the code |
@@ -38,7 +38,7 @@ Test counts at 0.8.0: backend 475 passed and 1 skipped (the PostgreSQL-only migr
 
 ## NEXT STEPS
 
-1. **The ready items, in order** (UI-010 to UI-014, PLAT-016, PLAT-017, PLAT-019 and IDN-010 are done): IDN-012, IDN-014; the library's STD-004, STD-006, STD-007. Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
+1. **The ready items, in order** (UI-010 to UI-014, PLAT-016, PLAT-017, PLAT-019, IDN-010 and IDN-012 are done): IDN-014 (it needs a mail port: SMTP settings, and a way to show the link where no mail server is configured, as on the desktop); the library's STD-004, STD-006, STD-007. Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
 2. **STR-009, blocked: compare the column, slab and footing clauses with the code text** (the three "To cross-check" lists in the code register). It needs the user: either approval of a direct download of the public copy, or the pages pasted into the session. Do not work around a declined download. Fix anything that differs and re-run every hand check.
 3. **The continuous beam** has no open item: STR-043 put the coefficient method on the per-span pipeline (2.0.0). Its two cross-check entries (interpretations 125 and 126) join STR-009's list.
 4. **Desktop**: PLAT-022 code-signing (needs a certificate), PLAT-011 auto-update.
@@ -92,6 +92,7 @@ Test counts at 0.8.0: backend 475 passed and 1 skipped (the PostgreSQL-only migr
 | D42 | A continuous beam's spans of another section are a short table of their own (span, width, depth), not columns of the spans table; the flange is common to all | most beams have one section, and the supports table set the pattern: list only what differs, so the common case stays one row per span |
 | D41 | The standards library stores the organisation's register, entries, notes and bookmarks; the clauses the engines cite are a generated index in code (`standards/domain/cited.py`) that a test keeps equal to the engines' source; clauses are keys, not rows of a clause table; amendments are a JSON list on their standard; the designs citing a clause are read from the saved sheets through the structural service, never stored | the engines are the authority on what they cite, so their index cannot drift from them or be edited out of step; a note or bookmark can be made on any clause typed in; amendments are few and edited with their standard; a citation stored beside the design could disagree with the sheet that was issued |
 | D44 | The client is linted by ESLint with the React hooks plugin's recommended set (the compiler's checks included) and no warnings allowed; the linter is a package of its own (`frontend/lint/`) with TypeScript 6 for its parser while the client compiles with TypeScript 7; state that follows a prop is never set from an effect: a dialog's form lives in contents that mount with the dialog, a default is derived on render, and a reset on a changed key uses `useOnChange` while rendering | the hooks rules catch the bugs TypeScript cannot (conditional hooks, stale closures, cascading renders); typescript-eslint cannot parse with TypeScript 7, which has no JavaScript API, and one `node_modules` cannot hold both; the three patterns are React's own and keep a refetch from overwriting what is being typed |
+| D49 | The client keeps the refresh token in an httpOnly, SameSite=Strict cookie for `/api/v1/auth`, asked for and read only with `X-CLP-Session: cookie`; without the header the token stays in the body; the desktop app uses the cookie too; local storage holds only a hint that a session exists | a token in local storage is one injected script away from a two-week session elsewhere; a cookie script cannot read limits such a script to the open page; the header both opts in and blocks a cross-site request (a preflight CORS refuses); body mode keeps scripts and the API's documentation working; the desktop serves the client from its own origin, so one path serves both, and a cookie survives the app changing port where local storage did not |
 | D48 | A project is open to its organisation unless restricted; a restricted project is opened by its members, who act with their organisation role, and by owners and administrators (`project:access`), who open every project; to anyone else it and everything in it is *not found* and counts nowhere, as another tenant's record is. Services take the viewer, not the organisation, and `projects/access.py` alone decides; audit entries record their project and follow it | opt-in keeps every existing installation as it was; a role per project (as the planned `project_members.role` had it) would make every permission check two-dimensional, and the five roles already say what a person may do; "forbidden" would tell a non-member the project exists; one deciding module keeps the rule from drifting between services, and the audit trail otherwise names a hidden project's work |
 | D47 | The server's log and metrics are its own and plain: JSON or text lines on stderr, shipped by whatever runs the process; metrics kept in the process and served only to a configured bearer token; error tracking is the log itself, the reference shown to a user being the request id; no external error service; ids only, never names, emails, bodies, query strings, tokens or client addresses | the desktop app works offline and nothing about a user's work should leave an installation unless its operator ships the log; one id that is the header, the log key and the user's reference ties a complaint to its traceback with no other system; a dozen series need no client library, and an application of its own registry keeps tests apart |
 | D46 | The letterhead (address, contact line, logo) is the organisation's current one, applied whenever a document is printed, an earlier revision's included; it is not part of a revision's record; the logo is stored once, normalised to a PNG, and only the owner changes it | a letterhead says who issues the paper, not what the calculation said, and a revision already printed the organisation's current name; a copy per revision would print an old address on every reissue; one normalised PNG means every report reads one format and no uploaded file's metadata or oddities reach a document |
@@ -137,6 +138,22 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 
 ## Log
 
+### 0.9.0 in progress (7 December 2026): IDN-012 the refresh token in an httpOnly cookie
+
+* Built (D49):
+  * **Cookie mode.** With `X-CLP-Session: cookie`, register, login and refresh set `clp_refresh` and return `refresh_token: null`. The cookie is httpOnly and SameSite=Strict, for `/api/v1/auth` only, 14 days, and Secure over HTTPS.
+  * **Reading it.** Refresh and logout read the cookie only with the header; sign out removes it.
+  * **Body mode.** Without the header, everything is as before, for scripts and the API documentation page.
+  * **Client.** It asks for cookie mode on every auth call and keeps only a hint (`clp.session`), so a first visit makes no failing refresh.
+  * **Upgrade.** A token left in local storage by 0.8.0 is sent once and comes back as the cookie, so the upgrade signs no one out.
+  * **Desktop.** It uses the cookie too: it is same-origin, and its default Electron session keeps cookies on disk, across a change of port.
+* Module note `docs/modules/23-session-cookie.md`; ARCHITECTURE (sessions); ROADMAP.
+* Validation:
+  * **API.** 6 tests (`tests/api/test_session_cookie.py`): attributes, rotation and reuse, the header required, sign out, the legacy token moved, Secure over HTTPS and a foreign preflight refused. The body-mode tests pass unchanged.
+  * **Client.** 5 tests (`src/api/session.test.ts`).
+  * **Walkthrough.** It checks the context's cookie (httpOnly, Strict, `/api/v1/auth`) and that the page's script sees no token, then reloads into the session (ERRORS 0).
+  * **Full checks.** ruff; the backend suite, 584 passed with the PostgreSQL-only one skipped; the frontend's type-check, lint (no warnings), 69 tests and build.
+
 ### 0.9.0 in progress (7 December 2026): IDN-010 projects restricted to their members
 
 * Built (D48):
@@ -155,7 +172,8 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
   * **API.** 7 new tests (`tests/api/test_project_access.py`). One walks every project-scoped route of the OpenAPI document as three non-members and asserts the answer is exactly that for random ids. It fails when the check is taken out of `get_design` or of the bill lookup, which was tried. Plus 2 migration tests and the role test.
   * **Backend.** 578 passed and 1 skipped. On PostgreSQL 16: upgrade, `alembic check`, downgrade, and the 107 API tests.
   * **Client.** 64 tests (6 new), type-check, lint with no warnings, build.
-  * **Walkthrough.** The owner restricts the project, the reviewer's list goes empty, and the owner opens it again.
+  * **Walkthrough.** The owner restricts the project, the reviewer's list goes empty, and the owner opens it again (ERRORS 0, here and in CI).
+  * **CI.** All three jobs green on 0198cb1.
 
 ### 0.9.0 in progress (7 December 2026): PLAT-019 request logging, metrics and error references
 

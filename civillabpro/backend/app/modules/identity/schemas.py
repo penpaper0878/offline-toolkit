@@ -29,8 +29,10 @@ class RegisterIn(BaseModel):
 
 
 class TokenPair(BaseModel):
+    """``refresh_token`` is null when it was set as a cookie instead (IDN-012)."""
+
     access_token: str
-    refresh_token: str
+    refresh_token: str | None
     token_type: Literal["bearer"] = "bearer"
     expires_in: int
 

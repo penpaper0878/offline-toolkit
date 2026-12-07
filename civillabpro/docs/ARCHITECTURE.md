@@ -186,7 +186,7 @@ Full schema: [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md).
 | Concern | Decision |
 |---|---|
 | Passwords | Argon2id; rehash on login when parameters change |
-| Sessions | 30-minute JWT access token (memory only in the client) and a rotating opaque refresh token stored as a SHA-256 digest |
+| Sessions | 30-minute JWT access token (memory only in the client) and a rotating opaque refresh token stored as a SHA-256 digest. The client holds the refresh token as an httpOnly, SameSite=Strict cookie scoped to `/api/v1/auth` (Secure over HTTPS), read only with the `X-CLP-Session: cookie` header; other API clients may keep it in the body (D49) |
 | Token theft | A reused refresh token ends every session of that user |
 | Brute force | Five failed logins lock the account for 15 minutes |
 | Authorisation | Endpoints require a permission (`design:approve`), roles map to permission sets; five system roles |
@@ -200,7 +200,7 @@ Full schema: [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md).
 | Production guard | The server refuses to start in production with the development secret or (unless explicitly allowed) SQLite |
 | Static files | Path traversal out of the client folder is blocked and tested |
 
-Open items, tracked in the backlog: move the web refresh token to an httpOnly cookie, OAuth2 / OIDC single sign-on, custom roles, rate limiting at the proxy, digital signatures on issued reports.
+Open items, tracked in the backlog: OAuth2 / OIDC single sign-on, custom roles, rate limiting at the proxy, digital signatures on issued reports.
 
 ## 8. Client architecture
 

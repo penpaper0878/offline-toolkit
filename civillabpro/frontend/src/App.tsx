@@ -31,14 +31,14 @@ const Splash = ({ label }: { label: string }) => (
   <div className="h-full flex flex-col items-center justify-center gap-3 text-[var(--clp-ink-2)]"><CircularProgress size={22} /><span>{label}</span></div>
 );
 
-/** Restores the session from the stored refresh token, loads the profile, then renders the protected routes. */
+/** Resumes the session from its cookie, loads the profile, then renders the protected routes. */
 function RequireAuth() {
-  const { accessToken, refreshToken, me, setMe } = useAuth();
+  const { accessToken, session, me, setMe } = useAuth();
   const location = useLocation();
-  const [restoring, setRestoring] = useState(!accessToken && !!refreshToken);
+  const [restoring, setRestoring] = useState(!accessToken && session);
   useEffect(() => {
-    if (!accessToken && refreshToken) void refreshSession().finally(() => setRestoring(false));
-  }, [accessToken, refreshToken]);
+    if (!accessToken && session) void refreshSession().finally(() => setRestoring(false));
+  }, [accessToken, session]);
   const profile = useMe(!!accessToken);
   useEffect(() => { if (profile.data) setMe(profile.data); }, [profile.data, setMe]);
 

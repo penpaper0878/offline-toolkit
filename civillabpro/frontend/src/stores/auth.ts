@@ -1,18 +1,26 @@
 import { create } from "zustand";
 import type { Me, TokenPair } from "../api/types";
 
-const KEY = "clp.refresh";
+/** A hint, not a secret: this browser was given a session cookie, so a reload tries to resume it. The refresh token itself is an
+ * httpOnly cookie that script cannot read (IDN-012). */
+const SESSION = "clp.session";
+/** Where the client kept the refresh token before IDN-012. Sent once to the server, which moves it into the cookie, then removed. */
+const LEGACY = "clp.refresh";
 
-function stored(): string | null {
-  try { return localStorage.getItem(KEY); } catch { return null; }
+function read(key: string): string | null {
+  try { return localStorage.getItem(key); } catch { return null; }
 }
-function persist(token: string | null) {
-  try { if (token) localStorage.setItem(KEY, token); else localStorage.removeItem(KEY); } catch { /* storage unavailable: session lasts for this tab only */ }
+function write(key: string, value: string | null) {
+  try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch { /* storage unavailable: the session lasts for this tab only */ }
 }
+
+/** The refresh token an earlier version left in local storage, if any. */
+export const legacyRefreshToken = () => read(LEGACY);
 
 interface AuthState {
   accessToken: string | null; // memory only
-  refreshToken: string | null; // survives reloads
+  /** This browser holds a session cookie that may still be valid. */
+  session: boolean;
   me: Me | null;
   setTokens: (t: TokenPair) => void;
   setMe: (me: Me | null) => void;
@@ -22,10 +30,10 @@ interface AuthState {
 
 export const useAuth = create<AuthState>((set, get) => ({
   accessToken: null,
-  refreshToken: stored(),
+  session: read(SESSION) === "1" || !!read(LEGACY),
   me: null,
-  setTokens: (t) => { persist(t.refresh_token); set({ accessToken: t.access_token, refreshToken: t.refresh_token }); },
+  setTokens: (t) => { write(SESSION, "1"); write(LEGACY, null); set({ accessToken: t.access_token, session: true }); },
   setMe: (me) => set({ me }),
-  clear: () => { persist(null); set({ accessToken: null, refreshToken: null, me: null }); },
+  clear: () => { write(SESSION, null); write(LEGACY, null); set({ accessToken: null, session: false, me: null }); },
   can: (permission) => get().me?.permissions.includes(permission) ?? false,
 }));

@@ -1,4 +1,4 @@
-import { useAuth } from "../stores/auth";
+import { legacyRefreshToken, useAuth } from "../stores/auth";
 import type { TokenPair } from "./types";
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? "";
@@ -18,15 +18,22 @@ async function toError(res: Response): Promise<ApiError> {
   return new ApiError(res.status, "http_error", res.status >= 500 ? "The server could not complete the request." : `Request failed (${res.status}).`);
 }
 
+/** Asks the auth endpoints to keep the refresh token in an httpOnly cookie, out of reach of script (IDN-012). */
+const COOKIE_MODE = { "X-CLP-Session": "cookie" };
+
 let refreshing: Promise<boolean> | null = null;
 
-/** Exchange the refresh token for a new pair. Concurrent callers share one request. */
+/** Exchange the session cookie for a new access token (and a new cookie). Concurrent callers share one request. A token an earlier
+ * version kept in local storage is sent instead, once, and comes back as the cookie. */
 export function refreshSession(): Promise<boolean> {
   refreshing ??= (async () => {
-    const { refreshToken, setTokens, clear } = useAuth.getState();
-    if (!refreshToken) return false;
+    const { session, setTokens, clear } = useAuth.getState();
+    if (!session) return false;
+    const legacy = legacyRefreshToken();
     try {
-      const res = await fetch(`${API}/auth/refresh`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh_token: refreshToken }) });
+      const res = await fetch(`${API}/auth/refresh`, legacy
+        ? { method: "POST", headers: { ...COOKIE_MODE, "Content-Type": "application/json" }, body: JSON.stringify({ refresh_token: legacy }) }
+        : { method: "POST", headers: COOKIE_MODE });
       if (!res.ok) { clear(); return false; }
       setTokens((await res.json()) as TokenPair);
       return true;
@@ -40,7 +47,7 @@ export function refreshSession(): Promise<boolean> {
 interface Options { method?: string; body?: unknown; form?: Record<string, string>; file?: Blob; signal?: AbortSignal; auth?: boolean }
 
 async function send(path: string, o: Options): Promise<Response> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = path.startsWith("/auth/") ? { ...COOKIE_MODE } : {};
   const token = useAuth.getState().accessToken;
   if (token && o.auth !== false) headers.Authorization = `Bearer ${token}`;
   let body: BodyInit | undefined;
@@ -58,7 +65,7 @@ async function request(path: string, o: Options = {}): Promise<Response> {
     if ((e as Error).name === "AbortError") throw e;
     throw new ApiError(0, "network", "Cannot reach the server. Check the connection and try again.");
   }
-  if (res.status === 401 && o.auth !== false && useAuth.getState().refreshToken && (await refreshSession())) res = await send(path, o);
+  if (res.status === 401 && o.auth !== false && useAuth.getState().session && (await refreshSession())) res = await send(path, o);
   if (!res.ok) throw await toError(res);
   return res;
 }
