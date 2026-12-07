@@ -26,7 +26,7 @@ A layout saved before 0.9.0 gains the panel beside the property grid; **Reset la
 |---|---|
 | `GET /designs/{id}/history` | every revision, newest first, the current one first of all: saver, saved at, checker, approved at, superseded at, engine version, status, checks, highest utilisation |
 | `GET /designs/{id}/revisions/{rev}` | one revision with its inputs and its result as stored (not re-run) |
-| `GET /designs/{id}/revisions/{rev}/report.pdf`, `bbs.xlsx`, `drawing.dxf` | that revision's documents. For a superseded revision the title block names its own designer, checker ("not recorded" where it was approved before 0.9.0 without an audit entry) and date. Every PDF page's footer, and the schedule's header, say "R0 superseded by R1 on ..." |
+| `GET /designs/{id}/revisions/{rev}/report.pdf`, `report.docx` (PLAT-016), `bbs.xlsx`, `drawing.dxf` | that revision's documents. For a superseded revision the title block names its own designer, checker ("not recorded" where it was approved before 0.9.0 without an audit entry) and date. Every PDF and Word page's footer, and the schedule's header, say "R0 superseded by R1 on ..." |
 
 `GET /designs/{id}/revisions` (the archive alone) is unchanged, with the checker added. All read endpoints need `design:read`; another organisation's design is not found.
 

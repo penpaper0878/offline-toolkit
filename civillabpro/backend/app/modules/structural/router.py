@@ -16,6 +16,7 @@ from app.modules.projects.service import get_project
 from app.modules.structural import service
 from app.modules.structural.domain.registry import ELEMENTS
 from app.modules.structural.exports.bbs_xlsx import build_bbs_xlsx
+from app.modules.structural.exports.docx_report import build_docx
 from app.modules.structural.exports.dxf import build_dxf
 from app.modules.structural.exports.pdf_report import build_pdf
 from app.modules.structural.models import StructuralDesign
@@ -137,6 +138,14 @@ def _pdf(db: Session, user: User, design: StructuralDesign, snap: dict[str, Any]
     return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": _filename(design, "_report.pdf", None if snap is None else snap["revision"])})
 
 
+def _docx(db: Session, user: User, design: StructuralDesign, snap: dict[str, Any] | None) -> Response:
+    inputs, result = (design.inputs, design.result) if snap is None else (snap["inputs"], snap["result"])
+    schema = service.element_or_404(design.element_type).input_schema()
+    data = build_docx(_meta(db, user, design, snap), inputs, schema, result)
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    headers={"Content-Disposition": _filename(design, "_report.docx", None if snap is None else snap["revision"])})
+
+
 def _bbs(db: Session, user: User, design: StructuralDesign, snap: dict[str, Any] | None) -> Response:
     result = design.result if snap is None else snap["result"]
     if not result.get("bbs"):
@@ -158,6 +167,11 @@ def report_pdf(design_id: uuid.UUID, user: User = Depends(require(P.DESIGN_READ)
     return _pdf(db, user, service.get_design(db, user.org_id, design_id), None)
 
 
+@router.get("/designs/{design_id}/report.docx", summary="Calculation report (Word, A4), to edit or annotate", response_class=Response)
+def report_docx(design_id: uuid.UUID, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
+    return _docx(db, user, service.get_design(db, user.org_id, design_id), None)
+
+
 @router.get("/designs/{design_id}/bbs.xlsx", summary="Bar bending schedule (Excel)", response_class=Response)
 def bbs_xlsx(design_id: uuid.UUID, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
     return _bbs(db, user, service.get_design(db, user.org_id, design_id), None)
@@ -172,6 +186,12 @@ def drawing_dxf(design_id: uuid.UUID, user: User = Depends(require(P.DESIGN_READ
 def revision_pdf(design_id: uuid.UUID, rev: int, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
     snap = service.get_revision(db, user.org_id, design_id, rev)
     return _pdf(db, user, service.get_design(db, user.org_id, design_id), snap)
+
+
+@router.get("/designs/{design_id}/revisions/{rev}/report.docx", summary="A revision's calculation report as worked then (Word, A4)", response_class=Response)
+def revision_docx(design_id: uuid.UUID, rev: int, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
+    snap = service.get_revision(db, user.org_id, design_id, rev)
+    return _docx(db, user, service.get_design(db, user.org_id, design_id), snap)
 
 
 @router.get("/designs/{design_id}/revisions/{rev}/bbs.xlsx", summary="A revision's bar bending schedule (Excel)", response_class=Response)

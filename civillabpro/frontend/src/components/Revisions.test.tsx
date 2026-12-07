@@ -105,6 +105,7 @@ describe("revision history panel", () => {
     setup({ canLoad: false });
     expect(screen.queryByRole("button", { name: "Load these inputs" })).toBeNull();
     expect(screen.getByRole("button", { name: "Report of R0" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Word report of R0" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Bar schedule of R0" })).toBeDisabled(); // R0 stopped before detailing in this made-up result
   });
 

@@ -1,3 +1,4 @@
+import ArticleOutlined from "@mui/icons-material/ArticleOutlined";
 import DescriptionOutlined from "@mui/icons-material/DescriptionOutlined";
 import DesignServicesOutlined from "@mui/icons-material/DesignServicesOutlined";
 import DashboardCustomizeOutlined from "@mui/icons-material/DashboardCustomizeOutlined";
@@ -262,6 +263,7 @@ export function DesignWorkspacePage() {
     ] },
     { title: "Issue", actions: [
       { id: "pdf", label: "Report PDF", icon: <PictureAsPdfOutlined />, onClick: () => doExport("report.pdf"), disabled: !issued, hint: exportHint ?? "Calculation report, A4", shortcut: "Alt R" },
+      { id: "docx", label: "Report Word", icon: <ArticleOutlined />, onClick: () => doExport("report.docx"), disabled: !issued, hint: exportHint ?? "The same report as a Word document, to edit or annotate" },
       { id: "xlsx", label: "BBS Excel", icon: <TableChartOutlined />, onClick: () => doExport("bbs.xlsx"), disabled: !issued || !saved.data?.result.bbs, hint: exportHint ?? "Bar bending schedule" },
       { id: "dxf", label: "Drawing DXF", icon: <DesignServicesOutlined />, onClick: () => doExport("drawing.dxf"), disabled: !issued || !saved.data?.result.drawing, hint: exportHint ?? "Reinforcement drawing for CAD" },
       { id: "print", label: "Print", icon: <PrintOutlined />, onClick: () => window.print(), disabled: !result, shortcut: "Ctrl P",

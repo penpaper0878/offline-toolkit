@@ -30,7 +30,7 @@ def main() -> int:
         "--add-data", f"{BACKEND / 'alembic'}{SEP}alembic",
         # the app imports its modules by name (routers, the model registry, the engines) and reads its own fonts
         "--collect-submodules", "app", "--collect-data", "app",
-        "--collect-submodules", "uvicorn", "--collect-data", "reportlab", "--collect-data", "ezdxf",
+        "--collect-submodules", "uvicorn", "--collect-data", "reportlab", "--collect-data", "ezdxf", "--collect-data", "docx",
         # not used by a desktop install: PostgreSQL's driver, uvicorn's optional event loop, reloader and websockets, test tools
         "--exclude-module", "psycopg", "--exclude-module", "psycopg_binary", "--exclude-module", "uvloop", "--exclude-module", "watchfiles",
         "--exclude-module", "websockets", "--exclude-module", "pytest", "--exclude-module", "tkinter",

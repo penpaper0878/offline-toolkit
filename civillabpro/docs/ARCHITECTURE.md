@@ -101,7 +101,7 @@ Contexts talk through application services and IDs, never through each other's t
 
 * one calculate endpoint, `POST /structural/{element_type}/calculate`;
 * one table, `structural_designs`, holding inputs and results as documents;
-* one PDF, Excel and DXF exporter, reading the generic result;
+* one PDF, Word, Excel and DXF exporter, reading the generic result;
 * one workspace screen, whose property grid is generated from the input model's JSON schema (title, unit, group, limits, conditional rows);
 * one chart renderer on screen and in the PDF, for the optional `charts` of a result (axes and series of points).
 
@@ -276,7 +276,7 @@ civillabpro/
         projects/                models, schemas, service, router
         structural/
           domain/                beam, continuous_beam, column, slab, footing and their detailing, registry   (pure)
-          exports/               pdf_report, bbs_xlsx, dxf
+          exports/               pdf_report, docx_report, raster (its pictures), bbs_xlsx, dxf
           models, schemas, service, router
         dashboard/               router (read models, search)
         transfer/                schemas, service, router (project archive, database backup)

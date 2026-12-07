@@ -80,12 +80,15 @@ let browser = null;
   await shot('05-saved');
 
   step('exports');
-  for (const [id, ext] of [['pdf', '.pdf'], ['xlsx', '.xlsx'], ['dxf', '.dxf']]) {
+  for (const [id, ext] of [['pdf', '.pdf'], ['docx', '.docx'], ['xlsx', '.xlsx'], ['dxf', '.dxf']]) {
     const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator(`[data-ribbon="${id}"]`).click()]);
     const p = `${out}/export${ext}`;
     await dl.saveAs(p);
     console.log('download', dl.suggestedFilename(), require('fs').statSync(p).size);
   }
+  // The Word report is a Word document: a zip holding the document part, its header (the title block) and pictures.
+  const word = require('fs').readFileSync(`${out}/export.docx`).toString('latin1');
+  if (!word.startsWith('PK') || !['word/document.xml', 'word/header1.xml', 'word/media/'].every((part) => word.includes(part))) throw new Error('the Word report is not a Word document');
 
   step('panels');
   await page.getByText('Checks', { exact: true }).first().click();
@@ -114,9 +117,11 @@ let browser = null;
   await r0.getByRole('table', { name: 'Inputs changed' }).getByText('550').waitFor({ timeout: 10000 });
   await page.waitForTimeout(300);
   await shot('08b-revisions');
-  {
-    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), r0.getByRole('button', { name: 'Report of R0' }).click()]);
-    const p = `${out}/export-R0.pdf`;
+  for (const [name, ext] of [['Report of R0', 'pdf'], ['Word report of R0', 'docx']]) {
+    const button = r0.getByRole('button', { name, exact: true });
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), button.click()]);
+    if (!dl.suggestedFilename().endsWith(`_R0_report.${ext}`)) throw new Error(`${name} saved as ${dl.suggestedFilename()}`);
+    const p = `${out}/export-R0.${ext}`;
     await dl.saveAs(p);
     console.log('download', dl.suggestedFilename(), require('fs').statSync(p).size);
   }

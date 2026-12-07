@@ -67,7 +67,7 @@ function menu() {
 /**
  * The smoke test, inside the window: the client's sign-in screen renders, then through the window's own origin an organisation is
  * registered, a project made, every element designed with its defaults (the continuous beam by both methods), and each design's
- * report, schedule and drawing fetched and recognised (PDF, XLSX, DXF). This proves the bundled server whole: its migrations,
+ * reports, schedule and drawing fetched and recognised (PDF, Word, XLSX, DXF). This proves the bundled server whole: its migrations,
  * engines, fonts and exporters.
  */
 async function smoke(health) {
@@ -88,10 +88,10 @@ async function smoke(health) {
     const auth = { Authorization: 'Bearer ' + reg.access_token };
     const project = await (await api('/projects', { method: 'POST', headers: { ...auth, ...json }, body: JSON.stringify({
       code: 'SMOKE-' + Date.now() % 100000, name: 'Desktop smoke test', client: 'Self', state: 'Gujarat', project_type: 'building' }) })).json();
-    const magic = { 'report.pdf': '%PDF', 'bbs.xlsx': 'PK', 'drawing.dxf': '  0' };
+    const magic = { 'report.pdf': '%PDF', 'report.docx': 'PK', 'bbs.xlsx': 'PK', 'drawing.dxf': '  0' };
     const designs = {};
     for (const [type, inputs] of [['beam', {}], ['continuous_beam', {}], ['continuous_beam', { analysis: 'elastic' }], ['column', {}], ['slab', {}],
-                                  ['footing', {}], ['combined_footing', {}], ['strap_footing', {}]]) {
+                                  ['footing', {}], ['combined_footing', {}], ['trapezoidal_footing', {}], ['strap_footing', {}]]) {
       const d = await (await api('/projects/' + project.id + '/designs', { method: 'POST', headers: { ...auth, ...json },
         body: JSON.stringify({ element_type: type, name: type + (inputs.analysis ? '-' + inputs.analysis : ''), inputs }) })).json();
       if (d.status !== 'ok') throw new Error(type + ' designed ' + d.status);

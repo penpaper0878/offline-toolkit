@@ -25,7 +25,7 @@ Version 0.8.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever 
 | Structural: strap footing engine 1.1.0 (exterior column at a property line, strap to an interior column; pad 2 by the isolated footing engine; earthwork) | built (0.7.0), independent hand check passing; pad 1's proportion and the strap's critical shear are interpretations |
 | Structural: trapezoidal footing engine 1.0.0 (two columns, the heavier at a property line; a trapezoid with its centroid on the resultant; fanned bars along, bands across; earthwork) | built (0.9.0), independent hand check passing and cross-checked against the combined footing with equal ends; Cl. 6.2.2 for a nib, Cl. 26.3.2(a) at converging bars and the bands' development to compare with the code |
 | Quantity estimation: schedules of rates (imported, none shipped), rate analysis (basic rates from a schedule, repriced by code), estimates with measured, entered and design quantities (a footing's earthwork among them), additions, four-eyes issue, revisions recorded as issued and compared item by item, Excel and PDF; measurement book with checked entries and progress; running account and final bills | built for 0.8.0 (EST-001 to EST-008), independent hand check passing |
-| Exports: PDF, Excel, DXF | built, reviewed page by page |
+| Exports: PDF, Word (PLAT-016), Excel, DXF | built, reviewed page by page (the Word report in LibreOffice) |
 | Deployment | single-process mode verified; Dockerfile and compose file written, compose validated, image not built (no Docker daemon in the build session) |
 | Desktop app (Electron) | built: shell, PyInstaller server bundle, Linux AppImage verified here (packaged smoke test, a killed shell's server stops itself); Windows NSIS built and smoke-tested by CI only (`civillabpro-desktop.yml`) |
 | Backup, restore, project transfer | built (0.6.0): project archive export and import, backup from the client for a single-organisation SQLite database, restore from the desktop menu; procedures in OPERATIONS.md |
@@ -37,11 +37,12 @@ Test counts at 0.8.0: backend 475 passed and 1 skipped (the PostgreSQL-only migr
 
 ## NEXT STEPS
 
-1. **The ready items, in order** (UI-010 to UI-014 are done): PLAT-016, PLAT-017, PLAT-019; IDN-010, IDN-012, IDN-014; the library's STD-004, STD-006, STD-007. Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
+1. **The ready items, in order** (UI-010 to UI-014 and PLAT-016 are done): PLAT-017, PLAT-019; IDN-010, IDN-012, IDN-014; the library's STD-004, STD-006, STD-007. Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
 2. **STR-009, blocked: compare the column, slab and footing clauses with the code text** (the three "To cross-check" lists in the code register). It needs the user: either approval of a direct download of the public copy, or the pages pasted into the session. Do not work around a declined download. Fix anything that differs and re-run every hand check.
 3. **The continuous beam** has no open item: STR-043 put the coefficient method on the per-span pipeline (2.0.0). Its two cross-check entries (interpretations 125 and 126) join STR-009's list.
 4. **Desktop**: PLAT-022 code-signing (needs a certificate), PLAT-011 auto-update.
 5. **Footings**: STR-049 the moment a column transfers by eccentric shear on the punching perimeter (isolated, combined and trapezoidal footings; the flat slab clauses to confirm against the code text). STR-046 (combined footing 1.3.0) and STR-047 (trapezoidal footing 1.0.0) are done. The trapezoid takes no moments across or horizontal shears; a steep taper that crowds its fanned bars stops (bars parallel to the axis, cut by the sloping sides, would be a later item if wanted).
+6. **The 0.9.0 release**: regenerate the samples by the running application. Add a Word column to the README's samples table and the trapezoidal footing's row, which it still lacks.
 
 ## Decisions (do not reopen without a reason recorded here)
 
@@ -90,6 +91,7 @@ Test counts at 0.8.0: backend 475 passed and 1 skipped (the PostgreSQL-only migr
 | D42 | A continuous beam's spans of another section are a short table of their own (span, width, depth), not columns of the spans table; the flange is common to all | most beams have one section, and the supports table set the pattern: list only what differs, so the common case stays one row per span |
 | D41 | The standards library stores the organisation's register, entries, notes and bookmarks; the clauses the engines cite are a generated index in code (`standards/domain/cited.py`) that a test keeps equal to the engines' source; clauses are keys, not rows of a clause table; amendments are a JSON list on their standard; the designs citing a clause are read from the saved sheets through the structural service, never stored | the engines are the authority on what they cite, so their index cannot drift from them or be edited out of step; a note or bookmark can be made on any clause typed in; amendments are few and edited with their standard; a citation stored beside the design could disagree with the sheet that was issued |
 | D44 | The client is linted by ESLint with the React hooks plugin's recommended set (the compiler's checks included) and no warnings allowed; the linter is a package of its own (`frontend/lint/`) with TypeScript 6 for its parser while the client compiles with TypeScript 7; state that follows a prop is never set from an effect: a dialog's form lives in contents that mount with the dialog, a default is derived on render, and a reset on a changed key uses `useOnChange` while rendering | the hooks rules catch the bugs TypeScript cannot (conditional hooks, stale closures, cascading renders); typescript-eslint cannot parse with TypeScript 7, which has no JavaScript API, and one `node_modules` cannot hold both; the three patterns are React's own and keep a refetch from overwriting what is being typed |
+| D45 | The Word report is a second rendering of the PDF report's content, from the same generic result and in the same order, with no content of its own; its drawings and charts are pictures drawn by `raster.py` to the PDF's own geometry; the PDF stays the issued record | an engineer edits or annotates a calculation for a submission, which a PDF does not allow, but two documents that could say different things would undermine the issued one; one geometry for both keeps the drawings equal, and Word has no vector drawing python-docx can write |
 | D43 | The coefficient method runs on the elastic method's per-span pipeline: the beam Tables 12 and 13 describe is analysed elastically for the envelope's shape, which is fitted exactly to the tables' moments and shears; both methods give results per span and per support | one engine, one detailing and curtailment path and one hand-check route; bars over every span follow the same rules whichever method sized the sections; the 1.x outputs (end, interior, B and C groups) and its 1,400 lines of detailing are gone |
 
 Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not here.
@@ -128,6 +130,27 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * Library versions at 0.1.0 are recent majors (React 19, MUI 9, Vite 8, Tailwind 4, TypeScript 7, dockview-react 8, recharts 3, FastAPI 0.16x, SQLAlchemy 2.1). Check the installed typings before assuming an older API.
 
 ## Log
+
+### 0.9.0 in progress (7 December 2026): PLAT-016 the calculation report in Word
+
+* Built: `report.docx` for every element and every revision, beside the PDF (D45).
+  * **Content:** the PDF's, in its order, from the same generic result:
+    * the title block, in the page header of every page;
+    * the inputs in their groups, the notes, and the calculation with its clauses, checks and verdicts;
+    * the bar schedule and the quantities;
+    * the charts and the drawings.
+  * **Formatting:** Arial throughout; subscripts and superscripts as Word formatting; page numbers as fields; header rows that repeat and rows that never split.
+  * **Pictures:** `exports/raster.py` draws the drawings and charts with Pillow at 200 dpi, to the PDF's geometry. Reportlab's own raster renderer has no build for Python 3.13.
+  * **Client:** a Report Word button in the ribbon and a Word button on each row of the revision panel.
+  * **Desktop:** python-docx's templates are in the server bundle; the smoke test downloads the Word report and covers the trapezoidal footing.
+* New dependencies: python-docx; Pillow, now direct (reportlab already needed it).
+* Module note `docs/modules/19-word-report.md`.
+* Validation:
+  * 12 unit tests (`tests/unit/test_reports.py`) over every element, the markup, stopped and failing designs, and the pictures; the API, role and revision tests cover both new paths.
+  * The beam, column and continuous beam reports read page by page in LibreOffice.
+  * The desktop server bundle built here, with the templates in it. The smoke test, run here from the checkout, recognised the Word report of all nine designs.
+  * The browser walkthrough downloads the Word report from the ribbon and from the revision panel (ERRORS 0).
+  * **Full checks.** ruff; the backend suite, 528 passed with the PostgreSQL-only one skipped; the frontend's type-check, lint (no warnings), 46 tests and build.
 
 ### 0.9.0 in progress (7 December 2026): UI-014 the browser walkthrough in CI
 

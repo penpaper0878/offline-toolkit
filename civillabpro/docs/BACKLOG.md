@@ -124,7 +124,7 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | PLAT-013 | Document control register and transmittals | later | after PLAT-012 |
 | PLAT-014 | Job queue (Redis, Celery) and job status API | later | first needed by WAT-030 |
 | PLAT-015 | WebSocket channel for notifications and job progress | later | with PLAT-014 |
-| PLAT-016 | Word export of reports | ready | python-docx, same generic result |
+| PLAT-016 | Word export of reports | done | 0.9.0: `report.docx` for every element and every revision, from the same generic result as the PDF (python-docx); the title block in the page header, page numbers as fields, the drawings and charts as pictures drawn by `raster.py` exactly as the PDF draws them; a Report Word button in the ribbon and the revision panel; module note 19 |
 | PLAT-017 | Organisation branding on reports (logo, address, title block) | ready | |
 | PLAT-019 | Structured request logging, metrics, error tracking | ready | |
 | PLAT-020 | Indian number formatting and optional Hindi / Gujarati interface | later | |

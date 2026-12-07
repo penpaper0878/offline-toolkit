@@ -36,9 +36,9 @@ cd ../desktop && npm ci && npm start
 ```
 
 `npm run smoke` starts the app and checks it whole, without showing the window. It signs up, designs every element (the
-continuous beam by both methods), and fetches each design's PDF, Excel and DXF through the window. It then backs up the
-database, adds a project, restores the backup, and checks that the project is gone and the designs are back. It exits 0
-when all is well.
+continuous beam by both methods), and fetches each design's PDF and Word reports, Excel and DXF through the window. It
+then backs up the database, adds a project, restores the backup, and checks that the project is gone and the designs are
+back. It exits 0 when all is well.
 
 ## Build an installer
 

@@ -1,5 +1,6 @@
 import io
 
+import docx
 import ezdxf
 import openpyxl
 import pytest
@@ -96,9 +97,12 @@ def test_the_history_lists_every_revision_and_reissues_any_of_them(client, team,
     r = client.get(f"{url}/revisions/7", headers=team["viewer"])
     assert r.status_code == 404 and "R7" in r.json()["error"]["message"]
 
-    for file, start in (("report.pdf", b"%PDF-"), ("bbs.xlsx", b"PK"), ("drawing.dxf", b"  0")):
+    for file, start in (("report.pdf", b"%PDF-"), ("report.docx", b"PK"), ("bbs.xlsx", b"PK"), ("drawing.dxf", b"  0")):
         r = client.get(f"{url}/revisions/0/{file}", headers=team["viewer"])
         assert r.status_code == 200 and r.content.startswith(start) and "_R0" in r.headers["content-disposition"], file
+    word = docx.Document(io.BytesIO(client.get(f"{url}/revisions/0/report.docx", headers=team["viewer"]).content))
+    assert "R0 superseded by R1 on " in word.sections[0].footer.paragraphs[0].text
+    assert word.sections[0].header.tables[0].cell(1, 2).text.split("\n")[1] in ("R0", "R0 (draft)")
     assert client.get(f"{url}/revisions/0/bbs.xlsx", headers=team["viewer"]).content != client.get(f"{url}/bbs.xlsx", headers=team["viewer"]).content
     wb = openpyxl.load_workbook(io.BytesIO(client.get(f"{url}/revisions/0/bbs.xlsx", headers=team["viewer"]).content))
     cells = " ".join(str(c.value) for row in wb.active.iter_rows(max_row=8) for c in row if c.value)
@@ -131,6 +135,14 @@ def test_exports_are_real_documents(client, team, design):
     pdf = client.get(f"{url}/report.pdf", headers=team["viewer"])
     assert pdf.status_code == 200 and pdf.headers["content-type"] == "application/pdf" and pdf.content.startswith(b"%PDF-")
     assert 'filename="beam_B1_R0_report.pdf"' in pdf.headers["content-disposition"] and len(pdf.content) > 20_000
+
+    word = client.get(f"{url}/report.docx", headers=team["viewer"])
+    assert word.status_code == 200 and word.headers["content-type"] == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    assert 'filename="beam_B1_R0_report.docx"' in word.headers["content-disposition"]
+    doc = docx.Document(io.BytesIO(word.content))
+    block = doc.sections[0].header.tables[0]
+    assert block.cell(1, 0).text == "CALCULATION\nRCC beam B1" and block.cell(2, 0).text.startswith("DESIGNED\n")
+    assert doc.paragraphs[0].text == "RCC beam B1" and "Summary" in [p.text for p in doc.paragraphs] and len(doc.inline_shapes) == 2
 
     xlsx = client.get(f"{url}/bbs.xlsx", headers=team["viewer"])
     wb = openpyxl.load_workbook(io.BytesIO(xlsx.content))

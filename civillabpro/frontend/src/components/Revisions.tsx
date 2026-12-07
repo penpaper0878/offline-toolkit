@@ -1,3 +1,4 @@
+import ArticleOutlined from "@mui/icons-material/ArticleOutlined";
 import DesignServicesOutlined from "@mui/icons-material/DesignServicesOutlined";
 import PictureAsPdfOutlined from "@mui/icons-material/PictureAsPdfOutlined";
 import TableChartOutlined from "@mui/icons-material/TableChartOutlined";
@@ -95,6 +96,7 @@ function RevisionDetail({ designId, summary: r, detail, loading, props, defaults
         <h3 className="m-0 text-[13px] font-semibold">R{r.revision}{r.current ? " (current)" : ""}</h3>
         <div className="ml-auto flex">
           <Tooltip title={`Report of R${r.revision} (PDF)`}><IconButton size="small" aria-label={`Report of R${r.revision}`} onClick={() => get("report.pdf")}><PictureAsPdfOutlined fontSize="small" /></IconButton></Tooltip>
+          <Tooltip title={`Report of R${r.revision} (Word)`}><IconButton size="small" aria-label={`Word report of R${r.revision}`} onClick={() => get("report.docx")}><ArticleOutlined fontSize="small" /></IconButton></Tooltip>
           <Tooltip title={`Bar schedule of R${r.revision} (Excel)`}><span><IconButton size="small" aria-label={`Bar schedule of R${r.revision}`} disabled={!detail?.result.bbs} onClick={() => get("bbs.xlsx")}><TableChartOutlined fontSize="small" /></IconButton></span></Tooltip>
           <Tooltip title={`Drawing of R${r.revision} (DXF)`}><span><IconButton size="small" aria-label={`Drawing of R${r.revision}`} disabled={!detail?.result.drawing} onClick={() => get("drawing.dxf")}><DesignServicesOutlined fontSize="small" /></IconButton></span></Tooltip>
         </div>

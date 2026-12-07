@@ -58,34 +58,35 @@ H2 = ParagraphStyle("h2", parent=BODY, fontName=BOLD, fontSize=10.5, leading=14,
 EQ = ParagraphStyle("eq", parent=BODY, fontName=ITAL, fontSize=8.5, leading=11.5)
 RIGHT = ParagraphStyle("right", parent=BODY, alignment=2)
 
-_GREEK = ({"tau": "\u03c4", "gamma": "\u03b3", "eps": "\u03b5", "alpha": "\u03b1"} if UNICODE_FONT
-          else {"tau": "t", "gamma": "g", "eps": "e", "alpha": "a"})
+_GREEK = {"tau": "\u03c4", "gamma": "\u03b3", "eps": "\u03b5", "alpha": "\u03b1"}
+_SYMBOL = {"tau": "t", "gamma": "g", "eps": "e", "alpha": "a"}  # the same letters in the PDF base font Symbol
 
 
-def _greek(name: str) -> str:
-    return _GREEK[name] if UNICODE_FONT else f'<font face="Symbol">{_GREEK[name]}</font>'
+def _greek(name: str, unicode: bool) -> str:
+    return _GREEK[name] if unicode else f'<font face="Symbol">{_SYMBOL[name]}</font>'
 _SUB = re.compile(r"\b(tau|gamma|eps|[A-Za-z]+)('?)_([A-Za-z0-9]+(?:,[A-Za-z0-9]+)*)('?)")
 
 
-def fx(text: str, prose: bool = False) -> str:
+def fx(text: str, prose: bool = False, unicode: bool = UNICODE_FONT) -> str:
     """Calculation-sheet markup to reportlab paragraph markup (subscripts, powers, Greek letters).
 
-    With ``prose`` (titles, notes) " x " and "sqrt" stay words: "about the x axis" is not a product.
+    With ``prose`` (titles, notes) " x " and "sqrt" stay words: "about the x axis" is not a product. ``unicode`` writes
+    Greek letters and maths signs as characters (the default when the bundled font is there; always for a Word report).
     """
     t = html.escape(str(text), quote=False)
 
     def sub(m: re.Match[str]) -> str:
-        base = _greek(m.group(1)) if m.group(1) in _GREEK else m.group(1)
+        base = _greek(m.group(1), unicode) if m.group(1) in _GREEK else m.group(1)
         return f"{base}{m.group(2)}<sub>{m.group(3)}</sub>{m.group(4)}"
 
     t = _SUB.sub(sub, t)
-    t = re.sub(r"\bgamma\b", _greek("gamma"), t)
+    t = re.sub(r"\bgamma\b", _greek("gamma", unicode), t)
     t = re.sub(r"\^(\d+(?:\.\d+)?)", r"<super>\1</super>", t)
     t = re.sub(r"\^((?:<font[^>]*>[^<]*</font>|[^\s<^()]+)(?:<sub>[^<]*</sub>)?)", r"<super>\1</super>", t)  # ^alpha_n
     t = re.sub(r"\b(mm|m)(2|3)\b", r"\1<super>\2</super>", t)
     if not prose:
         t = t.replace(" x ", " \u00d7 ")
-    if UNICODE_FONT:
+    if unicode:
         t = t.replace("&lt;=", "\u2264").replace("&gt;=", "\u2265")
         if not prose:
             t = t.replace("sqrt", "\u221a")
@@ -318,28 +319,34 @@ def _plain(value: Any) -> str:
     return fmt(value, 3).rstrip("0").rstrip(".") if isinstance(value, float) else fmt(value, 0)
 
 
-def _input_rows(schema: dict[str, Any], inputs: dict[str, Any]) -> list[tuple[str, list[list[Any]]]]:
-    """Group the inputs for the report from the element's own schema; hidden fields are left out."""
-    groups: dict[str, list[list[Any]]] = {}
+def input_groups(schema: dict[str, Any], inputs: dict[str, Any]) -> list[tuple[str, list[tuple[str, list[str], str]]]]:
+    """The inputs grouped as the element's own schema groups them, hidden fields left out: per group, rows of
+    (title, lines of the value, unit). A table of records is a line per row, each value with its column's title and unit."""
+    groups: dict[str, list[tuple[str, list[str], str]]] = {}
     for key, prop in schema.get("properties", {}).items():
         show_if = prop.get("show_if")
         if show_if and any((inputs.get(k) not in v) if isinstance(v, list) else inputs.get(k) != v for k, v in show_if.items()):
             continue
         value = inputs.get(key)
         labels = prop.get("labels") or {}
-        if isinstance(value, list):  # a table of records: one line per row, each value with its column's title and unit
+        if isinstance(value, list):
             cols = (prop.get("items") or {}).get("properties", {})
             lines = [f"{i}. " + ", ".join(f"{c.get('title', k).lower()} {_plain(row.get(k))}{(' ' + c['unit']) if c.get('unit') else ''}"
                                           for k, c in cols.items()) for i, row in enumerate(value, 1)]
-            groups.setdefault(prop.get("group", "Input"), []).append(
-                [Paragraph(fx(prop.get("title", key), prose=True), BODY), Paragraph("<br/>".join(html.escape(x) for x in lines) or "none", BODY), ""])
+            groups.setdefault(prop.get("group", "Input"), []).append((prop.get("title", key), lines or ["none"], ""))
             continue
         shown = "-" if value is None else labels.get(str(value), _plain(value))
         if value is None and prop.get("description"):
             shown = f"- ({prop['description']})"
-        groups.setdefault(prop.get("group", "Input"), []).append(
-            [Paragraph(fx(prop.get("title", key), prose=True), BODY), Paragraph(html.escape(shown), BODY), Paragraph(fx(prop.get("unit", "")), BODY)])
+        groups.setdefault(prop.get("group", "Input"), []).append((prop.get("title", key), [shown], prop.get("unit", "")))
     return list(groups.items())
+
+
+def _input_rows(schema: dict[str, Any], inputs: dict[str, Any]) -> list[tuple[str, list[list[Any]]]]:
+    """The input groups as report table rows."""
+    return [(group, [[Paragraph(fx(title, prose=True), BODY), Paragraph("<br/>".join(html.escape(x) for x in lines), BODY),
+                      Paragraph(fx(unit), BODY) if unit else ""] for title, lines, unit in rows])
+            for group, rows in input_groups(schema, inputs)]
 
 
 def build_pdf(meta: dict[str, str], inputs: dict[str, Any], input_schema: dict[str, Any], result: dict[str, Any]) -> bytes:
