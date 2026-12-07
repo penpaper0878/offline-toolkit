@@ -108,7 +108,7 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | STD-001 | Register of standards: editions, status, amendments, the built-in register (the standards the engines and estimates rest on), import and export | done | `standards` (migration 0006); no code text shipped (D13); an edition out of force that the engines cite is warned of |
 | STD-002 | Clause index and search: the engines' citations (generated from their source), the organisation's entries, references in calculations opening their clause, the designs citing a clause | done | interpretation 123, D41; `standard_clauses`; designs read through the structural service |
 | STD-003 | Notes on clauses, signed; bookmarks with a private note | done | `standard_notes`, `standard_bookmarks`; a note edited by its author only |
-| STD-004 | Hits from the library in Ctrl K search | ready | `GET /standards/search` exists |
+| STD-004 | Hits from the library in Ctrl K search | done | 0.9.0: up to six lines under Standards library, and "Show all" opening the register's search |
 | STD-005 | References of other publishers in the parser: IRC (`IRC:112-2020`, `IRC SP:16`), NBC parts, CPHEEO manual chapters | later | with the first engine that cites them (highway, water) |
 | STD-006 | Amendments in the register's CSV import and export | ready | edited on the standard's page today |
 | STD-007 | A reminder when a standard's status was last checked more than a year ago | ready | `checked_on` is recorded |

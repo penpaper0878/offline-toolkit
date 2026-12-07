@@ -190,7 +190,7 @@ let browser = null;
   await page.waitForTimeout(300);
   await shot('09-dark-workspace');
   await page.keyboard.press('Control+k');
-  await page.getByPlaceholder(/Search projects and designs/).fill('B1');
+  await page.getByPlaceholder(/or type a command/).fill('B1');
   await page.getByRole('option', { name: /beam B1/i }).waitFor({ timeout: 8000 });
   await shot('10-palette');
   await page.keyboard.press('Escape');
@@ -550,7 +550,7 @@ let browser = null;
     if (fs.readFileSync(`${out}/comparison.pdf`).subarray(0, 4).toString('latin1') !== '%PDF') throw new Error('the comparison is not a PDF');
     console.log('download', file.suggestedFilename(), fs.statSync(`${out}/comparison.pdf`).size);
   }
-  step('standards library: the built-in register, a search, a clause opened from a calculation, an entry, a note and a bookmark');
+  step('standards library: the built-in register, a search, a clause opened from a calculation, an entry, a note, a bookmark, Ctrl K');
   await page.keyboard.press('Alt+5');
   await page.getByRole('heading', { name: 'Standards library' }).waitFor({ timeout: 10000 });
   await page.getByText('The register is empty').waitFor();
@@ -591,6 +591,14 @@ let browser = null;
   await shot('s3-standard');
   await page.getByRole('link', { name: 'Standards library', exact: true }).first().click();
   await page.getByRole('list', { name: 'My bookmarks' }).getByRole('link', { name: 'IS 456:2000, Cl. 26.5.1.1' }).waitFor({ timeout: 10000 });
+  // Ctrl K finds the library too (STD-004): the entry just written, and the clause opens from the palette
+  await page.keyboard.press('Control+k');
+  await page.getByPlaceholder(/or type a command/).fill('tension reinforcement in beams');
+  const fromLibrary = page.getByRole('option', { name: /IS 456:2000, Cl\. 26\.5\.1\.1\s+Tension reinforcement in beams/ });
+  await fromLibrary.waitFor({ timeout: 10000 });
+  await shot('s4-palette-library');
+  await fromLibrary.click();
+  await page.getByRole('heading', { name: /^IS 456:2000, Cl\. 26\.5\.1\.1/ }).waitFor({ timeout: 10000 });
 
   step('project access: restricted to its members, the reviewer no longer finds it; opened to the organisation again');
   await rpage.goto(BASE + '/projects'); // nothing of the project open on the reviewer's screen while it is restricted

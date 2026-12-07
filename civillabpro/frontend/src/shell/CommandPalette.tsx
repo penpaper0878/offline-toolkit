@@ -1,18 +1,21 @@
 import ArchitectureOutlined from "@mui/icons-material/ArchitectureOutlined";
 import BoltOutlined from "@mui/icons-material/BoltOutlined";
 import FolderOpenOutlined from "@mui/icons-material/FolderOpenOutlined";
+import MenuBookOutlined from "@mui/icons-material/MenuBookOutlined";
 import SearchOutlined from "@mui/icons-material/SearchOutlined";
 import Dialog from "@mui/material/Dialog";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useSearch } from "../api/hooks";
+import { useSearch, useStandardsSearch } from "../api/hooks";
+import { clauseUrl } from "../components/Standards";
+import { libraryLines } from "../lib/librarySearch";
 import { useAuth } from "../stores/auth";
 import { useUi } from "../stores/ui";
 import { useDebounced, useThemeToggle } from "./hooks";
 
 interface Item { id: string; title: string; subtitle?: string; icon: ReactNode; group: string; run: () => void }
 
-/** Ctrl K: one box for commands and for searching every project and design. */
+/** Ctrl K: one box for commands and for searching every project and design, and the standards library (STD-004). */
 export function CommandPalette() {
   const paletteOpen = useUi((s) => s.paletteOpen);
   const setPaletteOpen = useUi((s) => s.setPaletteOpen);
@@ -32,7 +35,9 @@ function Palette() {
   const [query, setQuery] = useState("");
   const [cursor, setIndex] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
-  const hits = useSearch(useDebounced(query, 180));
+  const debounced = useDebounced(query, 180);
+  const hits = useSearch(debounced);
+  const library = useStandardsSearch(debounced, can("standards:read"));
 
   const items = useMemo<Item[]>(() => {
     const go = (path: string) => () => navigate(path);
@@ -61,8 +66,21 @@ function Palette() {
       group: h.kind === "project" ? "Projects" : "Designs",
       run: go(h.kind === "project" ? `/projects/${h.id}` : `/designs/${h.id}`),
     }));
-    return [...found, ...matched];
-  }, [query, hits.data, navigate, can, theme.dark, theme.toggle, setCalculatorOpen, setShortcutsOpen, toggleSidebar]);
+    const libraryHits = q.length >= 2 ? library.data?.hits ?? [] : [];
+    const lines = libraryLines(libraryHits);
+    const fromLibrary: Item[] = lines.map((l) => ({
+      id: `std-${l.key}`, title: l.title, subtitle: l.subtitle, icon: <MenuBookOutlined fontSize="small" />, group: "Standards library",
+      run: go(clauseUrl(l.standardId, l.clause)),
+    }));
+    // More than the palette lists: the library's own search shows them all.
+    if (libraryHits.length > lines.length) {
+      fromLibrary.push({
+        id: "std-all", title: `Show all ${library.data?.total ?? libraryHits.length} results in the standards library`, icon: <SearchOutlined fontSize="small" />,
+        group: "Standards library", run: go(`/standards?${new URLSearchParams({ q: query.trim() })}`),
+      });
+    }
+    return [...found, ...fromLibrary, ...matched];
+  }, [query, hits.data, library.data, navigate, can, theme.dark, theme.toggle, setCalculatorOpen, setShortcutsOpen, toggleSidebar]);
 
   const index = Math.min(cursor, Math.max(items.length - 1, 0)); // stays on the list when it gets shorter
   useEffect(() => { listRef.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView({ block: "nearest" }); }, [index]);
@@ -83,14 +101,14 @@ function Palette() {
             else if (e.key === "ArrowUp") { e.preventDefault(); setIndex(Math.max(index - 1, 0)); }
             else if (e.key === "Enter") { e.preventDefault(); run(items[index]); }
           }}
-          placeholder="Search projects and designs, or type a command"
+          placeholder="Search projects, designs and the standards library, or type a command"
           aria-label="Search"
           className="flex-1 h-full bg-transparent border-0 outline-none text-sm text-[var(--clp-ink)] placeholder:text-[var(--clp-ink-3)]"
         />
         <kbd className="text-[10px] px-1.5 py-0.5 rounded border border-[var(--clp-border)] text-[var(--clp-ink-3)]">Esc</kbd>
       </div>
       <div ref={listRef} className="max-h-[46vh] overflow-y-auto py-1" role="listbox">
-        {items.length === 0 && <div className="px-4 py-6 text-center text-[var(--clp-ink-3)]">{hits.isFetching ? "Searching" : "Nothing matches. Try a project name, a job number or a member mark."}</div>}
+        {items.length === 0 && <div className="px-4 py-6 text-center text-[var(--clp-ink-3)]">{hits.isFetching || library.isFetching ? "Searching" : "Nothing matches. Try a project name, a job number, a member mark or a clause (Cl. 26.5.1.1)."}</div>}
         {items.map((item, i) => {
           const header = item.group !== lastGroup ? item.group : null;
           lastGroup = item.group;
@@ -106,8 +124,8 @@ function Palette() {
                 className={`flex items-center gap-3 mx-1.5 px-2.5 h-9 rounded cursor-pointer ${i === index ? "bg-[color-mix(in_srgb,var(--clp-accent)_14%,transparent)]" : ""}`}
               >
                 <span className="text-[var(--clp-ink-2)] flex">{item.icon}</span>
-                <span className="truncate">{item.title}</span>
-                {item.subtitle && <span className="ml-auto text-xs text-[var(--clp-ink-3)] truncate">{item.subtitle}</span>}
+                <span className="truncate min-w-0">{item.title}</span>
+                {item.subtitle && <span className="ml-auto pl-2 shrink-0 max-w-[45%] text-xs text-[var(--clp-ink-3)] truncate">{item.subtitle}</span>}
               </div>
             </div>
           );

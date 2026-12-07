@@ -7,6 +7,7 @@ Built and released in 0.8.0, 6 December 2026. The organisation's register of the
 | STD-001 register: editions, status, amendments, the built-in register, import and export | done |
 | STD-002 clause index: the engines' citations, the organisation's entries, search, references in calculations opening their clause, the designs citing a clause | done |
 | STD-003 notes on clauses, signed; bookmarks with a private note | done |
+| STD-004 hits from the library in Ctrl K search | done for 0.9.0 |
 
 The rules are interpretation 123 in [CODE_REGISTER.md](../CODE_REGISTER.md); the decision is D41 in [PROJECT_MEMORY.md](../PROJECT_MEMORY.md).
 
@@ -62,6 +63,12 @@ The engines' citations are read from their source and default designs into `doma
 
 **Search** reads the register, the clause entries, the notes, and what the engines cite each clause for; every word must match. A clause written out (`Cl. 26.5.1.1`, `26.5.1.1`, `Table 19`, or `IS 456:2000, Cl. 26.5.1.1`) comes first, in every standard of the register that has it. Each hit says where it was found: register, clause entry, note or the engines. Searching "minimum tension steel" finds Cl. 26.5.1.1 from the engines' check of that name.
 
+**Ctrl K searches the library too** (STD-004, 0.9.0).
+* The palette asks the library's search alongside the projects and designs, for anyone whose role reads the library (every role today).
+* Under **Standards library** it lists up to six lines, after the projects and designs and before the commands, in the library's order, so a clause written out comes first.
+* A clause found in its entry, in a note and among the engines' uses is one line, labelled where it was found first. Each line opens the clause, or the standard.
+* When the library found more, **Show all N results in the standards library** opens the register with the same search. The register follows its `?q=` even when it is already open.
+
 ## Notes and bookmarks (STD-003)
 
 * **Notes** are the organisation's own, on a clause or on the standard as a whole, signed and dated: how the office reads a clause, a reference to a circular, a correction to watch for. Engineers, reviewers, administrators and owners write them (`standards:note`); everyone reads them. A note is edited only by its author and deleted by its author or by someone with `standards:manage`. Search finds them.
@@ -86,7 +93,7 @@ Removing a standard from the register removes its entries, notes and bookmarks; 
 * `models.py`, migration `0006_standards_library.py` (`standards`, `standard_clauses`, `standard_notes`, `standard_bookmarks`); see DATABASE_SCHEMA.md.
 * `service.py`, `schemas.py`, `router.py`. The designs citing a clause come through `structural.service.designs_mentioning`, a prefilter on the saved results that the library confirms by parsing each sheet's references.
 * `app/core/tabular.py`: reading CSV and Excel rows and writing CSV, shared with the estimation import.
-* Client: `pages/StandardsPage.tsx` (register, search, bookmarks), `pages/StandardPage.tsx` (an edition and its clause index), `pages/ClausePage.tsx`, `pages/CitePage.tsx` (a reference resolved), `components/Standards.tsx` (status chip, dialogs, `RefLink`, the bookmark toggle); `components/CalcSheet.tsx` renders references with `RefLink`.
+* Client: `pages/StandardsPage.tsx` (register, search, bookmarks), `lib/librarySearch.ts` (the palette's lines, the found-in labels), `shell/CommandPalette.tsx` (the library group), `pages/StandardPage.tsx` (an edition and its clause index), `pages/ClausePage.tsx`, `pages/CitePage.tsx` (a reference resolved), `components/Standards.tsx` (status chip, dialogs, `RefLink`, the bookmark toggle); `components/CalcSheet.tsx` renders references with `RefLink`.
 
 ## Validation
 
@@ -95,11 +102,11 @@ There is no hand check: the library does no engineering arithmetic. It files and
 * The citation parser (`tests/unit/test_standards_domain.py`, 36 tests): every form of reference the engines write (sub-clauses, notes, lists, "and", tables, figures, annexes with bare follow-on clauses, sections, parts, editions without a year), labels that cite nothing, normalisation of clauses and designations as typed, the code's order, the built-in register covering every standard the engines cite.
 * The clause index (`tests/unit/test_standards_cited.py`): regenerated from the engines' source and default designs on every run and compared with the committed file; every clause in it is in the library's form, sorted, once.
 * API tests (`tests/api/test_standards.py`, on SQLite and PostgreSQL 16): loading the built-in register twice, editing and its refusals, a clause with the designs citing it (a beam citing Cl. 26.5.1.1(a) and (b); punching shear the footing's alone; Cl. 26.2.1 also where it is cited without its "Cl."), entries, notes (author rules) and bookmarks, search, resolving references, imports and exports of the register and of clause entries from CSV and Excel with skipped rows reported, permissions by role, tenant isolation; the migration up, checked and down on both databases.
-* The browser walkthrough loads the built-in register, searches, opens Cl. 26.5.1.1 from a beam's calculation sheet, finds the simple beam, both continuous beams and the strap footing among the designs citing it, writes an entry and a note, bookmarks the clause and finds it under My bookmarks, with 0 console errors.
+* The browser walkthrough loads the built-in register, searches, opens Cl. 26.5.1.1 from a beam's calculation sheet, finds the simple beam, both continuous beams and the strap footing among the designs citing it, writes an entry and a note, bookmarks the clause and finds it under My bookmarks, then finds the new entry with Ctrl K and opens the clause from the palette, with 0 console errors.
+* The palette (`src/shell/palette.test.tsx`, 4 tests): one line per standard or clause in the library's order; six lines after the projects with "Show all" for the rest, which opens the register's search; a clause opened from its line; no library request for a role without `standards:read`.
 
 ## Not yet
 
-* STD-004: hits from the library in Ctrl K search.
 * STD-005: references of other publishers in the parser (`IRC:112-2020`, `IRC SP:16`, `NBC 2016 Part 6`): their editions are not split from the designation yet, and no engine cites them.
 * STD-006: amendments in the register's CSV import and export.
 * STD-007: a reminder when a standard's status was last checked more than a year ago.

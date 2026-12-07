@@ -38,7 +38,7 @@ Test counts at 0.8.0: backend 475 passed and 1 skipped (the PostgreSQL-only migr
 
 ## NEXT STEPS
 
-1. **The ready items, in order** (UI-010 to UI-014, PLAT-016, PLAT-017, PLAT-019, IDN-010, IDN-012 and IDN-014 are done): the library's STD-004 (its entries among the Ctrl K search's hits), STD-006 (amendments in the register's CSV import and export), STD-007 (a reminder when a standard's status was last checked over a year ago). Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
+1. **The ready items, in order** (UI-010 to UI-014, PLAT-016, PLAT-017, PLAT-019, IDN-010, IDN-012, IDN-014 and STD-004 are done): the library's STD-006 (amendments in the register's CSV import and export), STD-007 (a reminder when a standard's status was last checked over a year ago). Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
 2. **STR-009, blocked: compare the column, slab and footing clauses with the code text** (the three "To cross-check" lists in the code register). It needs the user: either approval of a direct download of the public copy, or the pages pasted into the session. Do not work around a declined download. Fix anything that differs and re-run every hand check.
 3. **The continuous beam** has no open item: STR-043 put the coefficient method on the per-span pipeline (2.0.0). Its two cross-check entries (interpretations 125 and 126) join STR-009's list.
 4. **Desktop**: PLAT-022 code-signing (needs a certificate), PLAT-011 auto-update.
@@ -138,6 +138,19 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * Library versions at 0.1.0 are recent majors (React 19, MUI 9, Vite 8, Tailwind 4, TypeScript 7, dockview-react 8, recharts 3, FastAPI 0.16x, SQLAlchemy 2.1). Check the installed typings before assuming an older API.
 
 ## Log
+
+### 0.9.0 in progress (7 December 2026): STD-004 the standards library in Ctrl K search
+
+* Built:
+  * **The palette** asks the library's search (`GET /standards/search`) beside the projects and designs, for roles with `standards:read`.
+  * **The list.** Up to six lines under Standards library, in the library's order: a clause written out first, each standard or clause once, labelled where it was found. A line opens the clause or the standard.
+  * **Show all.** "Show all N results in the standards library" opens the register with the search. The register now follows its `?q=` while open.
+  * No backend change: the endpoint existed.
+* **Palette rows.** A long title no longer squeezes the subtitle to a few letters: the subtitle keeps its width, up to 45 %.
+* Module note 09 (Ctrl K, code, validation; STD-004 off "Not yet").
+* Validation:
+  * **Client.** 4 tests (`src/shell/palette.test.tsx`); 83 in all; type-check, lint, build.
+  * **Walkthrough.** After writing the entry on Cl. 26.5.1.1, it finds that entry with Ctrl K and opens the clause from the palette (ERRORS 0). The palette step's placeholder match was updated.
 
 ### 0.9.0 in progress (7 December 2026): IDN-014 invitations and password reset
 

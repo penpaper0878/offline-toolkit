@@ -12,19 +12,17 @@ import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, type ApiError, download } from "../api/client";
 import { useInvalidatingMutation, useStandardBookmarks, useStandards, useStandardsSearch } from "../api/hooks";
-import type { BuiltInResult, StandardsSearchHit } from "../api/types";
+import type { BuiltInResult } from "../api/types";
 import { Card, Empty, PageHeader } from "../components/Card";
 import { clauseUrl, ImportStandardsDialog, KIND_LABEL, outOfForce, StandardDialog, StandardStatusChip } from "../components/Standards";
 import { fmtDate } from "../lib/format";
-import { useDebounced, useTab } from "../shell/hooks";
+import { FOUND_IN } from "../lib/librarySearch";
+import { useDebounced, useOnChange, useTab } from "../shell/hooks";
 import { useAuth } from "../stores/auth";
 import { useUi } from "../stores/ui";
 
 const th = "py-2 px-2 font-semibold";
 const td = "py-1.5 px-2";
-const FOUND_IN: Record<StandardsSearchHit["found_in"], string> = {
-  standard: "Register", clause: "Clause entry", note: "Note", engines: "Cited by the engines",
-};
 
 function SearchResults({ q }: { q: string }) {
   const res = useStandardsSearch(q);
@@ -63,6 +61,8 @@ export function StandardsPage() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [query, setQuery] = useState(params.get("q") ?? "");
+  // The address can change under the page too: "Show all" in the Ctrl K palette opens it with another search (STD-004).
+  useOnChange(params.get("q") ?? "", setQuery);
   const q = useDebounced(query, 250);
   const standards = useStandards();
   const bookmarks = useStandardBookmarks();

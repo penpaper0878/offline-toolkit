@@ -131,8 +131,8 @@ export const useStandardClause = (id: string | undefined, clause: string) => use
   queryKey: ["standard", id ?? "", "clause", clause],
   queryFn: () => api<ClauseDetail>(`/standards/${id}/clause?${new URLSearchParams({ key: clause })}`), enabled: !!id });
 export const useStandardBookmarks = () => useQuery({ queryKey: ["standards", "bookmarks"], queryFn: () => api<StandardBookmark[]>("/standards/bookmarks") });
-export const useStandardsSearch = (q: string) => useQuery({
-  queryKey: ["standards", "search", q], placeholderData: keepPreviousData, enabled: q.trim().length >= 2,
+export const useStandardsSearch = (q: string, enabled = true) => useQuery({
+  queryKey: ["standards", "search", q], placeholderData: keepPreviousData, enabled: enabled && q.trim().length >= 2,
   queryFn: () => api<{ hits: StandardsSearchHit[]; total: number }>(`/standards/search?${new URLSearchParams({ q: q.trim() })}`) });
 export const useResolveRef = (ref: string) => useQuery({
   queryKey: ["standards", "resolve", ref], enabled: !!ref,
