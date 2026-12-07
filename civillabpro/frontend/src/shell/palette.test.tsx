@@ -65,7 +65,7 @@ describe("the Ctrl K palette searches the standards library too", () => {
     fireEvent.change(screen.getByLabelText("Search"), { target: { value: "reinforcement" } });
     const clause = await screen.findByRole("option", { name: /IS 456:2000, 26\.5\.1\.1\s+Minimum tension reinforcement/ });
     const options = screen.getAllByRole("option").map((o) => o.textContent ?? "");
-    expect(options[0]).toMatch(/^SC-01  Ward 12 Community Hall/);
+    expect(options[0]).toMatch(/^SC-01 {2}Ward 12 Community Hall/);
     expect(options.slice(1, 7).every((o) => /^IS /.test(o))).toBe(true);
     expect(options[7]).toBe("Show all 11 results in the standards library");
     expect(screen.getByText("Standards library")).toBeInTheDocument();
