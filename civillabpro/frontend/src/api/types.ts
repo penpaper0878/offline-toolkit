@@ -211,6 +211,8 @@ export interface StandardInput {
 export interface Standard extends StandardInput {
   id: string; key: string; used_for: string; built_in: boolean; created_at: string; updated_at: string;
   cited_clauses: number; clause_entries: number; note_count: number;
+  /** Its status wants checking again: relied on (current, under revision), and undated or checked over a year ago (STD-007). */
+  check_due: boolean;
 }
 export interface ClauseRow { clause: string; title: string; has_summary: boolean; elements: string[]; note_count: number; amended_by: string[]; bookmarked: boolean }
 export interface StandardDetail extends Standard { clauses: ClauseRow[]; bookmarked: boolean }

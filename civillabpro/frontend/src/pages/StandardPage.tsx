@@ -14,6 +14,7 @@ import type { ClauseRow } from "../api/types";
 import { Card, Empty, PageHeader } from "../components/Card";
 import { BookmarkToggle, clauseUrl, ImportStandardsDialog, KIND_LABEL, outOfForce, StandardDialog, StandardStatusChip } from "../components/Standards";
 import { fmtDate } from "../lib/format";
+import { lastChecked, todayIso } from "../lib/statusCheck";
 import { useTab } from "../shell/hooks";
 import { useAuth } from "../stores/auth";
 import { useUi } from "../stores/ui";
@@ -39,6 +40,7 @@ export function StandardPage() {
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState("");
   const remove = useInvalidatingMutation(() => api<void>(`/standards/${standardId}`, { method: "DELETE" }));
+  const recordCheck = useInvalidatingMutation(() => api<unknown>(`/standards/${standardId}`, { method: "PATCH", body: { checked_on: todayIso() } }));
   const fail = (e: unknown) => notify((e as ApiError).message, "error");
   const short = useMemo(() => Object.fromEntries((elements.data ?? []).map((e) => [e.type, e.title.replace(/^RCC /, "")])), [elements.data]);
 
@@ -78,6 +80,18 @@ export function StandardPage() {
         </Alert>
       )}
 
+      {d.check_due && (
+        <Alert severity="warning" action={can("standards:manage") && (
+          <Button color="inherit" size="small" sx={{ whiteSpace: "nowrap" }} disabled={recordCheck.isPending}
+            onClick={() => recordCheck.mutate(undefined, { onSuccess: () => notify(`The check of ${d.key}'s status is recorded for today.`, "success"), onError: fail })}>
+            Record a check today
+          </Button>
+        )}>
+          Its status wants checking again: {lastChecked(d)}, and the register relies on it ({d.status === "current" ? "current" : "under revision"}).
+          Confirm it with the Bureau of Indian Standards, or the body that issues it, then record the date.
+        </Alert>
+      )}
+
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 items-start">
         <Card title="The edition">
           <dl className="m-0 p-3 grid grid-cols-[150px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]">
@@ -85,7 +99,7 @@ export function StandardPage() {
             <Fact label="Year">{d.year ?? "Not entered"}</Fact>
             <Fact label="Reaffirmed in">{d.reaffirmed}</Fact>
             <Fact label="Superseded by">{d.superseded_by}</Fact>
-            <Fact label="Status checked on">{d.checked_on ? fmtDate(d.checked_on) : "Not recorded"}</Fact>
+            <Fact label="Status checked on">{d.checked_on ? fmtDate(d.checked_on) : "Not recorded"}{d.check_due && d.checked_on && <span className="text-[var(--clp-warn)]"> (over a year ago)</span>}</Fact>
             <Fact label="CivilLabPro uses it for">{d.used_for}</Fact>
             <Fact label="Notes"><span className="whitespace-pre-wrap">{d.notes}</span></Fact>
           </dl>

@@ -107,6 +107,7 @@ class StandardOut(BaseModel):
     cited_clauses: int = 0  # clauses the installed engines cite
     clause_entries: int = 0  # clauses the organisation has entered
     note_count: int = 0
+    check_due: bool = False  # its status wants checking again: relied on, and undated or checked over a year ago (STD-007)
 
 
 class ClauseRow(BaseModel):

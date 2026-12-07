@@ -9,6 +9,7 @@ Pure: no framework imports.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 
 STATUSES = ("current", "under_revision", "superseded", "withdrawn", "not_checked")
 STATUS_LABELS = {"current": "Current", "under_revision": "Under revision", "superseded": "Superseded", "withdrawn": "Withdrawn",
@@ -43,6 +44,7 @@ class BuiltIn:
     amendments: tuple[Amendment, ...] = ()
     notes: str = ""
     used_for: str = ""
+    checked_on: date | None = None  # when its status was last confirmed
 
     @property
     def key(self) -> str:
@@ -52,7 +54,7 @@ class BuiltIn:
 BUILT_IN: tuple[BuiltIn, ...] = (
     BuiltIn(
         "IS 456", 2000, "Plain and reinforced concrete: code of practice (fourth revision)", "code_of_practice", "current",
-        committee="CED 2", reaffirmed=2021,
+        committee="CED 2", reaffirmed=2021, checked_on=date(2026, 11, 16),  # confirmed for the code register (D13)
         amendments=(
             *(Amendment(str(n)) for n in range(1, 6)),
             Amendment("6", "April 2024 (published August 2024)",
@@ -101,3 +103,22 @@ BUILT_IN: tuple[BuiltIn, ...] = (
         used_for="Measurement of concrete and the levelling course in estimates.",
     ),
 )
+
+
+# A status the organisation relies on until it changes; superseded and withdrawn editions stay so, and "not checked" says so itself.
+CHECKED_STATUSES = ("current", "under_revision")
+
+
+def status_check_due(status: str, checked_on: date | None, today: date) -> bool:
+    """Whether a standard's status wants checking again (STD-007): a status the organisation relies on (current, under revision)
+    with no date of its check, or last checked more than a year ago. A year is to the same day of the next year (29 February to
+    28 February)."""
+    if status not in CHECKED_STATUSES:
+        return False
+    if checked_on is None:
+        return True
+    try:
+        anniversary = checked_on.replace(year=checked_on.year + 1)
+    except ValueError:  # 29 February
+        anniversary = checked_on.replace(year=checked_on.year + 1, day=28)
+    return today > anniversary

@@ -16,14 +16,14 @@ from typing import Any
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.core.database import like_escape
+from app.core.database import like_escape, utcnow
 from app.core.errors import Conflict, Forbidden, Invalid, NotFound
 from app.core.tabular import csv_text, read_rows
 from app.modules.identity.models import User
 from app.modules.identity.permissions import P, has_permission
 from app.modules.identity.service import audit
 from app.modules.projects.service import get_project
-from app.modules.standards.domain.catalogue import BUILT_IN, KIND_LABELS, KINDS, STATUS_LABELS, STATUSES
+from app.modules.standards.domain.catalogue import BUILT_IN, KIND_LABELS, KINDS, STATUS_LABELS, STATUSES, status_check_due
 from app.modules.standards.domain.citation import (
     Citation,
     amendment_no,
@@ -108,8 +108,10 @@ def standard_out(db: Session, standards: list[Standard]) -> list[StandardOut]:
                                   .group_by(StandardClause.standard_id)).all())
         notes = dict(db.execute(select(StandardNote.standard_id, func.count()).where(StandardNote.standard_id.in_(ids))
                                 .group_by(StandardNote.standard_id)).all())
+    today = utcnow().date()
     return [StandardOut.model_validate(s).model_copy(update={"key": key_of(s), "cited_clauses": _cited_clauses(key_of(s)),
-                                                             "clause_entries": entries.get(s.id, 0), "note_count": notes.get(s.id, 0)})
+                                                             "clause_entries": entries.get(s.id, 0), "note_count": notes.get(s.id, 0),
+                                                             "check_due": status_check_due(s.status, s.checked_on, today)})
             for s in standards]
 
 
@@ -169,7 +171,8 @@ def load_built_in(db: Session, actor: User) -> BuiltInResult:
             continue
         db.add(Standard(org_id=actor.org_id, created_by=actor.id, designation=b.designation, year=b.year, title=b.title, kind=b.kind,
                         body=b.body, committee=b.committee, status=b.status, reaffirmed=b.reaffirmed, superseded_by="",
-                        amendments=[a.as_dict() for a in b.amendments], notes=b.notes, used_for=b.used_for, built_in=True))
+                        amendments=[a.as_dict() for a in b.amendments], notes=b.notes, used_for=b.used_for, checked_on=b.checked_on,
+                        built_in=True))
         added.append(b.key)
     db.flush()
     if added:

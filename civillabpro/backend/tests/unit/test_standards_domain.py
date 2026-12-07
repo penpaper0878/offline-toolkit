@@ -1,10 +1,12 @@
-"""The citation parser, the built-in register and the amendments' cells (STD-001, STD-002, STD-006)."""
+"""The citation parser, the built-in register, the amendments' cells and the status check's reminder (STD-001, 002, 006, 007)."""
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
-from app.modules.standards.domain.catalogue import BUILT_IN, KINDS, STATUSES
+from app.modules.standards.domain.catalogue import BUILT_IN, KINDS, STATUSES, status_check_due
 from app.modules.standards.domain.citation import (
     Citation,
     amendment_no,
@@ -112,3 +114,24 @@ def test_the_clauses_an_amendment_cell_lists():
     assert clause_list("  ") == []
     with pytest.raises(ValueError, match="^the cement clause$"):
         clause_list("Cl. 5.1; the cement clause")
+
+
+@pytest.mark.parametrize(("status", "checked_on", "today", "due"), [
+    ("current", date(2025, 12, 7), date(2026, 12, 7), False),  # a year to the day: not yet
+    ("current", date(2025, 12, 7), date(2026, 12, 8), True),
+    ("under_revision", date(2025, 1, 1), date(2026, 12, 7), True),
+    ("current", None, date(2026, 12, 7), True),  # relied on, and no date of the check
+    ("current", date(2024, 2, 29), date(2025, 2, 28), False),  # 29 February: a year runs to 28 February
+    ("current", date(2024, 2, 29), date(2025, 3, 1), True),
+    ("not_checked", None, date(2026, 12, 7), False),  # says so itself
+    ("superseded", date(2020, 1, 1), date(2026, 12, 7), False),  # stays superseded
+    ("withdrawn", None, date(2026, 12, 7), False),
+])
+def test_a_status_wants_checking_again_a_year_after_its_check(status, checked_on, today, due):
+    assert status_check_due(status, checked_on, today) is due
+
+
+def test_the_built_in_register_dates_the_one_status_it_confirmed():
+    dated = {b.key: b.checked_on for b in BUILT_IN if b.checked_on}
+    assert dated == {"IS 456:2000": date(2026, 11, 16)}
+    assert all(b.status == "not_checked" for b in BUILT_IN if b.key != "IS 456:2000")

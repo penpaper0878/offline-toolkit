@@ -111,7 +111,7 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | STD-004 | Hits from the library in Ctrl K search | done | 0.9.0: up to six lines under Standards library, and "Show all" opening the register's search |
 | STD-005 | References of other publishers in the parser: IRC (`IRC:112-2020`, `IRC SP:16`), NBC parts, CPHEEO manual chapters | later | with the first engine that cites them (highway, water) |
 | STD-006 | Amendments in the register's CSV import and export | done | 0.9.0: a file of their own, one row each, read by the same import; "Amendments CSV" exports it |
-| STD-007 | A reminder when a standard's status was last checked more than a year ago | ready | `checked_on` is recorded |
+| STD-007 | A reminder when a standard's status was last checked more than a year ago | done | 0.9.0: a current or under-revision standard is due a year after its check, or at once when undated; on the register and its page, with "Record a check today"; the built-in register dates IS 456's check |
 
 ## Epic PLAT: platform
 

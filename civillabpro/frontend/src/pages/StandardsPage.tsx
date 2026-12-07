@@ -1,5 +1,6 @@
 import AddOutlined from "@mui/icons-material/AddOutlined";
 import DownloadOutlined from "@mui/icons-material/DownloadOutlined";
+import EventRepeatOutlined from "@mui/icons-material/EventRepeatOutlined";
 import LibraryAddOutlined from "@mui/icons-material/LibraryAddOutlined";
 import SearchOutlined from "@mui/icons-material/SearchOutlined";
 import UploadFileOutlined from "@mui/icons-material/UploadFileOutlined";
@@ -17,6 +18,7 @@ import { Card, Empty, PageHeader } from "../components/Card";
 import { clauseUrl, ImportStandardsDialog, KIND_LABEL, outOfForce, StandardDialog, StandardStatusChip } from "../components/Standards";
 import { fmtDate } from "../lib/format";
 import { FOUND_IN } from "../lib/librarySearch";
+import { lastChecked, statusCheckReminder } from "../lib/statusCheck";
 import { useDebounced, useOnChange, useTab } from "../shell/hooks";
 import { useAuth } from "../stores/auth";
 import { useUi } from "../stores/ui";
@@ -76,6 +78,7 @@ export function StandardsPage() {
   });
   const list = standards.data ?? [];
   const warned = list.filter((s) => outOfForce(s.status) && s.cited_clauses > 0);
+  const reminder = statusCheckReminder(list);
 
   return (
     <div className="p-5 max-w-[1400px] mx-auto flex flex-col gap-3">
@@ -100,6 +103,12 @@ export function StandardsPage() {
           <span>Your register marks <b>{s.key}</b> {s.status === "withdrawn" ? "withdrawn" : `superseded${s.superseded_by ? ` by ${s.superseded_by}` : ""}`}; the engines still cite {s.cited_clauses} of its clauses. Check the designs that rest on it.</span>
         </div>
       ))}
+      {reminder && (
+        <div role="status" className="flex items-center gap-2 px-3 py-2 rounded border text-[12.5px] border-[color-mix(in_srgb,var(--clp-warn)_45%,transparent)] bg-[color-mix(in_srgb,var(--clp-warn)_8%,transparent)]">
+          <EventRepeatOutlined fontSize="small" className="text-[var(--clp-warn)]" />
+          <span>{reminder}</span>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-3 items-start">
         <Card title="Register" action={list.length > 0 && <div className="flex gap-1">
@@ -122,13 +131,14 @@ export function StandardsPage() {
                   {list.map((s) => (
                     <tr key={s.id} className="border-b border-[var(--clp-border)] last:border-0 hover:bg-[var(--clp-panel-2)]">
                       <td className={`${td} whitespace-nowrap`}><Link to={`/standards/${s.id}`} className="font-semibold text-[var(--clp-accent)] no-underline hover:underline">{s.key}</Link></td>
-                      <td className={`${td} min-w-[240px]`}>{s.title}<div className="text-[11.5px] text-[var(--clp-ink-3)]">{KIND_LABEL[s.kind]}{s.body ? `, ${s.body}` : ""}</div></td>
+                      <td className={`${td} min-w-[200px]`}>{s.title}<div className="text-[11.5px] text-[var(--clp-ink-3)]">{KIND_LABEL[s.kind]}{s.body ? `, ${s.body}` : ""}</div></td>
                       <td className={`${td} whitespace-nowrap`}><StandardStatusChip status={s.status} />{s.reaffirmed ? <span className="ml-1 text-[11px] text-[var(--clp-ink-3)]">reaff. {s.reaffirmed}</span> : null}</td>
                       <td className={`${td} text-right num`}>{s.amendments.length || ""}</td>
                       <td className={`${td} text-right num`}>{s.cited_clauses || ""}</td>
                       <td className={`${td} text-right num`}>{s.clause_entries || ""}</td>
                       <td className={`${td} text-right num`}>{s.note_count || ""}</td>
-                      <td className={`${td} text-[var(--clp-ink-2)] whitespace-nowrap`}>{s.checked_on ? fmtDate(s.checked_on) : ""}</td>
+                      <td className={`${td} whitespace-nowrap ${s.check_due ? "text-[var(--clp-warn)]" : "text-[var(--clp-ink-2)]"}`}
+                        title={s.check_due ? `Due for a check: ${lastChecked(s)}` : undefined}>{s.checked_on ? fmtDate(s.checked_on) : s.check_due ? "Not dated" : ""}</td>
                     </tr>
                   ))}
                 </tbody>

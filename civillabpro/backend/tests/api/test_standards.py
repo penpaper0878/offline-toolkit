@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import base64
 import io
+from datetime import date, timedelta
 
-from app.modules.standards.domain.catalogue import BUILT_IN
+from app.modules.standards.domain.catalogue import BUILT_IN, status_check_due
 from app.modules.standards.domain.cited import CITED
 from tests.conftest import register
 
@@ -306,6 +307,25 @@ def test_amendments_import_and_export_one_a_row(client, team):
     other = register(client, email="owner@other.example", org="Other Consultants")
     assert client.post(f"{API}/import", headers=other, json={"filename": "a.csv", "content": csv}).status_code == 422
     assert client.get(f"{API}/amendments/export.csv", headers=other).content.decode("utf-8-sig").splitlines() == ["Standard,Amendment,Date,Changes,Clauses"]
+
+
+def test_a_status_checked_over_a_year_ago_is_due_again(client, team):
+    """STD-007: each standard says whether its status wants checking again, on the register and on its page."""
+    ids = _load(client, team["engineer"])
+    by_key = {s["key"]: s for s in client.get(API, headers=team["viewer"]).json()}
+    is456 = by_key["IS 456:2000"]
+    assert is456["checked_on"] == "2026-11-16"  # the built-in register's one confirmed status, dated
+    assert is456["check_due"] is status_check_due("current", date(2026, 11, 16), date.today())
+    assert not any(s["check_due"] for k, s in by_key.items() if k != "IS 456:2000")  # the rest say "not checked"
+
+    url = f"{API}/{ids['IS 456:2000']}"
+    today = date.today()
+    for checked_on, due in ((today - timedelta(days=400), True), (today, False), (None, True)):
+        r = client.patch(url, headers=team["engineer"], json={"checked_on": checked_on.isoformat() if checked_on else None})
+        assert r.status_code == 200 and r.json()["check_due"] is due, (checked_on, r.json())
+        assert client.get(url, headers=team["viewer"]).json()["check_due"] is due
+    r = client.patch(url, headers=team["engineer"], json={"status": "superseded", "superseded_by": "IS 456:2026"})
+    assert r.json()["check_due"] is False  # a superseded edition is not checked again
 
 
 def test_permissions_on_the_register(client, team):
