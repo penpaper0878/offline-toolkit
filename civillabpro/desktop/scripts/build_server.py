@@ -31,6 +31,8 @@ def main() -> int:
         # the app imports its modules by name (routers, the model registry, the engines) and reads its own fonts
         "--collect-submodules", "app", "--collect-data", "app",
         "--collect-submodules", "uvicorn", "--collect-data", "reportlab", "--collect-data", "ezdxf", "--collect-data", "docx",
+        # python-docx reads its templates at docx/parts/../templates, which needs docx/parts to be a folder (see the file)
+        "--add-data", f"{ROOT / 'desktop' / 'scripts' / 'docx-parts.txt'}{SEP}docx/parts",
         # not used by a desktop install: PostgreSQL's driver, uvicorn's optional event loop, reloader and websockets, test tools
         "--exclude-module", "psycopg", "--exclude-module", "psycopg_binary", "--exclude-module", "uvloop", "--exclude-module", "watchfiles",
         "--exclude-module", "websockets", "--exclude-module", "pytest", "--exclude-module", "tkinter",

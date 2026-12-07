@@ -1,0 +1,5 @@
+This file only makes the folder docx/parts exist in the desktop server bundle.
+
+python-docx finds its templates at docx/parts/../templates. In the bundle its code is inside the archive, so without
+this file docx/parts is not a folder on disk. Linux cannot resolve ".." through a folder that does not exist, so the
+Word report failed there; Windows resolves the path as text and was not affected.

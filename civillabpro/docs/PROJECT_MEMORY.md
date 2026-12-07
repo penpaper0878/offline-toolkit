@@ -127,6 +127,7 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * PostgreSQL tests: `CLP_TEST_DATABASE_URL=postgresql+psycopg://... pytest tests/api`. Test against a database with the PostGIS extensions installed (as CI and the compose file do), not only plain PostgreSQL: see the 0.1.1 log entry.
 * A throwaway local PostgreSQL cluster must not live in the scratchpad: its folder permissions get reset and the server aborts. Use the postgres user's home, `/var/lib/postgresql/`.
 * The repository root `.gitignore` ignores `fonts/` and `models/` for the other project; `civillabpro/.gitignore` re-includes them.
+* Run a change to the server bundle against the bundled binary, not only from the checkout: `desktop/build/clp-server/clp-server --port 8013` with `CLP_ENV=production CLP_ALLOW_SQLITE=1 CLP_DATABASE_URL=sqlite:///... CLP_JWT_SECRET=<64 characters>`. A package that reads files relative to its own code can work from the checkout and on Windows, and still fail in the Linux bundle.
 * Library versions at 0.1.0 are recent majors (React 19, MUI 9, Vite 8, Tailwind 4, TypeScript 7, dockview-react 8, recharts 3, FastAPI 0.16x, SQLAlchemy 2.1). Check the installed typings before assuming an older API.
 
 ## Log
@@ -143,6 +144,7 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
   * **Pictures:** `exports/raster.py` draws the drawings and charts with Pillow at 200 dpi, to the PDF's geometry. Reportlab's own raster renderer has no build for Python 3.13.
   * **Client:** a Report Word button in the ribbon and a Word button on each row of the revision panel.
   * **Desktop:** python-docx's templates are in the server bundle; the smoke test downloads the Word report and covers the trapezoidal footing.
+  * **Found by CI:** the Linux packaged smoke test failed on the Word report. python-docx reads `docx/parts/../templates`, and in the bundle `docx/parts` was not a folder. A marker file now makes it one (`desktop/scripts/docx-parts.txt`).
 * New dependencies: python-docx; Pillow, now direct (reportlab already needed it).
 * Module note `docs/modules/19-word-report.md`.
 * Validation:

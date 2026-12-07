@@ -52,6 +52,9 @@ The PDF report's content, in the same order, built from the same generic result 
   * `python-docx` 1.2;
   * Pillow, which reportlab already depended on and is now a direct requirement.
 * **Desktop bundle:** the PyInstaller spec collects python-docx's template files (`--collect-data docx`).
+  * It also places a marker file, `desktop/scripts/docx-parts.txt`, in `docx/parts`. python-docx reads its templates at `docx/parts/../templates`. In the bundle its code is inside the archive, so without the marker `docx/parts` is not a folder on disk.
+  * Linux cannot resolve `..` through a folder that does not exist, so the first CI build's Linux smoke test got a 500 for every Word report. Windows resolves the path as text and passed.
+  * The bundled server was rebuilt and checked here before the fix went in.
 * **Desktop smoke test:** it downloads `report.docx` for every element and checks the file is a zip. Its list of elements now includes the trapezoidal footing.
 
 ## Tests
