@@ -1,9 +1,9 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "./client";
+import { api, dataUrl } from "./client";
 import type {
   Bill, BillSummary, DashboardSummary, Design, DesignHistory, DesignQuantities, DesignRevision, MeasurementBook, DesignResult, DesignSummary, ElementSpec, Estimate, EstimateComparison, EstimateDoc, EstimateHistory, EstimateResult, EstimateSummary, Me, Project,
   ProjectPage, RateAnalysis, ResolvedCitation, RoleInfo, SearchHit, SorBook, SorItem, Standard, StandardBookmark, StandardDetail, StandardsSearchHit,
-  ClauseDetail, User,
+  ClauseDetail, Organization, User,
 } from "./types";
 
 export const keys = {
@@ -18,6 +18,11 @@ export const keys = {
 };
 
 export const useMe = (enabled: boolean) => useQuery({ queryKey: keys.me, queryFn: () => api<Me>("/auth/me"), enabled, staleTime: 5 * 60_000 });
+export const useOrganization = () => useQuery({ queryKey: ["organization"], queryFn: () => api<Organization>("/organization") });
+/** The organisation's logo as a data URL, fetched once for each logo (its digest names it); none without a digest. */
+export const useOrgLogo = (digest: string | null | undefined) => useQuery({
+  queryKey: ["organization-logo", digest], queryFn: () => dataUrl("/organization/logo"), enabled: !!digest, staleTime: Infinity,
+});
 export const useDashboard = () => useQuery({ queryKey: keys.dashboard, queryFn: () => api<DashboardSummary>("/dashboard/summary") });
 
 export function useProjects(q = "", status = "") {

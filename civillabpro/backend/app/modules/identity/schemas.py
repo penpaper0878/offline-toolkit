@@ -44,6 +44,48 @@ class OrganizationOut(BaseModel):
     id: uuid.UUID
     name: str
     kind: str
+    address: str
+    contact: str
+    logo_digest: str | None = Field(description="SHA-256 of the logo, or none: whether there is one, and which (to cache it)")
+    created_at: datetime
+    updated_at: datetime
+
+
+ADDRESS_LINES = 4
+
+
+class OrganizationUpdate(BaseModel):
+    """The organisation's details and letterhead (PLAT-017). Only the fields sent change; the name cannot be removed."""
+
+    name: str | None = Field(None, min_length=2, max_length=200)
+    kind: OrgKind | None = None
+    address: str | None = Field(None, max_length=400, description=f"Postal address, up to {ADDRESS_LINES} lines")
+    contact: str | None = Field(None, max_length=200, description="Telephone, email, website: one line")
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str | None) -> str | None:
+        if v is not None and len(v.strip()) < 2:
+            raise ValueError("Enter the organisation's name.")
+        return None if v is None else v.strip()
+
+    @field_validator("address")
+    @classmethod
+    def _address(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        lines = [line.strip() for line in v.replace("\r\n", "\n").split("\n")]
+        lines = [line for line in lines if line]
+        if len(lines) > ADDRESS_LINES:
+            raise ValueError(f"Keep the address to {ADDRESS_LINES} lines; it has {len(lines)}.")
+        return "\n".join(lines)
+
+    @field_validator("contact")
+    @classmethod
+    def _contact(cls, v: str | None) -> str | None:
+        if v is not None and ("\n" in v or "\r" in v):
+            raise ValueError("Keep the contact details on one line.")
+        return None if v is None else v.strip()
 
 
 class UserOut(BaseModel):

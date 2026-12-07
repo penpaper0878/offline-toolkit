@@ -16,7 +16,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { createPortal, flushSync } from "react-dom";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError, download } from "../api/client";
-import { useCalculation, useDesign, useElements, useInvalidatingMutation, useProject } from "../api/hooks";
+import { useCalculation, useDesign, useElements, useInvalidatingMutation, useOrgLogo, useProject } from "../api/hooks";
 import type { Design, DesignResult, DrawingView, ElementSpec } from "../api/types";
 import { CalcSheet, ChecksTable, Flags } from "../components/CalcSheet";
 import { DrawingCanvas } from "../components/DrawingCanvas";
@@ -28,7 +28,7 @@ import { PrintSheet } from "../components/PrintSheet";
 import { RevisionHistory } from "../components/Revisions";
 import { ReviewChip, StatusChip } from "../components/Status";
 import { fmt, fmtDate, fmtDateTime, titleCase } from "../lib/format";
-import type { PrintMeta } from "../lib/print";
+import { addressLine, type PrintMeta } from "../lib/print";
 import { isTyping, useOnChange, useRibbon, useTab } from "../shell/hooks";
 import { useAuth } from "../stores/auth";
 import { useUi } from "../stores/ui";
@@ -187,6 +187,7 @@ export function DesignWorkspacePage() {
   const project = useProject(projectId);
   const can = useAuth((s) => s.can);
   const me = useAuth((s) => s.me);
+  const logo = useOrgLogo(me?.organization.logo_digest);
   const notify = useUi((s) => s.notify);
   const navigate = useNavigate();
   const printing = usePrinting();
@@ -329,6 +330,7 @@ export function DesignWorkspacePage() {
     checked: trial || !saved.data ? "-" : saved.data.approved_by_name || "-",
     date: fmtDate(trial || !saved.data ? new Date().toISOString() : saved.data.updated_at),
     trial, printedBy: me?.full_name ?? "", printedAt: fmtDateTime(new Date().toISOString()),
+    logo: logo.data, letterhead: me ? addressLine(me.organization.address, me.organization.contact) : "",
   };
   const notReady = !trial ? null
     : !valid ? "Correct the highlighted inputs before printing: the results on screen are from the last valid entry."

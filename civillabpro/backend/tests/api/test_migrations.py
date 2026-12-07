@@ -35,12 +35,13 @@ def test_migrations_match_the_models(tmp_path):
 
 def test_0007_takes_the_checker_of_a_superseded_revision_from_the_audit_log(tmp_path):
     """Revisions superseded before 0.9.0 recorded only that they were approved; the audit log names who approved each."""
+    import uuid
     from datetime import UTC, datetime
 
     from sqlalchemy import text
     from sqlalchemy.orm import Session
 
-    from app.modules.identity.models import AuditLog, Organization
+    from app.modules.identity.models import AuditLog
     from app.modules.projects.models import Project
     from app.modules.structural.models import StructuralDesign
 
@@ -50,22 +51,23 @@ def test_0007_takes_the_checker_of_a_superseded_revision_from_the_audit_log(tmp_
     cfg.set_main_option("sqlalchemy.url", url)
     command.upgrade(cfg, "0006")
     engine = make_engine(url)
+    org_id = uuid.uuid4()
+    with engine.begin() as conn:  # the organisation as its table was at 0006: 0008 added the letterhead's columns
+        conn.execute(text("INSERT INTO organizations (id, name, kind, created_at, updated_at) VALUES (:id, 'Sahyadri Consultants', 'consultant', :t, :t)"),
+                     {"id": org_id.hex, "t": "2026-11-01 10:00:00.000000"})
     with Session(engine) as db:  # these tables are the same at 0006 and at head
-        org = Organization(name="Sahyadri Consultants")
-        db.add(org)
-        db.flush()
-        project = Project(org_id=org.id, code="J-1", name="Hall")
+        project = Project(org_id=org_id, code="J-1", name="Hall")
         db.add(project)
         db.flush()
-        design = StructuralDesign(org_id=org.id, project_id=project.id, element_type="beam", name="B1", status="ok", revision=3,
+        design = StructuralDesign(org_id=org_id, project_id=project.id, element_type="beam", name="B1", status="ok", revision=3,
                                   engine_version="1.4.0", inputs={}, result={})
         db.add(design)
         db.flush()
         at = [datetime(2026, 11, d, 10, 0, tzinfo=UTC) for d in (1, 2, 3, 4)]
         for who, rev, when in (("Asha", 1, at[0]), ("Ravi", 1, at[1]), ("Meera", 2, at[2])):  # R1 approved twice: the later counts
-            db.add(AuditLog(org_id=org.id, user_name=who, action="design.approved", entity_type="structural_design", entity_id=design.id,
+            db.add(AuditLog(org_id=org_id, user_name=who, action="design.approved", entity_type="structural_design", entity_id=design.id,
                             summary=f"RCC beam B1 R{rev} approved", created_at=when))
-        db.add(AuditLog(org_id=org.id, user_name="Nobody", action="design.updated", entity_type="structural_design", entity_id=design.id,
+        db.add(AuditLog(org_id=org_id, user_name="Nobody", action="design.updated", entity_type="structural_design", entity_id=design.id,
                         summary="RCC beam B1 R0 approved", created_at=at[3]))  # not an approval
         db.commit()
         design_id = design.id.hex

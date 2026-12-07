@@ -49,4 +49,17 @@ export interface PrintMeta {
   trial: boolean;
   printedBy: string;
   printedAt: string;
+  /** The organisation's logo as a data URL, for the title block's left panel (PLAT-017). */
+  logo?: string;
+  /** The organisation's address and contact line (`addressLine`), under the title block. */
+  letterhead?: string;
+}
+
+/**
+ * The letterhead's address and contact as one line, as the reports print it at the foot of each page: the address's lines joined
+ * with commas, then the contact details. Empty when neither is set.
+ */
+export function addressLine(address: string, contact: string): string {
+  const joined = address.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).join(", ");
+  return [joined, contact.trim()].filter(Boolean).join("  |  ");
 }

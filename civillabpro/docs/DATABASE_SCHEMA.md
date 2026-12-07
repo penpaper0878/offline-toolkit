@@ -48,6 +48,10 @@ erDiagram
 | id | uuid PK | |
 | name | varchar(200) | |
 | kind | varchar(40) | consultant, contractor, government, laboratory, academic |
+| address | varchar(400) | the letterhead's postal address, up to 4 lines (PLAT-017, migration 0008) |
+| contact | varchar(200) | telephone, email, website: one line |
+| logo | bytea / blob, nullable | a PNG, normalised on upload (at most 1200 pixels a side); deferred, so loading a user does not load it |
+| logo_digest | varchar(64), nullable | SHA-256 of `logo`: whether there is one, and which (the client caches by it) |
 | created_at, updated_at | timestamptz | |
 
 ### users

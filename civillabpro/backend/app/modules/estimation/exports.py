@@ -14,6 +14,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import BaseDocTemplate, Frame, KeepTogether, PageTemplate, Paragraph, Spacer
 
 from app.modules.estimation.domain.abstract import DESIGN_QUANTITIES
+from app.modules.structural.exports.letterhead import xlsx_letterhead
 from app.modules.structural.exports.pdf_report import BODY, BOLD, H2, SMALL, _NumberedCanvas, _table  # the shared report style
 
 _THIN = Side(style="thin", color="C9D0D9")
@@ -38,7 +39,7 @@ def _source(it: dict[str, Any]) -> str:
     return "entered"
 
 
-def build_xlsx(meta: dict[str, str], doc: dict[str, Any], result: dict[str, Any]) -> bytes:
+def build_xlsx(meta: dict[str, Any], doc: dict[str, Any], result: dict[str, Any]) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = "Abstract"
@@ -50,6 +51,7 @@ def build_xlsx(meta: dict[str, str], doc: dict[str, Any], result: dict[str, Any]
         r, c = 2 + i // 2, 1 + (i % 2) * 4
         ws.cell(r, c, k).font = Font(color="5B6675")
         ws.cell(r, c + 1, v).font = Font(bold=True)
+    xlsx_letterhead(ws, meta, 7)  # top right, over the rate's source and the quantity's mode
     head = ["Item", "Description", "Quantity", "Unit", "Rate (Rs)", "Amount (Rs)", "Rate from", "Quantity"]
     top = 6
     for c, h in enumerate(head, 1):
@@ -128,7 +130,7 @@ def _money(x: float) -> str:
     return f"{x:,.2f}"
 
 
-def build_pdf(meta: dict[str, str], doc: dict[str, Any], result: dict[str, Any], status: str, notes: str) -> bytes:
+def build_pdf(meta: dict[str, Any], doc: dict[str, Any], result: dict[str, Any], status: str, notes: str) -> bytes:
     buf = io.BytesIO()
     width = A4[0] - 30 * mm
     pdf = BaseDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=36 * mm, bottomMargin=16 * mm,
@@ -183,7 +185,7 @@ def build_pdf(meta: dict[str, str], doc: dict[str, Any], result: dict[str, Any],
     return buf.getvalue()
 
 
-def build_mb_pdf(meta: dict[str, str], book: dict[str, Any]) -> bytes:
+def build_mb_pdf(meta: dict[str, Any], book: dict[str, Any]) -> bytes:
     """The measurement book: the progress of each item against the estimate, then every entry with its lines and its check."""
     buf = io.BytesIO()
     width = A4[0] - 30 * mm
@@ -234,7 +236,7 @@ def build_mb_pdf(meta: dict[str, str], book: dict[str, Any]) -> bytes:
     return buf.getvalue()
 
 
-def build_bill_pdf(meta: dict[str, str], bill: dict[str, Any]) -> bytes:
+def build_bill_pdf(meta: dict[str, Any], bill: dict[str, Any]) -> bytes:
     """A running account or final bill: the abstract of the work up to date, previous and this bill, then the payment."""
     buf = io.BytesIO()
     width = A4[0] - 30 * mm
@@ -299,7 +301,7 @@ def _qty(x: float) -> str:
     return f"{x:,.3f}".rstrip("0").rstrip(".")
 
 
-def build_compare_pdf(meta: dict[str, str], cmp: dict[str, Any]) -> bytes:
+def build_compare_pdf(meta: dict[str, Any], cmp: dict[str, Any]) -> bytes:
     """The comparative statement of two revisions: each item in both, its excess or saving, then the abstracts side by side."""
     buf = io.BytesIO()
     width = A4[0] - 30 * mm

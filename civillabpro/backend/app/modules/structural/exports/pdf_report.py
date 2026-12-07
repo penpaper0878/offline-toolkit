@@ -19,10 +19,13 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 from reportlab.platypus import BaseDocTemplate, Frame, KeepTogether, PageTemplate, Paragraph, Spacer, Table, TableStyle
+
+from app.modules.structural.exports.letterhead import LOGO_PAD_MM, LOGO_PANEL_MM, address_line
 
 INK = colors.HexColor("#1b2430")
 MUTED = colors.HexColor("#5b6675")
@@ -106,14 +109,26 @@ def fmt(value: Any, dp: int = 2) -> str:
     return str(value)
 
 
-class _NumberedCanvas(canvas.Canvas):
-    """Defers page output so the title block can print the total page count."""
+def _clip(c: canvas.Canvas, text: str, font: str, size: float, width: float) -> str:
+    """The text cut to a width, ending in a full stop where it was cut."""
+    if c.stringWidth(text, font, size) <= width:
+        return text
+    while text and c.stringWidth(text + ".", font, size) > width:
+        text = text[:-1]
+    return text + "."
 
-    def __init__(self, *args: Any, title_block: dict[str, str], labels: dict[str, str] | None = None, **kwargs: Any) -> None:
+
+class _NumberedCanvas(canvas.Canvas):
+    """Defers page output so the title block can print the total page count. The title block carries the organisation's
+    letterhead (PLAT-017): its logo in a panel at the left, its address and contact on a line above the footer."""
+
+    def __init__(self, *args: Any, title_block: dict[str, Any], labels: dict[str, str] | None = None, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._pages: list[dict[str, Any]] = []
         self._tb = title_block
         self._labels = labels or {}  # other names for the calculation, designed and checked boxes (an estimate's, say)
+        logo = title_block.get("logo")
+        self._logo = ImageReader(io.BytesIO(logo)) if logo else None  # drawn on every page, stored in the file once
 
     def showPage(self) -> None:  # noqa: N802 (reportlab API)
         self._pages.append(dict(self.__dict__))
@@ -141,27 +156,36 @@ class _NumberedCanvas(canvas.Canvas):
         self.setStrokeColor(RULE)
         self.setLineWidth(0.6)
         self.rect(x0, top - 3 * row_h, x1 - x0, 3 * row_h)
+        g0 = x0  # where the grid of boxes starts: after the logo panel, when there is a logo
+        if self._logo is not None:
+            g0 = x0 + LOGO_PANEL_MM * mm
+            iw, ih = self._logo.getSize()
+            k = min((g0 - x0 - 2 * LOGO_PAD_MM * mm) / iw, (3 * row_h - 2 * LOGO_PAD_MM * mm) / ih)
+            self.drawImage(self._logo, x0 + (g0 - x0 - iw * k) / 2, top - 3 * row_h + (3 * row_h - ih * k) / 2, iw * k, ih * k, mask="auto")
+            self.line(g0, top - 3 * row_h, g0, top)
         for r, row in enumerate(rows):
             y = top - (r + 1) * row_h
             if r:
-                self.line(x0, y + row_h, x1, y + row_h)
-            x = x0
+                self.line(g0, y + row_h, x1, y + row_h)
+            x = g0
             for (label, value), frac in zip(row, widths, strict=True):
-                cw = frac * (x1 - x0)
-                if x > x0:
+                cw = frac * (x1 - g0)
+                if x > g0:
                     self.line(x, y, x, y + row_h)
                 self.setFillColor(MUTED)
                 self.setFont(REG, 6)
                 self.drawString(x + 1.5 * mm, y + row_h - 2.6 * mm, label.upper())
                 self.setFillColor(INK)
                 self.setFont(BOLD, 8.5)
-                text = value
-                while text and self.stringWidth(text, BOLD, 8.5) > cw - 3 * mm:
-                    text = text[:-1]
-                self.drawString(x + 1.5 * mm, y + 1.7 * mm, text if text == value else text[:-1] + ".")
+                self.drawString(x + 1.5 * mm, y + 1.7 * mm, _clip(self, value, BOLD, 8.5, cw - 3 * mm))
                 x += cw
         self.setFont(REG, 7)
         self.setFillColor(MUTED)
+        line = address_line(self._tb)
+        if line:
+            self.setFont(REG, 6.5)
+            self.drawString(x0, 12.4 * mm, _clip(self, line, REG, 6.5, x1 - x0))
+            self.setFont(REG, 7)
         self.drawString(x0, 9 * mm, self._tb["footer"])
         self.drawRightString(x1, 9 * mm, f"Page {self._pageNumber} of {total}")
 
@@ -349,7 +373,7 @@ def _input_rows(schema: dict[str, Any], inputs: dict[str, Any]) -> list[tuple[st
             for group, rows in input_groups(schema, inputs)]
 
 
-def build_pdf(meta: dict[str, str], inputs: dict[str, Any], input_schema: dict[str, Any], result: dict[str, Any]) -> bytes:
+def build_pdf(meta: dict[str, Any], inputs: dict[str, Any], input_schema: dict[str, Any], result: dict[str, Any]) -> bytes:
     """Render the report. ``meta`` holds the title-block strings."""
     buf = io.BytesIO()
     width = A4[0] - 30 * mm

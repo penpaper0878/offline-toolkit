@@ -272,11 +272,11 @@ civillabpro/
       engineering/               trace, is456, is456_slabs, continuous, rebar, drawing, rc_section   (pure)
       assets/fonts/              report fonts
       modules/
-        identity/                models, schemas, permissions, service, router
+        identity/                models, schemas, permissions, service, router, logo (the letterhead's logo, checked and normalised)
         projects/                models, schemas, service, router
         structural/
           domain/                beam, continuous_beam, column, slab, footing and their detailing, registry   (pure)
-          exports/               pdf_report, docx_report, raster (its pictures), bbs_xlsx, dxf
+          exports/               pdf_report, docx_report, raster (its pictures), bbs_xlsx, dxf, letterhead (shared with estimation)
           models, schemas, service, router
         dashboard/               router (read models, search)
         transfer/                schemas, service, router (project archive, database backup)

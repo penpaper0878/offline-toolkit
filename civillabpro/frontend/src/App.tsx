@@ -4,6 +4,7 @@ import { Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { refreshSession } from "./api/client";
 import { useMe } from "./api/hooks";
 import { LoginPage } from "./pages/LoginPage";
+import { OrganisationPage } from "./pages/OrganisationPage";
 import { ProjectDetailPage } from "./pages/ProjectDetailPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { StructuralPage } from "./pages/StructuralPage";
@@ -77,6 +78,9 @@ export function App() {
           <Route path="standards/:standardId/clauses/:clause" element={<ClausePage />} />
           <Route element={<RequirePermission permission="user:manage" />}>
             <Route path="admin/users" element={<UsersPage />} />
+          </Route>
+          <Route element={<RequirePermission permission="org:manage" />}>
+            <Route path="admin/organisation" element={<OrganisationPage />} />
           </Route>
           <Route element={<RequirePermission permission="project:write" />}>
             <Route path="admin/data" element={<DataPage />} />

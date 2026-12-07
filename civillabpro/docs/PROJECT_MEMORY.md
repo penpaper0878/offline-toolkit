@@ -14,7 +14,7 @@ Version 0.8.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever 
 
 | Area | State |
 |---|---|
-| Platform core (identity, roles, audit, projects with a settings page, UI-010) | built, tested on SQLite and PostgreSQL 16 |
+| Platform core (identity, roles, audit, projects with a settings page, UI-010; the organisation's letterhead, PLAT-017) | built, tested on SQLite and PostgreSQL 16 |
 | Shell and client (a revision history panel in the design workspace, UI-011; printing a calculation from the browser, UI-012; ESLint with the React hooks rules in CI, UI-013; the browser walkthrough in CI, UI-014) | built, walked through in a browser in light and dark, by CI on every push; linted with no warnings |
 | Structural: beam engine 1.4.0 (rectangular, T, L; curtailment, stirrup zones, anchorage with bends and U-hooks) | built, independent hand check passing; Fig. 6, Cl. 23.1.2(c), (d) and 26.2.3 to compare with the code |
 | Structural: continuous beam engine 2.0.0 (Tables 12 and 13, or elastic analysis of any spans, point loads and cantilever ends with redistribution, optional face moments, supports and spans of their own widths and sections; both methods on one per-span pipeline with curtailment, zones, anchorage, U-hooks) | built, independent hand check passing; Table 13 and Cl. 22.2(b), 22.3.1, 22.4.1, 26.2.3 to compare with the code |
@@ -25,7 +25,7 @@ Version 0.8.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever 
 | Structural: strap footing engine 1.1.0 (exterior column at a property line, strap to an interior column; pad 2 by the isolated footing engine; earthwork) | built (0.7.0), independent hand check passing; pad 1's proportion and the strap's critical shear are interpretations |
 | Structural: trapezoidal footing engine 1.0.0 (two columns, the heavier at a property line; a trapezoid with its centroid on the resultant; fanned bars along, bands across; earthwork) | built (0.9.0), independent hand check passing and cross-checked against the combined footing with equal ends; Cl. 6.2.2 for a nib, Cl. 26.3.2(a) at converging bars and the bands' development to compare with the code |
 | Quantity estimation: schedules of rates (imported, none shipped), rate analysis (basic rates from a schedule, repriced by code), estimates with measured, entered and design quantities (a footing's earthwork among them), additions, four-eyes issue, revisions recorded as issued and compared item by item, Excel and PDF; measurement book with checked entries and progress; running account and final bills | built for 0.8.0 (EST-001 to EST-008), independent hand check passing |
-| Exports: PDF, Word (PLAT-016), Excel, DXF | built, reviewed page by page (the Word report in LibreOffice) |
+| Exports: PDF, Word (PLAT-016), Excel, DXF; the organisation's logo, address and contact on every report and schedule (PLAT-017) | built, reviewed page by page (the Word report in LibreOffice) |
 | Deployment | single-process mode verified; Dockerfile and compose file written, compose validated, image not built (no Docker daemon in the build session) |
 | Desktop app (Electron) | built: shell, PyInstaller server bundle, Linux AppImage verified here (packaged smoke test, a killed shell's server stops itself); Windows NSIS built and smoke-tested by CI only (`civillabpro-desktop.yml`) |
 | Backup, restore, project transfer | built (0.6.0): project archive export and import, backup from the client for a single-organisation SQLite database, restore from the desktop menu; procedures in OPERATIONS.md |
@@ -37,7 +37,7 @@ Test counts at 0.8.0: backend 475 passed and 1 skipped (the PostgreSQL-only migr
 
 ## NEXT STEPS
 
-1. **The ready items, in order** (UI-010 to UI-014 and PLAT-016 are done): PLAT-017, PLAT-019; IDN-010, IDN-012, IDN-014; the library's STD-004, STD-006, STD-007. Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
+1. **The ready items, in order** (UI-010 to UI-014, PLAT-016 and PLAT-017 are done): PLAT-019; IDN-010, IDN-012, IDN-014; the library's STD-004, STD-006, STD-007. Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
 2. **STR-009, blocked: compare the column, slab and footing clauses with the code text** (the three "To cross-check" lists in the code register). It needs the user: either approval of a direct download of the public copy, or the pages pasted into the session. Do not work around a declined download. Fix anything that differs and re-run every hand check.
 3. **The continuous beam** has no open item: STR-043 put the coefficient method on the per-span pipeline (2.0.0). Its two cross-check entries (interpretations 125 and 126) join STR-009's list.
 4. **Desktop**: PLAT-022 code-signing (needs a certificate), PLAT-011 auto-update.
@@ -91,6 +91,7 @@ Test counts at 0.8.0: backend 475 passed and 1 skipped (the PostgreSQL-only migr
 | D42 | A continuous beam's spans of another section are a short table of their own (span, width, depth), not columns of the spans table; the flange is common to all | most beams have one section, and the supports table set the pattern: list only what differs, so the common case stays one row per span |
 | D41 | The standards library stores the organisation's register, entries, notes and bookmarks; the clauses the engines cite are a generated index in code (`standards/domain/cited.py`) that a test keeps equal to the engines' source; clauses are keys, not rows of a clause table; amendments are a JSON list on their standard; the designs citing a clause are read from the saved sheets through the structural service, never stored | the engines are the authority on what they cite, so their index cannot drift from them or be edited out of step; a note or bookmark can be made on any clause typed in; amendments are few and edited with their standard; a citation stored beside the design could disagree with the sheet that was issued |
 | D44 | The client is linted by ESLint with the React hooks plugin's recommended set (the compiler's checks included) and no warnings allowed; the linter is a package of its own (`frontend/lint/`) with TypeScript 6 for its parser while the client compiles with TypeScript 7; state that follows a prop is never set from an effect: a dialog's form lives in contents that mount with the dialog, a default is derived on render, and a reset on a changed key uses `useOnChange` while rendering | the hooks rules catch the bugs TypeScript cannot (conditional hooks, stale closures, cascading renders); typescript-eslint cannot parse with TypeScript 7, which has no JavaScript API, and one `node_modules` cannot hold both; the three patterns are React's own and keep a refetch from overwriting what is being typed |
+| D46 | The letterhead (address, contact line, logo) is the organisation's current one, applied whenever a document is printed, an earlier revision's included; it is not part of a revision's record; the logo is stored once, normalised to a PNG, and only the owner changes it | a letterhead says who issues the paper, not what the calculation said, and a revision already printed the organisation's current name; a copy per revision would print an old address on every reissue; one normalised PNG means every report reads one format and no uploaded file's metadata or oddities reach a document |
 | D45 | The Word report is a second rendering of the PDF report's content, from the same generic result and in the same order, with no content of its own; its drawings and charts are pictures drawn by `raster.py` to the PDF's own geometry; the PDF stays the issued record | an engineer edits or annotates a calculation for a submission, which a PDF does not allow, but two documents that could say different things would undermine the issued one; one geometry for both keeps the drawings equal, and Word has no vector drawing python-docx can write |
 | D43 | The coefficient method runs on the elastic method's per-span pipeline: the beam Tables 12 and 13 describe is analysed elastically for the envelope's shape, which is fitted exactly to the tables' moments and shears; both methods give results per span and per support | one engine, one detailing and curtailment path and one hand-check route; bars over every span follow the same rules whichever method sized the sections; the 1.x outputs (end, interior, B and C groups) and its 1,400 lines of detailing are gone |
 
@@ -131,6 +132,24 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * Library versions at 0.1.0 are recent majors (React 19, MUI 9, Vite 8, Tailwind 4, TypeScript 7, dockview-react 8, recharts 3, FastAPI 0.16x, SQLAlchemy 2.1). Check the installed typings before assuming an older API.
 
 ## Log
+
+### 0.9.0 in progress (7 December 2026): PLAT-017 the organisation's letterhead on reports
+
+* Built: the organisation's address, contact line and logo, kept on an Organisation page by the owner (D46).
+  * **Reports:** every PDF (calculations, estimates, measurement books, bills, comparative statements) and the Word report have the logo in a 34 mm panel at the left of the title block, and the address and contact on a line above the footer, on every page.
+  * **Schedules:** the Excel schedule and estimate have the name, address and contact at their top right, with no picture.
+  * **Browser print:** the calculation printed from the browser shows the same panel and line.
+  * **Logo:** checked and redrawn as a PNG on upload (`identity/logo.py`). PNG or JPEG up to 2 MB; scaled to 1200 pixels at most; a photograph turned upright; over 40 million pixels refused before decoding.
+  * **API:** `GET`/`PATCH /organization`, `GET`/`PUT`/`DELETE /organization/logo` (an ETag of its digest). The profile from `/auth/me` carries the letterhead.
+  * **Database:** migration 0008 adds `address`, `contact`, `logo` (deferred) and `logo_digest` to `organizations`.
+  * **Client:** the Organisation page (details, logo, a preview of the title block, the record) in the sidebar and Ctrl K. The kinds of organisation are one list (`lib/organisation.ts`) for it and the sign-up form. A `clp-paper` class shows a piece of the printed page on screen in the light palette whatever the theme.
+* Module note `docs/modules/20-letterhead.md`.
+* Validation:
+  * 14 unit tests (`tests/unit/test_letterhead.py`) and 3 API tests (`tests/api/test_organization.py`); 4 new client tests.
+  * The browser walkthrough fills in the letterhead and uploads a logo the browser draws. The report and the browser print carry it (ERRORS 0).
+  * The beam's PDF and Word reports with a logo and an address read in LibreOffice; the browser print read too.
+  * The 0007 migration test now writes its organisation as the table was at 0006, since 0008 added columns.
+  * **Full checks.** ruff; the backend suite, 545 passed with the PostgreSQL-only one skipped; the frontend's type-check, lint (no warnings), 50 tests and build.
 
 ### 0.9.0 in progress (7 December 2026): PLAT-016 the calculation report in Word
 

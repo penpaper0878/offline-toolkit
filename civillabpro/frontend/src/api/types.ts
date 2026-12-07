@@ -3,7 +3,12 @@
 export interface TokenPair { access_token: string; refresh_token: string; token_type: "bearer"; expires_in: number }
 export type Role = "owner" | "admin" | "engineer" | "reviewer" | "viewer";
 export interface User { id: string; email: string; full_name: string; designation: string; role: Role; is_active: boolean; last_login_at: string | null; created_at: string }
-export interface Me extends User { organization: { id: string; name: string; kind: string }; permissions: string[] }
+export type OrgKind = "consultant" | "contractor" | "government" | "laboratory" | "academic";
+/** The organisation and its letterhead (PLAT-017). `logo_digest` is set when there is a logo, and changes with it. */
+export interface Organization {
+  id: string; name: string; kind: OrgKind; address: string; contact: string; logo_digest: string | null; created_at: string; updated_at: string;
+}
+export interface Me extends User { organization: Organization; permissions: string[] }
 export interface RoleInfo { role: Role; label: string; permissions: string[] }
 
 export interface Project {

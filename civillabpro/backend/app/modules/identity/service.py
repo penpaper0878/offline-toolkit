@@ -12,10 +12,11 @@ from sqlalchemy.orm import Session
 from app.core import security
 from app.core.config import get_settings
 from app.core.database import utcnow
-from app.core.errors import Conflict, Forbidden, Locked, NotFound, Unauthorized
+from app.core.errors import Conflict, Forbidden, Invalid, Locked, NotFound, Unauthorized
+from app.modules.identity.logo import normalise_logo
 from app.modules.identity.models import AuditLog, Organization, RefreshToken, User
 from app.modules.identity.permissions import Role
-from app.modules.identity.schemas import RegisterIn, TokenPair, UserCreate, UserUpdate
+from app.modules.identity.schemas import OrganizationUpdate, RegisterIn, TokenPair, UserCreate, UserUpdate
 
 
 def audit(db: Session, user: User, action: str, entity_type: str, entity_id: uuid.UUID | None, summary: str, detail: dict[str, Any] | None = None) -> None:
@@ -143,3 +144,60 @@ def change_password(db: Session, user: User, current: str, new: str) -> None:
 
 def recent_audit(db: Session, org_id: uuid.UUID, limit: int = 50) -> list[AuditLog]:
     return list(db.scalars(select(AuditLog).where(AuditLog.org_id == org_id).order_by(AuditLog.created_at.desc()).limit(limit)))
+
+
+def get_organization(db: Session, org_id: uuid.UUID) -> Organization:
+    org = db.get(Organization, org_id)
+    if org is None:
+        raise NotFound("Organisation not found.")
+    return org
+
+
+def update_organization(db: Session, actor: User, data: OrganizationUpdate) -> Organization:
+    """Change the fields sent. The audit records each field that changed, as it was and as it is."""
+    org = get_organization(db, actor.org_id)
+    changes = data.model_dump(exclude_unset=True)
+    if "name" in changes and changes["name"] is None:
+        raise Invalid("The organisation's name cannot be removed; leave it out to keep it.")
+    if "kind" in changes and changes["kind"] is None:
+        raise Invalid("The type of organisation cannot be removed; leave it out to keep it.")
+    changes = {k: "" if v is None else v for k, v in changes.items()}
+    changed = {k: v for k, v in changes.items() if v != getattr(org, k)}
+    if not changed:
+        return org
+    was = {k: getattr(org, k) for k in changed}
+    for key, value in changed.items():
+        setattr(org, key, value)
+    fields = ", ".join({"name": "name", "kind": "type", "address": "address", "contact": "contact details"}[k] for k in changed)
+    audit(db, actor, "organization.updated", "organization", org.id, f"Organisation {org.name} updated: {fields}",
+          {k: f"{was[k]} -> {v}".replace("\n", ", ")[:200] for k, v in changed.items()})
+    return org
+
+
+def set_logo(db: Session, actor: User, raw: bytes) -> Organization:
+    """Store a new logo (normalised to PNG, see ``logo.py``)."""
+    org = get_organization(db, actor.org_id)
+    org.logo, org.logo_digest = normalise_logo(raw)
+    audit(db, actor, "organization.logo_set", "organization", org.id, f"Logo of {org.name} replaced")
+    return org
+
+
+def remove_logo(db: Session, actor: User) -> Organization:
+    org = get_organization(db, actor.org_id)
+    if org.logo_digest is not None:
+        org.logo, org.logo_digest = None, None
+        audit(db, actor, "organization.logo_removed", "organization", org.id, f"Logo of {org.name} removed")
+    return org
+
+
+def logo_of(db: Session, org_id: uuid.UUID) -> tuple[bytes, str]:
+    """The stored logo (PNG) and its digest; not found when there is none."""
+    org = get_organization(db, org_id)
+    if org.logo is None or org.logo_digest is None:
+        raise NotFound("This organisation has no logo.")
+    return org.logo, org.logo_digest
+
+
+def letterhead(org: Organization) -> dict[str, Any]:
+    """The organisation's part of a report's title block (PLAT-017): its name, address, contact line and logo (PNG or none)."""
+    return {"organization": org.name, "address": org.address, "contact": org.contact, "logo": org.logo if org.logo_digest else None}

@@ -12,6 +12,7 @@ from app.core.deps import require
 from app.core.errors import Conflict
 from app.modules.identity.models import User
 from app.modules.identity.permissions import P
+from app.modules.identity.service import letterhead
 from app.modules.projects.service import get_project
 from app.modules.structural import service
 from app.modules.structural.domain.registry import ELEMENTS
@@ -94,13 +95,13 @@ def revision(design_id: uuid.UUID, rev: int, user: User = Depends(require(P.DESI
     return service.get_revision(db, user.org_id, design_id, rev)
 
 
-def _meta(db: Session, user: User, design: StructuralDesign, snap: dict[str, Any] | None = None) -> dict[str, str]:
+def _meta(db: Session, user: User, design: StructuralDesign, snap: dict[str, Any] | None = None) -> dict[str, Any]:
     """The title block. With `snap`, that revision's: its designer, checker and date, and the engine that worked it; a superseded
     revision says so in the footer of every page and in the schedule's header (`superseded`)."""
     project = get_project(db, user.org_id, design.project_id)
     title = ELEMENTS[design.element_type].title if design.element_type in ELEMENTS else design.element_type
     meta = {
-        "organization": user.organization.name,
+        **letterhead(user.organization),
         "project": project.name,
         "job": project.code,
         "client": project.client or "-",

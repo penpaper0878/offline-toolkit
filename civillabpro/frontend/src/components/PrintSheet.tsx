@@ -12,27 +12,41 @@ const STATUS = { ok: "All checks OK", not_ok: "Checks not met", stopped: "Stoppe
 const h2 = "mt-5 mb-2 text-[14px] font-semibold border-b border-[var(--clp-ink)] pb-0.5";
 const cell = "py-1 px-2 border-b border-[var(--clp-border)] align-top";
 
-function TitleBlock({ meta }: { meta: PrintMeta }) {
+/**
+ * The title block as the reports print it: the organisation's logo, when there is one, in a panel down its left side, and the
+ * address and contact line beneath it (PLAT-017).
+ */
+export function TitleBlock({ meta }: { meta: Pick<PrintMeta, "organisation" | "project" | "job" | "calculation" | "client" | "revision" | "designed" | "checked" | "date" | "logo" | "letterhead"> }) {
   const rows: [string, string][][] = [
     [["Organisation", meta.organisation], ["Project", meta.project], ["Job no.", meta.job]],
     [["Calculation", meta.calculation], ["Client", meta.client], ["Rev.", meta.revision]],
     [["Designed", meta.designed], ["Checked", meta.checked], ["Date", meta.date]],
   ];
+  const panel = meta.logo ? 34 / 180 : 0; // the reports' 34 mm panel on 180 mm of text width
+  const width = (frac: number) => ({ width: `${(frac * (1 - panel) * 100).toFixed(1)}%` });
   return (
-    <table className="w-full border-collapse text-[12px]" aria-label="Title block">
-      <tbody>
-        {rows.map((r, i) => (
-          <tr key={i}>
-            {r.map(([k, v]) => (
-              <td key={k} className="border border-[var(--clp-border)] px-2 py-1 w-1/3">
-                <div className="text-[9px] uppercase tracking-wide text-[var(--clp-ink-3)]">{k}</div>
-                <div className="font-semibold">{v || "-"}</div>
-              </td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <>
+      <table className="w-full border-collapse text-[12px] table-fixed" aria-label="Title block">
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i}>
+              {i === 0 && meta.logo && (
+                <td rowSpan={3} className="border border-[var(--clp-border)] p-2 text-center align-middle" style={{ width: `${(panel * 100).toFixed(1)}%` }}>
+                  <img src={meta.logo} alt={`Logo of ${meta.organisation}`} className="inline-block max-w-full max-h-[17.6mm] object-contain" />
+                </td>
+              )}
+              {r.map(([k, v], c) => (
+                <td key={k} className="border border-[var(--clp-border)] px-2 py-1" style={width([0.4, 0.4, 0.2][c])}>
+                  <div className="text-[9px] uppercase tracking-wide text-[var(--clp-ink-3)]">{k}</div>
+                  <div className="font-semibold truncate">{v || "-"}</div>
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {meta.letterhead && <p className="m-0 mt-1 text-[10px] text-[var(--clp-ink-3)]" aria-label="Address and contact">{meta.letterhead}</p>}
+    </>
   );
 }
 

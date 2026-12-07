@@ -39,6 +39,7 @@ from app.modules.estimation.schemas import (
 )
 from app.modules.identity.models import User
 from app.modules.identity.permissions import P
+from app.modules.identity.service import letterhead
 from app.modules.projects.service import get_project
 
 router = APIRouter(tags=["estimation"])
@@ -186,10 +187,10 @@ def delete(estimate_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_WRITE
     service.delete_estimate(db, user, estimate_id)
 
 
-def _meta(db: Session, user: User, e: Estimate) -> dict[str, str]:
+def _meta(db: Session, user: User, e: Estimate) -> dict[str, Any]:
     project = get_project(db, user.org_id, e.project_id)
     return {
-        "organization": user.organization.name, "project": project.name, "job": project.code, "client": project.client or "-",
+        **letterhead(user.organization), "project": project.name, "job": project.code, "client": project.client or "-",
         "calculation": e.title, "revision": f"R{e.revision}" + ("" if e.status == "issued" else " (draft)"),
         "designed": e.prepared_by_name or "-", "checked": e.issued_by_name or "-", "date": e.updated_at.strftime("%d %b %Y"),
         "footer": f"CivilLabPro OS  |  estimate {str(e.id)[:8]}",
@@ -230,7 +231,7 @@ def compare(estimate_id: uuid.UUID, a: int = Query(ge=0), b: int = Query(ge=0), 
     return service.compare_revisions(db, user.org_id, estimate_id, a, b)
 
 
-def _revision_meta(db: Session, user: User, e: Estimate, r: dict[str, Any]) -> dict[str, str]:
+def _revision_meta(db: Session, user: User, e: Estimate, r: dict[str, Any]) -> dict[str, Any]:
     when = r["issued_at"] or e.updated_at
     return {**_meta(db, user, e), "calculation": r["title"], "revision": f"R{r['revision']}" + ("" if r["status"] == "issued" else " (draft)"),
             "designed": r["prepared_by_name"] or "-", "checked": r["issued_by_name"] or "-", "date": when.strftime("%d %b %Y")}

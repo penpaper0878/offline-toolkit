@@ -40,6 +40,29 @@ let browser = null;
   await page.getByRole('heading', { name: /Welcome, Asha/ }).waitFor();
   await shot('02-dashboard-empty');
 
+  step('organisation letterhead: address, contact and a logo for every report');
+  await page.getByRole('link', { name: 'Organisation', exact: true }).click();
+  await page.getByRole('heading', { name: 'Organisation' }).waitFor();
+  await page.getByLabel('Address', { exact: true }).fill('4th floor, Shanti Arcade\nNear Kalawad Road\nRajkot 360005, Gujarat');
+  await page.getByLabel('Contact', { exact: true }).fill('+91 281 255 0000, office@sahyadri.example');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByText('Organisation saved').waitFor();
+  // a made-up logo, drawn by the browser: a mark and a word on a transparent ground, twice as wide as tall
+  const logo = Buffer.from((await page.evaluate(() => {
+    const c = Object.assign(document.createElement('canvas'), { width: 480, height: 240 });
+    const g = c.getContext('2d');
+    g.fillStyle = '#1f5fbf'; g.beginPath(); g.moveTo(20, 200); g.lineTo(110, 40); g.lineTo(200, 200); g.fill();
+    g.fillStyle = '#eb6834'; g.fillRect(80, 130, 60, 70);
+    g.fillStyle = '#1b2430'; g.font = 'bold 72px sans-serif'; g.textBaseline = 'middle'; g.fillText('SC', 230, 125);
+    return c.toDataURL('image/png');
+  })).split(',')[1], 'base64');
+  await page.getByLabel('Logo file').setInputFiles({ name: 'sahyadri-logo.png', mimeType: 'image/png', buffer: logo });
+  await page.getByText('Logo saved').waitFor();
+  await page.getByRole('table', { name: 'Title block' }).getByRole('img', { name: 'Logo of Sahyadri Consultants' }).waitFor();
+  await page.getByLabel('Address and contact').getByText(/Near Kalawad Road, Rajkot 360005/).waitFor();
+  await page.waitForTimeout(300);
+  await shot('02b-organisation');
+
   step('project');
   await page.getByRole('toolbar').getByRole('button', { name: 'New project' }).click();
   await page.getByLabel('Job number').fill(`SC-${Date.now() % 100000}`);
@@ -89,6 +112,8 @@ let browser = null;
   // The Word report is a Word document: a zip holding the document part, its header (the title block) and pictures.
   const word = require('fs').readFileSync(`${out}/export.docx`).toString('latin1');
   if (!word.startsWith('PK') || !['word/document.xml', 'word/header1.xml', 'word/media/'].every((part) => word.includes(part))) throw new Error('the Word report is not a Word document');
+  // the PDF's title block carries the logo: one picture in the file, however many pages (the drawings are lines)
+  if (!require('fs').readFileSync(`${out}/export.pdf`).toString('latin1').includes('/Subtype /Image')) throw new Error('the report has no logo');
 
   step('panels');
   await page.getByText('Checks', { exact: true }).first().click();
@@ -137,6 +162,7 @@ let browser = null;
   await page.emulateMedia({ media: 'print' });
   await page.evaluate(() => window.dispatchEvent(new Event('beforeprint'))); // what Ctrl P or the ribbon's Print fires
   await page.getByRole('table', { name: 'Title block' }).getByText('R1 (draft)').waitFor();
+  await page.getByRole('table', { name: 'Title block' }).getByRole('img', { name: 'Logo of Sahyadri Consultants' }).waitFor();
   await page.pdf({ path: `${out}/print-B1.pdf`, format: 'A4' });
   console.log('print', 'print-B1.pdf', require('fs').statSync(`${out}/print-B1.pdf`).size);
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));

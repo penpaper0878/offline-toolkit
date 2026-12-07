@@ -9,12 +9,14 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from app.modules.structural.exports.letterhead import xlsx_letterhead
+
 _THIN = Side(style="thin", color="C9D0D9")
 _BORDER = Border(left=_THIN, right=_THIN, top=_THIN, bottom=_THIN)
 _HEAD = PatternFill("solid", fgColor="EEF1F5")
 
 
-def build_bbs_xlsx(meta: dict[str, str], bbs: dict[str, Any]) -> bytes:
+def build_bbs_xlsx(meta: dict[str, Any], bbs: dict[str, Any]) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = "BBS"
@@ -28,6 +30,7 @@ def build_bbs_xlsx(meta: dict[str, str], bbs: dict[str, Any]) -> bytes:
         r, c = 2 + i // 2, 1 + (i % 2) * 4
         ws.cell(r, c, k).font = Font(color="5B6675")
         ws.cell(r, c + 1, v).font = Font(bold=True)
+    xlsx_letterhead(ws, meta, 9)  # top right, over the cutting length and later columns
 
     head = ["Mark", "Description", "Shape", "Dia (mm)", "Nos.", "A (mm)", "B (mm)", "Hook (mm)", "Cutting length (mm)", "Total length (m)",
             "Unit mass (kg/m)", "Mass (kg)", "Cutting length formula"]

@@ -7,11 +7,11 @@ import { useForm } from "react-hook-form";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import type { TokenPair } from "../api/types";
+import { ORG_KINDS } from "../lib/organisation";
 import { useAuth } from "../stores/auth";
 
 interface Form { email: string; password: string; full_name: string; organization_name: string; organization_kind: string }
 
-const KINDS = [["consultant", "Consultant"], ["contractor", "Contractor"], ["government", "Government department"], ["laboratory", "Laboratory"], ["academic", "University or college"]];
 
 export function LoginPage() {
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -62,7 +62,7 @@ export function LoginPage() {
             <>
               <TextField label="Organisation" autoFocus {...register("organization_name", { required: "Enter the organisation name.", minLength: { value: 2, message: "Enter the organisation name." } })} error={!!errors.organization_name} helperText={errors.organization_name?.message} />
               <TextField label="Type of organisation" select defaultValue="consultant" {...register("organization_kind")}>
-                {KINDS.map(([v, l]) => <MenuItem key={v} value={v}>{l}</MenuItem>)}
+                {ORG_KINDS.map(([v, l]) => <MenuItem key={v} value={v}>{l}</MenuItem>)}
               </TextField>
               <TextField label="Your name" autoComplete="name" {...register("full_name", { required: "Enter your name.", minLength: { value: 2, message: "Enter your name." } })} error={!!errors.full_name} helperText={errors.full_name?.message} />
             </>

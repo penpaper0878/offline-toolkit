@@ -1,6 +1,7 @@
 import AddRoadOutlined from "@mui/icons-material/AddRoadOutlined";
 import ArchitectureOutlined from "@mui/icons-material/ArchitectureOutlined";
 import AutoAwesomeOutlined from "@mui/icons-material/AutoAwesomeOutlined";
+import BusinessOutlined from "@mui/icons-material/BusinessOutlined";
 import EventNoteOutlined from "@mui/icons-material/EventNoteOutlined";
 import FolderOpenOutlined from "@mui/icons-material/FolderOpenOutlined";
 import ManageAccountsOutlined from "@mui/icons-material/ManageAccountsOutlined";
@@ -40,6 +41,7 @@ export function Sidebar() {
   const collapsed = useUi((s) => s.sidebarCollapsed);
   const canManageUsers = useAuth((s) => s.can("user:manage"));
   const canData = useAuth((s) => s.can("project:write"));
+  const canOrg = useAuth((s) => s.can("org:manage"));
   const available = MODULES.filter((m) => m.status === "available");
   const planned = MODULES.filter((m) => m.status === "planned").sort((a, b) => a.phase - b.phase);
 
@@ -83,11 +85,12 @@ export function Sidebar() {
         ))}
       </div>
 
-      {(canManageUsers || canData) && (
+      {(canManageUsers || canData || canOrg) && (
         <div className="mt-auto pt-2">
           <div className="mb-2 mx-3 border-t border-[var(--clp-border)]" />
           {canData && link("/admin/data", <SaveAltOutlined fontSize="small" />, "Data and backup", "Back up the database; move projects between installations")}
           {canManageUsers && link("/admin/users", <ManageAccountsOutlined fontSize="small" />, "Users and roles", "People, roles and the audit trail")}
+          {canOrg && link("/admin/organisation", <BusinessOutlined fontSize="small" />, "Organisation", "Name, address and logo on every report")}
         </div>
       )}
     </nav>

@@ -37,7 +37,7 @@ export function refreshSession(): Promise<boolean> {
   return refreshing;
 }
 
-interface Options { method?: string; body?: unknown; form?: Record<string, string>; signal?: AbortSignal; auth?: boolean }
+interface Options { method?: string; body?: unknown; form?: Record<string, string>; file?: Blob; signal?: AbortSignal; auth?: boolean }
 
 async function send(path: string, o: Options): Promise<Response> {
   const headers: Record<string, string> = {};
@@ -45,6 +45,7 @@ async function send(path: string, o: Options): Promise<Response> {
   if (token && o.auth !== false) headers.Authorization = `Bearer ${token}`;
   let body: BodyInit | undefined;
   if (o.form) { body = new URLSearchParams(o.form); }
+  else if (o.file) { headers["Content-Type"] = o.file.type || "application/octet-stream"; body = o.file; }
   else if (o.body !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(o.body); }
   return fetch(`${API}${path}`, { method: o.method ?? "GET", headers, body, signal: o.signal });
 }
@@ -65,6 +66,17 @@ async function request(path: string, o: Options = {}): Promise<Response> {
 export async function api<T>(path: string, o: Options = {}): Promise<T> {
   const res = await request(path, o);
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+}
+
+/** Fetch a protected file as a data URL, for an image the page shows or prints. */
+export async function dataUrl(path: string): Promise<string> {
+  const blob = await (await request(path)).blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new ApiError(0, "read", "The image could not be read."));
+    reader.readAsDataURL(blob);
+  });
 }
 
 /** Fetch a protected file and hand it to the browser as a download. */

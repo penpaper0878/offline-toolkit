@@ -12,7 +12,7 @@
 
 /* App tokens. Chart colours follow a validated data-viz palette (one hue per job; status colours are reserved).
    The print version of a calculation takes the light set whatever the theme. */
-:root, .clp-print {
+:root, .clp-print, .clp-paper {
   --clp-bg: #eef1f5;
   --clp-panel: #ffffff;
   --clp-panel-2: #f6f8fa;
@@ -95,6 +95,9 @@ body { margin: 0; background: var(--clp-bg); color: var(--clp-ink); font-family:
 }
 
 @media print { .no-print { display: none !important; } }
+
+/* A piece of the printed page shown on screen (a report's title block as it will print): the light palette whatever the theme. */
+.clp-paper { background: #fff; color: var(--clp-ink); }
 
 /* The print version of a calculation (UI-012): rendered while the browser prints, and then the only thing on the page. */
 @media screen { .clp-print { display: none; } }

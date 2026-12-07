@@ -22,7 +22,7 @@ import re
 from typing import Any
 
 from docx import Document
-from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.table import WD_ALIGN_VERTICAL, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
@@ -30,6 +30,7 @@ from docx.shared import Mm, Pt, RGBColor
 from docx.table import Table, _Cell
 from docx.text.paragraph import Paragraph
 
+from app.modules.structural.exports.letterhead import LOGO_PAD_MM, LOGO_PANEL_MM, address_line, logo_fit
 from app.modules.structural.exports.pdf_report import fmt, fx, input_groups
 from app.modules.structural.exports.raster import chart_png, view_png
 
@@ -192,8 +193,9 @@ def _styles(doc: Any) -> None:
     h2.paragraph_format.keep_with_next = True
 
 
-def _page(doc: Any, meta: dict[str, str]) -> None:
-    """A4, the title block in the header and the footer line with "Page n of m", on every page."""
+def _page(doc: Any, meta: dict[str, Any]) -> None:
+    """A4, the title block in the header and the footer line with "Page n of m", on every page. The organisation's logo takes a
+    panel at the left of the title block, and its address and contact a line above the footer (PLAT-017), as in the PDF."""
     sec = doc.sections[0]
     sec.page_width, sec.page_height = Mm(210), Mm(297)
     sec.left_margin = sec.right_margin = Mm(15)
@@ -206,12 +208,23 @@ def _page(doc: Any, meta: dict[str, str]) -> None:
     ]
     header = sec.header
     header.is_linked_to_previous = False
-    tb = _table(header, 3, [0.40, 0.40, 0.20], header=False, outer=True)
+    logo = meta.get("logo")
+    panel = LOGO_PANEL_MM / TEXT_WIDTH if logo else 0.0
+    tb = _table(header, 3, ([panel] if logo else []) + [f * (1 - panel) for f in (0.40, 0.40, 0.20)], header=False, outer=True)
+    first = 1 if logo else 0
     for r, row in enumerate(rows):
         for c, (label, value) in enumerate(row):
-            cell = tb.cell(r, c)
+            cell = tb.cell(r, first + c)
             _cell(cell, html.escape(label.upper()), size=6, colour=MUTED)
             _para(cell, html.escape(value), size=8.5, bold=True)
+    if logo:
+        box = tb.cell(0, 0).merge(tb.cell(2, 0))
+        for extra in box.paragraphs[1:]:  # the merged cells' empty paragraphs
+            extra._p.getparent().remove(extra._p)
+        box.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+        w, h = logo_fit(logo, LOGO_PANEL_MM - 2 * LOGO_PAD_MM, 15.0)  # the three rows are about 19 mm high in Word
+        p = _cell(box, align=WD_ALIGN_PARAGRAPH.CENTER)
+        p.add_run().add_picture(io.BytesIO(logo), width=Mm(w), height=Mm(h))
     # The table goes before the header's own paragraph, which stays (a header ends with a paragraph) but takes no room.
     last = header.paragraphs[0]
     last._p.addprevious(tb._tbl)
@@ -221,6 +234,11 @@ def _page(doc: Any, meta: dict[str, str]) -> None:
     footer.is_linked_to_previous = False
     p = footer.paragraphs[0]
     p.style = doc.styles["Normal"]  # the template's footer style has centre and right tabs for Letter paper
+    line = address_line(meta)
+    if line:
+        above = p.insert_paragraph_before(style=doc.styles["Normal"])
+        above.paragraph_format.space_before = above.paragraph_format.space_after = Pt(0)
+        _runs(above, html.escape(line), size=6.5, colour=MUTED)
     p.paragraph_format.tab_stops.add_tab_stop(Mm(TEXT_WIDTH), WD_TAB_ALIGNMENT.RIGHT)
     _runs(p, html.escape(meta["footer"]) + "\t", size=7, colour=MUTED)
     _runs(p, "Page ", size=7, colour=MUTED)
@@ -234,7 +252,7 @@ def _picture(doc: Any, png: bytes, width_mm: float) -> None:
     doc.paragraphs[-1].paragraph_format.space_after = Pt(6)
 
 
-def build_docx(meta: dict[str, str], inputs: dict[str, Any], input_schema: dict[str, Any], result: dict[str, Any]) -> bytes:
+def build_docx(meta: dict[str, Any], inputs: dict[str, Any], input_schema: dict[str, Any], result: dict[str, Any]) -> bytes:
     """Render the report. ``meta`` holds the title-block strings, as for the PDF."""
     doc = Document()
     _styles(doc)

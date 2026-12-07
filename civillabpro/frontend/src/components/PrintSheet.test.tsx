@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import type { DesignResult, ElementSpec, SchemaProp } from "../api/types";
-import { inputGroups, type PrintMeta } from "../lib/print";
+import { addressLine, inputGroups, type PrintMeta } from "../lib/print";
 import { PrintSheet } from "./PrintSheet";
 
 const PROPS: Record<string, SchemaProp> = {
@@ -84,5 +84,17 @@ describe("print version", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("still updating");
     expect(screen.queryByRole("table", { name: "Summary" })).toBeNull();
     expect(screen.getByRole("table", { name: "Title block" })).toBeInTheDocument();
+  });
+
+  it("carries the organisation's logo and address line when it has them (PLAT-017)", () => {
+    const { unmount } = show({ ...META, logo: "data:image/png;base64,iVBORw0KGgo=", letterhead: addressLine("Shanti Arcade\n\nRajkot 360005 ", " office@sahyadri.example") });
+    const block = screen.getByRole("table", { name: "Title block" });
+    const logo = within(block).getByRole("img", { name: "Logo of Sahyadri Consultants" });
+    expect(logo.closest("td")).toHaveAttribute("rowspan", "3");
+    expect(screen.getByLabelText("Address and contact")).toHaveTextContent("Shanti Arcade, Rajkot 360005 | office@sahyadri.example");
+    unmount();
+    show(META);
+    expect(within(screen.getByRole("table", { name: "Title block" })).queryByRole("img")).toBeNull();
+    expect(screen.queryByLabelText("Address and contact")).toBeNull();
   });
 });

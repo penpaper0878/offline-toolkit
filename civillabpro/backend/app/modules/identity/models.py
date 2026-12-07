@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, Uuid
+from sqlalchemy import Boolean, ForeignKey, Index, Integer, LargeBinary, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, IdMixin, JSONDoc, TimestampMixin, UTCDateTime, utcnow
@@ -17,6 +17,12 @@ class Organization(IdMixin, TimestampMixin, Base):
 
     name: Mapped[str] = mapped_column(String(200))
     kind: Mapped[str] = mapped_column(String(40), default="consultant")  # consultant, contractor, government, laboratory, academic
+    # The letterhead on every report (PLAT-017): the postal address (up to four lines), a contact line and the logo.
+    address: Mapped[str] = mapped_column(String(400), default="")
+    contact: Mapped[str] = mapped_column(String(200), default="")
+    # A PNG, normalised on upload; deferred, so loading the signed-in user does not load it.
+    logo: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True, deferred=True)
+    logo_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)  # SHA-256 of the logo: there is one, and which
 
 
 class User(IdMixin, TimestampMixin, Base):
