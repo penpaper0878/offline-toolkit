@@ -26,6 +26,8 @@ from app.modules.projects.service import get_project
 from app.modules.standards.domain.catalogue import BUILT_IN, KIND_LABELS, KINDS, STATUS_LABELS, STATUSES
 from app.modules.standards.domain.citation import (
     Citation,
+    amendment_no,
+    clause_list,
     clause_sort_key,
     normalise_clause,
     normalise_designation,
@@ -192,6 +194,15 @@ _REGISTER_HEADERS = {
     "checked_on": {"checked on", "status checked on", "checked"},
     "notes": {"notes", "note", "remarks"},
 }
+# An amendments file (STD-006): one row per amendment, the standard as cited and the amendment's number at least.
+_AMENDMENT_HEADERS = {
+    "standard": _REGISTER_HEADERS["standard"],
+    "amendment": {"amendment", "amendment no", "amendment number", "amd", "amd no", "amdt", "amdt no"},
+    "date": {"date", "dated", "issued", "date of issue", "issued on", "amendment date"},
+    "note": {"changes", "what it changes", "note", "notes", "description", "remarks"},
+    "clauses": {"clauses", "clauses touched", "clauses affected", "affects", "clause"},
+}
+MAX_AMENDMENTS = 100  # on one standard, as the form allows
 _CLAUSE_HEADERS = {"clause": {"clause", "clause no", "reference", "ref"}, "title": {"title", "heading"},
                    "summary": {"summary", "text", "notes", "description"}}
 
@@ -241,8 +252,15 @@ def _date(value: str) -> date:
 def import_register(db: Session, actor: User, data: FileIn) -> ImportResult:
     """Adds the standards of a register file and updates those the register has (by designation and edition): a cell left empty
     keeps what is there. Columns: standard (as cited, "IS 456:2000") or designation and year; title; and optionally kind,
-    status, reaffirmed, superseded by, publisher, committee, checked on (a date), notes."""
+    status, reaffirmed, superseded by, publisher, committee, checked on (a date), notes. A file whose header names a standard and an
+    amendment lists amendments instead (`_import_amendments`)."""
     rows = read_rows(data.filename, data.content, data.content_base64)
+    try:  # a file naming a standard and an amendment in its header lists amendments, one a row
+        head, cols = _header(rows, _AMENDMENT_HEADERS, [{"standard", "amendment"}], "")
+    except Invalid:
+        pass
+    else:
+        return _import_amendments(db, actor, data.filename, rows[head + 1:], head, cols)
     head, cols = _header(rows, _REGISTER_HEADERS, [{"standard"}, {"designation"}], "the standard (or its designation) and its title")
     body = rows[head + 1:]
     if len(body) > MAX_REGISTER_ROWS:
@@ -325,6 +343,81 @@ def import_register(db: Session, actor: User, data: FileIn) -> ImportResult:
           f"Register of standards imported from {data.filename}: {len(added)} added, {len(updated)} updated",
           {"file": data.filename, "skipped": len(skipped)})
     return ImportResult(added=added, updated=updated, skipped=skipped[:200])
+
+
+def _import_amendments(db: Session, actor: User, filename: str, body: list[list[str]], head: int, cols: dict[str, int]) -> ImportResult:
+    """The amendments of standards the register holds, one a row (STD-006): the standard as cited and the amendment's number, and as
+    the file has them its date (as printed: "April 2024"), what it changes and the clauses it touches ("Cl. 5.1; Cl. 17.5"). An
+    amendment the standard lists is updated, an empty cell keeping what is there; the rest are added, in the order of their
+    numbers."""
+    if len(body) > MAX_REGISTER_ROWS:
+        raise Invalid(f"An amendments file may hold at most {MAX_REGISTER_ROWS} rows.")
+    added: list[str] = []
+    updated: list[str] = []
+    skipped: list[str] = []
+    seen: set[tuple[uuid.UUID, str]] = set()
+    touched: dict[uuid.UUID, Standard] = {}
+
+    def get(row: list[str], key: str) -> str:
+        j = cols.get(key)
+        return row[j].strip() if j is not None and j < len(row) else ""
+
+    for i, row in enumerate(body, start=head + 2):
+        if not any(c.strip() for c in row):
+            continue
+        if not get(row, "standard"):
+            skipped.append(f"row {i}: no standard")
+            continue
+        designation, year = split_standard(get(row, "standard"))
+        s = find_standard(db, actor.org_id, designation, year)
+        if s is None:
+            skipped.append(f"row {i}: {standard_key(designation, year)} is not in the register; import or add it first")
+            continue
+        no = amendment_no(get(row, "amendment"))
+        if no is None:
+            skipped.append(f"row {i}: the amendment {get(row, 'amendment')!r} is not a number (6, No. 6, Amd 6)")
+            continue
+        label = f"{key_of(s)} Amendment {no}"
+        if (s.id, no) in seen:
+            skipped.append(f"row {i}: {label} repeated")
+            continue
+        try:
+            clauses = clause_list(get(row, "clauses"))[:200]
+        except ValueError as e:
+            skipped.append(f"row {i}: {e.args[0]!r} is not a clause (Cl. 17.5, Table 19, Annex D)")
+            continue
+        amendments = [dict(a) for a in s.amendments or []]
+        current = next((a for a in amendments if a.get("no") == no), None)
+        if current is None:
+            if len(amendments) >= MAX_AMENDMENTS:
+                skipped.append(f"row {i}: {key_of(s)} already lists {MAX_AMENDMENTS} amendments")
+                continue
+            amendments.append({"no": no, "date": get(row, "date")[:60], "note": get(row, "note")[:2000], "clauses": clauses})
+            added.append(label)
+        else:
+            for key, value in (("date", get(row, "date")[:60]), ("note", get(row, "note")[:2000]), ("clauses", clauses)):
+                if value:
+                    current[key] = value
+            updated.append(label)
+        seen.add((s.id, no))
+        s.amendments = sorted(amendments, key=lambda a: _natural(str(a.get("no", ""))))
+        touched[s.id] = s
+    if not added and not updated:
+        raise Invalid("No amendment was read from the file" + (f" ({'; '.join(skipped[:3])})" if skipped else "") + ".")
+    db.flush()
+    audit(db, actor, "standard.amendments_imported", "standard", None,
+          f"Amendments imported from {filename}: {len(added)} added, {len(updated)} updated",
+          {"file": filename, "skipped": len(skipped), "standards": sorted(key_of(s) for s in touched.values())})
+    return ImportResult(added=added, updated=updated, skipped=skipped[:200])
+
+
+def export_amendments(db: Session, org_id: uuid.UUID) -> str:
+    """Every standard's amendments, one a row, in the register's order: the form the import reads (STD-006)."""
+    rows: list[list[Any]] = [["Standard", "Amendment", "Date", "Changes", "Clauses"]]
+    for s in list_standards(db, org_id):
+        for a in s.amendments or []:
+            rows.append([key_of(s), a.get("no", ""), a.get("date", ""), a.get("note", ""), "; ".join(a.get("clauses", []))])
+    return csv_text(rows)
 
 
 def export_register(db: Session, org_id: uuid.UUID) -> str:

@@ -1,4 +1,4 @@
-"""The citation parser and the built-in register (STD-001, STD-002)."""
+"""The citation parser, the built-in register and the amendments' cells (STD-001, STD-002, STD-006)."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ import pytest
 from app.modules.standards.domain.catalogue import BUILT_IN, KINDS, STATUSES
 from app.modules.standards.domain.citation import (
     Citation,
+    amendment_no,
+    clause_list,
     clause_sort_key,
     normalise_clause,
     normalise_designation,
@@ -94,3 +96,19 @@ def test_the_clause_index_files_each_clause_once_in_the_library_form():
             assert elements, (std, clause)
             assert len(uses) == len(set(uses))
         assert list(clauses) == sorted(clauses, key=lambda c: clause_sort_key(c) if c else (-1, ()))
+
+
+@pytest.mark.parametrize(("text", "no"), [
+    ("6", "6"), (" No. 6 ", "6"), ("no 12", "12"), ("Amd 3", "3"), ("Amd. No. 3", "3"), ("Amdt No 4", "4"), ("Amendment No. 6", "6"),
+    ("amendment 1", "1"), ("#2", "2"), ("7a", "7A"), ("", None), ("Nov 2001", None), ("six", None), ("No.", None), ("12345", None),
+])
+def test_an_amendment_number_as_a_register_writes_it(text, no):
+    assert amendment_no(text) == no
+
+
+def test_the_clauses_an_amendment_cell_lists():
+    assert clause_list("Cl. 5.1; Cl. 17.5, 17.6") == ["Cl. 5.1", "Cl. 17.5", "Cl. 17.6"]
+    assert clause_list("table 19; Annex D-1.2;; cl 5.1, Cl. 5.1") == ["Table 19", "Annex D-1.2", "Cl. 5.1"]
+    assert clause_list("  ") == []
+    with pytest.raises(ValueError, match="^the cement clause$"):
+        clause_list("Cl. 5.1; the cement clause")

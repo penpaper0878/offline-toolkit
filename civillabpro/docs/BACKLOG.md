@@ -110,7 +110,7 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | STD-003 | Notes on clauses, signed; bookmarks with a private note | done | `standard_notes`, `standard_bookmarks`; a note edited by its author only |
 | STD-004 | Hits from the library in Ctrl K search | done | 0.9.0: up to six lines under Standards library, and "Show all" opening the register's search |
 | STD-005 | References of other publishers in the parser: IRC (`IRC:112-2020`, `IRC SP:16`), NBC parts, CPHEEO manual chapters | later | with the first engine that cites them (highway, water) |
-| STD-006 | Amendments in the register's CSV import and export | ready | edited on the standard's page today |
+| STD-006 | Amendments in the register's CSV import and export | done | 0.9.0: a file of their own, one row each, read by the same import; "Amendments CSV" exports it |
 | STD-007 | A reminder when a standard's status was last checked more than a year ago | ready | `checked_on` is recorded |
 
 ## Epic PLAT: platform

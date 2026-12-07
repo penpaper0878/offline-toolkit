@@ -38,7 +38,7 @@ Test counts at 0.8.0: backend 475 passed and 1 skipped (the PostgreSQL-only migr
 
 ## NEXT STEPS
 
-1. **The ready items, in order** (UI-010 to UI-014, PLAT-016, PLAT-017, PLAT-019, IDN-010, IDN-012, IDN-014 and STD-004 are done): the library's STD-006 (amendments in the register's CSV import and export), STD-007 (a reminder when a standard's status was last checked over a year ago). Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
+1. **The ready items, in order** (UI-010 to UI-014, PLAT-016, PLAT-017, PLAT-019, IDN-010, IDN-012, IDN-014, STD-004 and STD-006 are done): the library's STD-007 (a reminder when a standard's status was last checked over a year ago). Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
 2. **STR-009, blocked: compare the column, slab and footing clauses with the code text** (the three "To cross-check" lists in the code register). It needs the user: either approval of a direct download of the public copy, or the pages pasted into the session. Do not work around a declined download. Fix anything that differs and re-run every hand check.
 3. **The continuous beam** has no open item: STR-043 put the coefficient method on the per-span pipeline (2.0.0). Its two cross-check entries (interpretations 125 and 126) join STR-009's list.
 4. **Desktop**: PLAT-022 code-signing (needs a certificate), PLAT-011 auto-update.
@@ -139,6 +139,20 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 
 ## Log
 
+### 0.9.0 in progress (7 December 2026): STD-006 amendments in the register's import and export
+
+* Built:
+  * **A file of their own.** Amendments travel one row each: standard, amendment, date, changes, clauses. A standard has any number of them, so they cannot share the register's one row per standard.
+  * **Import.** The register's Import reads this file too, marked by a header naming a standard and an amendment. It adds amendments to standards the register holds, or updates the ones listed; an empty cell keeps what is there. Amendments stay in the order of their numbers.
+  * **What it accepts.** Numbers written 6, No. 6, Amd 6 or Amendment No. 6; clauses separated by ";" or ",". Rows it cannot read are reported with the reason.
+  * **Export.** **Amendments CSV** on the register (`GET /standards/amendments/export.csv`), which reads back.
+  * The parsing of the two cells is pure (`domain/citation.py`: `amendment_no`, `clause_list`).
+* Module note 09 (the file's form, the API, validation), BACKLOG.
+* Validation:
+  * **Tests.** 16 domain tests (the two cells) and 1 API test. The API test covers: the export reading back; added, updated, each skip reason; an empty cell kept; nothing read refused; the viewer refused; another organisation untouched; the clause index showing an imported amendment.
+  * **Walkthrough.** It downloads the amendments after loading the built-in register (ERRORS 0).
+* **Found on the way.** A MUI Tooltip without `describeChild` replaces its button's accessible name with the tooltip's text. Screen readers and the walkthrough then could not find the button by its label. A tooltip on a labelled button takes `describeChild`, as the register's buttons now do.
+
 ### 0.9.0 in progress (7 December 2026): STD-004 the standards library in Ctrl K search
 
 * Built:
@@ -151,6 +165,7 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * Validation:
   * **Client.** 4 tests (`src/shell/palette.test.tsx`); 83 in all; type-check, lint, build.
   * **Walkthrough.** After writing the entry on Cl. 26.5.1.1, it finds that entry with Ctrl K and opens the clause from the palette (ERRORS 0). The palette step's placeholder match was updated.
+  * **CI.** The frontend job failed on 3c405ac: two literal spaces in a test's regular expression broke the lint rule `no-regex-spaces`. The local lint had printed the error, but its output was cut to the last line, so the failure went unseen. Fixed in 0263642. Since then each check's exit code is read before a commit.
 
 ### 0.9.0 in progress (7 December 2026): IDN-014 invitations and password reset
 
@@ -169,6 +184,7 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
   * **Backend.** ruff; 599 passed and 1 skipped (the PostgreSQL-only one). On PostgreSQL 16: upgrade, `alembic check`, downgrade to 0009 and up again, and the identity and migration tests (32 passed).
   * **Client.** 10 tests (`src/pages/passwordLinks.test.tsx`); 79 in all; type-check, lint with no warnings, build.
   * **Walkthrough.** The forgotten-password page without mail. The reviewer is now invited: the owner copies the link from the hand-over dialog and the reviewer joins from it in a separate browser context, with the token gone from the address bar (ERRORS 0).
+  * **CI.** Green on all three jobs (033ca81).
 
 ### 0.9.0 in progress (7 December 2026): IDN-012 the refresh token in an httpOnly cookie
 

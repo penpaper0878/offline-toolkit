@@ -159,3 +159,28 @@ def clause_sort_key(clause: str) -> tuple[int, tuple[tuple[int, int, str], ...]]
 def standard_key(designation: str, year: int | None) -> str:
     """The text a standard is cited by: "IS 456:2000"."""
     return f"{designation}:{year}" if year else designation
+
+
+_AMENDMENT = re.compile(r"^(?:amendment|amdt|amd)?\.?\s*(?:no\.?|number|#)?\s*(\d{1,4}[a-z]?)$", re.I)
+
+
+def amendment_no(text: str) -> str | None:
+    """An amendment's number as the register keeps it ("6"), from the forms a register writes it in: "6", "No. 6", "Amd 6",
+    "Amdt. No. 6", "Amendment No. 6"; None where it is not a number (STD-006)."""
+    m = _AMENDMENT.match(" ".join(text.split()))
+    return m.group(1).upper() if m else None
+
+
+def clause_list(text: str) -> list[str]:
+    """The clauses a cell lists ("Cl. 5.1; Cl. 17.5, 17.6", "Table 19"), in the library's form, in order and once each. Raises
+    ValueError with the first piece that is not a clause."""
+    out: list[str] = []
+    for piece in re.split(r"[;,]", text):
+        if not piece.strip():
+            continue
+        key = normalise_clause(piece)
+        if key is None:
+            raise ValueError(piece.strip())
+        if key not in out:
+            out.append(key)
+    return out

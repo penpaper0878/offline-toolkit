@@ -245,6 +245,69 @@ def test_the_register_and_a_clause_index_import_from_files_and_export(client, te
         "Table 19,Design shear strength of concrete,"]
 
 
+def test_amendments_import_and_export_one_a_row(client, team):
+    """STD-006: the amendments of the register's standards in a file of their own, read by the same import."""
+    ids = _load(client, team["engineer"])
+    exported = client.get(f"{API}/amendments/export.csv", headers=team["viewer"])
+    assert exported.status_code == 200 and 'filename="amendments-of-standards.csv"' in exported.headers["content-disposition"]
+    lines = exported.content.decode("utf-8-sig").splitlines()
+    assert lines[0] == "Standard,Amendment,Date,Changes,Clauses"
+    assert lines[1] == "IS 456:2000,1,,," and lines[6].startswith('IS 456:2000,6,April 2024 (published August 2024),"Cement references')
+    assert lines[6].endswith(',Cl. 5.1; Cl. 17.5; Cl. 17.6') and len(lines) == 7
+    # the export reads back: every amendment updates, none is added
+    again = client.post(f"{API}/import", headers=team["engineer"], json={"filename": "a.csv", "content": "\n".join(lines)}).json()
+    assert again["added"] == [] and again["updated"] == [f"IS 456:2000 Amendment {n}" for n in range(1, 7)] and again["skipped"] == []
+
+    csv = ("Amendments to the codes we hold\n"
+           "Standard,Amd No.,Dated,What it changes,Clauses affected\n"
+           "IS 456:2000,Amendment No. 7,January 2027,Our note on a later amendment,\"Cl. 26.5.1.1; Table 19, 40.1\"\n"
+           "IS 456:2000,No. 2,,Second amendment: our summary,\n"
+           "IS 456:2000,Amd 10,,,\n"
+           "IS 1786:2008,1,March 2012,,\n"
+           "IS 800:2007,1,,,\n"
+           "IS 456:2000,the latest,,,\n"
+           "IS 456:2000,8,,,the cement clause\n"
+           "IS 456:2000,7,,Again,\n"
+           ",,,,\n"
+           ",3,,,\n")
+    r = client.post(f"{API}/import", headers=team["engineer"], json={"filename": "amendments.csv", "content": csv})
+    assert r.status_code == 200, r.text
+    res = r.json()
+    assert res["added"] == ["IS 456:2000 Amendment 7", "IS 456:2000 Amendment 10", "IS 1786:2008 Amendment 1"]
+    assert res["updated"] == ["IS 456:2000 Amendment 2"]
+    assert res["skipped"] == [
+        "row 7: IS 800:2007 is not in the register; import or add it first",
+        "row 8: the amendment 'the latest' is not a number (6, No. 6, Amd 6)",
+        "row 9: 'the cement clause' is not a clause (Cl. 17.5, Table 19, Annex D)",
+        "row 10: IS 456:2000 Amendment 7 repeated",
+        "row 12: no standard",
+    ]
+    is456 = client.get(f"{API}/{ids['IS 456:2000']}", headers=team["viewer"]).json()
+    amendments = {a["no"]: a for a in is456["amendments"]}
+    assert list(amendments) == ["1", "2", "3", "4", "5", "6", "7", "10"]  # in the order of their numbers
+    assert amendments["7"] == {"no": "7", "date": "January 2027", "note": "Our note on a later amendment", "clauses": ["Cl. 26.5.1.1", "Table 19", "Cl. 40.1"]}
+    assert amendments["2"]["note"] == "Second amendment: our summary"
+    assert amendments["6"]["clauses"] == ["Cl. 5.1", "Cl. 17.5", "Cl. 17.6"]  # untouched
+    # the clause index shows the amendment touching a clause
+    clause = client.get(f"{API}/{ids['IS 456:2000']}/clause", params={"key": "Cl. 26.5.1.1"}, headers=team["viewer"]).json()
+    assert [a["no"] for a in clause["amended_by"]] == ["7"]
+    log = client.get("/api/v1/users/audit", headers=team["owner"]).json()
+    assert any(e["summary"] == "Amendments imported from amendments.csv: 3 added, 1 updated" for e in log)
+
+    # an empty cell keeps what is there; nothing read is an error
+    keep = client.post(f"{API}/import", headers=team["engineer"], json={"filename": "a.csv", "content": "Standard,Amendment,Date\nIS 456:2000,7,\n"})
+    assert keep.json()["updated"] == ["IS 456:2000 Amendment 7"]
+    assert {a["no"]: a for a in client.get(f"{API}/{ids['IS 456:2000']}", headers=team["viewer"]).json()["amendments"]}["7"]["date"] == "January 2027"
+    bad = client.post(f"{API}/import", headers=team["engineer"], json={"filename": "a.csv", "content": "Standard,Amendment\nIS 9999:2001,1\n"})
+    assert bad.status_code == 422 and "No amendment was read from the file (row 2: IS 9999:2001 is not in the register" in bad.json()["error"]["message"]
+    assert client.post(f"{API}/import", headers=team["viewer"], json={"filename": "a.csv", "content": csv}).status_code == 403
+
+    # another organisation's register is its own: the same file finds none of these standards there
+    other = register(client, email="owner@other.example", org="Other Consultants")
+    assert client.post(f"{API}/import", headers=other, json={"filename": "a.csv", "content": csv}).status_code == 422
+    assert client.get(f"{API}/amendments/export.csv", headers=other).content.decode("utf-8-sig").splitlines() == ["Standard,Amendment,Date,Changes,Clauses"]
+
+
 def test_permissions_on_the_register(client, team):
     assert client.post(f"{API}/load-built-in", headers=team["viewer"]).status_code == 403
     assert client.post(f"{API}/load-built-in", headers=team["reviewer"]).status_code == 403

@@ -562,6 +562,12 @@ let browser = null;
   await page.getByRole('alert').getByRole('button', { name: 'Close' }).click();
   await page.waitForTimeout(400);
   await shot('s1-standards');
+  // the amendments, one a row, in the form the import reads (STD-006)
+  const [amendments] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.getByRole('button', { name: 'Amendments CSV' }).click()]);
+  await amendments.saveAs(`${out}/amendments-of-standards.csv`);
+  const amendmentRows = require('fs').readFileSync(`${out}/amendments-of-standards.csv`, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/).filter(Boolean);
+  if (amendmentRows[0] !== 'Standard,Amendment,Date,Changes,Clauses' || !amendmentRows[6].startsWith('IS 456:2000,6,')) throw new Error('not the amendments: ' + amendmentRows.slice(0, 2).join(' | '));
+  console.log('download', amendments.suggestedFilename(), amendmentRows.length - 1, 'amendments');
   await page.goto(designUrl);
   await page.getByText('Calculation', { exact: true }).first().click();
   await page.getByRole('link', { name: 'IS 456:2000, Cl. 26.5.1.1(a)', exact: true }).first().click();

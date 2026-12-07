@@ -55,7 +55,7 @@ def load_built_in(user: User = Depends(require(P.STANDARDS_MANAGE)), db: Session
     return service.load_built_in(db, user)
 
 
-@router.post("/import", response_model=ImportResult, summary="Add and update standards from a CSV or Excel register")
+@router.post("/import", response_model=ImportResult, summary="Add and update standards, or their amendments, from a CSV or Excel file")
 def import_register(data: FileIn, user: User = Depends(require(P.STANDARDS_MANAGE)), db: Session = DB) -> ImportResult:
     return service.import_register(db, user, data)
 
@@ -63,6 +63,11 @@ def import_register(data: FileIn, user: User = Depends(require(P.STANDARDS_MANAG
 @router.get("/export.csv", summary="The register as CSV, in the form the import reads")
 def export_register(user: User = Depends(require(P.STANDARDS_READ)), db: Session = DB) -> Response:
     return _csv(service.export_register(db, user.org_id), "register-of-standards")
+
+
+@router.get("/amendments/export.csv", summary="Every standard's amendments as CSV, one a row, in the form the import reads")
+def export_amendments(user: User = Depends(require(P.STANDARDS_READ)), db: Session = DB) -> Response:
+    return _csv(service.export_amendments(db, user.org_id), "amendments-of-standards")
 
 
 @router.get("/search", response_model=SearchResult)

@@ -8,6 +8,7 @@ Built and released in 0.8.0, 6 December 2026. The organisation's register of the
 | STD-002 clause index: the engines' citations, the organisation's entries, search, references in calculations opening their clause, the designs citing a clause | done |
 | STD-003 notes on clauses, signed; bookmarks with a private note | done |
 | STD-004 hits from the library in Ctrl K search | done for 0.9.0 |
+| STD-006 amendments in the register's CSV import and export | done for 0.9.0 |
 
 The rules are interpretation 123 in [CODE_REGISTER.md](../CODE_REGISTER.md); the decision is D41 in [PROJECT_MEMORY.md](../PROJECT_MEMORY.md).
 
@@ -43,7 +44,25 @@ IS 800:1984,General construction in steel,Code of practice,Superseded,,IS 800:20
 * The standard as cited (`IS 456:2000`), or the designation and year in two columns. Common spellings of the headers are read (Code, IS No., Reference; Edition; Remarks; Publisher, Issued by).
 * Kind and status by their label or key, in any case. Dates as 2026-12-01 or 01-12-2026.
 * A standard the register holds is updated; an empty cell keeps what is there. Rows that cannot be read are skipped and reported by row number with the reason.
-* **CSV** exports the register in the same form, so an export reads back. Amendments are edited on the standard's page, not imported (STD-006).
+* **CSV** exports the register in the same form, so an export reads back.
+
+**Amendments** (STD-006, 0.9.0) travel in a file of their own, one row per amendment, because a standard has any number of them:
+
+```
+Standard,Amendment,Date,Changes,Clauses
+IS 456:2000,6,April 2024 (published August 2024),Cement references revised ...,Cl. 5.1; Cl. 17.5; Cl. 17.6
+IS 456:2000,7,January 2027,Our note on a later amendment,Cl. 26.5.1.1; Table 19
+```
+
+* The same **Import** reads it: a header naming a standard and an amendment marks an amendments file.
+* **Columns.** The standard as cited, and the amendment's number, written 6, No. 6, Amd 6 or Amendment No. 6. Then, as the file has them:
+  * the date, as printed ("April 2024");
+  * what it changes;
+  * the clauses it touches, separated by ";" or ",".
+* **Adding and updating.** The standard must be in the register already. An amendment it lists is updated, and an empty cell keeps what is there. The others are added in the order of their numbers, up to 100 a standard.
+* **Skipped rows** are reported by row number with the reason: a standard not in the register, a number that is not one, a clause that is not one, a repeat.
+* **Amendments CSV** on the register exports every standard's amendments in this form, so it reads back.
+* The import is in the audit trail (`standard.amendments_imported`). The clause index shows an imported amendment against the clauses it touches.
 
 ## The clause index (STD-002)
 
@@ -80,7 +99,7 @@ Removing a standard from the register removes its entries, notes and bookmarks; 
 
 | Route | Permission |
 |---|---|
-| `GET /standards`, `GET /standards/{id}`, `GET /standards/export.csv`, `GET /standards/{id}/clauses/export.csv`, `GET /standards/{id}/clause?key=`, `GET /standards/search?q=`, `GET /standards/resolve?ref=` | standards:read |
+| `GET /standards`, `GET /standards/{id}`, `GET /standards/export.csv`, `GET /standards/amendments/export.csv`, `GET /standards/{id}/clauses/export.csv`, `GET /standards/{id}/clause?key=`, `GET /standards/search?q=`, `GET /standards/resolve?ref=` | standards:read |
 | `PUT` and `DELETE /standards/{id}/bookmark?key=`, `GET /standards/bookmarks` | standards:read (one's own) |
 | `POST /standards`, `PATCH` and `DELETE /standards/{id}`, `POST /standards/load-built-in`, `POST /standards/import`, `POST /standards/{id}/clauses/import`, `PUT /standards/{id}/clause?key=` | standards:manage |
 | `POST /standards/{id}/notes`, `PATCH` and `DELETE /standards/notes/{id}` (author, or `standards:manage` to delete) | standards:note |
@@ -101,13 +120,13 @@ There is no hand check: the library does no engineering arithmetic. It files and
 
 * The citation parser (`tests/unit/test_standards_domain.py`, 36 tests): every form of reference the engines write (sub-clauses, notes, lists, "and", tables, figures, annexes with bare follow-on clauses, sections, parts, editions without a year), labels that cite nothing, normalisation of clauses and designations as typed, the code's order, the built-in register covering every standard the engines cite.
 * The clause index (`tests/unit/test_standards_cited.py`): regenerated from the engines' source and default designs on every run and compared with the committed file; every clause in it is in the library's form, sorted, once.
-* API tests (`tests/api/test_standards.py`, on SQLite and PostgreSQL 16): loading the built-in register twice, editing and its refusals, a clause with the designs citing it (a beam citing Cl. 26.5.1.1(a) and (b); punching shear the footing's alone; Cl. 26.2.1 also where it is cited without its "Cl."), entries, notes (author rules) and bookmarks, search, resolving references, imports and exports of the register and of clause entries from CSV and Excel with skipped rows reported, permissions by role, tenant isolation; the migration up, checked and down on both databases.
-* The browser walkthrough loads the built-in register, searches, opens Cl. 26.5.1.1 from a beam's calculation sheet, finds the simple beam, both continuous beams and the strap footing among the designs citing it, writes an entry and a note, bookmarks the clause and finds it under My bookmarks, then finds the new entry with Ctrl K and opens the clause from the palette, with 0 console errors.
+* Amendments' cells (`tests/unit/test_standards_domain.py`, 16 more): the forms an amendment's number is written in, and the clauses a cell lists.
+* API tests (`tests/api/test_standards.py`, on SQLite and PostgreSQL 16): loading the built-in register twice, editing and its refusals, a clause with the designs citing it (a beam citing Cl. 26.5.1.1(a) and (b); punching shear the footing's alone; Cl. 26.2.1 also where it is cited without its "Cl."), entries, notes (author rules) and bookmarks, search, resolving references, imports and exports of the register, of the amendments (the export reading back; added, updated and each skip reason; another organisation's register untouched) and of clause entries from CSV and Excel with skipped rows reported, permissions by role, tenant isolation; the migration up, checked and down on both databases.
+* The browser walkthrough loads the built-in register, downloads its amendments, searches, opens Cl. 26.5.1.1 from a beam's calculation sheet, finds the simple beam, both continuous beams and the strap footing among the designs citing it, writes an entry and a note, bookmarks the clause and finds it under My bookmarks, then finds the new entry with Ctrl K and opens the clause from the palette, with 0 console errors.
 * The palette (`src/shell/palette.test.tsx`, 4 tests): one line per standard or clause in the library's order; six lines after the projects with "Show all" for the rest, which opens the register's search; a clause opened from its line; no library request for a role without `standards:read`.
 
 ## Not yet
 
 * STD-005: references of other publishers in the parser (`IRC:112-2020`, `IRC SP:16`, `NBC 2016 Part 6`): their editions are not split from the designation yet, and no engine cites them.
-* STD-006: amendments in the register's CSV import and export.
 * STD-007: a reminder when a standard's status was last checked more than a year ago.
 * Full-text and vector search over the entries for the assistant: AI-002.

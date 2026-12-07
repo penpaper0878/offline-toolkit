@@ -102,7 +102,10 @@ export function StandardsPage() {
       ))}
 
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_340px] gap-3 items-start">
-        <Card title="Register" action={list.length > 0 && <Button size="small" startIcon={<DownloadOutlined />} onClick={() => download("/standards/export.csv", "register-of-standards.csv").catch(fail)}>CSV</Button>}>
+        <Card title="Register" action={list.length > 0 && <div className="flex gap-1">
+          <Tooltip describeChild title="The register, one row a standard"><Button size="small" startIcon={<DownloadOutlined />} onClick={() => download("/standards/export.csv", "register-of-standards.csv").catch(fail)}>CSV</Button></Tooltip>
+          <Tooltip describeChild title="Every standard's amendments, one row each"><Button size="small" startIcon={<DownloadOutlined />} onClick={() => download("/standards/amendments/export.csv", "amendments-of-standards.csv").catch(fail)}>Amendments CSV</Button></Tooltip>
+        </div>}>
           {list.length === 0 ? (
             <Empty title={standards.isLoading ? "Loading" : "The register is empty"}>
               <span>Load the built-in register for the standards CivilLabPro's engines cite (IS 456, SP 16, IS 2502, IS 1786, IS 875 Part 1 and the IS 1200 parts), or add your own.</span>
@@ -154,7 +157,7 @@ export function StandardsPage() {
 
       <StandardDialog open={adding} onClose={() => setAdding(false)} standard={null} onSaved={(s) => navigate(`/standards/${s.id}`)} />
       <ImportStandardsDialog open={importing} onClose={() => setImporting(false)} title="Import into the register" path="/standards/import"
-        help="A CSV file or an Excel workbook (first sheet) with a header row: the standard as cited (IS 456:2000), or designation and year in two columns; the title; and as you have them kind, status, reaffirmed, superseded by, publisher, committee, checked on (a date) and notes. A standard the register holds is updated; an empty cell keeps what is there. The register's CSV export reads back." />
+        help="A CSV file or an Excel workbook (first sheet) with a header row: the standard as cited (IS 456:2000), or designation and year in two columns; the title; and as you have them kind, status, reaffirmed, superseded by, publisher, committee, checked on (a date) and notes. A standard the register holds is updated; an empty cell keeps what is there. A file with an amendment column instead lists amendments, one a row: the standard, the amendment's number, and as you have them its date, what it changes and the clauses it touches (Cl. 5.1; Cl. 17.5). They are added to the standards the register holds, or update the ones listed. Both CSV exports read back." />
     </div>
   );
 }
