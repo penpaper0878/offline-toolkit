@@ -1,0 +1,52 @@
+import type { SchemaProp } from "../api/types";
+import { isVisible, type Values } from "../components/PropertyGrid";
+import { fmt } from "./format";
+
+export interface InputRow { key: string; title: string; value: string; unit: string }
+
+const plain = (v: unknown): string => (v === null || v === undefined || v === "" ? "-" : typeof v === "number" ? fmt(v, Number.isInteger(v) ? 0 : 2) : String(v));
+
+/**
+ * The inputs for print, grouped as the property grid groups them, in its order. Hidden fields are left out. A blank optional field
+ * says what blank means; a table gives one line per row, each value with its column's title and unit (as the PDF report does).
+ */
+export function inputGroups(props: Record<string, SchemaProp>, values: Values): [string, InputRow[]][] {
+  const groups = new Map<string, InputRow[]>();
+  for (const [key, p] of Object.entries(props)) {
+    if (!isVisible(p, values)) continue;
+    const v = values[key];
+    const core = p.anyOf?.find((o) => o.type !== "null") ?? p;
+    let value: string;
+    if (Array.isArray(v)) {
+      const cols = Object.entries(core.items?.properties ?? {});
+      value = v.map((row: Record<string, unknown>, i) => `${i + 1}. ` + cols.map(([k, c]) => `${(c.title ?? k).toLowerCase()} ${plain(row?.[k])}${c.unit ? ` ${c.unit}` : ""}`).join(", ")).join("\n") || "none";
+    } else if (typeof v === "boolean") {
+      value = v ? "Yes" : "No";
+    } else if (v === null || v === undefined || v === "") {
+      const means = p.description ?? core.description ?? (p.blank ? `blank: ${p.blank}` : "");
+      value = means ? `- (${means})` : "-";
+    } else {
+      value = p.labels?.[String(v)] ?? core.labels?.[String(v)] ?? plain(v);
+    }
+    const group = p.group ?? "Input";
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group)!.push({ key, title: p.title ?? key, value, unit: Array.isArray(v) ? "" : (p.unit ?? "") });
+  }
+  return [...groups.entries()];
+}
+
+export interface PrintMeta {
+  organisation: string;
+  project: string;
+  job: string;
+  client: string;
+  calculation: string;
+  revision: string;
+  designed: string;
+  checked: string;
+  date: string;
+  /** Not a saved revision: the inputs on screen differ from any revision of record. */
+  trial: boolean;
+  printedBy: string;
+  printedAt: string;
+}

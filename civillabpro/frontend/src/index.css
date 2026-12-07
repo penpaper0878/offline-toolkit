@@ -10,8 +10,9 @@
   --font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", ui-monospace, monospace;
 }
 
-/* App tokens. Chart colours follow a validated data-viz palette (one hue per job; status colours are reserved). */
-:root {
+/* App tokens. Chart colours follow a validated data-viz palette (one hue per job; status colours are reserved).
+   The print version of a calculation takes the light set whatever the theme. */
+:root, .clp-print {
   --clp-bg: #eef1f5;
   --clp-panel: #ffffff;
   --clp-panel-2: #f6f8fa;
@@ -94,3 +95,18 @@ body { margin: 0; background: var(--clp-bg); color: var(--clp-ink); font-family:
 }
 
 @media print { .no-print { display: none !important; } }
+
+/* The print version of a calculation (UI-012): rendered while the browser prints, and then the only thing on the page. */
+@media screen { .clp-print { display: none; } }
+@media print {
+  @page { size: A4; margin: 12mm; }
+  html, body { height: auto; }
+  html:has(.clp-print), html:has(.clp-print) body { background: #fff !important; color-scheme: light; }  /* white margins in the dark theme too */
+  body:has(> .clp-print) > :not(.clp-print) { display: none !important; }
+  .clp-print { background: #fff; color: var(--clp-ink); print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .clp-print table { min-width: 0 !important; }
+  .clp-print .overflow-x-auto, .clp-print .overflow-auto, .clp-print .overflow-y-auto { overflow: visible !important; max-height: none !important; }
+  .clp-print tr, .clp-print figure, .clp-print-keep { break-inside: avoid; }
+  .clp-print h2, .clp-print h3 { break-after: avoid; }
+  .clp-print-break { break-before: page; }
+}

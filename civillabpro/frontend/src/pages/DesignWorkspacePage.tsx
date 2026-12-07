@@ -2,6 +2,7 @@ import DescriptionOutlined from "@mui/icons-material/DescriptionOutlined";
 import DesignServicesOutlined from "@mui/icons-material/DesignServicesOutlined";
 import DashboardCustomizeOutlined from "@mui/icons-material/DashboardCustomizeOutlined";
 import PictureAsPdfOutlined from "@mui/icons-material/PictureAsPdfOutlined";
+import PrintOutlined from "@mui/icons-material/PrintOutlined";
 import RestoreOutlined from "@mui/icons-material/RestoreOutlined";
 import SaveOutlined from "@mui/icons-material/SaveOutlined";
 import TableChartOutlined from "@mui/icons-material/TableChartOutlined";
@@ -11,6 +12,7 @@ import { useColorScheme } from "@mui/material/styles";
 import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewPanelProps, themeDark, themeLight } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError, download } from "../api/client";
 import { useCalculation, useDesign, useElements, useInvalidatingMutation, useProject } from "../api/hooks";
@@ -21,9 +23,11 @@ import { Unit } from "../components/Fx";
 import { PropertyGrid, validateAll, type Values } from "../components/PropertyGrid";
 import { ChartView } from "../components/ChartView";
 import { BbsTable, QuantitiesPanel } from "../components/Schedule";
+import { PrintSheet } from "../components/PrintSheet";
 import { RevisionHistory } from "../components/Revisions";
 import { ReviewChip, StatusChip } from "../components/Status";
-import { fmt, titleCase } from "../lib/format";
+import { fmt, fmtDate, fmtDateTime, titleCase } from "../lib/format";
+import type { PrintMeta } from "../lib/print";
 import { isTyping, useRibbon, useTab } from "../shell/hooks";
 import { useAuth } from "../stores/auth";
 import { useUi } from "../stores/ui";
@@ -127,6 +131,19 @@ function applyViewTitles(dock: DockviewApi | null, titles: string) {
   titles.split("\n").slice(0, 2).forEach((title, i) => { if (title) dock.getPanel(DRAWING_PANELS[i])?.api.setTitle(title); });
 }
 
+/** True while the browser prints (Ctrl P or the ribbon), long enough for the print version to be in the page when it is laid out. */
+function usePrinting(): boolean {
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    const before = () => flushSync(() => setPrinting(true));
+    const after = () => setPrinting(false);
+    window.addEventListener("beforeprint", before);
+    window.addEventListener("afterprint", after);
+    return () => { window.removeEventListener("beforeprint", before); window.removeEventListener("afterprint", after); };
+  }, []);
+  return printing;
+}
+
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
   useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
@@ -142,8 +159,10 @@ export function DesignWorkspacePage() {
   const projectId = saved.data?.project_id ?? newProjectId;
   const project = useProject(projectId);
   const can = useAuth((s) => s.can);
+  const me = useAuth((s) => s.me);
   const notify = useUi((s) => s.notify);
   const navigate = useNavigate();
+  const printing = usePrinting();
   const { mode, systemMode } = useColorScheme();
   const dark = (mode === "system" ? systemMode : mode) === "dark";
 
@@ -220,6 +239,8 @@ export function DesignWorkspacePage() {
       { id: "pdf", label: "Report PDF", icon: <PictureAsPdfOutlined />, onClick: () => doExport("report.pdf"), disabled: !issued, hint: exportHint ?? "Calculation report, A4", shortcut: "Alt R" },
       { id: "xlsx", label: "BBS Excel", icon: <TableChartOutlined />, onClick: () => doExport("bbs.xlsx"), disabled: !issued || !saved.data?.result.bbs, hint: exportHint ?? "Bar bending schedule" },
       { id: "dxf", label: "Drawing DXF", icon: <DesignServicesOutlined />, onClick: () => doExport("drawing.dxf"), disabled: !issued || !saved.data?.result.drawing, hint: exportHint ?? "Reinforcement drawing for CAD" },
+      { id: "print", label: "Print", icon: <PrintOutlined />, onClick: () => window.print(), disabled: !result, shortcut: "Ctrl P",
+        hint: issued ? "Print the saved revision from the browser" : "Print the calculation on screen, marked as a trial: it is not saved" },
     ] },
     { title: "Review", actions: [
       { id: "approve", label: "Approve", icon: <VerifiedOutlined />, onClick: () => approve.mutate(undefined, { onSuccess: () => notify("Design approved", "success"), onError: fail }), disabled: !canApprove,
@@ -229,11 +250,13 @@ export function DesignWorkspacePage() {
       { id: "layout", label: "Reset layout", icon: <DashboardCustomizeOutlined />, onClick: resetLayout },
       { id: "project", label: "Project", icon: <DescriptionOutlined />, onClick: () => navigate(`/projects/${projectId}`) },
     ] },
-  ], [designId, canSave, dirty, issued, canApprove, doSave, doExport, projectId, saved.data, baseline]);
+  ], [designId, canSave, dirty, issued, canApprove, doSave, doExport, projectId, saved.data, baseline, !!result]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); doSave(); }
+      // The desktop shell has no print menu: Ctrl P prints the calculation there as in a browser.
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") { e.preventDefault(); window.print(); }
       if (e.altKey && e.key.toLowerCase() === "r" && issued && !isTyping(e.target)) { e.preventDefault(); doExport("report.pdf"); }
     }
     window.addEventListener("keydown", onKey);
@@ -267,6 +290,28 @@ export function DesignWorkspacePage() {
   if (saved.error) return <div className="p-6 text-[var(--clp-bad)]" role="alert">{(saved.error as Error).message} <Link to="/projects">Back to projects</Link></div>;
   if (elements.isSuccess && elementType && !spec) return <div className="p-6 text-[var(--clp-bad)]" role="alert">This server has no designer for "{elementType}".</div>;
   if (!spec || !values) return <div className="p-6 text-[var(--clp-ink-3)]">Opening design</div>;
+
+  // The print version: a saved revision prints its result as stored (as the PDF does); a trial prints the live one, once it is
+  // the result of the inputs on screen.
+  const trial = !issued || !saved.data;
+  const printMeta: PrintMeta = {
+    organisation: me?.organization.name ?? "", project: project.data?.name ?? "", job: project.data?.code ?? "", client: project.data?.client ?? "",
+    calculation: `${spec.title} ${name}`,
+    revision: trial || !saved.data ? "Not saved" : `R${saved.data.revision}${saved.data.review_status === "approved" ? "" : " (draft)"}`,
+    designed: trial || !saved.data ? (me?.full_name ?? "") : saved.data.designed_by_name,
+    checked: trial || !saved.data ? "-" : saved.data.approved_by_name || "-",
+    date: fmtDate(trial || !saved.data ? new Date().toISOString() : saved.data.updated_at),
+    trial, printedBy: me?.full_name ?? "", printedAt: fmtDateTime(new Date().toISOString()),
+  };
+  const notReady = !trial ? null
+    : !valid ? "Correct the highlighted inputs before printing: the results on screen are from the last valid entry."
+    : calc.isError ? `The calculation failed: ${(calc.error as Error).message}`
+    : calc.isFetching || settled !== values ? "The calculation is still updating: print again in a moment."
+    : null;
+  const printed = printing && createPortal(
+    <PrintSheet spec={spec} values={trial || !saved.data ? values : saved.data.inputs} result={trial || !saved.data ? result : saved.data.result} meta={printMeta} notReady={notReady} />,
+    document.body,
+  );
 
   const workspace: Workspace = { spec, values, errors: { ...serverErrors, ...errors }, setValue, result, readOnly, picks, setPick, designId, loadInputs, fail };
   const stale = !valid || calc.isError;
@@ -305,6 +350,7 @@ export function DesignWorkspacePage() {
           <DockviewReact className="clp-dock" theme={dark ? themeDark : themeLight} components={PANELS} onReady={onReady} />
         </div>
       </div>
+      {printed}
     </Ctx.Provider>
   );
 }

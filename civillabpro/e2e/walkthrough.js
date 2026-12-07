@@ -1,5 +1,5 @@
 // End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam (revise it and
-// compare the revisions), a column, a slab,
+// compare the revisions, print it from the browser), a column, a slab,
 // isolated, combined, trapezoidal and strap footings, a continuous beam (by coefficients and by elastic analysis), save, import a schedule of rates,
 // write a rate analysis and an estimate (measured and design quantities), have a reviewer issue it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
@@ -124,6 +124,17 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
   await page.locator('[data-ribbon="revert"]').click();
   await r0.getByRole('table', { name: 'Inputs changed' }).waitFor();
   await page.getByText('Properties', { exact: true }).first().click();
+
+  step('print the saved revision from the browser');
+  if (!(await page.locator('[data-ribbon="print"]').isEnabled())) throw new Error('Print is not enabled');
+  await page.emulateMedia({ media: 'print' });
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint'))); // what Ctrl P or the ribbon's Print fires
+  await page.getByRole('table', { name: 'Title block' }).getByText('R1 (draft)').waitFor();
+  await page.pdf({ path: `${out}/print-B1.pdf`, format: 'A4' });
+  console.log('print', 'print-B1.pdf', require('fs').statSync(`${out}/print-B1.pdf`).size);
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await page.emulateMedia({ media: 'screen' });
+  if (await page.locator('.clp-print').count()) throw new Error('the print version stayed in the page');
 
   step('dark + palette');
   await page.keyboard.press('Alt+t');

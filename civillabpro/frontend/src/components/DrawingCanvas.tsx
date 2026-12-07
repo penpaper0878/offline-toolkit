@@ -77,6 +77,17 @@ function fitBox(view: DrawingView): Box {
   return { x: xmin - pad, y: -pad, w: xmax - xmin + 2 * pad, h: ymax - ymin + 2 * pad };
 }
 
+/** A view fitted to its box, without the zoom and pan: for print. */
+export function StaticDrawing({ view, height }: { view: DrawingView; height: string }) {
+  const box = fitBox(view);
+  const nodes = useMemo(() => renderPrimitives(view.items, view.bounds[3]), [view.items, view.bounds]);
+  return (
+    <svg role="img" aria-label={view.title} viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} preserveAspectRatio="xMidYMid meet" style={{ width: "100%", height }}>
+      {nodes}
+    </svg>
+  );
+}
+
 /** A to-scale view with wheel zoom, drag pan and fit. Double-click fits. */
 export function DrawingCanvas({ view }: { view: DrawingView }) {
   const svgRef = useRef<SVGSVGElement>(null);

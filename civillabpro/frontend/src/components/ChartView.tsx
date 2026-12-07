@@ -1,5 +1,5 @@
 import Button from "@mui/material/Button";
-import { useState } from "react";
+import { type ReactElement, useState } from "react";
 import { CartesianGrid, LabelList, Legend, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
 import type { Chart } from "../api/types";
 import { fmt } from "../lib/format";
@@ -18,8 +18,16 @@ function sides(points: [number, number][]): ("left" | "right")[] {
   return points.map((_, i) => (i === leftmost ? "left" : "right"));
 }
 
-/** An x-y chart from the generic result contract, with a table view of every series. */
-export function ChartView({ chart }: { chart: Chart }) {
+/** The chart at a fixed width as it is, or in a container that follows its panel. */
+function Sized({ width, children }: { width?: number; children: ReactElement }) {
+  return width ? children : <ResponsiveContainer width="100%" height="100%">{children}</ResponsiveContainer>;
+}
+
+/**
+ * An x-y chart from the generic result contract, with a table view of every series. With `width` the chart is drawn at that fixed
+ * size, without the table switch: for print, where a responsive container has nothing to measure.
+ */
+export function ChartView({ chart, width }: { chart: Chart; width?: number }) {
   const [asTable, setAsTable] = useState(false);
   const axis = (a: Chart["x"]) => `${a.label.replace(/_/g, "")} (${a.unit})`;
   const below = chart.series.some((s) => s.points.some(([, y]) => y < 0)); // hogging moments, for one, are drawn negative
@@ -32,7 +40,7 @@ export function ChartView({ chart }: { chart: Chart }) {
     <section className="p-3" aria-label={chart.title}>
       <header className="flex items-center gap-2 mb-1">
         <h3 className="m-0 text-[12.5px] font-semibold"><Prose>{chart.title}</Prose></h3>
-        <Button size="small" className="!ml-auto" onClick={() => setAsTable(!asTable)}>{asTable ? "Chart" : "Table"}</Button>
+        {!width && <Button size="small" className="!ml-auto" onClick={() => setAsTable(!asTable)}>{asTable ? "Chart" : "Table"}</Button>}
       </header>
       {asTable ? (
         <div className="max-h-[300px] overflow-y-auto">
@@ -60,8 +68,8 @@ export function ChartView({ chart }: { chart: Chart }) {
         </div>
       ) : (
         <div className="h-[236px]" role="img" aria-label={`${chart.title}: ${chart.series.map((s) => s.name).join(" and ")}`}>
-          <ResponsiveContainer width="100%" height="100%">
-            <ScatterChart margin={{ top: 8, right: 16, bottom: 14, left: 4 }}>
+          <Sized width={width}>
+            <ScatterChart margin={{ top: 8, right: 16, bottom: 14, left: 4 }} {...(width ? { width, height: 236 } : {})}>
               <CartesianGrid stroke="var(--viz-grid)" />
               <XAxis type="number" dataKey="x" name={chart.x.label} unit="" tick={{ fontSize: 11, fill: "var(--clp-ink-3)" }} tickLine={false}
                 axisLine={{ stroke: "var(--viz-axis)" }} domain={[0, "auto"]}
@@ -103,7 +111,7 @@ export function ChartView({ chart }: { chart: Chart }) {
                 </Scatter>
               ))}
             </ScatterChart>
-          </ResponsiveContainer>
+          </Sized>
         </div>
       )}
       {chart.note && <p className="m-0 mt-1 text-[11.5px] text-[var(--clp-ink-3)]"><Prose>{chart.note}</Prose></p>}
