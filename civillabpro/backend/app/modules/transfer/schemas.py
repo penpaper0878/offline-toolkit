@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.modules.projects.schemas import ProjectBase, ProjectOut
 
 FORMAT = "civillabpro.project"
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3  # 3: a superseded design revision names its checker
 MAX_DESIGNS = 2000
 MAX_ESTIMATES = 500
 
@@ -30,7 +30,9 @@ class RevisionRecord(BaseModel):
     inputs: dict[str, Any]
     result: dict[str, Any]
     saved_by_name: str = Field("", max_length=200)
-    created_at: datetime
+    approved_by_name: str = Field("", max_length=200)  # format 3 on
+    approved_at: datetime | None = None
+    created_at: datetime  # when it was superseded
 
 
 class DesignRecord(BaseModel):
@@ -125,7 +127,7 @@ class ProjectRecord(ProjectBase):
 class ProjectArchive(BaseModel):
     model_config = ConfigDict(extra="forbid")
     format: Literal["civillabpro.project"]
-    format_version: Literal[1, 2]
+    format_version: Literal[1, 2, 3]
     app_version: str = Field(max_length=40)
     exported_at: datetime
     organization: str = Field("", max_length=200)

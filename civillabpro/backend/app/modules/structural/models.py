@@ -49,4 +49,6 @@ class StructuralDesignRevision(IdMixin, Base):
     inputs: Mapped[dict[str, Any]] = mapped_column(JSONDoc)
     result: Mapped[dict[str, Any]] = mapped_column(JSONDoc)
     saved_by_name: Mapped[str] = mapped_column(String(200), default="")
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    approved_by_name: Mapped[str] = mapped_column(String(200), default="")  # empty: not approved, or approved before 0.9.0 with no audit entry
+    approved_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)  # when it was superseded: the next revision's save

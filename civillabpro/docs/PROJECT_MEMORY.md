@@ -15,7 +15,7 @@ Version 0.8.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever 
 | Area | State |
 |---|---|
 | Platform core (identity, roles, audit, projects with a settings page, UI-010) | built, tested on SQLite and PostgreSQL 16 |
-| Shell and client | built, walked through in a browser in light and dark |
+| Shell and client (a revision history panel in the design workspace, UI-011) | built, walked through in a browser in light and dark |
 | Structural: beam engine 1.4.0 (rectangular, T, L; curtailment, stirrup zones, anchorage with bends and U-hooks) | built, independent hand check passing; Fig. 6, Cl. 23.1.2(c), (d) and 26.2.3 to compare with the code |
 | Structural: continuous beam engine 2.0.0 (Tables 12 and 13, or elastic analysis of any spans, point loads and cantilever ends with redistribution, optional face moments, supports and spans of their own widths and sections; both methods on one per-span pipeline with curtailment, zones, anchorage, U-hooks) | built, independent hand check passing; Table 13 and Cl. 22.2(b), 22.3.1, 22.4.1, 26.2.3 to compare with the code |
 | Structural: column engine 1.0.0 | built, independent hand check passing; code text not yet compared (see the code register) |
@@ -37,7 +37,7 @@ Test counts at 0.8.0: backend 475 passed and 1 skipped (the PostgreSQL-only migr
 
 ## NEXT STEPS
 
-1. **The ready items, in order**: UI-011 to UI-014 (UI-010 is done); PLAT-016, PLAT-017, PLAT-019; IDN-010, IDN-012, IDN-014; the library's STD-004, STD-006, STD-007. Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
+1. **The ready items, in order**: UI-012 to UI-014 (UI-010 and UI-011 are done); PLAT-016, PLAT-017, PLAT-019; IDN-010, IDN-012, IDN-014; the library's STD-004, STD-006, STD-007. Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
 2. **STR-009, blocked: compare the column, slab and footing clauses with the code text** (the three "To cross-check" lists in the code register). It needs the user: either approval of a direct download of the public copy, or the pages pasted into the session. Do not work around a declined download. Fix anything that differs and re-run every hand check.
 3. **The continuous beam** has no open item: STR-043 put the coefficient method on the per-span pipeline (2.0.0). Its two cross-check entries (interpretations 125 and 126) join STR-009's list.
 4. **Desktop**: PLAT-022 code-signing (needs a certificate), PLAT-011 auto-update.
@@ -127,6 +127,28 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * Library versions at 0.1.0 are recent majors (React 19, MUI 9, Vite 8, Tailwind 4, TypeScript 7, dockview-react 8, recharts 3, FastAPI 0.16x, SQLAlchemy 2.1). Check the installed typings before assuming an older API.
 
 ## Log
+
+### 0.9.0 in progress (7 December 2026): UI-011 design revision history
+
+* Built: the **Revisions** panel in the design workspace, a tab beside Properties.
+  * It lists every revision with its saver, checker and dates.
+  * It reissues any revision's report, schedule and drawing as worked then.
+  * It compares an opened revision's inputs and results with the screen, in the property grid's words.
+  * It loads a superseded revision's inputs into the editor to save as the next revision.
+  * Layouts saved before it gain the panel beside the property grid.
+* Server:
+  * `GET /designs/{id}/history`, `GET /designs/{id}/revisions/{rev}` and that revision's `report.pdf`, `bbs.xlsx` and `drawing.dxf`.
+  * A superseded revision's title block names its own designer, checker and date. Its PDF footer and schedule header say it was superseded.
+  * When a revision was saved is derived: when the one before it was superseded. Archiving and saving now share one timestamp.
+* **Migration 0007:** a superseded revision keeps its checker. Earlier revisions take theirs from the audit log's approvals; where there is none the record says "not recorded".
+* Project archives are format 3 (versions 1 and 2 still import). OPERATIONS.md and DATABASE_SCHEMA.md are updated. Module note `docs/modules/15-design-revision-history.md`.
+* Validation:
+  * API tests: the history, revisions, documents, tenant isolation on every new path, and the archive.
+  * A migration test of the backfill.
+  * 8 client tests.
+  * The walkthrough revises beam B1, compares, downloads R0's report, loads R0's inputs and reverts.
+  * Read by eye: the panel's screenshot and R0's report header and footer. The REV cell had clipped "R0 (draft), superseded by R1", so the superseded note moved to the footer.
+  * **Full checks.** ruff; the backend suite, 516 passed with the PostgreSQL-only one skipped; the frontend's type-check, 38 tests and build; the browser walkthrough (ERRORS 0).
 
 ### 0.9.0 in progress (7 December 2026): UI-010 project settings
 

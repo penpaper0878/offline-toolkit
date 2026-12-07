@@ -24,7 +24,7 @@ def test_a_project_travels_whole_and_unchanged(client, team, project):
     r = client.get(f"/api/v1/projects/{project['id']}/export", headers=team["viewer"])
     assert r.status_code == 200 and r.headers["content-disposition"].endswith('.clp.json"')
     archive = r.json()
-    assert archive["format"] == "civillabpro.project" and archive["format_version"] == 2
+    assert archive["format"] == "civillabpro.project" and archive["format_version"] == 3
     assert {d["name"] for d in archive["designs"]} == {"B1", "CB2"}
     b1 = next(d for d in archive["designs"] if d["name"] == "B1")
     assert b1["revision"] == 1 and b1["review_status"] == "approved" and b1["approved_by_name"] == "Reviewer User" and len(b1["revisions"]) == 1
@@ -50,6 +50,21 @@ def test_a_project_travels_whole_and_unchanged(client, team, project):
     # the first organisation still cannot see it
     assert client.get(f"/api/v1/projects/{pid}", headers=team["owner"]).status_code == 404
 
+    # a superseded revision keeps its checker across the move; a version 2 file, which did not name it, still imports
+    client.put(url, headers=team["engineer"], json={"inputs": {**beam["inputs"], "live_load_kn_m": 25}})  # R1 approved, then superseded
+    archive = client.get(f"/api/v1/projects/{project['id']}/export", headers=team["owner"]).json()
+    b1 = next(d for d in archive["designs"] if d["name"] == "B1")
+    assert [(r["revision"], r["approved_by_name"]) for r in b1["revisions"]] == [(0, ""), (1, "Reviewer User")]
+    moved = client.post("/api/v1/projects/import", headers=other, json=archive).json()
+    b1_id = next(d["id"] for d in client.get(f"/api/v1/projects/{moved['project']['id']}/designs", headers=other).json() if d["name"] == "B1")
+    assert client.get(f"/api/v1/designs/{b1_id}/revisions/1", headers=other).json()["approved_by_name"] == "Reviewer User"
+    v2 = json.loads(json.dumps(archive))
+    v2["format_version"] = 2
+    for d in v2["designs"]:
+        for r in d["revisions"]:
+            r.pop("approved_by_name"), r.pop("approved_at")
+    assert client.post("/api/v1/projects/import", headers=other, json=v2).status_code == 201
+
 
 def test_import_into_the_same_organisation_takes_a_free_job_number(client, team, project):
     _design(client, team["engineer"], project, "slab", "S1")
@@ -64,7 +79,7 @@ def test_import_refuses_what_it_cannot_trust(client, team, project):
     _design(client, team["engineer"], project, "beam", "B1")
     archive = client.get(f"/api/v1/projects/{project['id']}/export", headers=team["owner"]).json()
     bad = json.loads(json.dumps(archive))
-    bad["format_version"] = 3
+    bad["format_version"] = 4
     assert client.post("/api/v1/projects/import", headers=team["owner"], json=bad).status_code == 422
     bad = json.loads(json.dumps(archive))
     bad["designs"][0]["element_type"] = "pile_cap"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Any
 
 from pydantic import ValidationError
@@ -81,11 +82,13 @@ def save_design(db: Session, actor: User, project_id: uuid.UUID, data: DesignSav
 def update_design(db: Session, actor: User, design_id: uuid.UUID, data: DesignUpdate) -> StructuralDesign:
     """Saving new inputs supersedes the current state: it is archived as a revision and any approval lapses."""
     design = get_design(db, actor.org_id, design_id)
+    now = utcnow()  # the superseded revision's archive time is the new revision's save time
     if data.inputs is not None:
         inputs, result = calculate(design.element_type, data.inputs)
         db.add(StructuralDesignRevision(
             design_id=design.id, revision=design.revision, status=design.status, review_status=design.review_status,
             engine_version=design.engine_version, inputs=design.inputs, result=design.result, saved_by_name=design.designed_by_name,
+            approved_by_name=design.approved_by_name, approved_at=design.approved_at, created_at=now,
         ))
         design.inputs, design.result = inputs, result
         design.status, design.engine_version, design.max_utilisation = result["status"], result["engine_version"], result["max_utilisation"]
@@ -94,7 +97,7 @@ def update_design(db: Session, actor: User, design_id: uuid.UUID, data: DesignUp
         design.designed_by, design.designed_by_name = actor.id, actor.full_name
     if data.name is not None:
         design.name = data.name.strip()
-    design.updated_at = utcnow()
+    design.updated_at = now
     audit(db, actor, "design.updated", "structural_design", design.id, f"{element_title(design.element_type)} {design.name} revised to R{design.revision}",
           {"status": design.status})
     return design
@@ -119,5 +122,48 @@ def delete_design(db: Session, actor: User, design_id: uuid.UUID) -> None:
 
 def list_revisions(db: Session, org_id: uuid.UUID, design_id: uuid.UUID) -> list[StructuralDesignRevision]:
     design = get_design(db, org_id, design_id)
+    return _archived(db, design)
+
+
+def _archived(db: Session, design: StructuralDesign) -> list[StructuralDesignRevision]:
     stmt = select(StructuralDesignRevision).where(StructuralDesignRevision.design_id == design.id).order_by(StructuralDesignRevision.revision.desc())
     return list(db.scalars(stmt))
+
+
+def _snapshot(design: StructuralDesign, row: StructuralDesignRevision | None, superseded: dict[int, datetime]) -> dict[str, Any]:
+    """A revision as recorded: the design's current state (row None) or a superseded row. A revision was saved when the one
+    before it was superseded, and revision 0 when the design was created."""
+    src: StructuralDesign | StructuralDesignRevision = design if row is None else row
+    rev = design.revision if row is None else row.revision
+    result = src.result or {}
+    return {
+        "revision": rev, "current": row is None, "status": src.status, "review_status": src.review_status, "engine_version": src.engine_version,
+        "saved_by_name": design.designed_by_name if row is None else row.saved_by_name,
+        "saved_at": superseded[rev - 1] if rev - 1 in superseded else (design.created_at if rev == 0 else None),
+        "approved_by_name": src.approved_by_name, "approved_at": src.approved_at,
+        "superseded_at": None if row is None else row.created_at,
+        "max_utilisation": result.get("max_utilisation"), "checks_passed": result.get("checks_passed"), "checks_total": result.get("checks_total"),
+        "inputs": src.inputs, "result": result,
+    }
+
+
+def design_history(db: Session, org_id: uuid.UUID, design_id: uuid.UUID) -> dict[str, Any]:
+    """Every revision of a design, newest first: the current one, then the superseded ones as archived."""
+    design = get_design(db, org_id, design_id)
+    rows = _archived(db, design)
+    superseded = {r.revision: r.created_at for r in rows}
+    return {"design_id": design.id, "element_type": design.element_type, "name": design.name,
+            "revisions": [_snapshot(design, None, superseded)] + [_snapshot(design, r, superseded) for r in rows]}
+
+
+def get_revision(db: Session, org_id: uuid.UUID, design_id: uuid.UUID, rev: int) -> dict[str, Any]:
+    """One revision with its inputs and its result as worked then. Another tenant's design, or a revision not recorded, is not found."""
+    design = get_design(db, org_id, design_id)
+    rows = _archived(db, design)
+    superseded = {r.revision: r.created_at for r in rows}
+    if rev == design.revision:
+        return _snapshot(design, None, superseded)
+    for r in rows:
+        if r.revision == rev:
+            return _snapshot(design, r, superseded)
+    raise NotFound(f"Revision R{rev} of this design is not recorded.")

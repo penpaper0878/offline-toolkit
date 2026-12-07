@@ -33,6 +33,56 @@ def test_migrations_match_the_models(tmp_path):
     assert tables <= {"alembic_version"}
 
 
+def test_0007_takes_the_checker_of_a_superseded_revision_from_the_audit_log(tmp_path):
+    """Revisions superseded before 0.9.0 recorded only that they were approved; the audit log names who approved each."""
+    from datetime import UTC, datetime
+
+    from sqlalchemy import text
+    from sqlalchemy.orm import Session
+
+    from app.modules.identity.models import AuditLog, Organization
+    from app.modules.projects.models import Project
+    from app.modules.structural.models import StructuralDesign
+
+    url = f"sqlite:///{tmp_path / 'backfill.db'}"
+    cfg = Config(str(BACKEND / "alembic.ini"))
+    cfg.set_main_option("script_location", str(BACKEND / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", url)
+    command.upgrade(cfg, "0006")
+    engine = make_engine(url)
+    with Session(engine) as db:  # these tables are the same at 0006 and at head
+        org = Organization(name="Sahyadri Consultants")
+        db.add(org)
+        db.flush()
+        project = Project(org_id=org.id, code="J-1", name="Hall")
+        db.add(project)
+        db.flush()
+        design = StructuralDesign(org_id=org.id, project_id=project.id, element_type="beam", name="B1", status="ok", revision=3,
+                                  engine_version="1.4.0", inputs={}, result={})
+        db.add(design)
+        db.flush()
+        at = [datetime(2026, 11, d, 10, 0, tzinfo=UTC) for d in (1, 2, 3, 4)]
+        for who, rev, when in (("Asha", 1, at[0]), ("Ravi", 1, at[1]), ("Meera", 2, at[2])):  # R1 approved twice: the later counts
+            db.add(AuditLog(org_id=org.id, user_name=who, action="design.approved", entity_type="structural_design", entity_id=design.id,
+                            summary=f"RCC beam B1 R{rev} approved", created_at=when))
+        db.add(AuditLog(org_id=org.id, user_name="Nobody", action="design.updated", entity_type="structural_design", entity_id=design.id,
+                        summary="RCC beam B1 R0 approved", created_at=at[3]))  # not an approval
+        db.commit()
+        design_id = design.id.hex
+    with engine.begin() as conn:
+        for rev, review in ((0, "approved"), (1, "approved"), (2, "draft")):
+            conn.execute(text("INSERT INTO structural_design_revisions (id, design_id, revision, status, review_status, engine_version, inputs, result, "
+                              "saved_by_name, created_at) VALUES (:id, :d, :r, 'ok', :rs, '1.4.0', '{}', '{}', 'Asha', '2026-11-05 10:00:00.000000')"),
+                         {"id": f"{rev:032x}", "d": design_id, "r": rev, "rs": review})
+    command.upgrade(cfg, "head")
+    with engine.connect() as conn:
+        rows = conn.execute(text("SELECT revision, approved_by_name, approved_at FROM structural_design_revisions ORDER BY revision")).fetchall()
+    engine.dispose()
+    # R0: approved, no entry for it (not recorded); R1: the later approval; R2: a draft, whatever the log says
+    assert [(r[0], r[1], r[2] is not None) for r in rows] == [(0, "", False), (1, "Ravi", True), (2, "", False)]
+    assert rows[1][2].startswith("2026-11-02 10:00:00")
+
+
 PG_URL = os.environ.get("CLP_TEST_DATABASE_URL", "")
 
 

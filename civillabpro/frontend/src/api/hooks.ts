@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
 import type {
-  Bill, BillSummary, DashboardSummary, Design, DesignQuantities, MeasurementBook, DesignResult, DesignSummary, ElementSpec, Estimate, EstimateComparison, EstimateDoc, EstimateHistory, EstimateResult, EstimateSummary, Me, Project,
+  Bill, BillSummary, DashboardSummary, Design, DesignHistory, DesignQuantities, DesignRevision, MeasurementBook, DesignResult, DesignSummary, ElementSpec, Estimate, EstimateComparison, EstimateDoc, EstimateHistory, EstimateResult, EstimateSummary, Me, Project,
   ProjectPage, RateAnalysis, ResolvedCitation, RoleInfo, SearchHit, SorBook, SorItem, Standard, StandardBookmark, StandardDetail, StandardsSearchHit,
   ClauseDetail, User,
 } from "./types";
@@ -32,6 +32,12 @@ export const useDesigns = (projectId: string | undefined) =>
   useQuery({ queryKey: keys.designs(projectId ?? ""), queryFn: () => api<DesignSummary[]>(`/projects/${projectId}/designs`), enabled: !!projectId });
 export const useDesign = (id: string | undefined) =>
   useQuery({ queryKey: keys.design(id ?? ""), queryFn: () => api<Design>(`/designs/${id}`), enabled: !!id });
+/** A design's revisions, newest first; under the design's key, so a save refreshes it. */
+export const useDesignHistory = (id: string | undefined) =>
+  useQuery({ queryKey: [...keys.design(id ?? ""), "history"], queryFn: () => api<DesignHistory>(`/designs/${id}/history`), enabled: !!id });
+/** One revision with its inputs and result. A superseded revision never changes; the current one is refreshed with the design. */
+export const useDesignRevision = (id: string | undefined, rev: number | undefined) =>
+  useQuery({ queryKey: [...keys.design(id ?? ""), "revision", rev], queryFn: () => api<DesignRevision>(`/designs/${id}/revisions/${rev}`), enabled: !!id && rev !== undefined });
 export const useElements = () => useQuery({ queryKey: keys.elements, queryFn: () => api<ElementSpec[]>("/structural/elements"), staleTime: Infinity });
 export const useUsers = (enabled = true) => useQuery({ queryKey: keys.users, queryFn: () => api<User[]>("/users"), enabled });
 export const useRoles = () => useQuery({ queryKey: ["roles"], queryFn: () => api<RoleInfo[]>("/users/roles"), staleTime: Infinity });

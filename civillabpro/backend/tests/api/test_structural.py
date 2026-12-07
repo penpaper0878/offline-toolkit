@@ -70,6 +70,41 @@ def test_revising_a_design_archives_the_previous_state(client, team, design):
     assert r.json()["name"] == "B1a" and r.json()["revision"] == 1  # renaming is not a revision
 
 
+def test_the_history_lists_every_revision_and_reissues_any_of_them(client, team, design):
+    """UI-011: the current revision first, each with who saved and approved it and when; each one's inputs, result and documents."""
+    url = f"/api/v1/designs/{design['id']}"
+    assert client.post(f"{url}/approve", headers=team["reviewer"]).status_code == 200
+    r1 = client.put(url, headers=team["engineer"], json={"inputs": {**design["inputs"], "depth_mm": 500}}).json()
+    client.put(url, headers=team["engineer"], json={"name": "B1a"})  # a rename is not a revision
+
+    h = client.get(f"{url}/history", headers=team["viewer"]).json()
+    assert (h["design_id"], h["element_type"], h["name"]) == (design["id"], "beam", "B1a")
+    now, was = h["revisions"]
+    assert (now["revision"], now["current"], now["review_status"], now["approved_by_name"], now["superseded_at"]) == (1, True, "draft", "", None)
+    assert (was["revision"], was["current"], was["review_status"], was["approved_by_name"]) == (0, False, "approved", "Reviewer User")
+    assert was["approved_at"] is not None and was["saved_at"] == design["created_at"] and now["saved_at"] == was["superseded_at"]
+    assert now["saved_at"] == r1["updated_at"] and was["saved_by_name"] == now["saved_by_name"] == "Engineer User"
+    assert (was["status"], was["engine_version"], was["max_utilisation"]) == ("ok", design["engine_version"], design["max_utilisation"])
+    assert (was["checks_passed"], was["checks_total"]) == (design["result"]["checks_passed"], design["result"]["checks_total"])
+    assert now["max_utilisation"] == r1["max_utilisation"] and now["max_utilisation"] != was["max_utilisation"]
+
+    old = client.get(f"{url}/revisions/0", headers=team["viewer"]).json()
+    same = ("sheet", "key_results", "data", "bbs", "drawing")  # the result as stored; the design's own passes through DesignResult
+    assert old["inputs"] == design["inputs"] and all(old["result"][k] == design["result"][k] for k in same) and not old["current"]
+    cur = client.get(f"{url}/revisions/1", headers=team["viewer"]).json()
+    assert cur["current"] and cur["inputs"]["depth_mm"] == 500 and all(cur["result"][k] == r1["result"][k] for k in same)
+    r = client.get(f"{url}/revisions/7", headers=team["viewer"])
+    assert r.status_code == 404 and "R7" in r.json()["error"]["message"]
+
+    for file, start in (("report.pdf", b"%PDF-"), ("bbs.xlsx", b"PK"), ("drawing.dxf", b"  0")):
+        r = client.get(f"{url}/revisions/0/{file}", headers=team["viewer"])
+        assert r.status_code == 200 and r.content.startswith(start) and "_R0" in r.headers["content-disposition"], file
+    assert client.get(f"{url}/revisions/0/bbs.xlsx", headers=team["viewer"]).content != client.get(f"{url}/bbs.xlsx", headers=team["viewer"]).content
+    wb = openpyxl.load_workbook(io.BytesIO(client.get(f"{url}/revisions/0/bbs.xlsx", headers=team["viewer"]).content))
+    cells = " ".join(str(c.value) for row in wb.active.iter_rows(max_row=8) for c in row if c.value)
+    assert "R0 superseded by R1 on " in cells and "Reviewer User" in cells and " R0 " in f" {cells} "
+
+
 def test_approval_needs_a_second_person_and_lapses_on_revision(client, team, design):
     url = f"/api/v1/designs/{design['id']}"
     assert client.post(f"{url}/approve", headers=team["engineer"]).status_code == 403  # no permission

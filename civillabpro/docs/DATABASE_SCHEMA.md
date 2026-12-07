@@ -15,7 +15,7 @@ PostgreSQL 16 with PostGIS on servers; SQLite for the offline desktop install. O
 | Migrations | one revision per change, reversible, checked against the models in CI on both engines |
 | Types | only types that exist on both engines; spatial columns are added by PostgreSQL-only migrations with a GeoJSON fallback column |
 
-## Part 1: implemented (revisions 0001 to 0006)
+## Part 1: implemented (revisions 0001 to 0007)
 
 ```mermaid
 erDiagram
@@ -140,7 +140,9 @@ One row per designed member, whatever its type.
 | status, review_status, engine_version | varchar | as they stood |
 | inputs, result | json | as they stood |
 | saved_by_name | varchar(200) | |
-| created_at | timestamptz | |
+| approved_by_name | varchar(200) | (0007) who approved it, as it stood; empty when not approved, or approved before 0.9.0 with no audit entry to take it from |
+| approved_at | timestamptz null | (0007) |
+| created_at | timestamptz | when it was superseded, which is when the next revision was saved (one timestamp with the design's `updated_at`) |
 
 ### sor_books (0002)
 | Column | Type | Notes |

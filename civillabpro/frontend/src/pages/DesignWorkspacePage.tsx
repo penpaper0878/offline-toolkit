@@ -21,6 +21,7 @@ import { Unit } from "../components/Fx";
 import { PropertyGrid, validateAll, type Values } from "../components/PropertyGrid";
 import { ChartView } from "../components/ChartView";
 import { BbsTable, QuantitiesPanel } from "../components/Schedule";
+import { RevisionHistory } from "../components/Revisions";
 import { ReviewChip, StatusChip } from "../components/Status";
 import { fmt, titleCase } from "../lib/format";
 import { isTyping, useRibbon, useTab } from "../shell/hooks";
@@ -37,6 +38,10 @@ interface Workspace {
   /** The view each drawing panel shows when the drawing has more views than there are panels (a beam of many spans). */
   picks: Record<string, string>;
   setPick: (panel: string, viewId: string) => void;
+  designId: string | undefined;
+  /** Put a revision's inputs in the editor, to be saved as the next revision. */
+  loadInputs: (inputs: Values, revision: number) => void;
+  fail: (e: unknown) => void;
 }
 const Ctx = createContext<Workspace | null>(null);
 const useWorkspace = () => useContext(Ctx)!;
@@ -84,6 +89,11 @@ const PANELS: Record<string, React.FunctionComponent<IDockviewPanelProps>> = {
   checks: () => { const r = useWorkspace().result; return <Scroll>{r ? <ChecksTable sheet={r.sheet} /> : <Missing what="The list of checks" />}</Scroll>; },
   bbs: () => { const r = useWorkspace().result; return <Scroll>{r?.bbs ? <BbsTable bbs={r.bbs} /> : <Missing what="The bar bending schedule" />}</Scroll>; },
   quantities: () => { const r = useWorkspace().result; return <Scroll>{r?.quantities ? <QuantitiesPanel q={r.quantities} /> : <Missing what="The quantity take-off" />}</Scroll>; },
+  revisions: () => {
+    const w = useWorkspace();
+    return <Scroll><RevisionHistory designId={w.designId} props={w.spec.input_schema.properties} defaults={w.spec.defaults} values={w.values} live={w.result}
+      canLoad={!w.readOnly} onLoad={w.loadInputs} onError={w.fail} /></Scroll>;
+  },
   charts: () => {
     const r = useWorkspace().result;
     if (!r) return <Scroll><Missing what="The charts" /></Scroll>;
@@ -98,6 +108,7 @@ function defaultLayout(dock: DockviewApi) {
   dock.clear();
   // Inputs on the left; drawings above the results so wide views and tables both get the full width.
   dock.addPanel({ id: "properties", component: "properties", title: "Properties", initialWidth: 340 });
+  dock.addPanel({ id: "revisions", component: "revisions", title: "Revisions", position: { referencePanel: "properties", direction: "within" }, inactive: true });
   dock.addPanel({ id: "section", component: "section", title: "Section", position: { referencePanel: "properties", direction: "right" } });
   dock.addPanel({ id: "elevation", component: "elevation", title: "Elevation", position: { referencePanel: "section", direction: "within" }, inactive: true });
   dock.addPanel({ id: "charts", component: "charts", title: "Charts", position: { referencePanel: "section", direction: "within" }, inactive: true });
@@ -164,6 +175,10 @@ export function DesignWorkspacePage() {
 
   const setValue = useCallback((key: string, value: unknown) => setValues((v) => (v ? { ...v, [key]: value } : v)), []);
   const fail = useCallback((e: unknown) => notify((e as Error).message, "error"), [notify]);
+  const loadInputs = useCallback((inputs: Values, revision: number) => {
+    setValues({ ...inputs });
+    notify(`The inputs of R${revision} are in the editor: save to issue them as the next revision, or Revert`, "info");
+  }, [notify]);
 
   const save = useInvalidatingMutation(async () => {
     if (!values || !spec) throw new Error("Nothing to save.");
@@ -234,6 +249,11 @@ export function DesignWorkspacePage() {
       if (raw) { e.api.fromJSON(JSON.parse(raw)); restored = true; }
     } catch { restored = false; }
     if (!restored) defaultLayout(e.api);
+    // A layout saved before a panel existed gains it beside the property grid (the Revisions panel came in 0.9.0).
+    if (!e.api.getPanel("revisions")) {
+      const beside = e.api.getPanel("properties");
+      e.api.addPanel({ id: "revisions", component: "revisions", title: "Revisions", inactive: true, ...(beside ? { position: { referencePanel: beside, direction: "within" as const } } : {}) });
+    }
     applyViewTitles(e.api, titlesRef.current);
     e.api.onDidLayoutChange(() => { try { localStorage.setItem(key, JSON.stringify(e.api.toJSON())); } catch { /* layout not remembered */ } });
   }, [elementType]);
@@ -248,7 +268,7 @@ export function DesignWorkspacePage() {
   if (elements.isSuccess && elementType && !spec) return <div className="p-6 text-[var(--clp-bad)]" role="alert">This server has no designer for "{elementType}".</div>;
   if (!spec || !values) return <div className="p-6 text-[var(--clp-ink-3)]">Opening design</div>;
 
-  const workspace: Workspace = { spec, values, errors: { ...serverErrors, ...errors }, setValue, result, readOnly, picks, setPick };
+  const workspace: Workspace = { spec, values, errors: { ...serverErrors, ...errors }, setValue, result, readOnly, picks, setPick, designId, loadInputs, fail };
   const stale = !valid || calc.isError;
   return (
     <Ctx.Provider value={workspace}>

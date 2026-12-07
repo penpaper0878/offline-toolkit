@@ -82,10 +82,44 @@ class DesignOut(DesignSummary):
 
 
 class RevisionOut(BaseModel):
+    """A superseded revision as archived; `created_at` is when it was superseded."""
+
     model_config = ConfigDict(from_attributes=True)
     revision: int
     status: str
     review_status: str
     engine_version: str
     saved_by_name: str
+    approved_by_name: str
+    approved_at: datetime | None
     created_at: datetime
+
+
+class DesignRevisionSummary(BaseModel):
+    """One revision in a design's history, the current one or a superseded one (UI-011)."""
+
+    revision: int
+    current: bool
+    status: str
+    review_status: str
+    engine_version: str = Field(description="The engine that worked this revision")
+    saved_by_name: str
+    saved_at: datetime | None = Field(description="When it was saved; null where the revision before it is missing from the record")
+    approved_by_name: str = Field(description="Empty when not approved, or approved but not recorded (superseded before 0.9.0 with no audit entry)")
+    approved_at: datetime | None
+    superseded_at: datetime | None = Field(description="When the next revision was saved; null for the current revision")
+    max_utilisation: float | None
+    checks_passed: int | None
+    checks_total: int | None
+
+
+class DesignHistory(BaseModel):
+    design_id: uuid.UUID
+    element_type: str
+    name: str
+    revisions: list[DesignRevisionSummary]  # newest first, the current one first of all
+
+
+class DesignRevisionOut(DesignRevisionSummary):
+    inputs: dict[str, Any]
+    result: dict[str, Any] = Field(description="As worked by the engine version named; not re-run")

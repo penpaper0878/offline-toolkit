@@ -19,7 +19,17 @@ from app.modules.structural.exports.bbs_xlsx import build_bbs_xlsx
 from app.modules.structural.exports.dxf import build_dxf
 from app.modules.structural.exports.pdf_report import build_pdf
 from app.modules.structural.models import StructuralDesign
-from app.modules.structural.schemas import DesignOut, DesignResult, DesignSave, DesignSummary, DesignUpdate, ElementOut, RevisionOut
+from app.modules.structural.schemas import (
+    DesignHistory,
+    DesignOut,
+    DesignResult,
+    DesignRevisionOut,
+    DesignSave,
+    DesignSummary,
+    DesignUpdate,
+    ElementOut,
+    RevisionOut,
+)
 
 router = APIRouter(tags=["structural"])
 
@@ -73,10 +83,22 @@ def revisions(design_id: uuid.UUID, user: User = Depends(require(P.DESIGN_READ))
     return list(service.list_revisions(db, user.org_id, design_id))
 
 
-def _meta(db: Session, user: User, design: StructuralDesign) -> dict[str, str]:
+@router.get("/designs/{design_id}/history", response_model=DesignHistory, summary="Every revision of the design, newest first (UI-011)")
+def history(design_id: uuid.UUID, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+    return service.design_history(db, user.org_id, design_id)
+
+
+@router.get("/designs/{design_id}/revisions/{rev}", response_model=DesignRevisionOut, summary="One revision with its inputs and its result as worked then")
+def revision(design_id: uuid.UUID, rev: int, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+    return service.get_revision(db, user.org_id, design_id, rev)
+
+
+def _meta(db: Session, user: User, design: StructuralDesign, snap: dict[str, Any] | None = None) -> dict[str, str]:
+    """The title block. With `snap`, that revision's: its designer, checker and date, and the engine that worked it; a superseded
+    revision says so in the footer of every page and in the schedule's header (`superseded`)."""
     project = get_project(db, user.org_id, design.project_id)
     title = ELEMENTS[design.element_type].title if design.element_type in ELEMENTS else design.element_type
-    return {
+    meta = {
         "organization": user.organization.name,
         "project": project.name,
         "job": project.code,
@@ -88,34 +110,77 @@ def _meta(db: Session, user: User, design: StructuralDesign) -> dict[str, str]:
         "date": design.updated_at.strftime("%d %b %Y"),
         "footer": f"CivilLabPro OS  |  {design.element_type} engine {design.engine_version}  |  design {str(design.id)[:8]}",
     }
+    if snap is not None and not snap["current"]:
+        approved = snap["review_status"] == "approved"
+        saved = snap["saved_at"] or snap["superseded_at"]
+        superseded = f"superseded by R{design.revision}" + (f" on {snap['superseded_at']:%d %b %Y}" if snap["superseded_at"] else "")
+        meta.update({
+            "revision": f"R{snap['revision']}" + ("" if approved else " (draft)"),
+            "designed": snap["saved_by_name"] or "-",
+            "checked": snap["approved_by_name"] or ("not recorded" if approved else "-"),
+            "date": saved.strftime("%d %b %Y"),
+            "superseded": f"R{snap['revision']} {superseded}",
+            "footer": f"CivilLabPro OS  |  {design.element_type} engine {snap['engine_version']}  |  design {str(design.id)[:8]}  |  R{snap['revision']} {superseded}",
+        })
+    return meta
 
 
-def _filename(design: StructuralDesign, suffix: str) -> str:
-    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{design.element_type}_{design.name}_R{design.revision}").strip("_")
+def _filename(design: StructuralDesign, suffix: str, rev: int | None = None) -> str:
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{design.element_type}_{design.name}_R{design.revision if rev is None else rev}").strip("_")
     return f'attachment; filename="{stem}{suffix}"'
+
+
+def _pdf(db: Session, user: User, design: StructuralDesign, snap: dict[str, Any] | None) -> Response:
+    inputs, result = (design.inputs, design.result) if snap is None else (snap["inputs"], snap["result"])
+    schema = service.element_or_404(design.element_type).input_schema()
+    pdf = build_pdf(_meta(db, user, design, snap), inputs, schema, result)
+    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": _filename(design, "_report.pdf", None if snap is None else snap["revision"])})
+
+
+def _bbs(db: Session, user: User, design: StructuralDesign, snap: dict[str, Any] | None) -> Response:
+    result = design.result if snap is None else snap["result"]
+    if not result.get("bbs"):
+        raise Conflict("This design has no bar schedule: the calculation stopped before detailing.")
+    data = build_bbs_xlsx(_meta(db, user, design, snap), result["bbs"])
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": _filename(design, "_bbs.xlsx", None if snap is None else snap["revision"])})
+
+
+def _dxf(design: StructuralDesign, snap: dict[str, Any] | None) -> Response:
+    result = design.result if snap is None else snap["result"]
+    if not result.get("drawing"):
+        raise Conflict("This design has no drawing: the calculation stopped before detailing.")
+    return Response(build_dxf(result["drawing"]), media_type="application/dxf", headers={"Content-Disposition": _filename(design, ".dxf", None if snap is None else snap["revision"])})
 
 
 @router.get("/designs/{design_id}/report.pdf", summary="Calculation report (PDF, A4)", response_class=Response)
 def report_pdf(design_id: uuid.UUID, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
-    design = service.get_design(db, user.org_id, design_id)
-    schema = service.element_or_404(design.element_type).input_schema()
-    pdf = build_pdf(_meta(db, user, design), design.inputs, schema, design.result)
-    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": _filename(design, "_report.pdf")})
+    return _pdf(db, user, service.get_design(db, user.org_id, design_id), None)
 
 
 @router.get("/designs/{design_id}/bbs.xlsx", summary="Bar bending schedule (Excel)", response_class=Response)
 def bbs_xlsx(design_id: uuid.UUID, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
-    design = service.get_design(db, user.org_id, design_id)
-    if not design.result.get("bbs"):
-        raise Conflict("This design has no bar schedule: the calculation stopped before detailing.")
-    data = build_bbs_xlsx(_meta(db, user, design), design.result["bbs"])
-    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": _filename(design, "_bbs.xlsx")})
+    return _bbs(db, user, service.get_design(db, user.org_id, design_id), None)
 
 
 @router.get("/designs/{design_id}/drawing.dxf", summary="Reinforcement drawing (DXF, mm)", response_class=Response)
 def drawing_dxf(design_id: uuid.UUID, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
-    design = service.get_design(db, user.org_id, design_id)
-    if not design.result.get("drawing"):
-        raise Conflict("This design has no drawing: the calculation stopped before detailing.")
-    return Response(build_dxf(design.result["drawing"]), media_type="application/dxf", headers={"Content-Disposition": _filename(design, ".dxf")})
+    return _dxf(service.get_design(db, user.org_id, design_id), None)
+
+
+@router.get("/designs/{design_id}/revisions/{rev}/report.pdf", summary="A revision's calculation report as worked then (PDF, A4)", response_class=Response)
+def revision_pdf(design_id: uuid.UUID, rev: int, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
+    snap = service.get_revision(db, user.org_id, design_id, rev)
+    return _pdf(db, user, service.get_design(db, user.org_id, design_id), snap)
+
+
+@router.get("/designs/{design_id}/revisions/{rev}/bbs.xlsx", summary="A revision's bar bending schedule (Excel)", response_class=Response)
+def revision_bbs(design_id: uuid.UUID, rev: int, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
+    snap = service.get_revision(db, user.org_id, design_id, rev)
+    return _bbs(db, user, service.get_design(db, user.org_id, design_id), snap)
+
+
+@router.get("/designs/{design_id}/revisions/{rev}/drawing.dxf", summary="A revision's reinforcement drawing (DXF, mm)", response_class=Response)
+def revision_dxf(design_id: uuid.UUID, rev: int, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
+    snap = service.get_revision(db, user.org_id, design_id, rev)
+    return _dxf(service.get_design(db, user.org_id, design_id), snap)

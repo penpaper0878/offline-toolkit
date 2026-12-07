@@ -60,7 +60,8 @@ def export_project(db: Session, actor: User, project_id: uuid.UUID) -> ProjectAr
             designed_by_name=d.designed_by_name, approved_by_name=d.approved_by_name, approved_at=d.approved_at,
             created_at=d.created_at, updated_at=d.updated_at,
             revisions=[RevisionRecord(revision=r.revision, status=r.status, review_status=r.review_status, engine_version=r.engine_version,  # type: ignore[arg-type]
-                                      inputs=r.inputs, result=r.result, saved_by_name=r.saved_by_name, created_at=r.created_at)
+                                      inputs=r.inputs, result=r.result, saved_by_name=r.saved_by_name,
+                                      approved_by_name=r.approved_by_name, approved_at=r.approved_at, created_at=r.created_at)
                        for r in revs.get(d.id, [])],
         ) for d in designs],
         estimates=[_estimate_record(db, e) for e in db.scalars(select(Estimate).where(Estimate.project_id == project.id).order_by(Estimate.created_at))],
@@ -195,7 +196,7 @@ def import_project(db: Session, actor: User, archive: ProjectArchive) -> tuple[P
         for r in d.revisions:
             db.add(StructuralDesignRevision(design_id=design.id, revision=r.revision, status=r.status, review_status=r.review_status,
                                             engine_version=r.engine_version, inputs=r.inputs, result=r.result, saved_by_name=r.saved_by_name,
-                                            created_at=r.created_at))
+                                            approved_by_name=r.approved_by_name, approved_at=r.approved_at, created_at=r.created_at))
             n_rev += 1
     for e, (doc, rev_docs) in zip(archive.estimates, docs, strict=True):
         for it in doc.items:

@@ -147,7 +147,7 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | ID | Item | State | Notes |
 |---|---|---|---|
 | UI-010 | Edit project details; project settings page | done | 0.9.0: every detail including the job number (unique, case-insensitive), sent as changed fields only; nulls for required fields refused, optional texts cleared; the audit records old -> new; delete moved to the settings page; module note 14 |
-| UI-011 | Revision history panel in the workspace | ready | endpoint exists |
+| UI-011 | Revision history panel in the workspace | done | 0.9.0: a Revisions panel beside the property grid; each revision's saver, checker and dates, its report, schedule and drawing as worked then, its inputs and results against the screen, and its inputs loaded back to save again; migration 0007 (the checker of a superseded revision, backfilled from the audit log); archive format 3; module note 15 |
 | UI-012 | Print view of the calculation sheet from the browser | ready | PDF export exists |
 | UI-013 | ESLint with the React hooks rules in CI | ready | TypeScript strict is on |
 | UI-014 | Walkthrough script in CI (Playwright) | ready | script exists in `e2e/` |

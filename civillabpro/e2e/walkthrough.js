@@ -1,4 +1,5 @@
-// End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam, a column, a slab,
+// End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam (revise it and
+// compare the revisions), a column, a slab,
 // isolated, combined, trapezoidal and strap footings, a continuous beam (by coefficients and by elastic analysis), save, import a schedule of rates,
 // write a rate analysis and an estimate (measured and design quantities), have a reviewer issue it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
@@ -100,6 +101,29 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
   await page.waitForTimeout(500); // longer than the input debounce: correcting the value must not send the stale one
   await shot('08-invalid');
   await page.locator('#pg-width_mm').fill('230');
+
+  step('design revision history');
+  await page.locator('#pg-depth_mm').fill('550');
+  await page.waitForTimeout(500);
+  await page.keyboard.press('Control+s');
+  await page.getByText('Saved as revision R1').first().waitFor({ timeout: 10000 });
+  await page.getByText('Revisions', { exact: true }).first().click();
+  const r0 = page.getByRole('region', { name: 'Revision R0' });
+  await r0.getByRole('table', { name: 'Inputs changed' }).getByText('550').waitFor({ timeout: 10000 });
+  await page.waitForTimeout(300);
+  await shot('08b-revisions');
+  {
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), r0.getByRole('button', { name: 'Report of R0' }).click()]);
+    const p = `${out}/export-R0.pdf`;
+    await dl.saveAs(p);
+    console.log('download', dl.suggestedFilename(), require('fs').statSync(p).size);
+  }
+  await r0.getByRole('button', { name: 'Load these inputs' }).click();
+  await page.getByText('unsaved changes').waitFor();
+  await r0.getByText('The same inputs as on screen.').waitFor();
+  await page.locator('[data-ribbon="revert"]').click();
+  await r0.getByRole('table', { name: 'Inputs changed' }).waitFor();
+  await page.getByText('Properties', { exact: true }).first().click();
 
   step('dark + palette');
   await page.keyboard.press('Alt+t');

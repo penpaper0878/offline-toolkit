@@ -76,6 +76,16 @@ export interface DesignSummary {
 }
 export interface Design extends DesignSummary { inputs: Record<string, unknown>; result: DesignResult }
 
+/** One revision in a design's history (UI-011): the current one, or a superseded one as archived. */
+export interface DesignRevisionSummary {
+  revision: number; current: boolean; status: "ok" | "not_ok" | "stopped"; review_status: "draft" | "approved"; engine_version: string;
+  saved_by_name: string; saved_at: string | null; approved_by_name: string; approved_at: string | null; superseded_at: string | null;
+  max_utilisation: number | null; checks_passed: number | null; checks_total: number | null;
+}
+export interface DesignHistory { design_id: string; element_type: string; name: string; revisions: DesignRevisionSummary[] }
+/** The result as the engine named worked it then: not re-run, so older results may lack fields added since. */
+export interface DesignRevision extends DesignRevisionSummary { inputs: Record<string, unknown>; result: Partial<DesignResult> }
+
 export interface DashboardSummary {
   projects: { total: number; by_status: Record<string, number> };
   designs: { total: number; by_status: Record<string, number>; by_review: Record<string, number>; by_type: Record<string, number>; awaiting_approval: number };

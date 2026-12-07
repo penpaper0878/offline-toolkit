@@ -22,6 +22,8 @@ def build_bbs_xlsx(meta: dict[str, str], bbs: dict[str, Any]) -> bytes:
     ws["A1"].font = Font(bold=True, size=14)
     info = [("Project", meta["project"]), ("Job no.", meta["job"]), ("Member", bbs["member"]), ("Calculation", meta["calculation"]),
             ("Revision", meta["revision"]), ("Designed", meta["designed"]), ("Checked", meta["checked"]), ("Date", meta["date"])]
+    if meta.get("superseded"):  # a superseded revision reissued from the record
+        info.append(("Status", meta["superseded"][:1].upper() + meta["superseded"][1:]))
     for i, (k, v) in enumerate(info):
         r, c = 2 + i // 2, 1 + (i % 2) * 4
         ws.cell(r, c, k).font = Font(color="5B6675")
