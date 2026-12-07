@@ -36,6 +36,19 @@ class Settings(BaseSettings):
     log_format: Literal["json", "text"] | None = None
     # GET /api/v1/metrics (Prometheus text) answers only when this is set, and only to "Authorization: Bearer <token>".
     metrics_token: str | None = None
+    # Outgoing mail (IDN-014): invitations and password resets. Without a host nothing is mailed: an administrator is shown the
+    # link to hand over, and "Forgot your password?" says to ask one (the desktop app's case).
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_security: Literal["starttls", "ssl", "none"] = "starttls"
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str | None = None  # "CivilLabPro OS <noreply@example.com>"
+    # The address people open the application at, for the links in mail ("https://clp.example.com"); unset, the address the
+    # request came to (right behind a proxy that passes the host and scheme).
+    public_url: str | None = None
+    reset_link_minutes: int = 60
+    invitation_days: int = 7
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -51,12 +64,30 @@ class Settings(BaseSettings):
             raise ValueError("CLP_METRICS_TOKEN must be a random value of at least 32 characters.")
         return v
 
+    @field_validator("smtp_host", "smtp_username", "smtp_password", "smtp_from", "public_url", mode="before")
+    @classmethod
+    def _blank(cls, v: object) -> object:
+        return None if isinstance(v, str) and not v.strip() else v
+
+    @field_validator("public_url")
+    @classmethod
+    def _public_url(cls, v: str | None) -> str | None:
+        if v is not None and not v.startswith(("http://", "https://")):
+            raise ValueError("CLP_PUBLIC_URL must start with http:// or https://.")
+        return None if v is None else v.rstrip("/")
+
+    @property
+    def mail_enabled(self) -> bool:
+        return self.smtp_host is not None
+
     @property
     def log_style(self) -> Literal["json", "text"]:
         return self.log_format or ("json" if self.env == "production" else "text")
 
     @model_validator(mode="after")
     def _production_is_configured(self) -> Settings:
+        if self.smtp_host and not self.smtp_from:
+            raise ValueError("CLP_SMTP_FROM must be set with CLP_SMTP_HOST: the address mail is sent from.")
         if self.env == "production":
             if self.jwt_secret == _DEV_SECRET or len(self.jwt_secret) < 32:
                 raise ValueError("CLP_JWT_SECRET must be set to a random value of at least 32 characters in production.")

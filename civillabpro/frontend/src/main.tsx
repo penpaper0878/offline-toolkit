@@ -11,6 +11,7 @@ import { installErrorReporting, reportError } from "./app/errorReporting";
 import { theme } from "./app/theme";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import "./index.css";
+import { forgetOnSignOut } from "./stores/auth";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -24,6 +25,7 @@ const queryClient = new QueryClient({
 });
 
 installErrorReporting();
+forgetOnSignOut(() => queryClient.clear());
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

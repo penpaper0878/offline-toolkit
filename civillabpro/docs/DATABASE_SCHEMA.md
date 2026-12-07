@@ -15,7 +15,7 @@ PostgreSQL 16 with PostGIS on servers; SQLite for the offline desktop install. O
 | Migrations | one revision per change, reversible, checked against the models in CI on both engines |
 | Types | only types that exist on both engines; spatial columns are added by PostgreSQL-only migrations with a GeoJSON fallback column |
 
-## Part 1: implemented (revisions 0001 to 0009)
+## Part 1: implemented (revisions 0001 to 0010)
 
 ```mermaid
 erDiagram
@@ -23,6 +23,7 @@ erDiagram
     organizations ||--o{ projects : owns
     organizations ||--o{ audit_log : records
     users ||--o{ refresh_tokens : holds
+    users ||--o{ password_links : "is sent"
     projects ||--o{ project_members : "is opened by"
     users ||--o{ project_members : "is a member through"
     projects ||--o{ structural_designs : contains
@@ -64,7 +65,7 @@ erDiagram
 | email | varchar(254) | unique, stored lower-case |
 | full_name | varchar(200) | |
 | designation | varchar(120) | |
-| password_hash | varchar(255) | Argon2id |
+| password_hash | varchar(255) | Argon2id; empty while the user is invited and has not joined (IDN-014), so no password signs in |
 | role | varchar(20) | owner, admin, engineer, reviewer, viewer |
 | is_active | boolean | |
 | failed_logins | integer | consecutive failures |
@@ -82,6 +83,20 @@ erDiagram
 | revoked_at | timestamptz null | set on rotation, logout, password change, deactivation |
 | created_at | timestamptz | |
 | user_agent | varchar(300) | |
+
+### password_links (0010)
+One-time links that set a user's password: an invitation, or a reset (IDN-014). Like `refresh_tokens`, only the token's digest is kept. Reached only through its user, which carries the tenancy.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid PK | |
+| user_id | uuid FK | indexed, cascade |
+| purpose | varchar(20) | invitation, reset |
+| token_hash | varchar(64) | SHA-256 of the token, unique; the token itself is never stored |
+| expires_at | timestamptz | invitations 7 days, resets 60 minutes (`CLP_INVITATION_DAYS`, `CLP_RESET_LINK_MINUTES`) |
+| used_at | timestamptz null | set when it is used, and when a newer link of the same purpose or a new password ends it |
+| created_by | uuid FK null | the administrator who sent it; null when the user asked for it. `SET NULL` |
+| created_at | timestamptz | also throttles anonymous reset requests (one in 2 minutes per user) |
 
 ### audit_log (append-only)
 | Column | Type | Notes |

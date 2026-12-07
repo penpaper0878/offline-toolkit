@@ -1,4 +1,4 @@
-# Operations: backup, restore, moving projects, logs and metrics
+# Operations: backup, restore, moving projects, logs, metrics and mail
 
 What to keep, how to keep it, and how to bring it back, for each way CivilLabPro OS runs; and how to see what the server is doing.
 
@@ -122,3 +122,37 @@ The `clp.error` line has the traceback and the `clp.access` line has who and whe
 | `clp_build_info{version,database}`, `clp_process_start_time_seconds` | what is running and since when |
 
 The counts belong to the process and start again at a restart. Run one server process per scrape target, as the container does.
+
+## Mail: invitations and password resets
+
+Without a mail server the application mails nothing:
+
+* an administrator who invites someone, or sends a password link from **Users and roles**, is shown the link to copy and hand over;
+* the sign-in page's **Forgot your password?** says to ask an owner or administrator for a link.
+
+This is the desktop app's usual state.
+
+With a mail server, invitations and links are mailed, and anyone can ask for a reset link for their own account. The settings, in `deploy/.env` or `backend/.env`:
+
+| Setting | Meaning |
+|---|---|
+| `CLP_SMTP_HOST` | the mail server; empty: no mail |
+| `CLP_SMTP_PORT` | 587 by default |
+| `CLP_SMTP_SECURITY` | `starttls` (port 587, the default), `ssl` (port 465), or `none` for a relay on the local network |
+| `CLP_SMTP_USERNAME`, `CLP_SMTP_PASSWORD` | the login, if the server wants one |
+| `CLP_SMTP_FROM` | the sender, required with a host: `CivilLabPro OS <noreply@example.in>` |
+| `CLP_PUBLIC_URL` | the address people open the application at, for the links in mail. Unset: the address each request came to, which is right behind a proxy that passes the host and scheme (the container runs uvicorn with `--proxy-headers`) |
+| `CLP_INVITATION_DAYS`, `CLP_RESET_LINK_MINUTES` | how long a link works: 7 days and 60 minutes by default |
+
+How the links behave:
+
+* **Use.** Each link works once. A newer link of the same kind ends the older one. Setting a password ends every link and every session of that user.
+* **When the mail fails** (the server refused the login, or could not be reached), the administrator is shown the link with the reason. The log holds a `clp.mail` warning with the server's error but no address.
+* **An anonymous reset request** answers the same whether or not the email has an account, and the mail goes after the answer. One request in 2 minutes per account is mailed; the others are answered and dropped.
+
+Who may send links:
+
+* Owners and administrators (`user:manage`) invite people and send links.
+* Only an owner may invite an owner, or send an owner a link.
+
+To check the settings, invite yourself at another address. If the mail does not arrive, the dialog shows why and the log has the server's answer.

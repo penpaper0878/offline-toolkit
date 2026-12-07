@@ -37,3 +37,9 @@ export const useAuth = create<AuthState>((set, get) => ({
   clear: () => { write(SESSION, null); write(LEGACY, null); set({ accessToken: null, session: false, me: null }); },
   can: (permission) => get().me?.permissions.includes(permission) ?? false,
 }));
+
+/** Calls `forget` whenever a session ends (sign-out, a refresh the server refused, another account signing in from a link), so what
+ * one account loaded is never shown to the next one to sign in on this tab. Returns the unsubscribe function. */
+export function forgetOnSignOut(forget: () => void): () => void {
+  return useAuth.subscribe((state, previous) => { if (previous.session && !state.session) forget(); });
+}

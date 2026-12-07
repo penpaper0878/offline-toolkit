@@ -137,7 +137,7 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | IDN-011 | Custom roles per organisation | later | after IDN-010 |
 | IDN-012 | Refresh token in an httpOnly cookie for the web deployment | done | 0.9.0: with `X-CLP-Session: cookie` the auth endpoints set the refresh token as an httpOnly, SameSite=Strict cookie for `/api/v1/auth` (Secure over HTTPS) and leave it out of the body; without the header, body mode as before for scripts; the client (the desktop's too, being same-origin) keeps only a hint, and moves a token an earlier version stored into the cookie once; module note 23 |
 | IDN-013 | OIDC single sign-on (Google, Microsoft, government SSO) | later | |
-| IDN-014 | Password reset by email; invitations | ready | needs a mail port |
+| IDN-014 | Password reset by email; invitations | done | 0.9.0: a mail port (SMTP), one-time links, the link handed over where there is no mail ([note](modules/24-invitations.md)) |
 | IDN-015 | Two-factor authentication (TOTP) | later | |
 | IDN-016 | Rate limiting on auth endpoints at the proxy | ready | lockout exists; this adds per-IP limits |
 | IDN-017 | Digital signature (DSC) on issued reports | later | with LIMS |

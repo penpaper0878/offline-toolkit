@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, dataUrl } from "./client";
 import type {
-  Bill, BillSummary, DashboardSummary, Design, DesignHistory, DesignQuantities, DesignRevision, MeasurementBook, DesignResult, DesignSummary, ElementSpec, Estimate, EstimateComparison, EstimateDoc, EstimateHistory, EstimateResult, EstimateSummary, Me, Project,
+  AuthOptions, Bill, BillSummary, DashboardSummary, Design, DesignHistory, DesignQuantities, DesignRevision, MeasurementBook, DesignResult, DesignSummary, ElementSpec, Estimate, EstimateComparison, EstimateDoc, EstimateHistory, EstimateResult, EstimateSummary, Me, Project,
   ProjectAccess, ProjectPage, RateAnalysis, ResolvedCitation, RoleInfo, SearchHit, SorBook, SorItem, Standard, StandardBookmark, StandardDetail, StandardsSearchHit,
   ClauseDetail, Organization, User,
 } from "./types";
@@ -18,6 +18,8 @@ export const keys = {
 };
 
 export const useMe = (enabled: boolean) => useQuery({ queryKey: keys.me, queryFn: () => api<Me>("/auth/me"), enabled, staleTime: 5 * 60_000 });
+/** What the sign-in page may offer: signing up, and a reset link by mail (IDN-014). Public, so it is asked without a token. */
+export const useAuthOptions = () => useQuery({ queryKey: ["auth-options"], queryFn: () => api<AuthOptions>("/auth/options", { auth: false }), staleTime: Infinity });
 export const useOrganization = () => useQuery({ queryKey: ["organization"], queryFn: () => api<Organization>("/organization") });
 /** The organisation's logo as a data URL, fetched once for each logo (its digest names it); none without a digest. */
 export const useOrgLogo = (digest: string | null | undefined) => useQuery({

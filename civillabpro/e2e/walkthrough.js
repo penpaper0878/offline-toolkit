@@ -1,7 +1,8 @@
 // End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam (revise it and
 // compare the revisions, print it from the browser), a column, a slab,
 // isolated, combined, trapezoidal and strap footings, a continuous beam (by coefficients and by elastic analysis), save, import a schedule of rates,
-// write a rate analysis and an estimate (measured and design quantities), have a reviewer issue it, measure work and have it checked,
+// write a rate analysis and an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
+// the link, the reviewer sets a password from it) who issues it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
 // clause from a calculation (with an entry, a note and a bookmark), restrict the project to its members and open it again,
 // export and import a project, back up the database, download each report / schedule / drawing, switch theme, search, use the calculator,
@@ -33,6 +34,12 @@ let browser = null;
   await page.goto(BASE + '/');
   await page.waitForURL('**/login');
   await shot('01-login');
+  step('forgotten password, with no mail server');
+  await page.getByRole('link', { name: 'Forgot your password?' }).click();
+  await page.getByText(/This server does not send email/).waitFor();
+  await shot('01b-forgotten-password');
+  await page.getByRole('link', { name: 'Back to sign in' }).click();
+  await page.waitForURL('**/login');
   step('register');
   await page.getByRole('button', { name: /Create an organisation/ }).click();
   await page.getByLabel('Organisation', { exact: true }).fill('Sahyadri Consultants');
@@ -423,29 +430,40 @@ let browser = null;
     console.log('download', file.suggestedFilename(), fs.statSync(`${out}/estimate.${ext}`).size);
   }
 
-  step('measurement book: a reviewer issues the estimate, the owner measures, the reviewer checks');
+  step('measurement book: a reviewer, invited by a link, issues the estimate, the owner measures, the reviewer checks');
   const estimateUrl = page.url();
   await page.goto(BASE + '/admin/users');
-  await page.getByRole('button', { name: 'Add user' }).click();
+  await page.getByRole('button', { name: 'Invite user' }).click();
   const au = page.getByRole('dialog');
   await au.getByLabel('Full name').fill('Vikram Joshi');
   const reviewerEmail = `vikram${Date.now()}@sahyadri.example`;
   await au.getByLabel('Email').fill(reviewerEmail);
   await au.getByRole('combobox').click();
   await page.getByRole('option', { name: 'Reviewer / checker' }).click();
-  await au.getByLabel('Temporary password').fill('Checking2026');
-  await au.getByRole('button', { name: 'Add user' }).click();
-  await page.getByText('Vikram Joshi').first().waitFor();
+  await au.getByRole('button', { name: 'Invite', exact: true }).click();
+  // No mail server here, so the invitation's link is shown to the owner to hand over (IDN-014).
+  const handover = page.getByRole('dialog', { name: 'Vikram Joshi is invited' });
+  await handover.getByText(/^No mail server is set up\. Give Vikram Joshi this link yourself/).waitFor();
+  const inviteLink = await handover.getByLabel('Link').inputValue();
+  if (!/\/set-password#token=[\w-]{40,}$/.test(inviteLink)) throw new Error('not an invitation link: ' + inviteLink);
+  await page.waitForTimeout(400); // the invite dialog's closing transition
+  await shot('e3b-invitation-link');
+  await handover.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('row', { name: /Vikram Joshi/ }).getByText('Invited').waitFor();
   const rctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(process.env.DSF || 1), acceptDownloads: true, colorScheme: 'light' });
   const rpage = await rctx.newPage();
   rpage.on('pageerror', (e) => errors.push('reviewer pageerror: ' + e.message));
   rctx.on('request', clientErrors('reviewer '));
   rpage.on('console', (m) => { if (m.type() === 'error') errors.push('reviewer console: ' + m.text()); });
   rpage.on('dialog', (d) => d.accept());
-  await rpage.goto(BASE + '/login');
-  await rpage.getByLabel('Email').fill(reviewerEmail);
-  await rpage.getByLabel('Password').fill('Checking2026');
-  await rpage.getByRole('button', { name: 'Sign in' }).click();
+  await rpage.goto(inviteLink);
+  await rpage.getByRole('heading', { name: 'Join Sahyadri Consultants' }).waitFor();
+  if (rpage.url().includes('token')) throw new Error('the token stayed in the address bar: ' + rpage.url());
+  await rpage.getByLabel('New password').fill('Checking2026');
+  await rpage.getByLabel('Repeat the password').fill('Checking2026');
+  await rpage.waitForTimeout(300);
+  await rpage.screenshot({ path: `${out}/e3c-set-password.png` });
+  await rpage.getByRole('button', { name: 'Join and sign in' }).click();
   await rpage.getByRole('heading', { name: /Welcome/ }).waitFor();
   await rpage.goto(estimateUrl);
   await rpage.getByRole('button', { name: 'Issue' }).click();

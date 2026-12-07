@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -10,19 +10,27 @@ from starlette.concurrency import run_in_threadpool
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import current_user, require
-from app.core.errors import Invalid, Unauthorized
-from app.modules.identity import service
+from app.core.errors import Conflict, Invalid, Unauthorized
+from app.modules.identity import links, service
 from app.modules.identity.logo import MAX_BYTES
 from app.modules.identity.models import Organization, User
 from app.modules.identity.permissions import ROLE_LABELS, ROLE_PERMISSIONS, P, permissions_of
 from app.modules.identity.schemas import (
     AuditOut,
+    AuthOptions,
+    InvitationIn,
+    InvitationOut,
+    LinkInfoOut,
+    LinkOut,
+    LinkTokenIn,
     MeOut,
     OrganizationOut,
     OrganizationUpdate,
     PasswordChange,
+    PasswordSetIn,
     RefreshIn,
     RegisterIn,
+    ResetRequestIn,
     TokenPair,
     UserCreate,
     UserOut,
@@ -101,6 +109,39 @@ def logout(request: Request, response: Response, data: RefreshIn | None = None, 
         service.logout(db, token)
 
 
+def _base(request: Request) -> str:
+    """Where links in mail point: CLP_PUBLIC_URL, else the address this request came to."""
+    return get_settings().public_url or str(request.base_url)
+
+
+@auth.get("/options", response_model=AuthOptions, summary="What the sign-in page may offer")
+def options() -> AuthOptions:
+    s = get_settings()
+    return AuthOptions(self_registration=s.allow_self_registration, password_reset_by_mail=s.mail_enabled)
+
+
+@auth.post("/password-reset", status_code=status.HTTP_202_ACCEPTED, summary="Mail a link to reset a password (IDN-014)")
+def request_reset(data: ResetRequestIn, request: Request, tasks: BackgroundTasks, db: Session = Depends(get_db, scope="function")) -> dict[str, str]:
+    """The same answer whether or not the email has an account; the mail goes after the answer, so its time says nothing either."""
+    if not get_settings().mail_enabled:
+        raise Conflict("Password reset by email is not set up here. Ask an administrator of your organisation for a link.")
+    message = links.request_reset(db, data.email, _base(request))
+    if message is not None:
+        tasks.add_task(links.send_quietly, message)
+    minutes = get_settings().reset_link_minutes
+    return {"message": f"If {data.email} has an account, a link to reset its password is on its way. It works for {minutes} minutes."}
+
+
+@auth.post("/password-reset/check", response_model=LinkInfoOut, summary="What a password link is for, before it is used")
+def check_link(data: LinkTokenIn, db: Session = Depends(get_db, scope="function")) -> dict[str, object]:
+    return links.check(db, data.token)
+
+
+@auth.post("/password-reset/confirm", response_model=TokenPair, summary="Set the password from an invitation or reset link, and sign in")
+def use_link(data: PasswordSetIn, request: Request, response: Response, db: Session = Depends(get_db, scope="function")) -> TokenPair:
+    return _issue(request, response, links.use(db, data.token, data.password, _agent(request)))
+
+
 @auth.get("/me", response_model=MeOut)
 def me(user: User = Depends(current_user)) -> MeOut:
     return MeOut.model_validate({**UserOut.model_validate(user).model_dump(), "organization": user.organization,
@@ -120,6 +161,21 @@ def list_users(user: User = Depends(require(P.USER_MANAGE)), db: Session = Depen
 @users.post("", response_model=UserOut, status_code=status.HTTP_201_CREATED)
 def create_user(data: UserCreate, user: User = Depends(require(P.USER_MANAGE)), db: Session = Depends(get_db, scope="function")) -> User:
     return service.create_user(db, user, data)
+
+
+@users.post("/invitations", response_model=InvitationOut, status_code=status.HTTP_201_CREATED, summary="Invite a person (IDN-014)")
+def invite(data: InvitationIn, request: Request, user: User = Depends(require(P.USER_MANAGE)),
+           db: Session = Depends(get_db, scope="function")) -> dict[str, object]:
+    """Makes the account without a password and mails the invitation; with no mail server, or if the mail fails, the answer
+    carries the link to hand over."""
+    invited, out = links.invite(db, user, data, _base(request))
+    return {**out, "user": invited}
+
+
+@users.post("/{user_id}/password-link", response_model=LinkOut, summary="Send a user a new invitation or password reset link")
+def password_link(user_id: uuid.UUID, request: Request, user: User = Depends(require(P.USER_MANAGE)),
+                  db: Session = Depends(get_db, scope="function")) -> dict[str, object]:
+    return links.send_link(db, user, user_id, _base(request))
 
 
 @users.patch("/{user_id}", response_model=UserOut)

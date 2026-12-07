@@ -37,6 +37,14 @@ services:
       CLP_LOG_LEVEL: ${CLP_LOG_LEVEL:-INFO}
       # Empty: GET /api/v1/metrics is off. Set it to scrape the metrics with that bearer token.
       CLP_METRICS_TOKEN: ${CLP_METRICS_TOKEN:-}
+      # Empty host: no mail; administrators are shown invitation and reset links to hand over.
+      CLP_SMTP_HOST: ${CLP_SMTP_HOST:-}
+      CLP_SMTP_PORT: ${CLP_SMTP_PORT:-587}
+      CLP_SMTP_SECURITY: ${CLP_SMTP_SECURITY:-starttls}
+      CLP_SMTP_USERNAME: ${CLP_SMTP_USERNAME:-}
+      CLP_SMTP_PASSWORD: ${CLP_SMTP_PASSWORD:-}
+      CLP_SMTP_FROM: ${CLP_SMTP_FROM:-}
+      CLP_PUBLIC_URL: ${CLP_PUBLIC_URL:-}
     ports:
       - "${CLP_PORT:-8000}:8000"
 

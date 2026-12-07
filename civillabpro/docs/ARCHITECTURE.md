@@ -188,6 +188,7 @@ Full schema: [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md).
 | Passwords | Argon2id; rehash on login when parameters change |
 | Sessions | 30-minute JWT access token (memory only in the client) and a rotating opaque refresh token stored as a SHA-256 digest. The client holds the refresh token as an httpOnly, SameSite=Strict cookie scoped to `/api/v1/auth` (Secure over HTTPS), read only with the `X-CLP-Session: cookie` header; other API clients may keep it in the body (D49) |
 | Token theft | A reused refresh token ends every session of that user |
+| Invitations and resets | One-time links kept as SHA-256 digests, the token in the URL fragment (never sent to a server, so out of logs and the Referer). An invitation lasts 7 days and makes the account without a password; a reset lasts 60 minutes. A newer link ends the older, setting the password ends them all and every session. An anonymous reset request answers the same whether or not the account exists and mails after the answer; it is off without a mail server. Where there is no mail server or the mail fails, the administrator is shown the link to hand over. Only an owner may send an owner a link (D50) |
 | Brute force | Five failed logins lock the account for 15 minutes |
 | Authorisation | Endpoints require a permission (`design:approve`), roles map to permission sets; five system roles |
 | Four-eyes rule | A design is approved by someone other than its designer, and only when every check is OK; revising it withdraws the approval |
@@ -195,7 +196,7 @@ Full schema: [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md).
 | Project access | A project may be restricted to its members; owners and administrators (`project:access`) open every project and change who opens it. To anyone else a restricted project and everything in it answers 404 and is left out of every list, count, search and audit entry, exactly as another tenant's is: services take the viewer, not the organisation, and one module (`projects/access.py`) decides. A test walks every project-scoped route as non-members (D48) |
 | Input | Pydantic validation at the edge and again in the domain; unknown fields are rejected |
 | Errors | One envelope `{"error": {"code", "message", "details"}}`; no stack traces leave the server; an unexpected error answers only with a reference (the request id) that finds its traceback in the log |
-| Logs | Ids only: no bodies, query strings, tokens, passwords, client addresses, names or emails; uvicorn's access log is off |
+| Logs | Ids only: no bodies, query strings, tokens, passwords, client addresses, names or emails; uvicorn's access log is off. A failed mail is logged with the server's error and without the address |
 | Metrics | Off unless `CLP_METRICS_TOKEN` is set; then only for that bearer token, compared in constant time |
 | Production guard | The server refuses to start in production with the development secret or (unless explicitly allowed) SQLite |
 | Static files | Path traversal out of the client folder is blocked and tested |

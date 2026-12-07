@@ -6,7 +6,7 @@ import { accessChange, accessSummary, managersLine, memberChoices } from "../lib
 import { ProjectAccessPanel } from "./ProjectAccess";
 
 const user = (id: string, full_name: string, role: User["role"], is_active = true): User => ({
-  id, email: `${id}@sahyadri.example`, full_name, designation: "", role, is_active, last_login_at: null, created_at: "2026-04-01T09:00:00Z",
+  id, email: `${id}@sahyadri.example`, full_name, designation: "", role, is_active, invited: false, last_login_at: null, created_at: "2026-04-01T09:00:00Z",
 });
 const member = (u: User): ProjectMember => ({ user_id: u.id, full_name: u.full_name, designation: u.designation, role: u.role, is_active: u.is_active });
 

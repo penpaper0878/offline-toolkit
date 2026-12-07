@@ -1,4 +1,4 @@
-"""Identity and access: organisations (tenants), users, refresh tokens and the audit trail."""
+"""Identity and access: organisations (tenants), users, refresh tokens, password links and the audit trail."""
 
 from __future__ import annotations
 
@@ -41,6 +41,11 @@ class User(IdMixin, TimestampMixin, Base):
 
     organization: Mapped[Organization] = relationship(lazy="joined")
 
+    @property
+    def invited(self) -> bool:
+        """Invited and not yet joined: no password is set until the invitation's link is used (IDN-014)."""
+        return not self.password_hash
+
 
 class RefreshToken(IdMixin, Base):
     __tablename__ = "refresh_tokens"
@@ -51,6 +56,21 @@ class RefreshToken(IdMixin, Base):
     revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     user_agent: Mapped[str] = mapped_column(String(300), default="")
+
+
+class PasswordLink(IdMixin, Base):
+    """A link that sets a user's password once (IDN-014): an invitation to a new account, or a password reset. Only its digest
+    is kept, as for refresh tokens. A new link of the same purpose ends the user's earlier one; using any link ends them all."""
+
+    __tablename__ = "password_links"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    purpose: Mapped[str] = mapped_column(String(20))  # invitation | reset
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    used_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)  # used, or ended by a newer link
+    created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
 class AuditLog(IdMixin, Base):

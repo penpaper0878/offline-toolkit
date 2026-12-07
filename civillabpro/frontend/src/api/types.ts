@@ -3,7 +3,8 @@
 /** `refresh_token` is null for this client: it asks for the token as an httpOnly cookie (IDN-012). */
 export interface TokenPair { access_token: string; refresh_token: string | null; token_type: "bearer"; expires_in: number }
 export type Role = "owner" | "admin" | "engineer" | "reviewer" | "viewer";
-export interface User { id: string; email: string; full_name: string; designation: string; role: Role; is_active: boolean; last_login_at: string | null; created_at: string }
+/** `invited`: invited and not yet joined, so no password is set until the invitation's link is used (IDN-014). */
+export interface User { id: string; email: string; full_name: string; designation: string; role: Role; is_active: boolean; invited: boolean; last_login_at: string | null; created_at: string }
 export type OrgKind = "consultant" | "contractor" | "government" | "laboratory" | "academic";
 /** The organisation and its letterhead (PLAT-017). `logo_digest` is set when there is a logo, and changes with it. */
 export interface Organization {
@@ -11,6 +12,13 @@ export interface Organization {
 }
 export interface Me extends User { organization: Organization; permissions: string[] }
 export interface RoleInfo { role: Role; label: string; permissions: string[] }
+/** What the sign-in page may offer (IDN-014). */
+export interface AuthOptions { self_registration: boolean; password_reset_by_mail: boolean }
+/** How an invitation or password link reached its user: mailed (`sent`), or `link` to hand over, with the `reason` it was not mailed. */
+export interface LinkOut { sent: boolean; link: string | null; expires_at: string; reason: string | null }
+export interface InvitationOut extends LinkOut { user: User }
+/** What a link is for, read before it is used. */
+export interface LinkInfo { purpose: "invitation" | "reset"; email: string; full_name: string; organization: string; expires_at: string }
 
 export interface Project {
   id: string; code: string; name: string; client: string; location: string; state: string; project_type: string;

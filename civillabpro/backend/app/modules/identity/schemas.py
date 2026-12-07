@@ -98,6 +98,7 @@ class UserOut(BaseModel):
     designation: str
     role: Role
     is_active: bool
+    invited: bool = Field(False, description="Invited and not yet joined: no password is set until the invitation is accepted")
     last_login_at: datetime | None
     created_at: datetime
 
@@ -115,6 +116,57 @@ class UserCreate(BaseModel):
     password: str = Field(min_length=10, max_length=128)
 
     _pw = field_validator("password")(_strong)
+
+
+class InvitationIn(BaseModel):
+    """A person to invite (IDN-014): the account is made without a password, which the invitation's link sets."""
+
+    full_name: str = Field(min_length=2, max_length=200)
+    email: EmailStr
+    designation: str = Field("", max_length=120)
+    role: Role = Role.ENGINEER
+
+
+class LinkOut(BaseModel):
+    """How a link reached its user: mailed (``sent``), or ``link`` to hand over, with the ``reason`` it was not mailed."""
+
+    sent: bool
+    link: str | None
+    expires_at: datetime
+    reason: str | None
+
+
+class InvitationOut(LinkOut):
+    user: UserOut
+
+
+class ResetRequestIn(BaseModel):
+    email: EmailStr
+
+
+class LinkTokenIn(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+
+
+class LinkInfoOut(BaseModel):
+    purpose: Literal["invitation", "reset"]
+    email: EmailStr
+    full_name: str
+    organization: str
+    expires_at: datetime
+
+
+class PasswordSetIn(LinkTokenIn):
+    password: str = Field(min_length=10, max_length=128)
+
+    _pw = field_validator("password")(_strong)
+
+
+class AuthOptions(BaseModel):
+    """What the sign-in page may offer: signing up, and a reset link by mail."""
+
+    self_registration: bool
+    password_reset_by_mail: bool
 
 
 class UserUpdate(BaseModel):

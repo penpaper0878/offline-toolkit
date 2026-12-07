@@ -25,6 +25,8 @@ const StandardsPage = lazy(() => import("./pages/StandardsPage").then((m) => ({ 
 const StandardPage = lazy(() => import("./pages/StandardPage").then((m) => ({ default: m.StandardPage })));
 const ClausePage = lazy(() => import("./pages/ClausePage").then((m) => ({ default: m.ClausePage })));
 const CitePage = lazy(() => import("./pages/CitePage").then((m) => ({ default: m.CitePage })));
+const ForgotPasswordPage = lazy(() => import("./pages/ForgotPasswordPage").then((m) => ({ default: m.ForgotPasswordPage })));
+const SetPasswordPage = lazy(() => import("./pages/SetPasswordPage").then((m) => ({ default: m.SetPasswordPage })));
 const ProjectSettingsPage = lazy(() => import("./pages/ProjectSettingsPage").then((m) => ({ default: m.ProjectSettingsPage })));
 
 const Splash = ({ label }: { label: string }) => (
@@ -58,6 +60,9 @@ export function App() {
     <Suspense fallback={<Splash label="Loading" />}>
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      {/* Where invitation and reset links land (IDN-014); the token is in the fragment. */}
+      <Route path="/set-password" element={<SetPasswordPage />} />
       <Route element={<RequireAuth />}>
         <Route element={<AppShell />}>
           <Route index element={<DashboardPage />} />
