@@ -14,16 +14,25 @@ interface Item { id: string; title: string; subtitle?: string; icon: ReactNode; 
 
 /** Ctrl K: one box for commands and for searching every project and design. */
 export function CommandPalette() {
-  const { paletteOpen, setPaletteOpen, setCalculatorOpen, setShortcutsOpen, toggleSidebar } = useUi();
+  const paletteOpen = useUi((s) => s.paletteOpen);
+  const setPaletteOpen = useUi((s) => s.setPaletteOpen);
+  return (
+    <Dialog open={paletteOpen} onClose={() => setPaletteOpen(false)} fullWidth maxWidth="sm" slotProps={{ paper: { sx: { position: "fixed", top: "12vh", m: 0 } } }} aria-label="Search everywhere">
+      <Palette />
+    </Dialog>
+  );
+}
+
+/** Mounts each time the palette opens, so it starts with an empty box on the first item. */
+function Palette() {
+  const { setPaletteOpen, setCalculatorOpen, setShortcutsOpen, toggleSidebar } = useUi();
   const navigate = useNavigate();
   const theme = useThemeToggle();
   const can = useAuth((s) => s.can);
   const [query, setQuery] = useState("");
-  const [index, setIndex] = useState(0);
+  const [cursor, setIndex] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
   const hits = useSearch(useDebounced(query, 180));
-
-  useEffect(() => { if (paletteOpen) { setQuery(""); setIndex(0); } }, [paletteOpen]);
 
   const items = useMemo<Item[]>(() => {
     const go = (path: string) => () => navigate(path);
@@ -54,14 +63,14 @@ export function CommandPalette() {
     return [...found, ...matched];
   }, [query, hits.data, navigate, can, theme.dark, theme.toggle, setCalculatorOpen, setShortcutsOpen, toggleSidebar]);
 
-  useEffect(() => { setIndex((i) => Math.min(i, Math.max(items.length - 1, 0))); }, [items.length]);
+  const index = Math.min(cursor, Math.max(items.length - 1, 0)); // stays on the list when it gets shorter
   useEffect(() => { listRef.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView({ block: "nearest" }); }, [index]);
 
   const run = (item: Item | undefined) => { if (!item) return; setPaletteOpen(false); item.run(); };
 
   let lastGroup = "";
   return (
-    <Dialog open={paletteOpen} onClose={() => setPaletteOpen(false)} fullWidth maxWidth="sm" slotProps={{ paper: { sx: { position: "fixed", top: "12vh", m: 0 } } }} aria-label="Search everywhere">
+    <>
       <div className="flex items-center gap-2 px-3 h-11 border-b border-[var(--clp-border)]">
         <SearchOutlined fontSize="small" className="text-[var(--clp-ink-3)]" />
         <input
@@ -69,8 +78,8 @@ export function CommandPalette() {
           value={query}
           onChange={(e) => { setQuery(e.target.value); setIndex(0); }}
           onKeyDown={(e) => {
-            if (e.key === "ArrowDown") { e.preventDefault(); setIndex((i) => Math.min(i + 1, items.length - 1)); }
-            else if (e.key === "ArrowUp") { e.preventDefault(); setIndex((i) => Math.max(i - 1, 0)); }
+            if (e.key === "ArrowDown") { e.preventDefault(); setIndex(Math.min(index + 1, items.length - 1)); }
+            else if (e.key === "ArrowUp") { e.preventDefault(); setIndex(Math.max(index - 1, 0)); }
             else if (e.key === "Enter") { e.preventDefault(); run(items[index]); }
           }}
           placeholder="Search projects and designs, or type a command"
@@ -103,6 +112,6 @@ export function CommandPalette() {
           );
         })}
       </div>
-    </Dialog>
+    </>
   );
 }

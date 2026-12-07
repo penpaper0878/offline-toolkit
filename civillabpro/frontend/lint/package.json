@@ -1,0 +1,14 @@
+{
+  "name": "civillabpro-frontend-lint",
+  "private": true,
+  "type": "module",
+  "description": "ESLint for the web client. A package of its own because typescript-eslint parses with the TypeScript 6 API, which the client's TypeScript 7 does not ship.",
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "typescript": "~6.0.2",
+    "typescript-eslint": "^8.74.0"
+  }
+}

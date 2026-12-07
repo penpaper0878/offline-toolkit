@@ -8,7 +8,7 @@ import DialogTitle from "@mui/material/DialogTitle";
 import IconButton from "@mui/material/IconButton";
 import MenuItem from "@mui/material/MenuItem";
 import TextField from "@mui/material/TextField";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type ApiError } from "../api/client";
 import { useInvalidatingMutation } from "../api/hooks";
@@ -30,14 +30,18 @@ export function nextBill(last: Bill | undefined): BillInput {
   return { kind: "running", upto: today(), premium_pct: last?.premium_pct ?? 0, deductions: last?.deductions ?? [], notes: "" };
 }
 
+interface BillFormProps { onClose: () => void; estimateId: string; bill: Bill | null; initial: BillInput }
+
 /** Prepare a bill, or change a draft: its date, kind, tender premium and deductions. The figures are worked out by the server. */
-export function BillDialog({ open, onClose, estimateId, bill, initial }: {
-  open: boolean; onClose: () => void; estimateId: string; bill: Bill | null; initial: BillInput;
-}) {
+export function BillDialog({ open, ...props }: BillFormProps & { open: boolean }) {
+  return <Dialog open={open} onClose={props.onClose} maxWidth="sm" fullWidth aria-label="Bill"><BillForm {...props} /></Dialog>;
+}
+
+/** The dialog's contents mount each time it opens, so the form starts from `initial` then. */
+function BillForm({ onClose, estimateId, bill, initial }: BillFormProps) {
   const notify = useUi((s) => s.notify);
   const navigate = useNavigate();
   const [form, setForm] = useState<BillInput>(initial);
-  useEffect(() => { if (open) setForm(initial); }, [open, initial]);
   const save = useInvalidatingMutation(() => bill
     ? api<Bill>(`/bills/${bill.id}`, { method: "PUT", body: form })
     : api<Bill>(`/estimates/${estimateId}/bills`, { method: "POST", body: form }));
@@ -45,7 +49,7 @@ export function BillDialog({ open, onClose, estimateId, bill, initial }: {
     setForm({ ...form, deductions: form.deductions.map((d, k) => (k === i ? { ...d, ...patch } : d)) });
   const ok = !!form.upto && form.deductions.every((d) => d.label.trim()) && !save.isPending;
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth aria-label="Bill">
+    <>
       <DialogTitle>{bill ? `Bill ${bill.number}: change the draft` : "Prepare a bill"}</DialogTitle>
       <DialogContent>
         <div className="flex flex-col gap-3 pt-1">
@@ -90,6 +94,6 @@ export function BillDialog({ open, onClose, estimateId, bill, initial }: {
           onError: (e) => notify((e as ApiError).message, "error"),
         })}>{bill ? "Save" : "Prepare"}</Button>
       </DialogActions>
-    </Dialog>
+    </>
   );
 }

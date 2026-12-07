@@ -15,7 +15,7 @@ Version 0.8.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever 
 | Area | State |
 |---|---|
 | Platform core (identity, roles, audit, projects with a settings page, UI-010) | built, tested on SQLite and PostgreSQL 16 |
-| Shell and client (a revision history panel in the design workspace, UI-011; printing a calculation from the browser, UI-012) | built, walked through in a browser in light and dark |
+| Shell and client (a revision history panel in the design workspace, UI-011; printing a calculation from the browser, UI-012; ESLint with the React hooks rules in CI, UI-013) | built, walked through in a browser in light and dark; linted with no warnings |
 | Structural: beam engine 1.4.0 (rectangular, T, L; curtailment, stirrup zones, anchorage with bends and U-hooks) | built, independent hand check passing; Fig. 6, Cl. 23.1.2(c), (d) and 26.2.3 to compare with the code |
 | Structural: continuous beam engine 2.0.0 (Tables 12 and 13, or elastic analysis of any spans, point loads and cantilever ends with redistribution, optional face moments, supports and spans of their own widths and sections; both methods on one per-span pipeline with curtailment, zones, anchorage, U-hooks) | built, independent hand check passing; Table 13 and Cl. 22.2(b), 22.3.1, 22.4.1, 26.2.3 to compare with the code |
 | Structural: column engine 1.0.0 | built, independent hand check passing; code text not yet compared (see the code register) |
@@ -37,7 +37,7 @@ Test counts at 0.8.0: backend 475 passed and 1 skipped (the PostgreSQL-only migr
 
 ## NEXT STEPS
 
-1. **The ready items, in order**: UI-013 and UI-014 (UI-010 to UI-012 are done); PLAT-016, PLAT-017, PLAT-019; IDN-010, IDN-012, IDN-014; the library's STD-004, STD-006, STD-007. Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
+1. **The ready items, in order**: UI-014 (UI-010 to UI-013 are done); PLAT-016, PLAT-017, PLAT-019; IDN-010, IDN-012, IDN-014; the library's STD-004, STD-006, STD-007. Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
 2. **STR-009, blocked: compare the column, slab and footing clauses with the code text** (the three "To cross-check" lists in the code register). It needs the user: either approval of a direct download of the public copy, or the pages pasted into the session. Do not work around a declined download. Fix anything that differs and re-run every hand check.
 3. **The continuous beam** has no open item: STR-043 put the coefficient method on the per-span pipeline (2.0.0). Its two cross-check entries (interpretations 125 and 126) join STR-009's list.
 4. **Desktop**: PLAT-022 code-signing (needs a certificate), PLAT-011 auto-update.
@@ -89,6 +89,7 @@ Test counts at 0.8.0: backend 475 passed and 1 skipped (the PostgreSQL-only migr
 | D39 | A bill keeps no rows of its own: a draft is worked out from the measurement book whenever it is read, and passing it stores its figures and the entries it paid in its document and marks those entries; what earlier bills paid comes from the last bill passed, as passed | a draft follows checks and corrections without a recalculation step; a passed bill never changes, and a later change of rate is settled in the next bill, as departments do |
 | D42 | A continuous beam's spans of another section are a short table of their own (span, width, depth), not columns of the spans table; the flange is common to all | most beams have one section, and the supports table set the pattern: list only what differs, so the common case stays one row per span |
 | D41 | The standards library stores the organisation's register, entries, notes and bookmarks; the clauses the engines cite are a generated index in code (`standards/domain/cited.py`) that a test keeps equal to the engines' source; clauses are keys, not rows of a clause table; amendments are a JSON list on their standard; the designs citing a clause are read from the saved sheets through the structural service, never stored | the engines are the authority on what they cite, so their index cannot drift from them or be edited out of step; a note or bookmark can be made on any clause typed in; amendments are few and edited with their standard; a citation stored beside the design could disagree with the sheet that was issued |
+| D44 | The client is linted by ESLint with the React hooks plugin's recommended set (the compiler's checks included) and no warnings allowed; the linter is a package of its own (`frontend/lint/`) with TypeScript 6 for its parser while the client compiles with TypeScript 7; state that follows a prop is never set from an effect: a dialog's form lives in contents that mount with the dialog, a default is derived on render, and a reset on a changed key uses `useOnChange` while rendering | the hooks rules catch the bugs TypeScript cannot (conditional hooks, stale closures, cascading renders); typescript-eslint cannot parse with TypeScript 7, which has no JavaScript API, and one `node_modules` cannot hold both; the three patterns are React's own and keep a refetch from overwriting what is being typed |
 | D43 | The coefficient method runs on the elastic method's per-span pipeline: the beam Tables 12 and 13 describe is analysed elastically for the envelope's shape, which is fitted exactly to the tables' moments and shears; both methods give results per span and per support | one engine, one detailing and curtailment path and one hand-check route; bars over every span follow the same rules whichever method sized the sections; the 1.x outputs (end, interior, B and C groups) and its 1,400 lines of detailing are gone |
 
 Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not here.
@@ -100,7 +101,7 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * **References**: `IS 456:2000, Cl. 26.5.1.1(a)`, also `Table`, `Fig.`, `Annex`. Inputs show `Input`; choices show `Selected`; pure statics show `Statics`.
 * **Verdicts**: OK / Not OK with a utilisation where a ratio has meaning. Status on screen is always an icon and a word.
 * **Writing in the product**: sentence case, plain verbs, errors say what to enter.
-* **Frontend**: TypeScript strict; Tailwind for layout, MUI for controls; colours only through the CSS tokens in `index.css`; no external requests.
+* **Frontend**: TypeScript strict and `npm run lint` clean (no warnings; a disable comment needs a reason beside it); Tailwind for layout, MUI for controls; colours only through the CSS tokens in `index.css`; no external requests. A dialog keeps its form in a body component inside `<Dialog>`, so it starts afresh on each opening; state that follows a prop is derived, or reset with `useOnChange`, never set from an effect (D44).
 * **Tests**: a hand check per engine; API tests run on both databases; a schema drift test guards migrations.
 * **Commits**: one concern each; no model names in commit messages or code.
 
@@ -120,13 +121,31 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 ## Environment notes
 
 * Backend: `cd civillabpro/backend && python -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]"`; `pytest`; `uvicorn app.main:app --reload`.
-* Frontend: `cd civillabpro/frontend && npm ci && npm run dev` (proxies `/api` to 127.0.0.1:8000).
+* Frontend: `cd civillabpro/frontend && npm ci && npm run dev` (proxies `/api` to 127.0.0.1:8000). Lint: `npm run lint:install` once (the linter's own package in `frontend/lint/`), then `npm run lint`.
 * PostgreSQL tests: `CLP_TEST_DATABASE_URL=postgresql+psycopg://... pytest tests/api`. Test against a database with the PostGIS extensions installed (as CI and the compose file do), not only plain PostgreSQL: see the 0.1.1 log entry.
 * A throwaway local PostgreSQL cluster must not live in the scratchpad: its folder permissions get reset and the server aborts. Use the postgres user's home, `/var/lib/postgresql/`.
 * The repository root `.gitignore` ignores `fonts/` and `models/` for the other project; `civillabpro/.gitignore` re-includes them.
 * Library versions at 0.1.0 are recent majors (React 19, MUI 9, Vite 8, Tailwind 4, TypeScript 7, dockview-react 8, recharts 3, FastAPI 0.16x, SQLAlchemy 2.1). Check the installed typings before assuming an older API.
 
 ## Log
+
+### 0.9.0 in progress (7 December 2026): UI-013 ESLint with the React hooks rules
+
+* Built: `npm run lint` in the client, run by CI between the type-check and the tests.
+  * **Rules:** the hooks plugin's recommended set with the compiler's checks, plus the JavaScript and typescript-eslint recommended sets.
+  * **Strictness:** no warnings are allowed, and a stale disable comment is an error.
+  * **Where it lives:** in its own package, `frontend/lint/`, because typescript-eslint needs TypeScript 6's API and the client compiles with TypeScript 7 (D44).
+* The first run found 28 problems, all fixed and none switched off:
+  * seven hooks in the dock panels, which are now named components;
+  * nineteen states set from effects. Dialog contents now mount with their dialog, defaults are derived, and the new `useOnChange` resets state while rendering;
+  * the settings form's `watch()`, now `useWatch`;
+  * an unstable effect dependency.
+* Module note `docs/modules/17-lint.md`.
+* Validation:
+  * 4 new client tests (`src/shell/state.test.tsx`).
+  * The lint fails on a probe with a conditional hook, a state set from an effect and a missing dependency.
+  * The browser walkthrough runs every refactored screen.
+  * **Full checks.** ruff; the backend suite, 516 passed with the PostgreSQL-only one skipped; the frontend's type-check, lint (no warnings), 46 tests and build; the browser walkthrough (ERRORS 0).
 
 ### 0.9.0 in progress (7 December 2026): UI-012 printing a calculation from the browser
 

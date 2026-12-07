@@ -51,7 +51,7 @@ jobs:
           pytest tests/api
 
   frontend:
-    name: Frontend (type-check, tests, build)
+    name: Frontend (type-check, lint, tests, build)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -62,8 +62,14 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: civillabpro/frontend/package-lock.json
+          cache-dependency-path: |
+            civillabpro/frontend/package-lock.json
+            civillabpro/frontend/lint/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
+      - name: Lint (ESLint with the React hooks rules; no warnings allowed)
+        run: |
+          npm run lint:install
+          npm run lint
       - run: npm test
       - run: npm run build

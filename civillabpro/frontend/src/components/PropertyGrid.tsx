@@ -4,7 +4,7 @@ import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
 import Switch from "@mui/material/Switch";
 import Tooltip from "@mui/material/Tooltip";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { SchemaProp } from "../api/types";
 import { Unit } from "./Fx";
 
@@ -70,10 +70,10 @@ export function validateAll(props: Record<string, SchemaProp>, values: Values): 
 const cell = "h-7 w-full px-1.5 bg-transparent border-0 outline-none text-[12.5px] text-[var(--clp-ink)] num focus:bg-[color-mix(in_srgb,var(--clp-accent)_9%,transparent)]";
 
 function NumberCell({ id, value, onChange, placeholder, disabled, label }: { id: string; value: number | null; onChange: (v: number | null) => void; placeholder?: string; disabled?: boolean; label?: string }) {
-  // Text state lets a half-typed number ("12.", "-") stay on screen; the parsed value goes up on every valid keystroke.
-  const [text, setText] = useState(value === null ? "" : String(value));
-  const [focused, setFocused] = useState(false);
-  useEffect(() => { if (!focused) setText(value === null ? "" : String(value)); }, [value, focused]);
+  // While the cell has focus it shows the text as typed, so a half-typed number ("12.", "-") stays on screen; the parsed
+  // value goes up on every valid keystroke. Otherwise it shows the value.
+  const [draft, setText] = useState<string | null>(null);
+  const text = draft ?? (value === null ? "" : String(value));
   return (
     <input
       id={id}
@@ -82,8 +82,8 @@ function NumberCell({ id, value, onChange, placeholder, disabled, label }: { id:
       disabled={disabled}
       value={text}
       placeholder={placeholder}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
+      onFocus={() => setText(text)}
+      onBlur={() => setText(null)}
       onChange={(e) => {
         const t = e.target.value.replace(",", ".");
         setText(t);

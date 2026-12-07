@@ -12,7 +12,7 @@ import MenuItem from "@mui/material/MenuItem";
 import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, type ApiError, download } from "../api/client";
 import { useBill, useBills, useEstimate, useInvalidatingMutation, useMeasurementBook, useProject } from "../api/hooks";
@@ -29,19 +29,21 @@ const th = "py-2 px-2 font-semibold";
 const td = "py-1.5 px-2";
 const blankLine = (): Measurement => ({ description: "", nos: 1, length: null, breadth: null, depth: null, deduct: false });
 
+interface EntryFormProps { onClose: () => void; estimateId: string; items: ItemProgress[]; entry: MbEntry | null; readOnly: boolean }
+
 /** Record or correct an entry, or read a checked one: the quantities come from the server as the lines are typed. */
-function EntryDialog({ open, onClose, estimateId, items, entry, readOnly }: {
-  open: boolean; onClose: () => void; estimateId: string; items: ItemProgress[]; entry: MbEntry | null; readOnly: boolean;
-}) {
+function EntryDialog({ open, ...props }: EntryFormProps & { open: boolean }) {
+  return <Dialog open={open} onClose={props.onClose} maxWidth="lg" fullWidth aria-label="Measurement book entry"><EntryForm {...props} /></Dialog>;
+}
+
+/** Mounts each time the dialog opens, so the form starts from the entry (or a new one on the first item) then. */
+function EntryForm({ onClose, estimateId, items, entry, readOnly }: EntryFormProps) {
   const notify = useUi((s) => s.notify);
-  const [form, setForm] = useState<MbEntryInput>({ item_id: "", measured_on: today(), location: "", lines: [blankLine()] });
-  useEffect(() => {
-    if (!open) return;
-    setForm(entry ? { item_id: entry.item_id, measured_on: entry.measured_on, location: entry.location, lines: entry.lines }
-      : { item_id: items[0]?.item_id ?? "", measured_on: today(), location: "", lines: [blankLine()] });
-  }, [open, entry, items]);
+  const [form, setForm] = useState<MbEntryInput>(() => entry
+    ? { item_id: entry.item_id, measured_on: entry.measured_on, location: entry.location, lines: entry.lines }
+    : { item_id: items[0]?.item_id ?? "", measured_on: today(), location: "", lines: [blankLine()] });
   const calc = useQuery({
-    queryKey: ["mb-calc", form.lines], enabled: open, placeholderData: keepPreviousData, retry: false,
+    queryKey: ["mb-calc", form.lines], placeholderData: keepPreviousData, retry: false,
     queryFn: ({ signal }) => api<{ lines: number[]; quantity: number }>("/measurement-book/calculate", { method: "POST", body: { lines: form.lines }, signal }),
   });
   const save = useInvalidatingMutation(() => entry
@@ -50,7 +52,7 @@ function EntryDialog({ open, onClose, estimateId, items, entry, readOnly }: {
   const setLine = (i: number, patch: Partial<Measurement>) => setForm({ ...form, lines: form.lines.map((l, k) => (k === i ? { ...l, ...patch } : l)) });
   const item = items.find((x) => x.item_id === form.item_id);
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth aria-label="Measurement book entry">
+    <>
       <DialogTitle>{entry ? `Entry ${entry.entry_no}${readOnly ? "" : ": correct it"}` : "Record a measurement"}</DialogTitle>
       <DialogContent>
         <div className="flex flex-col gap-3 pt-1">
@@ -104,7 +106,7 @@ function EntryDialog({ open, onClose, estimateId, items, entry, readOnly }: {
           onClick={() => save.mutate(undefined, { onSuccess: (m) => { notify(`Entry ${m.entry_no} ${entry ? "corrected" : "recorded"}`, "success"); onClose(); },
             onError: (e) => notify((e as ApiError).message, "error") })}>{entry ? "Save" : "Record"}</Button>}
       </DialogActions>
-    </Dialog>
+    </>
   );
 }
 

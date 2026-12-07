@@ -28,7 +28,7 @@ import { RevisionHistory } from "../components/Revisions";
 import { ReviewChip, StatusChip } from "../components/Status";
 import { fmt, fmtDate, fmtDateTime, titleCase } from "../lib/format";
 import type { PrintMeta } from "../lib/print";
-import { isTyping, useRibbon, useTab } from "../shell/hooks";
+import { isTyping, useOnChange, useRibbon, useTab } from "../shell/hooks";
 import { useAuth } from "../stores/auth";
 import { useUi } from "../stores/ui";
 
@@ -82,28 +82,54 @@ const Missing = ({ what }: { what: string }) => <div className="p-4 text-[var(--
 const Scroll = ({ children }: { children: React.ReactNode }) => <div className="h-full overflow-auto bg-[var(--clp-panel)] text-[var(--clp-ink)]">{children}</div>;
 
 // Dock panels. Each reads the shared workspace, so any panel can be moved, tabbed, split or floated.
+function PropertiesPanel() {
+  const w = useWorkspace();
+  return <Scroll><PropertyGrid properties={w.spec.input_schema.properties} values={w.values} errors={w.errors} onChange={w.setValue} disabled={w.readOnly} /></Scroll>;
+}
+
+function CalculationPanel() {
+  const r = useWorkspace().result;
+  return <Scroll>{r ? <CalcSheet sheet={r.sheet} /> : <Missing what="The calculation sheet" />}</Scroll>;
+}
+
+function ChecksPanel() {
+  const r = useWorkspace().result;
+  return <Scroll>{r ? <ChecksTable sheet={r.sheet} /> : <Missing what="The list of checks" />}</Scroll>;
+}
+
+function BbsPanel() {
+  const r = useWorkspace().result;
+  return <Scroll>{r?.bbs ? <BbsTable bbs={r.bbs} /> : <Missing what="The bar bending schedule" />}</Scroll>;
+}
+
+function TakeOffPanel() {
+  const r = useWorkspace().result;
+  return <Scroll>{r?.quantities ? <QuantitiesPanel q={r.quantities} /> : <Missing what="The quantity take-off" />}</Scroll>;
+}
+
+function RevisionsPanel() {
+  const w = useWorkspace();
+  return <Scroll><RevisionHistory designId={w.designId} props={w.spec.input_schema.properties} defaults={w.spec.defaults} values={w.values} live={w.result}
+    canLoad={!w.readOnly} onLoad={w.loadInputs} onError={w.fail} /></Scroll>;
+}
+
+function ChartsPanel() {
+  const r = useWorkspace().result;
+  if (!r) return <Scroll><Missing what="The charts" /></Scroll>;
+  if (!r.charts?.length) return <Scroll><div className="p-4 text-[var(--clp-ink-3)]">This element has no charts{r.status === "stopped" ? " while the calculation is stopped" : ""}.</div></Scroll>;
+  return <Scroll><div className="@container"><div className="grid grid-cols-1 @3xl:grid-cols-2">{r.charts.map((c) => <ChartView key={c.id} chart={c} />)}</div></div></Scroll>;
+}
+
+// The two drawing panels show the element's first and second views (a section for members, a plan for slabs and
+// footings), or any view picked in them where there are more; their tab titles follow the views' titles. The panel ids
+// stay fixed so saved layouts keep working.
+const SectionPanel = () => <DrawingPanel panel="section" missing="The drawing" />;
+const ElevationPanel = () => <DrawingPanel panel="elevation" missing="The second view" />;
+
+// Panel ids, as saved layouts name them, to their components.
 const PANELS: Record<string, React.FunctionComponent<IDockviewPanelProps>> = {
-  properties: () => { const w = useWorkspace(); return <Scroll><PropertyGrid properties={w.spec.input_schema.properties} values={w.values} errors={w.errors} onChange={w.setValue} disabled={w.readOnly} /></Scroll>; },
-  // The two drawing panels show the element's first and second views (a section for members, a plan for slabs and
-  // footings), or any view picked in them where there are more; their tab titles follow the views' titles. The panel ids
-  // stay fixed so saved layouts keep working.
-  section: () => <DrawingPanel panel="section" missing="The drawing" />,
-  elevation: () => <DrawingPanel panel="elevation" missing="The second view" />,
-  calculation: () => { const r = useWorkspace().result; return <Scroll>{r ? <CalcSheet sheet={r.sheet} /> : <Missing what="The calculation sheet" />}</Scroll>; },
-  checks: () => { const r = useWorkspace().result; return <Scroll>{r ? <ChecksTable sheet={r.sheet} /> : <Missing what="The list of checks" />}</Scroll>; },
-  bbs: () => { const r = useWorkspace().result; return <Scroll>{r?.bbs ? <BbsTable bbs={r.bbs} /> : <Missing what="The bar bending schedule" />}</Scroll>; },
-  quantities: () => { const r = useWorkspace().result; return <Scroll>{r?.quantities ? <QuantitiesPanel q={r.quantities} /> : <Missing what="The quantity take-off" />}</Scroll>; },
-  revisions: () => {
-    const w = useWorkspace();
-    return <Scroll><RevisionHistory designId={w.designId} props={w.spec.input_schema.properties} defaults={w.spec.defaults} values={w.values} live={w.result}
-      canLoad={!w.readOnly} onLoad={w.loadInputs} onError={w.fail} /></Scroll>;
-  },
-  charts: () => {
-    const r = useWorkspace().result;
-    if (!r) return <Scroll><Missing what="The charts" /></Scroll>;
-    if (!r.charts?.length) return <Scroll><div className="p-4 text-[var(--clp-ink-3)]">This element has no charts{r.status === "stopped" ? " while the calculation is stopped" : ""}.</div></Scroll>;
-    return <Scroll><div className="@container"><div className="grid grid-cols-1 @3xl:grid-cols-2">{r.charts.map((c) => <ChartView key={c.id} chart={c} />)}</div></div></Scroll>;
-  },
+  properties: PropertiesPanel, section: SectionPanel, elevation: ElevationPanel, calculation: CalculationPanel, checks: ChecksPanel,
+  bbs: BbsPanel, quantities: TakeOffPanel, revisions: RevisionsPanel, charts: ChartsPanel,
 };
 
 const LAYOUT_KEY = (type: string) => `clp.layout.${type}.v4`;
@@ -167,11 +193,10 @@ export function DesignWorkspacePage() {
   const dark = (mode === "system" ? systemMode : mode) === "dark";
 
   // Inputs start from the saved design or the element's worked example, then live here until saved.
-  const [values, setValues] = useState<Values | null>(null);
   const baseline = saved.data?.inputs ?? spec?.defaults;
-  const baselineKey = `${designId ?? "new"}:${saved.data?.revision ?? ""}:${elementType ?? ""}`;
-  useEffect(() => { if (baseline) setValues({ ...baseline }); /* reset only when the document changes */ // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [baselineKey, !!baseline]);
+  const [values, setValues] = useState<Values | null>(() => (baseline ? { ...baseline } : null));
+  // Reset only when the document changes (another design, a new revision, or the baseline arriving), not on a refetch.
+  useOnChange(`${designId ?? "new"}:${saved.data?.revision ?? ""}:${elementType ?? ""}:${!!baseline}`, () => { if (baseline) setValues({ ...baseline }); });
 
   const errors = useMemo(() => (spec && values ? validateAll(spec.input_schema.properties, values) : {}), [spec, values]);
   const valid = Object.keys(errors).length === 0;
@@ -282,7 +307,7 @@ export function DesignWorkspacePage() {
   }, [elementType]);
 
   const [picks, setPicks] = useState<Record<string, string>>({});
-  useEffect(() => setPicks({}), [elementType]);
+  useOnChange(elementType, () => setPicks({}));
   const setPick = useCallback((panel: string, viewId: string) => setPicks((p) => ({ ...p, [panel]: viewId })), []);
   const viewTitles = DRAWING_PANELS.map((pn) => viewFor(result?.drawing?.views, pn, picks)?.title ?? "").join("\n");
   useEffect(() => { titlesRef.current = viewTitles; applyViewTitles(dockRef.current, viewTitles); }, [viewTitles]);

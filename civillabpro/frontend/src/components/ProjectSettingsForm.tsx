@@ -3,7 +3,7 @@ import Button from "@mui/material/Button";
 import MenuItem from "@mui/material/MenuItem";
 import TextField from "@mui/material/TextField";
 import { useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import type { ApiError } from "../api/client";
 import type { Project } from "../api/types";
 import { titleCase } from "../lib/format";
@@ -21,8 +21,9 @@ export function ProjectSettingsForm({ project, canWrite, onSave, onCancel }: {
 }) {
   const [failure, setFailure] = useState("");
   const [saving, setSaving] = useState(false);
-  const { register, control, handleSubmit, setError, watch, formState: { errors } } = useForm<ProjectForm>({ defaultValues: projectForm(project) });
-  const changes = projectChanges(project, watch());
+  const { register, control, handleSubmit, setError, formState: { errors } } = useForm<ProjectForm>({ defaultValues: projectForm(project) });
+  // useWatch, not watch(): it re-renders through React, so the React compiler can still memoise this component.
+  const changes = projectChanges(project, { ...projectForm(project), ...useWatch({ control }) });
   const changed = Object.keys(changes).length > 0;
   const ro = !canWrite;
 

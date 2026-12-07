@@ -19,7 +19,7 @@ export function useRibbon(tab: string, build: () => RibbonGroup[], deps: unknown
   useEffect(() => {
     setRibbon(tab, build());
     return () => setRibbon(null, []);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the caller lists what build() reads, as deps
   }, [tab, setRibbon, ...deps]);
 }
 
@@ -51,4 +51,18 @@ export function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
   useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t); }, [value, ms]);
   return v;
+}
+
+/**
+ * Calls ``reset`` while rendering, whenever ``key`` differs from the one of the last render: React's way to adjust state
+ * to a changed prop without an effect, which would first show the stale state for a frame
+ * (react.dev, "You might not need an effect": adjusting some state when a prop changes). The state starts right on the
+ * first render, so ``reset`` is not called then.
+ */
+export function useOnChange<T>(key: T, reset: (key: T) => void) {
+  const [seen, setSeen] = useState(key);
+  if (!Object.is(seen, key)) {
+    setSeen(key);
+    reset(key);
+  }
 }

@@ -16,12 +16,12 @@ import IconButton from "@mui/material/IconButton";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import Tooltip from "@mui/material/Tooltip";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useAuth } from "../stores/auth";
 import { type RibbonGroup, useUi } from "../stores/ui";
-import { useThemeToggle } from "./hooks";
+import { useOnChange, useThemeToggle } from "./hooks";
 
 function Group({ group }: { group: RibbonGroup }) {
   return (
@@ -54,11 +54,11 @@ export function Ribbon() {
   const { me, refreshToken, clear } = useAuth();
   const ui = useUi();
   const theme = useThemeToggle();
-  const [active, setActive] = useState<string>("Home");
+  const [active, setActive] = useState<string>(ui.ribbonTab ?? "Home");
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
 
   // A page that registers a contextual tab brings it to the front; leaving the page falls back to Home.
-  useEffect(() => { setActive(ui.ribbonTab ?? "Home"); }, [ui.ribbonTab]);
+  useOnChange(ui.ribbonTab, (tab) => setActive(tab ?? "Home"));
 
   const home: RibbonGroup[] = [
     { title: "Go to", actions: [

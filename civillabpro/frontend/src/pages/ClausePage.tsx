@@ -9,7 +9,7 @@ import DialogTitle from "@mui/material/DialogTitle";
 import IconButton from "@mui/material/IconButton";
 import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, type ApiError } from "../api/client";
 import { useInvalidatingMutation, useStandardClause } from "../api/hooks";
@@ -26,14 +26,18 @@ const th = "py-2 px-2 font-semibold";
 const td = "py-1.5 px-2";
 
 function EntryDialog({ open, onClose, c }: { open: boolean; onClose: () => void; c: ClauseDetail }) {
+  return <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth aria-label={`Entry for ${c.clause}`}><EntryForm onClose={onClose} c={c} /></Dialog>;
+}
+
+/** Mounts each time the dialog opens, so it starts from the entry as saved. */
+function EntryForm({ onClose, c }: { onClose: () => void; c: ClauseDetail }) {
   const notify = useUi((s) => s.notify);
-  const [title, setTitle] = useState("");
-  const [summary, setSummary] = useState("");
-  useEffect(() => { if (open) { setTitle(c.title); setSummary(c.summary); } }, [open, c]);
+  const [title, setTitle] = useState(c.title);
+  const [summary, setSummary] = useState(c.summary);
   const save = useInvalidatingMutation(() => api<ClauseDetail>(`/standards/${c.standard.id}/clause?${new URLSearchParams({ key: c.clause })}`,
     { method: "PUT", body: { title, summary } }));
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth aria-label={`Entry for ${c.clause}`}>
+    <>
       <DialogTitle>{c.standard.key}, {c.clause}: your entry</DialogTitle>
       <DialogContent>
         <div className="flex flex-col gap-3 pt-1">
@@ -47,7 +51,22 @@ function EntryDialog({ open, onClose, c }: { open: boolean; onClose: () => void;
         <Button variant="contained" disabled={save.isPending}
           onClick={() => save.mutate(undefined, { onSuccess: onClose, onError: (e) => notify((e as ApiError).message, "error") })}>Save</Button>
       </DialogActions>
-    </Dialog>
+    </>
+  );
+}
+
+/** The private note on a bookmark. Keyed by the clause, so it starts from that clause's note as saved. */
+function BookmarkNote({ standardId, clause, note }: { standardId: string; clause: string; note: string }) {
+  const notify = useUi((s) => s.notify);
+  const [mark, setMark] = useState(note);
+  const save = useInvalidatingMutation(() => api<unknown>(`/standards/${standardId}/bookmark?${new URLSearchParams({ key: clause })}`, { method: "PUT", body: { note: mark } }));
+  return (
+    <Card title="My bookmark">
+      <div className="p-3 flex gap-2 items-center">
+        <TextField size="small" value={mark} onChange={(e) => setMark(e.target.value)} placeholder="A private note on the bookmark" slotProps={{ htmlInput: { "aria-label": "Bookmark note" } }} className="flex-1" />
+        <Button size="small" disabled={mark === note || save.isPending} onClick={() => save.mutate(undefined, { onError: (e) => notify((e as ApiError).message, "error") })}>Save</Button>
+      </div>
+    </Card>
   );
 }
 
@@ -95,11 +114,8 @@ export function ClausePage() {
   const notify = useUi((s) => s.notify);
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState("");
-  const [mark, setMark] = useState("");
   const fail = (e: unknown) => notify((e as ApiError).message, "error");
   const add = useInvalidatingMutation(() => api<StandardNote>(`/standards/${standardId}/notes`, { method: "POST", body: { clause: c.data?.clause ?? "", body: note } }));
-  const saveMark = useInvalidatingMutation(() => api<unknown>(`/standards/${standardId}/bookmark?${new URLSearchParams({ key: c.data?.clause ?? "" })}`, { method: "PUT", body: { note: mark } }));
-  useEffect(() => { setMark(c.data?.bookmark?.note ?? ""); }, [c.data?.bookmark?.note]);
 
   if (c.error) return <div className="p-8">{(c.error as ApiError).message} <Link to={standardId ? `/standards/${standardId}` : "/standards"}>Back</Link></div>;
   if (!c.data) return <div className="p-6 text-[var(--clp-ink-3)]">Loading</div>;
@@ -165,14 +181,7 @@ export function ClausePage() {
             )}
           </Card>
 
-          {d.bookmark && (
-            <Card title="My bookmark">
-              <div className="p-3 flex gap-2 items-center">
-                <TextField size="small" value={mark} onChange={(e) => setMark(e.target.value)} placeholder="A private note on the bookmark" slotProps={{ htmlInput: { "aria-label": "Bookmark note" } }} className="flex-1" />
-                <Button size="small" disabled={mark === d.bookmark.note || saveMark.isPending} onClick={() => saveMark.mutate(undefined, { onError: fail })}>Save</Button>
-              </div>
-            </Card>
-          )}
+          {d.bookmark && <BookmarkNote key={`${d.standard.id} ${d.clause}`} standardId={d.standard.id} clause={d.clause} note={d.bookmark.note} />}
         </div>
 
         <Card title={`Your designs citing it (${d.designs.length})`}>

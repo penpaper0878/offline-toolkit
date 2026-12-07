@@ -26,7 +26,7 @@ import { Card, PageHeader } from "../components/Card";
 import { EstimateStatus, input, Num } from "../components/EstimateCommon";
 import { SorPicker } from "../components/Estimation";
 import { fmt, fmtDate } from "../lib/format";
-import { useTab } from "../shell/hooks";
+import { useOnChange, useTab } from "../shell/hooks";
 import { useAuth } from "../stores/auth";
 import { useUi } from "../stores/ui";
 
@@ -112,9 +112,9 @@ export function EstimatePage() {
   const navigate = useNavigate();
   useTab(e ? `Estimate ${e.title}` : undefined);
 
-  const [draft, setDraft] = useState<Draft | null>(null);
   const base = useMemo<Draft | null>(() => (e ? { title: e.title, notes: e.notes, doc: e.doc } : null), [e]);
-  useEffect(() => { setDraft(base); }, [base]);
+  const [draft, setDraft] = useState<Draft | null>(base);
+  useOnChange(base, setDraft); // the draft starts again from the estimate whenever the server's copy changes
   const dirty = !!draft && !!base && JSON.stringify(draft) !== JSON.stringify(base);
 
   // The figures of the document being edited come from the server, a moment after the last keystroke.

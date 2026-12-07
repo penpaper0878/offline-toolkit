@@ -24,7 +24,7 @@ Checks to run before committing:
 
 ```bash
 cd civillabpro/backend && . .venv/bin/activate && ruff check app tests alembic && pytest
-cd civillabpro/frontend && npm run typecheck && npm test && npm run build
+cd civillabpro/frontend && npm run typecheck && npm run lint && npm test && npm run build   # once: npm run lint:install
 ```
 
 The root `.gitignore` ignores `fonts/` and `models/`; `civillabpro/.gitignore` re-includes them.

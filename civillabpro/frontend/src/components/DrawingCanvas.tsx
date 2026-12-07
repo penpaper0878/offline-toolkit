@@ -5,6 +5,7 @@ import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
 import { type PointerEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DrawingView, Layer, Primitive } from "../api/types";
+import { useOnChange } from "../shell/hooks";
 
 const COLOUR: Record<Layer, string> = {
   concrete: "var(--dwg-concrete)", rebar: "var(--dwg-rebar)", stirrup: "var(--dwg-stirrup)", dimension: "var(--dwg-dim)",
@@ -94,9 +95,7 @@ export function DrawingCanvas({ view }: { view: DrawingView }) {
   const [box, setBox] = useState<Box>(() => fitBox(view));
   const drag = useRef<{ px: number; py: number; box: Box } | null>(null);
   const top = view.bounds[3];
-  const boundsKey = view.bounds.join(",");
-  useEffect(() => { setBox(fitBox(view)); /* refit when the geometry changes size */ // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view.id, boundsKey]);
+  useOnChange(`${view.id} ${view.bounds.join(",")}`, () => setBox(fitBox(view))); // refit when the geometry changes size
 
   const nodes = useMemo(() => renderPrimitives(view.items, top), [view.items, top]);
 

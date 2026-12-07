@@ -8,6 +8,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b",
+    "lint": "node lint/node_modules/eslint/bin/eslint.js --config lint/eslint.config.js --max-warnings 0 .",
+    "lint:install": "npm ci --prefix lint --no-audit --no-fund",
     "test": "vitest run"
   },
   "dependencies": {

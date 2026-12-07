@@ -3,7 +3,7 @@ import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { type ApiError, download } from "../api/client";
 import { useEstimate, useEstimateComparison, useEstimateHistory, useProject } from "../api/hooks";
@@ -116,10 +116,9 @@ export function EstimateHistoryPage() {
   const notify = useUi((s) => s.notify);
   useTab(est.data ? `History ${est.data.title}` : undefined);
   const revs = history.data?.revisions ?? [];
-  const [pair, setPair] = useState<{ a: number; b: number } | null>(null);
-  useEffect(() => { // the newest against the one before it, until a pair is chosen
-    if (!pair && revs.length >= 2) setPair({ a: revs[1].revision, b: revs[0].revision });
-  }, [pair, revs]);
+  const [chosen, setPair] = useState<{ a: number; b: number } | null>(null);
+  // The newest against the one before it, until a pair is chosen.
+  const pair = chosen ?? (revs.length >= 2 ? { a: revs[1].revision, b: revs[0].revision } : null);
   const cmp = useEstimateComparison(estimateId, pair?.a ?? null, pair?.b ?? null);
   const fail = (e: unknown) => notify((e as ApiError).message, "error");
 

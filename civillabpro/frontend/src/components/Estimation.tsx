@@ -22,16 +22,20 @@ import { useUi } from "../stores/ui";
 const th = "py-1.5 px-2 font-semibold text-left";
 const td = "py-1 px-2 align-top";
 
+/** The schedule picked, while it is still there; otherwise the first or the latest one imported. */
+const pickBook = (books: SorBook[] | undefined, picked: string, fallback: "first" | "latest") =>
+  books?.some((b) => b.id === picked) ? picked : (fallback === "first" ? books?.[0] : books?.at(-1))?.id ?? "";
+
 /** Search a schedule of rates and pick an item. */
 export function SorPicker({ open, onClose, onPick, browseOnly = false, title }: {
   open: boolean; onClose: () => void; onPick?: (item: SorItem, book: SorBook) => void; browseOnly?: boolean; title?: string;
 }) {
   const books = useSorBooks();
-  const [bookId, setBookId] = useState("");
+  const [picked, setBookId] = useState("");
+  const bookId = pickBook(books.data, picked, "first");
   const [q, setQ] = useState("");
   const [term, setTerm] = useState("");
   useEffect(() => { const t = setTimeout(() => setTerm(q), 250); return () => clearTimeout(t); }, [q]);
-  useEffect(() => { if (!bookId && books.data?.length) setBookId(books.data[0].id); }, [books.data, bookId]);
   const items = useSorItems(bookId, term);
   const book = books.data?.find((b) => b.id === bookId);
   return (
@@ -142,17 +146,20 @@ const blankAnalysis = (): RateAnalysisInput => ({ title: "", unit: "", output_qt
 
 /** Edit a rate analysis: its constituents, the output quantity and the percentages; the rate is worked out live by the server. */
 export function RateAnalysisDialog({ open, onClose, analysis }: { open: boolean; onClose: () => void; analysis: RateAnalysis | null }) {
+  return <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth aria-label="Rate analysis"><RateAnalysisForm onClose={onClose} analysis={analysis} /></Dialog>;
+}
+
+/** Mounts each time the dialog opens, so the form starts from the analysis (or a blank one) then. */
+function RateAnalysisForm({ onClose, analysis }: { onClose: () => void; analysis: RateAnalysis | null }) {
   const notify = useUi((s) => s.notify);
-  const [a, setA] = useState<RateAnalysisInput>(blankAnalysis);
+  const [a, setA] = useState<RateAnalysisInput>(() => analysis
+    ? { title: analysis.title, unit: analysis.unit, output_qty: analysis.output_qty, water_pct: analysis.water_pct,
+      overheads_profit_pct: analysis.overheads_profit_pct, lines: analysis.lines }
+    : blankAnalysis());
   const [picking, setPicking] = useState<number | null>(null); // the line taking a basic rate from a schedule
-  useEffect(() => {
-    if (!open) return;
-    setA(analysis ? { title: analysis.title, unit: analysis.unit, output_qty: analysis.output_qty, water_pct: analysis.water_pct,
-      overheads_profit_pct: analysis.overheads_profit_pct, lines: analysis.lines } : blankAnalysis());
-  }, [open, analysis]);
   const valid = a.output_qty > 0 && a.lines.every((l) => l.description.trim());
   const calc = useQuery({
-    queryKey: ["analysis-calc", a], enabled: open && valid,
+    queryKey: ["analysis-calc", a], enabled: valid,
     queryFn: ({ signal }) => api<AnalysisResult>("/rate-analyses/calculate", { method: "POST", body: { ...a, title: a.title || "x", unit: a.unit || "x" }, signal }),
   });
   const save = useInvalidatingMutation(() => analysis
@@ -162,7 +169,7 @@ export function RateAnalysisDialog({ open, onClose, analysis }: { open: boolean;
   const num = (v: string) => (v === "" ? 0 : Number(v));
   const r = calc.data;
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth aria-label="Rate analysis">
+    <>
       <DialogTitle>{analysis ? "Rate analysis" : "New rate analysis"}</DialogTitle>
       <DialogContent>
         <div className="flex flex-col gap-3 pt-1">
@@ -220,7 +227,7 @@ export function RateAnalysisDialog({ open, onClose, analysis }: { open: boolean;
         <Button variant="contained" disabled={!a.title.trim() || !a.unit.trim() || !valid || save.isPending}
           onClick={() => save.mutate(undefined, { onSuccess: () => { notify("Rate analysis saved", "success"); onClose(); }, onError: (e) => notify((e as ApiError).message, "error") })}>Save</Button>
       </DialogActions>
-    </Dialog>
+    </>
   );
 }
 
@@ -228,17 +235,21 @@ const REPRICE_STATUS: Record<string, string> = { repriced: "new rate", same: "un
 
 /** Reprice the analyses' coded lines from another schedule: first what would change, then apply it. */
 export function RepriceDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth aria-label="Reprice rate analyses"><RepriceForm onClose={onClose} /></Dialog>;
+}
+
+/** Mounts each time the dialog opens: nothing is previewed yet and the latest schedule is offered. */
+function RepriceForm({ onClose }: { onClose: () => void }) {
   const notify = useUi((s) => s.notify);
   const books = useSorBooks();
-  const [bookId, setBookId] = useState("");
+  const [picked, setBookId] = useState("");
+  const bookId = pickBook(books.data, picked, "latest");
   const [seen, setSeen] = useState<RepriceResult | null>(null);
-  useEffect(() => { if (open) setSeen(null); }, [open]);
-  useEffect(() => { if (open && !bookId && books.data?.length) setBookId(books.data[books.data.length - 1].id); }, [open, bookId, books.data]);
   const run = useInvalidatingMutation((apply: boolean) => api<RepriceResult>("/rate-analyses/reprice", { method: "POST", body: { book_id: bookId, apply } }));
   const fail = (e: unknown) => notify((e as ApiError).message, "error");
   const changes = (seen?.analyses ?? []).filter((x) => x.lines.some((l) => l.status === "repriced") || x.new_rate !== x.old_rate);
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth aria-label="Reprice rate analyses">
+    <>
       <DialogTitle>Reprice rate analyses from a schedule</DialogTitle>
       <DialogContent>
         <div className="flex flex-col gap-3 pt-1">
@@ -289,6 +300,6 @@ export function RepriceDialog({ open, onClose }: { open: boolean; onClose: () =>
           onClick={() => run.mutate(true, { onSuccess: (r) => { setSeen(r); notify(`${changes.length} rate ${changes.length === 1 ? "analysis" : "analyses"} repriced from ${r.book_title}`, "success"); }, onError: fail })}>
           Reprice {changes.length || ""}</Button>
       </DialogActions>
-    </Dialog>
+    </>
   );
 }

@@ -12,7 +12,7 @@ import IconButton from "@mui/material/IconButton";
 import MenuItem from "@mui/material/MenuItem";
 import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type ApiError } from "../api/client";
 import { useInvalidatingMutation } from "../api/hooks";
@@ -119,25 +119,34 @@ const blank = (): StandardInput => ({ designation: "", year: null, title: "", ki
   status: "not_checked", reaffirmed: null, superseded_by: "", amendments: [], checked_on: null, notes: "" });
 const yearOf = (v: string) => (v.trim() ? Number(v.replace(/\D/g, "").slice(0, 4)) : null);
 
+interface StandardFormProps { onClose: () => void; standard: Standard | null; onSaved?: (s: Standard) => void }
+
 /** Add a standard to the register, or edit one: its edition, status, amendments (with the clauses each touches) and notes. */
-export function StandardDialog({ open, onClose, standard, onSaved }: { open: boolean; onClose: () => void; standard: Standard | null; onSaved?: (s: Standard) => void }) {
+export function StandardDialog({ open, ...props }: StandardFormProps & { open: boolean }) {
+  return (
+    <Dialog open={open} onClose={props.onClose} maxWidth="md" fullWidth aria-label={props.standard ? `Edit ${props.standard.key}` : "Add a standard"}>
+      <StandardForm {...props} />
+    </Dialog>
+  );
+}
+
+const standardInput = (s: StandardInput): StandardInput => ({ designation: s.designation, year: s.year, title: s.title, kind: s.kind, body: s.body,
+  committee: s.committee, status: s.status, reaffirmed: s.reaffirmed, superseded_by: s.superseded_by, amendments: s.amendments, checked_on: s.checked_on,
+  notes: s.notes });
+
+/** Mounts each time the dialog opens, so the form starts from the standard (or a blank one) then. */
+function StandardForm({ onClose, standard, onSaved }: StandardFormProps) {
   const notify = useUi((s) => s.notify);
-  const [f, setF] = useState<StandardInput>(blank);
-  const [clauses, setClauses] = useState<string[]>([]); // each amendment's clauses as typed, comma separated
-  useEffect(() => {
-    if (!open) return;
-    const s = standard ? { ...standard } : blank();
-    setF({ designation: s.designation, year: s.year, title: s.title, kind: s.kind, body: s.body, committee: s.committee, status: s.status,
-      reaffirmed: s.reaffirmed, superseded_by: s.superseded_by, amendments: s.amendments, checked_on: s.checked_on, notes: s.notes });
-    setClauses(s.amendments.map((a) => a.clauses.join(", ")));
-  }, [open, standard]);
+  const [f, setF] = useState<StandardInput>(() => standardInput(standard ?? blank()));
+  // Each amendment's clauses as typed, comma separated.
+  const [clauses, setClauses] = useState<string[]>(() => (standard?.amendments ?? []).map((a) => a.clauses.join(", ")));
   const save = useInvalidatingMutation(() => {
     const body = { ...f, amendments: f.amendments.map((a, i) => ({ ...a, clauses: (clauses[i] ?? "").split(",").map((c) => c.trim()).filter(Boolean) })) };
     return standard ? api<Standard>(`/standards/${standard.id}`, { method: "PATCH", body }) : api<Standard>("/standards", { method: "POST", body });
   });
   const setAmendment = (i: number, patch: Partial<Amendment>) => setF({ ...f, amendments: f.amendments.map((a, j) => (j === i ? { ...a, ...patch } : a)) });
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth aria-label={standard ? `Edit ${standard.key}` : "Add a standard"}>
+    <>
       <DialogTitle>{standard ? `Edit ${standard.key}` : "Add a standard"}</DialogTitle>
       <DialogContent>
         <div className="flex flex-col gap-3 pt-1">
@@ -200,7 +209,7 @@ export function StandardDialog({ open, onClose, standard, onSaved }: { open: boo
           {standard ? "Save" : "Add"}
         </Button>
       </DialogActions>
-    </Dialog>
+    </>
   );
 }
 
