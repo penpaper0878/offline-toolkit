@@ -15,7 +15,7 @@ PostgreSQL 16 with PostGIS on servers; SQLite for the offline desktop install. O
 | Migrations | one revision per change, reversible, checked against the models in CI on both engines |
 | Types | only types that exist on both engines; spatial columns are added by PostgreSQL-only migrations with a GeoJSON fallback column |
 
-## Part 1: implemented (revisions 0001 to 0007)
+## Part 1: implemented (revisions 0001 to 0009)
 
 ```mermaid
 erDiagram
@@ -23,6 +23,8 @@ erDiagram
     organizations ||--o{ projects : owns
     organizations ||--o{ audit_log : records
     users ||--o{ refresh_tokens : holds
+    projects ||--o{ project_members : "is opened by"
+    users ||--o{ project_members : "is a member through"
     projects ||--o{ structural_designs : contains
     structural_designs ||--o{ structural_design_revisions : supersedes
     users ||--o{ structural_designs : "designs / approves"
@@ -93,6 +95,7 @@ erDiagram
 | entity_id | uuid null | |
 | summary | varchar(300) | one readable line |
 | detail | json | changed fields |
+| project_id | uuid null | indexed; the project the entry is about, so a reader sees only the entries of projects they open (IDN-010, migration 0009, which filled it in for earlier entries). No foreign key: an entry outlives its project |
 | created_at | timestamptz | |
 
 ### projects
@@ -108,8 +111,19 @@ erDiagram
 | status | varchar(20) | planning, active, on_hold, completed; indexed |
 | description | text | |
 | start_date, end_date | date null | |
+| restricted | boolean | false: everyone in the organisation opens it; true: only its members, owners and administrators (IDN-010, migration 0009) |
 | created_by | uuid FK null | |
 | created_at, updated_at | timestamptz | |
+
+### project_members
+Who opens a restricted project (IDN-010, migration 0009). Kept while the project is open, so restricting it again restores them. A member works with their organisation role; there is no role per project.
+
+| Column | Type | Notes |
+|---|---|---|
+| project_id | uuid FK | primary key with `user_id`; cascade |
+| user_id | uuid FK | indexed; cascade |
+| added_by | uuid FK null | `SET NULL` |
+| created_at | timestamptz | |
 
 ### structural_designs
 One row per designed member, whatever its type.
@@ -333,7 +347,6 @@ These are the designs the modules will be built against. Each becomes real, and 
 | Table | Key columns | Purpose |
 |---|---|---|
 | roles | org_id null, code, name, permissions json | custom roles per organisation beside the five system roles |
-| project_members | project_id, user_id, role | access per project |
 | files | project_id null, storage_key, name, media_type, size, sha256, uploaded_by | metadata of every stored file |
 | documents | project_id, kind, number, title, revision, status, file_id, issued_at | document control register |
 | notifications | user_id, kind, title, body, link, read_at | in-app notifications |

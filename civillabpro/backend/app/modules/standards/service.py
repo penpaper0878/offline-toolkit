@@ -461,12 +461,12 @@ def _sheet_refs(node: Any, out: list[tuple[str, str]]) -> None:
             _sheet_refs(v, out)
 
 
-def designs_citing(db: Session, org_id: uuid.UUID, s: Standard, clause: str) -> tuple[list[DesignCitation], int, int]:
-    """The organisation's designs whose last saved calculation cites the clause (or the standard), by project and name; the number of
+def designs_citing(db: Session, viewer: User, s: Standard, clause: str) -> tuple[list[DesignCitation], int, int]:
+    """The designs (of the projects the user may open) whose last saved calculation cites the clause (or the standard), by project and name; the number of
     designs that may, and the number read (the most recently saved). Read from the sheets through the structural service; a design
     saved by an earlier engine cites what that engine cited."""
     phrases = [(key_of(s),)] + ([_clause_phrase(clause)] if clause else [])
-    found, total = structural.designs_mentioning(db, org_id, phrases, MAX_DESIGNS_SCANNED)
+    found, total = structural.designs_mentioning(db, viewer, phrases, MAX_DESIGNS_SCANNED)
     projects: dict[uuid.UUID, Any] = {}
     out = []
 
@@ -489,7 +489,7 @@ def designs_citing(db: Session, org_id: uuid.UUID, s: Standard, clause: str) -> 
                 titles.append(title)
         if hit:
             if d.project_id not in projects:
-                projects[d.project_id] = get_project(db, org_id, d.project_id)
+                projects[d.project_id] = get_project(db, viewer, d.project_id)
             p = projects[d.project_id]
             out.append(DesignCitation(design_id=d.id, name=d.name, element_type=d.element_type, element_title=element_title(d.element_type),
                                       project_id=p.id, project_code=p.code, project_name=p.name, status=d.status,
@@ -516,7 +516,7 @@ def clause_detail(db: Session, user: User, standard_id: uuid.UUID, key: str) -> 
                        .order_by(StandardNote.created_at))
     mark = db.scalars(select(StandardBookmark).where(StandardBookmark.user_id == user.id, StandardBookmark.standard_id == s.id,
                                                      StandardBookmark.clause == clause)).first()
-    designs, total, scanned = designs_citing(db, user.org_id, s, clause)
+    designs, total, scanned = designs_citing(db, user, s, clause)
     return ClauseDetail(
         standard=StandardRef(id=s.id, key=key_of(s), title=s.title, status=s.status, superseded_by=s.superseded_by),
         clause=clause, title=entry.title if entry else "", summary=entry.summary if entry else "",

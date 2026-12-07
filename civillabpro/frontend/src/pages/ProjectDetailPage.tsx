@@ -1,6 +1,7 @@
 import AddOutlined from "@mui/icons-material/AddOutlined";
 import DeleteOutlined from "@mui/icons-material/DeleteOutlined";
 import DownloadOutlined from "@mui/icons-material/DownloadOutlined";
+import LockOutlined from "@mui/icons-material/LockOutlined";
 import PictureAsPdfOutlined from "@mui/icons-material/PictureAsPdfOutlined";
 import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
 import Button from "@mui/material/Button";
@@ -44,6 +45,11 @@ export function ProjectDetailPage() {
   return (
     <div className="p-5 max-w-[1400px] mx-auto">
       <PageHeader title={`${p.code}  ${p.name}`} subtitle={[p.client, p.location, p.state].filter(Boolean).join(", ") || titleCase(p.project_type)}>
+        {p.restricted && (
+          <Tooltip title="Opened only by its members and by the owners and administrators. See Project settings.">
+            <span className="inline-flex items-center gap-1 text-[12px] text-[var(--clp-ink-2)]"><LockOutlined fontSize="small" />Members only</span>
+          </Tooltip>
+        )}
         <TextField select value={p.status} disabled={!can("project:write")} onChange={(e) => setStatus.mutate(e.target.value, { onError: fail })} sx={{ width: 140 }} slotProps={{ htmlInput: { "aria-label": "Project status" } }}>
           {PROJECT_STATUSES.map((t) => <MenuItem key={t} value={t}>{titleCase(t)}</MenuItem>)}
         </TextField>

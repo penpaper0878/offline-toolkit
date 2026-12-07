@@ -26,6 +26,7 @@ class P(StrEnum):
     PROJECT_READ = "project:read"
     PROJECT_WRITE = "project:write"
     PROJECT_DELETE = "project:delete"
+    PROJECT_ACCESS = "project:access"  # restrict a project to its members and choose them; who holds it sees every project
     DESIGN_READ = "design:read"
     DESIGN_WRITE = "design:write"
     DESIGN_DELETE = "design:delete"

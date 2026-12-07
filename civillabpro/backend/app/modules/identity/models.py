@@ -65,6 +65,9 @@ class AuditLog(IdMixin, Base):
     action: Mapped[str] = mapped_column(String(60))  # e.g. design.created
     entity_type: Mapped[str] = mapped_column(String(40))
     entity_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    # The project the change belongs to, so that a restricted project's entries are shown only to those who may open it.
+    # No foreign key: the record outlives a deleted project.
+    project_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True, index=True)
     summary: Mapped[str] = mapped_column(String(300), default="")
     detail: Mapped[dict[str, Any]] = mapped_column(JSONDoc, default=dict)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

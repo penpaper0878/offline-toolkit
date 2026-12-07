@@ -24,7 +24,7 @@ An Indian civil engineering operating system: design to Indian Standards, estima
 
 ## What works today
 
-* Organisations, users, five roles, an audit trail, tenant isolation.
+* Organisations, users, five roles, an audit trail, tenant isolation; a project can be restricted to its members.
 * Projects.
 * Beam design: rectangular, T and L sections; flexure, shear, torsion, deflection and detailing checks, each line with its clause and each limit with a verdict; bars curtailed and stirrups zoned along the span, with the anchorage at the supports checked (Cl. 26.2.3).
 * Continuous beam design: equal spans by Tables 12 and 13, or any spans, point loads and cantilever ends by elastic analysis with redistribution, the supports at their centre lines or (monolithic) at their faces; one schedule and an elevation of every span.

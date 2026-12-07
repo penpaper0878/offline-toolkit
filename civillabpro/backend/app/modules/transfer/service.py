@@ -42,7 +42,7 @@ _PROJECT_FIELDS = ("code", "name", "client", "location", "state", "project_type"
 
 
 def export_project(db: Session, actor: User, project_id: uuid.UUID) -> ProjectArchive:
-    project = get_project(db, actor.org_id, project_id)
+    project = get_project(db, actor, project_id)
     designs = list(db.scalars(select(StructuralDesign).where(StructuralDesign.project_id == project.id).order_by(StructuralDesign.created_at)))
     revs: dict[uuid.UUID, list[StructuralDesignRevision]] = {}
     if designs:
@@ -67,7 +67,7 @@ def export_project(db: Session, actor: User, project_id: uuid.UUID) -> ProjectAr
         estimates=[_estimate_record(db, e) for e in db.scalars(select(Estimate).where(Estimate.project_id == project.id).order_by(Estimate.created_at))],
     )
     audit(db, actor, "project.exported", "project", project.id,
-          f"Project {project.code} exported with {len(designs)} designs and {len(archive.estimates)} estimates")
+          f"Project {project.code} exported with {len(designs)} designs and {len(archive.estimates)} estimates", project_id=project.id)
     return archive
 
 
@@ -234,7 +234,7 @@ def import_project(db: Session, actor: User, archive: ProjectArchive) -> tuple[P
     audit(db, actor, "project.imported", "project", project.id,
           f"Project {project.code} {project.name} imported with {len(archive.designs)} designs and {len(archive.estimates)} estimates",
           {"from_organization": archive.organization, "exported_by": archive.exported_by, "exported_at": archive.exported_at.isoformat(),
-           "app_version": archive.app_version, "original_code": archive.project.code})
+           "app_version": archive.app_version, "original_code": archive.project.code}, project_id=project.id)
     return project, len(archive.designs), n_rev, len(archive.estimates), code != archive.project.code.strip()
 
 

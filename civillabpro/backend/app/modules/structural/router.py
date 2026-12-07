@@ -52,7 +52,7 @@ def calculate(element_type: str, inputs: dict[str, Any] = Body(...), _: User = D
 
 @router.get("/projects/{project_id}/designs", response_model=list[DesignSummary])
 def list_designs(project_id: uuid.UUID, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> list[StructuralDesign]:
-    return service.list_designs(db, user.org_id, project_id)
+    return service.list_designs(db, user, project_id)
 
 
 @router.post("/projects/{project_id}/designs", response_model=DesignOut, status_code=status.HTTP_201_CREATED)
@@ -62,7 +62,7 @@ def save_design(project_id: uuid.UUID, data: DesignSave, user: User = Depends(re
 
 @router.get("/designs/{design_id}", response_model=DesignOut)
 def get_design(design_id: uuid.UUID, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> StructuralDesign:
-    return service.get_design(db, user.org_id, design_id)
+    return service.get_design(db, user, design_id)
 
 
 @router.put("/designs/{design_id}", response_model=DesignOut, summary="Save new inputs as the next revision")
@@ -82,23 +82,23 @@ def delete_design(design_id: uuid.UUID, user: User = Depends(require(P.DESIGN_DE
 
 @router.get("/designs/{design_id}/revisions", response_model=list[RevisionOut])
 def revisions(design_id: uuid.UUID, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> list[Any]:
-    return list(service.list_revisions(db, user.org_id, design_id))
+    return list(service.list_revisions(db, user, design_id))
 
 
 @router.get("/designs/{design_id}/history", response_model=DesignHistory, summary="Every revision of the design, newest first (UI-011)")
 def history(design_id: uuid.UUID, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
-    return service.design_history(db, user.org_id, design_id)
+    return service.design_history(db, user, design_id)
 
 
 @router.get("/designs/{design_id}/revisions/{rev}", response_model=DesignRevisionOut, summary="One revision with its inputs and its result as worked then")
 def revision(design_id: uuid.UUID, rev: int, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
-    return service.get_revision(db, user.org_id, design_id, rev)
+    return service.get_revision(db, user, design_id, rev)
 
 
 def _meta(db: Session, user: User, design: StructuralDesign, snap: dict[str, Any] | None = None) -> dict[str, Any]:
     """The title block. With `snap`, that revision's: its designer, checker and date, and the engine that worked it; a superseded
     revision says so in the footer of every page and in the schedule's header (`superseded`)."""
-    project = get_project(db, user.org_id, design.project_id)
+    project = get_project(db, user, design.project_id)
     title = ELEMENTS[design.element_type].title if design.element_type in ELEMENTS else design.element_type
     meta = {
         **letterhead(user.organization),
@@ -165,43 +165,43 @@ def _dxf(design: StructuralDesign, snap: dict[str, Any] | None) -> Response:
 
 @router.get("/designs/{design_id}/report.pdf", summary="Calculation report (PDF, A4)", response_class=Response)
 def report_pdf(design_id: uuid.UUID, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
-    return _pdf(db, user, service.get_design(db, user.org_id, design_id), None)
+    return _pdf(db, user, service.get_design(db, user, design_id), None)
 
 
 @router.get("/designs/{design_id}/report.docx", summary="Calculation report (Word, A4), to edit or annotate", response_class=Response)
 def report_docx(design_id: uuid.UUID, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
-    return _docx(db, user, service.get_design(db, user.org_id, design_id), None)
+    return _docx(db, user, service.get_design(db, user, design_id), None)
 
 
 @router.get("/designs/{design_id}/bbs.xlsx", summary="Bar bending schedule (Excel)", response_class=Response)
 def bbs_xlsx(design_id: uuid.UUID, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
-    return _bbs(db, user, service.get_design(db, user.org_id, design_id), None)
+    return _bbs(db, user, service.get_design(db, user, design_id), None)
 
 
 @router.get("/designs/{design_id}/drawing.dxf", summary="Reinforcement drawing (DXF, mm)", response_class=Response)
 def drawing_dxf(design_id: uuid.UUID, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
-    return _dxf(service.get_design(db, user.org_id, design_id), None)
+    return _dxf(service.get_design(db, user, design_id), None)
 
 
 @router.get("/designs/{design_id}/revisions/{rev}/report.pdf", summary="A revision's calculation report as worked then (PDF, A4)", response_class=Response)
 def revision_pdf(design_id: uuid.UUID, rev: int, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
-    snap = service.get_revision(db, user.org_id, design_id, rev)
-    return _pdf(db, user, service.get_design(db, user.org_id, design_id), snap)
+    snap = service.get_revision(db, user, design_id, rev)
+    return _pdf(db, user, service.get_design(db, user, design_id), snap)
 
 
 @router.get("/designs/{design_id}/revisions/{rev}/report.docx", summary="A revision's calculation report as worked then (Word, A4)", response_class=Response)
 def revision_docx(design_id: uuid.UUID, rev: int, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
-    snap = service.get_revision(db, user.org_id, design_id, rev)
-    return _docx(db, user, service.get_design(db, user.org_id, design_id), snap)
+    snap = service.get_revision(db, user, design_id, rev)
+    return _docx(db, user, service.get_design(db, user, design_id), snap)
 
 
 @router.get("/designs/{design_id}/revisions/{rev}/bbs.xlsx", summary="A revision's bar bending schedule (Excel)", response_class=Response)
 def revision_bbs(design_id: uuid.UUID, rev: int, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
-    snap = service.get_revision(db, user.org_id, design_id, rev)
-    return _bbs(db, user, service.get_design(db, user.org_id, design_id), snap)
+    snap = service.get_revision(db, user, design_id, rev)
+    return _bbs(db, user, service.get_design(db, user, design_id), snap)
 
 
 @router.get("/designs/{design_id}/revisions/{rev}/drawing.dxf", summary="A revision's reinforcement drawing (DXF, mm)", response_class=Response)
 def revision_dxf(design_id: uuid.UUID, rev: int, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
-    snap = service.get_revision(db, user.org_id, design_id, rev)
-    return _dxf(service.get_design(db, user.org_id, design_id), snap)
+    snap = service.get_revision(db, user, design_id, rev)
+    return _dxf(service.get_design(db, user, design_id), snap)

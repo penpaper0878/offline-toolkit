@@ -54,6 +54,34 @@ class ProjectOut(ProjectBase):
     created_at: datetime
     updated_at: datetime
     design_count: int = 0
+    restricted: bool = False
+
+
+class MemberOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    user_id: uuid.UUID
+    full_name: str
+    designation: str
+    role: str
+    is_active: bool
+
+
+class ProjectAccessOut(BaseModel):
+    """Who may open the project. ``managers`` are the owners and administrators, who open every project; ``can_manage`` says whether
+    the reader may change this."""
+
+    restricted: bool
+    members: list[MemberOut]
+    managers: list[MemberOut]
+    can_manage: bool
+
+
+class ProjectAccessIn(BaseModel):
+    """The whole setting: open to the organisation, or restricted to ``members`` (users of the organisation). The members are kept
+    while the project is open, so restricting it again restores them."""
+
+    restricted: bool
+    members: list[uuid.UUID] = Field(default_factory=list, max_length=500)
 
 
 class ProjectPage(BaseModel):

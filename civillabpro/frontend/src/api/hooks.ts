@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { api, dataUrl } from "./client";
 import type {
   Bill, BillSummary, DashboardSummary, Design, DesignHistory, DesignQuantities, DesignRevision, MeasurementBook, DesignResult, DesignSummary, ElementSpec, Estimate, EstimateComparison, EstimateDoc, EstimateHistory, EstimateResult, EstimateSummary, Me, Project,
-  ProjectPage, RateAnalysis, ResolvedCitation, RoleInfo, SearchHit, SorBook, SorItem, Standard, StandardBookmark, StandardDetail, StandardsSearchHit,
+  ProjectAccess, ProjectPage, RateAnalysis, ResolvedCitation, RoleInfo, SearchHit, SorBook, SorItem, Standard, StandardBookmark, StandardDetail, StandardsSearchHit,
   ClauseDetail, Organization, User,
 } from "./types";
 
@@ -33,6 +33,9 @@ export function useProjects(q = "", status = "") {
 }
 export const useProject = (id: string | undefined) =>
   useQuery({ queryKey: keys.project(id ?? ""), queryFn: () => api<Project>(`/projects/${id}`), enabled: !!id });
+/** Who opens the project; under the project's key, so a change of access refreshes it with the project. */
+export const useProjectAccess = (id: string | undefined) =>
+  useQuery({ queryKey: [...keys.project(id ?? ""), "access"], queryFn: () => api<ProjectAccess>(`/projects/${id}/access`), enabled: !!id });
 export const useDesigns = (projectId: string | undefined) =>
   useQuery({ queryKey: keys.designs(projectId ?? ""), queryFn: () => api<DesignSummary[]>(`/projects/${projectId}/designs`), enabled: !!projectId });
 export const useDesign = (id: string | undefined) =>

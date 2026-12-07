@@ -173,7 +173,7 @@ Interactive calculations (a member design takes 10 to 100 ms) run in the request
 Full schema: [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md).
 
 * **One schema, two engines.** Every model uses portable types (UUID keys, UTC timestamps, JSON documents that become JSONB on PostgreSQL). The same Alembic history runs on PostgreSQL and SQLite; a test compares the migrated schema with the models on both.
-* **Multi-tenancy by organisation.** Every business row carries `org_id`. Every query in a service filters by the caller's organisation, and another tenant's record reads as *not found*, never *forbidden*. Tests attack this boundary on every endpoint.
+* **Multi-tenancy by organisation.** Every business row carries `org_id`. Every query in a service filters by the caller's organisation, and another tenant's record reads as *not found*, never *forbidden*. Tests attack this boundary on every endpoint. Inside an organisation, a restricted project is read the same way by those who are not its members (D48).
 * **Documents beside columns.** A design's inputs and full result are JSON documents; the columns beside them (status, utilisation, revision, review state) are what lists and dashboards query. New element types need no migration.
 * **Revisions, not overwrites.** Saving new inputs archives the previous state. An issued calculation can always be reproduced.
 * **Audit trail.** An append-only log of who did what, written in the same transaction as the change.
@@ -192,6 +192,7 @@ Full schema: [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md).
 | Authorisation | Endpoints require a permission (`design:approve`), roles map to permission sets; five system roles |
 | Four-eyes rule | A design is approved by someone other than its designer, and only when every check is OK; revising it withdraws the approval |
 | Tenancy | Organisation filter in every service; cross-tenant access returns 404 |
+| Project access | A project may be restricted to its members; owners and administrators (`project:access`) open every project and change who opens it. To anyone else a restricted project and everything in it answers 404 and is left out of every list, count, search and audit entry, exactly as another tenant's is: services take the viewer, not the organisation, and one module (`projects/access.py`) decides. A test walks every project-scoped route as non-members (D48) |
 | Input | Pydantic validation at the edge and again in the domain; unknown fields are rejected |
 | Errors | One envelope `{"error": {"code", "message", "details"}}`; no stack traces leave the server; an unexpected error answers only with a reference (the request id) that finds its traceback in the log |
 | Logs | Ids only: no bodies, query strings, tokens, passwords, client addresses, names or emails; uvicorn's access log is off |
@@ -199,7 +200,7 @@ Full schema: [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md).
 | Production guard | The server refuses to start in production with the development secret or (unless explicitly allowed) SQLite |
 | Static files | Path traversal out of the client folder is blocked and tested |
 
-Open items, tracked in the backlog: move the web refresh token to an httpOnly cookie, OAuth2 / OIDC single sign-on, per-project membership, rate limiting at the proxy, digital signatures on issued reports.
+Open items, tracked in the backlog: move the web refresh token to an httpOnly cookie, OAuth2 / OIDC single sign-on, custom roles, rate limiting at the proxy, digital signatures on issued reports.
 
 ## 8. Client architecture
 
@@ -276,7 +277,7 @@ civillabpro/
       assets/fonts/              report fonts
       modules/
         identity/                models, schemas, permissions, service, router, logo (the letterhead's logo, checked and normalised)
-        projects/                models, schemas, service, router
+        projects/                models, schemas, service, router, access (who opens a project: the one place that decides)
         structural/
           domain/                beam, continuous_beam, column, slab, footing and their detailing, registry   (pure)
           exports/               pdf_report, docx_report, raster (its pictures), bbs_xlsx, dxf, letterhead (shared with estimation)

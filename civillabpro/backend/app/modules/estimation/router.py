@@ -130,12 +130,12 @@ def _out(db: Session, e: Estimate) -> EstimateOut:
 
 @router.get("/estimates", response_model=list[EstimateSummary], summary="Every estimate of the organisation, newest first")
 def list_all(user: User = Depends(require(P.ESTIMATE_READ)), db: Session = DB) -> list[EstimateSummary]:
-    return [_summary(e) for e in service.list_estimates(db, user.org_id)]
+    return [_summary(e) for e in service.list_estimates(db, user)]
 
 
 @router.get("/projects/{project_id}/estimates", response_model=list[EstimateSummary])
 def list_for_project(project_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_READ)), db: Session = DB) -> list[EstimateSummary]:
-    return [_summary(e) for e in service.list_estimates(db, user.org_id, project_id)]
+    return [_summary(e) for e in service.list_estimates(db, user, project_id)]
 
 
 @router.post("/projects/{project_id}/estimates", response_model=EstimateOut, status_code=status.HTTP_201_CREATED)
@@ -146,13 +146,13 @@ def create(project_id: uuid.UUID, data: EstimateCreate, user: User = Depends(req
 @router.get("/projects/{project_id}/design-quantities", response_model=list[DesignQuantities],
             summary="The quantities the project's designs report, for estimate items")
 def design_quantities(project_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_READ)), db: Session = DB) -> list[dict[str, Any]]:
-    get_project(db, user.org_id, project_id)
-    return service.design_quantities(db, user.org_id, project_id)
+    get_project(db, user, project_id)
+    return service.design_quantities(db, user, project_id)
 
 
 @router.get("/estimates/{estimate_id}", response_model=EstimateOut)
 def get(estimate_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_READ)), db: Session = DB) -> EstimateOut:
-    return _out(db, service.get_estimate(db, user.org_id, estimate_id))
+    return _out(db, service.get_estimate(db, user, estimate_id))
 
 
 @router.put("/estimates/{estimate_id}", response_model=EstimateOut)
@@ -162,7 +162,7 @@ def save(estimate_id: uuid.UUID, data: EstimateSave, user: User = Depends(requir
 
 @router.post("/estimates/{estimate_id}/preview", response_model=dict, summary="Quantities, amounts and abstract of an unsaved document")
 def preview(estimate_id: uuid.UUID, doc: EstimateDoc, user: User = Depends(require(P.ESTIMATE_READ)), db: Session = DB) -> dict[str, Any]:
-    result = service.preview(db, user.org_id, estimate_id, doc)
+    result = service.preview(db, user, estimate_id, doc)
     db.rollback()  # nothing of a preview is kept
     return result
 
@@ -188,7 +188,7 @@ def delete(estimate_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_WRITE
 
 
 def _meta(db: Session, user: User, e: Estimate) -> dict[str, Any]:
-    project = get_project(db, user.org_id, e.project_id)
+    project = get_project(db, user, e.project_id)
     return {
         **letterhead(user.organization), "project": project.name, "job": project.code, "client": project.client or "-",
         "calculation": e.title, "revision": f"R{e.revision}" + ("" if e.status == "issued" else " (draft)"),
@@ -204,7 +204,7 @@ def _filename(e: Estimate, suffix: str) -> str:
 
 @router.get("/estimates/{estimate_id}/estimate.xlsx", response_class=Response, summary="Abstract and details of measurement (Excel)")
 def export_xlsx(estimate_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_READ)), db: Session = DB) -> Response:
-    e = service.get_estimate(db, user.org_id, estimate_id)
+    e = service.get_estimate(db, user, estimate_id)
     body = exports.build_xlsx(_meta(db, user, e), e.doc, service.compute(db, e))
     return Response(body, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": _filename(e, ".xlsx")})
@@ -212,7 +212,7 @@ def export_xlsx(estimate_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_
 
 @router.get("/estimates/{estimate_id}/estimate.pdf", response_class=Response, summary="The estimate (PDF, A4)")
 def export_pdf(estimate_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_READ)), db: Session = DB) -> Response:
-    e = service.get_estimate(db, user.org_id, estimate_id)
+    e = service.get_estimate(db, user, estimate_id)
     body = exports.build_pdf(_meta(db, user, e), e.doc, service.compute(db, e), e.status, e.notes)
     return Response(body, media_type="application/pdf", headers={"Content-Disposition": _filename(e, ".pdf")})
 
@@ -222,13 +222,13 @@ def export_pdf(estimate_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_R
 
 @router.get("/estimates/{estimate_id}/history", response_model=EstimateHistory, summary="The estimate's revisions, newest first")
 def history(estimate_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_READ)), db: Session = DB) -> dict[str, Any]:
-    return service.estimate_history(db, user.org_id, estimate_id)
+    return service.estimate_history(db, user, estimate_id)
 
 
 @router.get("/estimates/{estimate_id}/compare", response_model=EstimateComparison, summary="Comparative statement of two revisions")
 def compare(estimate_id: uuid.UUID, a: int = Query(ge=0), b: int = Query(ge=0), user: User = Depends(require(P.ESTIMATE_READ)),
             db: Session = DB) -> dict[str, Any]:
-    return service.compare_revisions(db, user.org_id, estimate_id, a, b)
+    return service.compare_revisions(db, user, estimate_id, a, b)
 
 
 def _revision_meta(db: Session, user: User, e: Estimate, r: dict[str, Any]) -> dict[str, Any]:
@@ -240,8 +240,8 @@ def _revision_meta(db: Session, user: User, e: Estimate, r: dict[str, Any]) -> d
 @router.get("/estimates/{estimate_id}/compare.pdf", response_class=Response, summary="Comparative statement of two revisions (PDF, A4)")
 def export_compare_pdf(estimate_id: uuid.UUID, a: int = Query(ge=0), b: int = Query(ge=0), user: User = Depends(require(P.ESTIMATE_READ)),
                        db: Session = DB) -> Response:
-    cmp = service.compare_revisions(db, user.org_id, estimate_id, a, b)
-    e, rb = service.estimate_revision(db, user.org_id, estimate_id, b)
+    cmp = service.compare_revisions(db, user, estimate_id, a, b)
+    e, rb = service.estimate_revision(db, user, estimate_id, b)
     body = exports.build_compare_pdf(_revision_meta(db, user, e, rb), cmp)
     stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"comparison_{e.title}_R{a}_R{b}").strip("_")
     return Response(body, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{stem}.pdf"'})
@@ -249,7 +249,7 @@ def export_compare_pdf(estimate_id: uuid.UUID, a: int = Query(ge=0), b: int = Qu
 
 @router.get("/estimates/{estimate_id}/revisions/{rev}/estimate.pdf", response_class=Response, summary="A revision of the estimate as issued (PDF, A4)")
 def export_revision_pdf(estimate_id: uuid.UUID, rev: int, user: User = Depends(require(P.ESTIMATE_READ)), db: Session = DB) -> Response:
-    e, r = service.estimate_revision(db, user.org_id, estimate_id, rev)
+    e, r = service.estimate_revision(db, user, estimate_id, rev)
     body = exports.build_pdf(_revision_meta(db, user, e, r), r["doc"], r["result"], r["status"], r["notes"])
     stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"estimate_{r['title']}_R{rev}").strip("_")
     return Response(body, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{stem}.pdf"'})
@@ -260,7 +260,7 @@ def export_revision_pdf(estimate_id: uuid.UUID, rev: int, user: User = Depends(r
 
 @router.get("/estimates/{estimate_id}/measurement-book", response_model=MeasurementBook, summary="Entries and progress against the estimate")
 def measurement_book(estimate_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_READ)), db: Session = DB) -> dict[str, Any]:
-    return service.measurement_book(db, user.org_id, estimate_id)
+    return service.measurement_book(db, user, estimate_id)
 
 
 @router.post("/measurement-book/calculate", summary="Each line's quantity and the entry's, without saving")
@@ -291,8 +291,8 @@ def delete_entry(entry_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_WR
 
 @router.get("/estimates/{estimate_id}/measurement-book.pdf", response_class=Response, summary="The measurement book (PDF, A4)")
 def export_mb_pdf(estimate_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_READ)), db: Session = DB) -> Response:
-    e = service.get_estimate(db, user.org_id, estimate_id)
-    body = exports.build_mb_pdf(_meta(db, user, e), service.measurement_book(db, user.org_id, estimate_id))
+    e = service.get_estimate(db, user, estimate_id)
+    body = exports.build_mb_pdf(_meta(db, user, e), service.measurement_book(db, user, estimate_id))
     stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"measurement_book_{e.title}").strip("_")
     return Response(body, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{stem}.pdf"'})
 
@@ -304,7 +304,7 @@ def export_mb_pdf(estimate_id: uuid.UUID, user: User = Depends(require(P.ESTIMAT
 def list_bills(estimate_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_READ)), db: Session = DB) -> list[dict[str, Any]]:
     return [{"id": b.id, "estimate_id": b.estimate_id, "number": b.number, "kind": b.kind, "upto": b.upto, "status": b.status,
              "net": service.rupees(b.net_paise), "prepared_by_name": b.prepared_by_name, "passed_by_name": b.passed_by_name,
-             "passed_at": b.passed_at, "updated_at": b.updated_at} for b in service.list_bills(db, user.org_id, estimate_id)]
+             "passed_at": b.passed_at, "updated_at": b.updated_at} for b in service.list_bills(db, user, estimate_id)]
 
 
 @router.post("/estimates/{estimate_id}/bills", response_model=BillOut, status_code=status.HTTP_201_CREATED, summary="Prepare the next bill")
@@ -314,7 +314,7 @@ def create_bill(estimate_id: uuid.UUID, data: BillIn, user: User = Depends(requi
 
 @router.get("/bills/{bill_id}", response_model=BillOut)
 def get_bill(bill_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_READ)), db: Session = DB) -> dict[str, Any]:
-    return service.bill_out(db, service.get_bill(db, user.org_id, bill_id))
+    return service.bill_out(db, service.get_bill(db, user, bill_id))
 
 
 @router.put("/bills/{bill_id}", response_model=BillOut)
@@ -334,8 +334,8 @@ def delete_bill(bill_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_WRIT
 
 @router.get("/bills/{bill_id}/bill.pdf", response_class=Response, summary="The bill (PDF, A4)")
 def export_bill_pdf(bill_id: uuid.UUID, user: User = Depends(require(P.ESTIMATE_READ)), db: Session = DB) -> Response:
-    b = service.get_bill(db, user.org_id, bill_id)
-    e = service.get_estimate(db, user.org_id, b.estimate_id)
+    b = service.get_bill(db, user, bill_id)
+    e = service.get_estimate(db, user, b.estimate_id)
     body = exports.build_bill_pdf(_meta(db, user, e), service.bill_out(db, b))
     stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{'final' if b.kind == 'final' else 'RA'}_bill_{b.number}_{e.title}").strip("_")
     return Response(body, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{stem}.pdf"'})

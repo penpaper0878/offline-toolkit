@@ -12,6 +12,8 @@ def test_roles_map_to_permissions(client, team):
     assert {"estimate:write", "rates:manage"} <= roles["engineer"] and "estimate:issue" not in roles["engineer"]
     assert "estimate:issue" in roles["reviewer"] and "estimate:write" not in roles["reviewer"]
     assert "org:manage" in roles["owner"] and "org:manage" not in roles["admin"]
+    # owners and administrators decide who may open a restricted project, and open every project (IDN-010)
+    assert [r for r, perms in roles.items() if "project:access" in perms] == ["owner", "admin"]
     # engineers keep the register of standards; reviewers and engineers write notes on clauses
     assert {"standards:manage", "standards:note"} <= roles["engineer"] and "standards:manage" not in roles["reviewer"]
     assert "standards:note" in roles["reviewer"] and "standards:note" not in roles["viewer"]

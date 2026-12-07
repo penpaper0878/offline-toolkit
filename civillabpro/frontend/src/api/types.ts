@@ -15,8 +15,14 @@ export interface Project {
   id: string; code: string; name: string; client: string; location: string; state: string; project_type: string;
   status: "planning" | "active" | "on_hold" | "completed"; description: string; start_date: string | null; end_date: string | null;
   created_at: string; updated_at: string; design_count: number;
+  /** Opened only by its members and by the owners and administrators (IDN-010). */
+  restricted: boolean;
 }
 export interface ProjectPage { items: Project[]; total: number }
+export interface ProjectMember { user_id: string; full_name: string; designation: string; role: Role; is_active: boolean }
+/** Who opens a project: while it is restricted, its members; always, the owners and administrators (`managers`). `can_manage`: the reader may change it. */
+export interface ProjectAccess { restricted: boolean; members: ProjectMember[]; managers: ProjectMember[]; can_manage: boolean }
+export interface ProjectAccessChange { restricted: boolean; members: string[] }
 
 export interface Step { kind: "step"; ref: string; title: string; eq: string; sub: string; value: number | string | null; unit: string; dp: number }
 export interface Check {

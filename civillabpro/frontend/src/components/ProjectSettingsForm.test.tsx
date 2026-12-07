@@ -8,7 +8,7 @@ import { ProjectSettingsForm } from "./ProjectSettingsForm";
 const PROJECT: Project = {
   id: "p1", code: "SC-2026-014", name: "Ward 12 Community Hall", client: "Municipal Corporation", location: "Rajkot", state: "Gujarat",
   project_type: "building", status: "active", description: "", start_date: "2026-04-01", end_date: null,
-  created_at: "2026-04-01T09:00:00Z", updated_at: "2026-04-02T09:00:00Z", design_count: 3,
+  created_at: "2026-04-01T09:00:00Z", updated_at: "2026-04-02T09:00:00Z", design_count: 3, restricted: false,
 };
 
 describe("project changes", () => {

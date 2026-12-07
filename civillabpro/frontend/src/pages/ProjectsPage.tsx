@@ -1,4 +1,5 @@
 import AddOutlined from "@mui/icons-material/AddOutlined";
+import LockOutlined from "@mui/icons-material/LockOutlined";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Dialog from "@mui/material/Dialog";
@@ -114,7 +115,8 @@ export function ProjectsPage() {
                   {data!.items.map((p) => (
                     <tr key={p.id} tabIndex={0} onClick={() => navigate(`/projects/${p.id}`)} onKeyDown={(e) => e.key === "Enter" && navigate(`/projects/${p.id}`)}
                       className="border-b border-[var(--clp-border)] last:border-0 cursor-pointer hover:bg-[var(--clp-panel-2)]">
-                      <td className="py-2 px-3 font-semibold text-[var(--clp-accent)] whitespace-nowrap">{p.code}</td>
+                      <td className="py-2 px-3 font-semibold text-[var(--clp-accent)] whitespace-nowrap">{p.code}{p.restricted && (
+                        <LockOutlined titleAccess="Members only" sx={{ fontSize: 14, ml: 0.5, verticalAlign: "-2px", color: "var(--clp-ink-3)" }} />)}</td>
                       <td className="py-2 px-2">{p.name}{p.location && <span className="text-[var(--clp-ink-3)]">, {p.location}</span>}</td>
                       <td className="py-2 px-2 text-[var(--clp-ink-2)]">{p.client || "-"}</td>
                       <td className="py-2 px-2 text-[var(--clp-ink-2)]">{titleCase(p.project_type)}</td>

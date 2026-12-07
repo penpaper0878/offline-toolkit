@@ -15,6 +15,7 @@ from app.core.database import like_escape, utcnow
 from app.core.errors import Conflict, NotFound, from_pydantic
 from app.modules.identity.models import User
 from app.modules.identity.service import audit
+from app.modules.projects import access
 from app.modules.projects.service import get_project
 from app.modules.structural.domain.registry import ElementSpec, element_title, get_element
 from app.modules.structural.models import StructuralDesign, StructuralDesignRevision
@@ -38,26 +39,33 @@ def calculate(element_type: str, inputs: dict[str, Any]) -> tuple[dict[str, Any]
     return model.model_dump(mode="json"), spec.design(model)
 
 
-def get_design(db: Session, org_id: uuid.UUID, design_id: uuid.UUID) -> StructuralDesign:
+def get_design(db: Session, viewer: User, design_id: uuid.UUID) -> StructuralDesign:
+    """A design in a project the user may open; any other reads as not found."""
     design = db.get(StructuralDesign, design_id)
-    if design is None or design.org_id != org_id:
+    if design is None or design.org_id != viewer.org_id or not access.can_open_id(db, viewer, design.project_id):
         raise NotFound("Design not found.")
     return design
 
 
-def list_designs(db: Session, org_id: uuid.UUID, project_id: uuid.UUID) -> list[StructuralDesign]:
-    get_project(db, org_id, project_id)
+def design_in_project(db: Session, org_id: uuid.UUID, project_id: uuid.UUID, design_id: uuid.UUID) -> StructuralDesign | None:
+    """A design of a project whose record the caller already holds (an estimate's quantities), or None."""
+    design = db.get(StructuralDesign, design_id)
+    return design if design is not None and design.org_id == org_id and design.project_id == project_id else None
+
+
+def list_designs(db: Session, viewer: User, project_id: uuid.UUID) -> list[StructuralDesign]:
+    get_project(db, viewer, project_id)
     stmt = select(StructuralDesign).where(StructuralDesign.project_id == project_id).order_by(StructuralDesign.updated_at.desc())
     return list(db.scalars(stmt))
 
 
-def designs_mentioning(db: Session, org_id: uuid.UUID, phrases: list[tuple[str, ...]], limit: int) -> tuple[list[StructuralDesign], int]:
+def designs_mentioning(db: Session, viewer: User, phrases: list[tuple[str, ...]], limit: int) -> tuple[list[StructuralDesign], int]:
     """The organisation's designs whose saved result holds every phrase, the most recently saved first, at most `limit`, and how many
     there are. A phrase is a run of fragments found in that order with anything between them ("Annex", "D", "1.7" finds
     "Annex D-1.2, D-1.7"). A prefilter on the stored text for readers of the calculation sheets (the standards library), who read
     each sheet to be sure."""
     text = cast(StructuralDesign.result, Text)
-    stmt = select(StructuralDesign).where(StructuralDesign.org_id == org_id)
+    stmt = select(StructuralDesign).where(StructuralDesign.org_id == viewer.org_id, access.visible(viewer, StructuralDesign.project_id))
     for fragments in phrases:
         stmt = stmt.where(text.like("%" + "%".join(like_escape(f) for f in fragments) + "%", escape="\\"))
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
@@ -65,7 +73,7 @@ def designs_mentioning(db: Session, org_id: uuid.UUID, phrases: list[tuple[str, 
 
 
 def save_design(db: Session, actor: User, project_id: uuid.UUID, data: DesignSave) -> StructuralDesign:
-    project = get_project(db, actor.org_id, project_id)
+    project = get_project(db, actor, project_id)
     inputs, result = calculate(data.element_type, data.inputs)
     design = StructuralDesign(
         org_id=actor.org_id, project_id=project.id, element_type=data.element_type, name=data.name.strip(), status=result["status"],
@@ -75,13 +83,13 @@ def save_design(db: Session, actor: User, project_id: uuid.UUID, data: DesignSav
     db.add(design)
     db.flush()
     audit(db, actor, "design.created", "structural_design", design.id, f"{element_title(data.element_type)} {design.name} saved in {project.code}",
-          {"status": design.status})
+          {"status": design.status}, project_id=design.project_id)
     return design
 
 
 def update_design(db: Session, actor: User, design_id: uuid.UUID, data: DesignUpdate) -> StructuralDesign:
     """Saving new inputs supersedes the current state: it is archived as a revision and any approval lapses."""
-    design = get_design(db, actor.org_id, design_id)
+    design = get_design(db, actor, design_id)
     now = utcnow()  # the superseded revision's archive time is the new revision's save time
     if data.inputs is not None:
         inputs, result = calculate(design.element_type, data.inputs)
@@ -99,29 +107,31 @@ def update_design(db: Session, actor: User, design_id: uuid.UUID, data: DesignUp
         design.name = data.name.strip()
     design.updated_at = now
     audit(db, actor, "design.updated", "structural_design", design.id, f"{element_title(design.element_type)} {design.name} revised to R{design.revision}",
-          {"status": design.status})
+          {"status": design.status}, project_id=design.project_id)
     return design
 
 
 def approve_design(db: Session, actor: User, design_id: uuid.UUID) -> StructuralDesign:
-    design = get_design(db, actor.org_id, design_id)
+    design = get_design(db, actor, design_id)
     if design.status != "ok":
         raise Conflict("Only a design with every check OK can be approved.")
     if design.designed_by == actor.id and not get_settings().allow_self_approval:
         raise Conflict("A design is checked by someone other than its designer.")
     design.review_status, design.approved_by, design.approved_by_name, design.approved_at = "approved", actor.id, actor.full_name, utcnow()
-    audit(db, actor, "design.approved", "structural_design", design.id, f"{element_title(design.element_type)} {design.name} R{design.revision} approved")
+    audit(db, actor, "design.approved", "structural_design", design.id, f"{element_title(design.element_type)} {design.name} R{design.revision} approved",
+          project_id=design.project_id)
     return design
 
 
 def delete_design(db: Session, actor: User, design_id: uuid.UUID) -> None:
-    design = get_design(db, actor.org_id, design_id)
-    audit(db, actor, "design.deleted", "structural_design", design.id, f"{element_title(design.element_type)} {design.name} deleted")
+    design = get_design(db, actor, design_id)
+    audit(db, actor, "design.deleted", "structural_design", design.id, f"{element_title(design.element_type)} {design.name} deleted",
+          project_id=design.project_id)
     db.delete(design)
 
 
-def list_revisions(db: Session, org_id: uuid.UUID, design_id: uuid.UUID) -> list[StructuralDesignRevision]:
-    design = get_design(db, org_id, design_id)
+def list_revisions(db: Session, viewer: User, design_id: uuid.UUID) -> list[StructuralDesignRevision]:
+    design = get_design(db, viewer, design_id)
     return _archived(db, design)
 
 
@@ -147,18 +157,18 @@ def _snapshot(design: StructuralDesign, row: StructuralDesignRevision | None, su
     }
 
 
-def design_history(db: Session, org_id: uuid.UUID, design_id: uuid.UUID) -> dict[str, Any]:
+def design_history(db: Session, viewer: User, design_id: uuid.UUID) -> dict[str, Any]:
     """Every revision of a design, newest first: the current one, then the superseded ones as archived."""
-    design = get_design(db, org_id, design_id)
+    design = get_design(db, viewer, design_id)
     rows = _archived(db, design)
     superseded = {r.revision: r.created_at for r in rows}
     return {"design_id": design.id, "element_type": design.element_type, "name": design.name,
             "revisions": [_snapshot(design, None, superseded)] + [_snapshot(design, r, superseded) for r in rows]}
 
 
-def get_revision(db: Session, org_id: uuid.UUID, design_id: uuid.UUID, rev: int) -> dict[str, Any]:
+def get_revision(db: Session, viewer: User, design_id: uuid.UUID, rev: int) -> dict[str, Any]:
     """One revision with its inputs and its result as worked then. Another tenant's design, or a revision not recorded, is not found."""
-    design = get_design(db, org_id, design_id)
+    design = get_design(db, viewer, design_id)
     rows = _archived(db, design)
     superseded = {r.revision: r.created_at for r in rows}
     if rev == design.revision:

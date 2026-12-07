@@ -27,6 +27,7 @@ from app.modules.identity.schemas import (
     UserOut,
     UserUpdate,
 )
+from app.modules.projects.access import audit_visible
 
 auth = APIRouter(prefix="/auth", tags=["auth"])
 users = APIRouter(prefix="/users", tags=["users"])
@@ -90,7 +91,7 @@ def roles(_: User = Depends(current_user)) -> list[dict[str, object]]:
 
 @users.get("/audit", response_model=list[AuditOut])
 def audit_log(limit: int = 50, user: User = Depends(require(P.AUDIT_READ)), db: Session = Depends(get_db, scope="function")) -> list[object]:
-    return list(service.recent_audit(db, user.org_id, min(max(limit, 1), 200)))
+    return list(service.recent_audit(db, user.org_id, min(max(limit, 1), 200), audit_visible(user)))
 
 
 @organization.get("", response_model=OrganizationOut, summary="Your organisation: its details and letterhead")

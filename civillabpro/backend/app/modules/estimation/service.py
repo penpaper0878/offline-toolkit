@@ -36,6 +36,7 @@ from app.modules.estimation.schemas import (
 )
 from app.modules.identity.models import User
 from app.modules.identity.service import audit
+from app.modules.projects import access
 from app.modules.projects.service import get_project
 from app.modules.structural import service as structural
 from app.modules.structural.domain.registry import element_title
@@ -280,35 +281,44 @@ def delete_analysis(db: Session, actor: User, analysis_id: uuid.UUID) -> None:
 # ----------------------------------------------------------------------------- estimates
 
 
-def get_estimate(db: Session, org_id: uuid.UUID, estimate_id: uuid.UUID) -> Estimate:
+def get_estimate(db: Session, viewer: User, estimate_id: uuid.UUID) -> Estimate:
+    """An estimate in a project the user may open; any other reads as not found."""
     e = db.get(Estimate, estimate_id)
-    if e is None or e.org_id != org_id:
+    if e is None or e.org_id != viewer.org_id or not access.can_open_id(db, viewer, e.project_id):
         raise NotFound("Estimate not found.")
     return e
 
 
-def list_estimates(db: Session, org_id: uuid.UUID, project_id: uuid.UUID | None = None) -> list[Estimate]:
-    stmt = select(Estimate).where(Estimate.org_id == org_id)
+def _estimate_of(db: Session, record: MbEntry | Bill) -> Estimate:
+    """The estimate of an entry or a bill the caller has already been allowed to read."""
+    e = db.get(Estimate, record.estimate_id)
+    if e is None or e.org_id != record.org_id:
+        raise NotFound("Estimate not found.")
+    return e
+
+
+def list_estimates(db: Session, viewer: User, project_id: uuid.UUID | None = None) -> list[Estimate]:
+    stmt = select(Estimate).where(Estimate.org_id == viewer.org_id, access.visible(viewer, Estimate.project_id))
     if project_id is not None:
-        get_project(db, org_id, project_id)
+        get_project(db, viewer, project_id)
         stmt = stmt.where(Estimate.project_id == project_id)
     return list(db.scalars(stmt.order_by(Estimate.updated_at.desc())))
 
 
 def create_estimate(db: Session, actor: User, project_id: uuid.UUID, title: str) -> Estimate:
-    project = get_project(db, actor.org_id, project_id)
+    project = get_project(db, actor, project_id)
     e = Estimate(org_id=actor.org_id, project_id=project.id, title=title.strip(), doc=EstimateDoc().model_dump(mode="json"), created_by=actor.id,
                  prepared_by_name=actor.full_name)
     db.add(e)
     db.flush()
-    audit(db, actor, "estimate.created", "estimate", e.id, f"Estimate {e.title} created in {project.code}")
+    audit(db, actor, "estimate.created", "estimate", e.id, f"Estimate {e.title} created in {project.code}", project_id=e.project_id)
     return e
 
 
-def design_quantities(db: Session, org_id: uuid.UUID, project_id: uuid.UUID) -> list[dict[str, Any]]:
+def design_quantities(db: Session, viewer: User, project_id: uuid.UUID) -> list[dict[str, Any]]:
     """The quantities each design of the project reports, through the structural service."""
     out = []
-    for d in structural.list_designs(db, org_id, project_id):
+    for d in structural.list_designs(db, viewer, project_id):
         q = (d.result or {}).get("quantities") or {}
         vals = {k: float(q[k]) for k in DESIGN_QUANTITIES if isinstance(q.get(k), int | float)}
         if vals:
@@ -318,12 +328,11 @@ def design_quantities(db: Session, org_id: uuid.UUID, project_id: uuid.UUID) -> 
 
 
 def _design_now(db: Session, org_id: uuid.UUID, project_id: uuid.UUID, design_id: uuid.UUID, key: str) -> tuple[int, float, str] | None:
-    try:
-        d = structural.get_design(db, org_id, design_id)
-    except NotFound:
+    d = structural.design_in_project(db, org_id, project_id, design_id)
+    if d is None:
         return None
     q = (d.result or {}).get("quantities") or {}
-    if d.project_id != project_id or not isinstance(q.get(key), int | float):
+    if not isinstance(q.get(key), int | float):
         return None
     return d.revision, float(q[key]), f"{element_title(d.element_type)} {d.name}"
 
@@ -384,7 +393,7 @@ def compute(db: Session, e: Estimate) -> dict[str, Any]:
 
 
 def save_estimate(db: Session, actor: User, estimate_id: uuid.UUID, data: EstimateSave, refresh: bool = False) -> Estimate:
-    e = get_estimate(db, actor.org_id, estimate_id)
+    e = get_estimate(db, actor, estimate_id)
     if e.status == "issued":
         raise Conflict("An issued estimate is not changed: revise it first.")
     ids = [it.id for it in data.doc.items]
@@ -393,26 +402,26 @@ def save_estimate(db: Session, actor: User, estimate_id: uuid.UUID, data: Estima
     doc = _check_links(db, e, data.doc, refresh, e.doc)
     e.title, e.notes, e.doc = data.title.strip(), data.notes, doc.model_dump(mode="json")
     e.total_paise = paise(Decimal(str(compute(db, e)["abstract"]["rounded"])))
-    audit(db, actor, "estimate.saved", "estimate", e.id, f"Estimate {e.title} R{e.revision} saved: {len(doc.items)} items")
+    audit(db, actor, "estimate.saved", "estimate", e.id, f"Estimate {e.title} R{e.revision} saved: {len(doc.items)} items", project_id=e.project_id)
     return e
 
 
-def preview(db: Session, org_id: uuid.UUID, estimate_id: uuid.UUID, doc: EstimateDoc) -> dict[str, Any]:
+def preview(db: Session, viewer: User, estimate_id: uuid.UUID, doc: EstimateDoc) -> dict[str, Any]:
     """What a document would give, without saving it: the links checked and taken as a save would, on a copy."""
-    e = get_estimate(db, org_id, estimate_id)
+    e = get_estimate(db, viewer, estimate_id)
     draft = Estimate(org_id=e.org_id, project_id=e.project_id, title=e.title, doc={})
     draft.doc = _check_links(db, draft, doc.model_copy(deep=True), False, e.doc).model_dump(mode="json")
     return compute(db, draft)
 
 
 def refresh_estimate(db: Session, actor: User, estimate_id: uuid.UUID) -> Estimate:
-    e = get_estimate(db, actor.org_id, estimate_id)
+    e = get_estimate(db, actor, estimate_id)
     doc = EstimateDoc.model_validate(e.doc)
     return save_estimate(db, actor, estimate_id, EstimateSave(title=e.title, notes=e.notes, doc=doc), refresh=True)
 
 
 def issue_estimate(db: Session, actor: User, estimate_id: uuid.UUID) -> Estimate:
-    e = get_estimate(db, actor.org_id, estimate_id)
+    e = get_estimate(db, actor, estimate_id)
     if e.status == "issued":
         raise Conflict("The estimate is issued already.")
     res = compute(db, e)
@@ -424,23 +433,23 @@ def issue_estimate(db: Session, actor: User, estimate_id: uuid.UUID) -> Estimate
         raise Conflict("An estimate is checked and issued by someone other than the one who prepared it.")
     e.status, e.issued_by_name, e.issued_at = "issued", actor.full_name, utcnow()
     _record_revision(db, e, res)
-    audit(db, actor, "estimate.issued", "estimate", e.id, f"Estimate {e.title} R{e.revision} issued: Rs {res['abstract']['rounded']:,.0f}")
+    audit(db, actor, "estimate.issued", "estimate", e.id, f"Estimate {e.title} R{e.revision} issued: Rs {res['abstract']['rounded']:,.0f}", project_id=e.project_id)
     return e
 
 
 def revise_estimate(db: Session, actor: User, estimate_id: uuid.UUID) -> Estimate:
-    e = get_estimate(db, actor.org_id, estimate_id)
+    e = get_estimate(db, actor, estimate_id)
     if e.status != "issued":
         raise Conflict("Only an issued estimate is revised; a draft is simply edited.")
     if _recorded(db, e).get(e.revision) is None:  # issued before the history was kept: recorded now, as it stands
         _record_revision(db, e, compute(db, e))
     e.status, e.revision, e.issued_by_name, e.issued_at = "draft", e.revision + 1, "", None
-    audit(db, actor, "estimate.revised", "estimate", e.id, f"Estimate {e.title} reopened as R{e.revision}")
+    audit(db, actor, "estimate.revised", "estimate", e.id, f"Estimate {e.title} reopened as R{e.revision}", project_id=e.project_id)
     return e
 
 
 def delete_estimate(db: Session, actor: User, estimate_id: uuid.UUID) -> None:
-    e = get_estimate(db, actor.org_id, estimate_id)
+    e = get_estimate(db, actor, estimate_id)
     if e.status == "issued":
         raise Conflict("An issued estimate is kept: revise it, or keep it as the record.")
     if e.revision > 0 or _recorded(db, e):
@@ -449,7 +458,7 @@ def delete_estimate(db: Session, actor: User, estimate_id: uuid.UUID) -> None:
         raise Conflict("The estimate has entries in its measurement book: it is kept as their record.")
     if db.scalar(select(func.count()).select_from(Bill).where(Bill.estimate_id == e.id)):
         raise Conflict("The estimate has bills: it is kept as their record.")
-    audit(db, actor, "estimate.deleted", "estimate", e.id, f"Estimate {e.title} deleted")
+    audit(db, actor, "estimate.deleted", "estimate", e.id, f"Estimate {e.title} deleted", project_id=e.project_id)
     db.delete(e)
 
 
@@ -470,10 +479,10 @@ def _recorded(db: Session, e: Estimate) -> dict[int, EstimateRevision]:
     return {r.revision: r for r in db.scalars(select(EstimateRevision).where(EstimateRevision.estimate_id == e.id))}
 
 
-def estimate_history(db: Session, org_id: uuid.UUID, estimate_id: uuid.UUID) -> dict[str, Any]:
+def estimate_history(db: Session, viewer: User, estimate_id: uuid.UUID) -> dict[str, Any]:
     """Every revision recorded, newest first, with the current one where it is not recorded (a draft, or issued before the
     history was kept); and the earlier revisions that were not recorded."""
-    e = get_estimate(db, org_id, estimate_id)
+    e = get_estimate(db, viewer, estimate_id)
     rec = _recorded(db, e)
     revs = []
     if e.revision not in rec:
@@ -487,9 +496,9 @@ def estimate_history(db: Session, org_id: uuid.UUID, estimate_id: uuid.UUID) -> 
     return {"estimate_id": e.id, "title": e.title, "revisions": revs, "not_kept": [k for k in range(e.revision) if k not in rec]}
 
 
-def estimate_revision(db: Session, org_id: uuid.UUID, estimate_id: uuid.UUID, rev: int) -> tuple[Estimate, dict[str, Any]]:
+def estimate_revision(db: Session, viewer: User, estimate_id: uuid.UUID, rev: int) -> tuple[Estimate, dict[str, Any]]:
     """A revision's document, figures and record: as recorded when issued, or the current one as it stands."""
-    e = get_estimate(db, org_id, estimate_id)
+    e = get_estimate(db, viewer, estimate_id)
     r = _recorded(db, e).get(rev)
     if r is not None:
         return e, {"revision": rev, "status": "issued", "title": r.title, "doc": r.doc, "result": r.result, "notes": r.notes,
@@ -531,12 +540,12 @@ def _comparison_out(e: Estimate, ra: dict[str, Any], rb: dict[str, Any], c: Comp
             "excess": float(c.excess), "saving": float(c.saving), "change": float(c.change), "change_pct": f(c.change_pct), "counts": c.counts}
 
 
-def compare_revisions(db: Session, org_id: uuid.UUID, estimate_id: uuid.UUID, a: int, b: int) -> dict[str, Any]:
+def compare_revisions(db: Session, viewer: User, estimate_id: uuid.UUID, a: int, b: int) -> dict[str, Any]:
     """The comparative statement of revision a against revision b (interpretation 122)."""
     if a == b:
         raise Invalid("Choose two different revisions to compare.")
-    e, ra = estimate_revision(db, org_id, estimate_id, a)
-    _, rb = estimate_revision(db, org_id, estimate_id, b)
+    e, ra = estimate_revision(db, viewer, estimate_id, a)
+    _, rb = estimate_revision(db, viewer, estimate_id, b)
     return _comparison_out(e, ra, rb, compare(_figures(ra["doc"], ra["result"]), _figures(rb["doc"], rb["result"])))
 
 
@@ -572,16 +581,16 @@ def list_entries(db: Session, e: Estimate) -> list[MbEntry]:
     return list(db.scalars(select(MbEntry).where(MbEntry.estimate_id == e.id, MbEntry.org_id == e.org_id).order_by(MbEntry.entry_no)))
 
 
-def get_entry(db: Session, org_id: uuid.UUID, entry_id: uuid.UUID) -> MbEntry:
+def get_entry(db: Session, viewer: User, entry_id: uuid.UUID) -> MbEntry:
     m = db.get(MbEntry, entry_id)
-    if m is None or m.org_id != org_id:
+    if m is None or m.org_id != viewer.org_id or not access.can_open_id(db, viewer, _estimate_of(db, m).project_id):
         raise NotFound("Measurement book entry not found.")
     return m
 
 
-def measurement_book(db: Session, org_id: uuid.UUID, estimate_id: uuid.UUID) -> dict[str, Any]:
+def measurement_book(db: Session, viewer: User, estimate_id: uuid.UUID) -> dict[str, Any]:
     """The entries in order, and each item's progress against the estimate (interpretation 117)."""
-    e = get_estimate(db, org_id, estimate_id)
+    e = get_estimate(db, viewer, estimate_id)
     res = {r["id"]: r for r in compute(db, e)["items"]}
     entries = list_entries(db, e)
     numbers = {b.id: b.number for b in db.scalars(select(Bill).where(Bill.estimate_id == e.id))}
@@ -620,7 +629,7 @@ def _check_entry_input(e: Estimate, data: MbEntryIn) -> None:
 
 
 def record_entry(db: Session, actor: User, estimate_id: uuid.UUID, data: MbEntryIn) -> MbEntry:
-    e = get_estimate(db, actor.org_id, estimate_id)
+    e = get_estimate(db, actor, estimate_id)
     if not mb_open(db, e):
         raise Conflict("The final bill is passed: the measurement book is closed." if _final_passed(db, e)
                        else "Work is measured against an issued estimate: issue this one first.")
@@ -631,58 +640,58 @@ def record_entry(db: Session, actor: User, estimate_id: uuid.UUID, data: MbEntry
                 created_by=actor.id, measured_by_name=actor.full_name)
     db.add(m)
     db.flush()
-    audit(db, actor, "mb.recorded", "estimate", e.id, f"Measurement book of {e.title}: entry {m.entry_no} recorded")
+    audit(db, actor, "mb.recorded", "estimate", e.id, f"Measurement book of {e.title}: entry {m.entry_no} recorded", project_id=e.project_id)
     return m
 
 
 def update_entry(db: Session, actor: User, entry_id: uuid.UUID, data: MbEntryIn) -> MbEntry:
-    m = get_entry(db, actor.org_id, entry_id)
+    m = get_entry(db, actor, entry_id)
     if m.status == "checked":
         raise Conflict("A checked entry is not changed: record a correcting entry instead.")
-    e = get_estimate(db, actor.org_id, m.estimate_id)
+    e = get_estimate(db, actor, m.estimate_id)
     if _final_passed(db, e):
         raise Conflict("The final bill is passed: the measurement book is closed.")
     _check_entry_input(e, data)
     m.item_id, m.measured_on, m.location = data.item_id, data.measured_on, data.location.strip()
     m.lines = [x.model_dump(mode="json") for x in data.lines]
-    audit(db, actor, "mb.changed", "estimate", e.id, f"Measurement book of {e.title}: entry {m.entry_no} changed")
+    audit(db, actor, "mb.changed", "estimate", e.id, f"Measurement book of {e.title}: entry {m.entry_no} changed", project_id=e.project_id)
     return m
 
 
 def check_entry(db: Session, actor: User, entry_id: uuid.UUID) -> MbEntry:
-    m = get_entry(db, actor.org_id, entry_id)
+    m = get_entry(db, actor, entry_id)
     if m.status == "checked":
         raise Conflict("The entry is checked already.")
     if m.created_by == actor.id and not get_settings().allow_self_approval:
         raise Conflict("An entry is checked by someone other than the one who measured it.")
     m.status, m.checked_by_name, m.checked_at = "checked", actor.full_name, utcnow()
-    e = get_estimate(db, actor.org_id, m.estimate_id)
-    audit(db, actor, "mb.checked", "estimate", e.id, f"Measurement book of {e.title}: entry {m.entry_no} checked")
+    e = get_estimate(db, actor, m.estimate_id)
+    audit(db, actor, "mb.checked", "estimate", e.id, f"Measurement book of {e.title}: entry {m.entry_no} checked", project_id=e.project_id)
     return m
 
 
 def delete_entry(db: Session, actor: User, entry_id: uuid.UUID) -> None:
-    m = get_entry(db, actor.org_id, entry_id)
+    m = get_entry(db, actor, entry_id)
     if m.status == "checked":
         raise Conflict("A checked entry is kept: record a correcting entry instead.")
-    e = get_estimate(db, actor.org_id, m.estimate_id)
-    audit(db, actor, "mb.deleted", "estimate", e.id, f"Measurement book of {e.title}: entry {m.entry_no} deleted")
+    e = get_estimate(db, actor, m.estimate_id)
+    audit(db, actor, "mb.deleted", "estimate", e.id, f"Measurement book of {e.title}: entry {m.entry_no} deleted", project_id=e.project_id)
     db.delete(m)
 
 
 # ----------------------------------------------------------------------------- bills
 
 
-def get_bill(db: Session, org_id: uuid.UUID, bill_id: uuid.UUID) -> Bill:
+def get_bill(db: Session, viewer: User, bill_id: uuid.UUID) -> Bill:
     b = db.get(Bill, bill_id)
-    if b is None or b.org_id != org_id:
+    if b is None or b.org_id != viewer.org_id or not access.can_open_id(db, viewer, _estimate_of(db, b).project_id):
         raise NotFound("Bill not found.")
     return b
 
 
-def list_bills(db: Session, org_id: uuid.UUID, estimate_id: uuid.UUID) -> list[Bill]:
-    e = get_estimate(db, org_id, estimate_id)
-    return list(db.scalars(select(Bill).where(Bill.estimate_id == e.id, Bill.org_id == org_id).order_by(Bill.number)))
+def list_bills(db: Session, viewer: User, estimate_id: uuid.UUID) -> list[Bill]:
+    e = get_estimate(db, viewer, estimate_id)
+    return list(db.scalars(select(Bill).where(Bill.estimate_id == e.id, Bill.org_id == viewer.org_id).order_by(Bill.number)))
 
 
 def _last_passed(db: Session, e: Estimate, before: int | None = None) -> Bill | None:
@@ -744,7 +753,7 @@ def bill_figures(db: Session, e: Estimate, b: Bill) -> tuple[dict[str, Any], lis
 
 
 def bill_out(db: Session, b: Bill) -> dict[str, Any]:
-    e = get_estimate(db, b.org_id, b.estimate_id)
+    e = _estimate_of(db, b)
     figures, entries, left_out = bill_figures(db, e, b)
     return {"id": b.id, "estimate_id": b.estimate_id, "number": b.number, "kind": b.kind, "upto": b.upto, "status": b.status,
             "net": figures["net_rounded"], "prepared_by_name": b.prepared_by_name, "passed_by_name": b.passed_by_name, "passed_at": b.passed_at,
@@ -765,7 +774,7 @@ def _bill_doc(data: BillIn) -> dict[str, Any]:
 
 
 def create_bill(db: Session, actor: User, estimate_id: uuid.UUID, data: BillIn) -> Bill:
-    e = get_estimate(db, actor.org_id, estimate_id)
+    e = get_estimate(db, actor, estimate_id)
     if e.status != "issued":
         raise Conflict("A bill is prepared on an issued estimate, at its rates: issue the revision first.")
     if _final_passed(db, e):
@@ -780,27 +789,27 @@ def create_bill(db: Session, actor: User, estimate_id: uuid.UUID, data: BillIn) 
     db.add(b)
     db.flush()
     b.net_paise = paise(dec(bill_figures(db, e, b)[0]["net_rounded"]))
-    audit(db, actor, "bill.prepared", "estimate", e.id, f"{e.title}: bill {b.number} prepared")
+    audit(db, actor, "bill.prepared", "estimate", e.id, f"{e.title}: bill {b.number} prepared", project_id=e.project_id)
     return b
 
 
 def update_bill(db: Session, actor: User, bill_id: uuid.UUID, data: BillIn) -> Bill:
-    b = get_bill(db, actor.org_id, bill_id)
+    b = get_bill(db, actor, bill_id)
     if b.status == "passed":
         raise Conflict("A passed bill is not changed.")
-    e = get_estimate(db, actor.org_id, b.estimate_id)
+    e = get_estimate(db, actor, b.estimate_id)
     _check_bill_input(db, e, data, b.number)
     b.kind, b.upto, b.doc, b.notes = data.kind, data.upto, _bill_doc(data), data.notes
     b.net_paise = paise(dec(bill_figures(db, e, b)[0]["net_rounded"]))
-    audit(db, actor, "bill.changed", "estimate", e.id, f"{e.title}: bill {b.number} changed")
+    audit(db, actor, "bill.changed", "estimate", e.id, f"{e.title}: bill {b.number} changed", project_id=e.project_id)
     return b
 
 
 def pass_bill(db: Session, actor: User, bill_id: uuid.UUID) -> Bill:
-    b = get_bill(db, actor.org_id, bill_id)
+    b = get_bill(db, actor, bill_id)
     if b.status == "passed":
         raise Conflict("The bill is passed already.")
-    e = get_estimate(db, actor.org_id, b.estimate_id)
+    e = get_estimate(db, actor, b.estimate_id)
     if e.status != "issued":
         raise Conflict("The estimate is being revised: a bill is passed at the rates of an issued estimate.")
     if b.created_by == actor.id and not get_settings().allow_self_approval:
@@ -817,14 +826,14 @@ def pass_bill(db: Session, actor: User, bill_id: uuid.UUID) -> Bill:
     b.doc = {**b.doc, "figures": figures, "entries": numbers}
     b.status, b.passed_by_name, b.passed_at = "passed", actor.full_name, utcnow()
     b.net_paise = paise(dec(figures["net_rounded"]))
-    audit(db, actor, "bill.passed", "estimate", e.id, f"{e.title}: bill {b.number} passed, Rs {figures['net_rounded']:,.0f} payable")
+    audit(db, actor, "bill.passed", "estimate", e.id, f"{e.title}: bill {b.number} passed, Rs {figures['net_rounded']:,.0f} payable", project_id=e.project_id)
     return b
 
 
 def delete_bill(db: Session, actor: User, bill_id: uuid.UUID) -> None:
-    b = get_bill(db, actor.org_id, bill_id)
+    b = get_bill(db, actor, bill_id)
     if b.status == "passed":
         raise Conflict("A passed bill is kept.")
-    e = get_estimate(db, actor.org_id, b.estimate_id)
-    audit(db, actor, "bill.deleted", "estimate", e.id, f"{e.title}: draft bill {b.number} deleted")
+    e = get_estimate(db, actor, b.estimate_id)
+    audit(db, actor, "bill.deleted", "estimate", e.id, f"{e.title}: draft bill {b.number} deleted", project_id=e.project_id)
     db.delete(b)

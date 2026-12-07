@@ -6,7 +6,7 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core import security
@@ -19,9 +19,11 @@ from app.modules.identity.permissions import Role
 from app.modules.identity.schemas import OrganizationUpdate, RegisterIn, TokenPair, UserCreate, UserUpdate
 
 
-def audit(db: Session, user: User, action: str, entity_type: str, entity_id: uuid.UUID | None, summary: str, detail: dict[str, Any] | None = None) -> None:
+def audit(db: Session, user: User, action: str, entity_type: str, entity_id: uuid.UUID | None, summary: str, detail: dict[str, Any] | None = None,
+          project_id: uuid.UUID | None = None) -> None:
+    """Record a change. ``project_id`` names the project it belongs to, if any: the entry is then shown only to those who may open it."""
     db.add(AuditLog(org_id=user.org_id, user_id=user.id, user_name=user.full_name, action=action, entity_type=entity_type,
-                    entity_id=entity_id, summary=summary[:300], detail=detail or {}))
+                    entity_id=entity_id, project_id=project_id, summary=summary[:300], detail=detail or {}))
 
 
 def _issue_tokens(db: Session, user: User, user_agent: str = "") -> TokenPair:
@@ -142,8 +144,12 @@ def change_password(db: Session, user: User, current: str, new: str) -> None:
     audit(db, user, "user.password_changed", "user", user.id, "Password changed")
 
 
-def recent_audit(db: Session, org_id: uuid.UUID, limit: int = 50) -> list[AuditLog]:
-    return list(db.scalars(select(AuditLog).where(AuditLog.org_id == org_id).order_by(AuditLog.created_at.desc()).limit(limit)))
+def recent_audit(db: Session, org_id: uuid.UUID, limit: int = 50, visible: ColumnElement[bool] | None = None) -> list[AuditLog]:
+    """The latest entries; ``visible`` leaves out those of projects the reader may not open (projects.access.audit_visible)."""
+    stmt = select(AuditLog).where(AuditLog.org_id == org_id)
+    if visible is not None:
+        stmt = stmt.where(visible)
+    return list(db.scalars(stmt.order_by(AuditLog.created_at.desc()).limit(limit)))
 
 
 def get_organization(db: Session, org_id: uuid.UUID) -> Organization:

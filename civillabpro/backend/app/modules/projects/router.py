@@ -12,7 +12,15 @@ from app.modules.identity.models import User
 from app.modules.identity.permissions import P
 from app.modules.projects import service
 from app.modules.projects.models import Project
-from app.modules.projects.schemas import ProjectCreate, ProjectOut, ProjectPage, ProjectStatus, ProjectUpdate
+from app.modules.projects.schemas import (
+    ProjectAccessIn,
+    ProjectAccessOut,
+    ProjectCreate,
+    ProjectOut,
+    ProjectPage,
+    ProjectStatus,
+    ProjectUpdate,
+)
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -32,7 +40,7 @@ def _out(db: Session, projects: list[Project]) -> list[ProjectOut]:
 @router.get("", response_model=ProjectPage)
 def list_projects(q: str = Query("", max_length=100), status_: ProjectStatus | None = Query(None, alias="status"), limit: int = Query(50, ge=1, le=200),
                   offset: int = Query(0, ge=0), user: User = Depends(require(P.PROJECT_READ)), db: Session = Depends(get_db, scope="function")) -> ProjectPage:
-    rows, total = service.list_projects(db, user.org_id, q, status_, limit, offset)
+    rows, total = service.list_projects(db, user, q, status_, limit, offset)
     return ProjectPage(items=_out(db, rows), total=total)
 
 
@@ -43,7 +51,7 @@ def create_project(data: ProjectCreate, user: User = Depends(require(P.PROJECT_W
 
 @router.get("/{project_id}", response_model=ProjectOut)
 def get_project(project_id: uuid.UUID, user: User = Depends(require(P.PROJECT_READ)), db: Session = Depends(get_db, scope="function")) -> ProjectOut:
-    return _out(db, [service.get_project(db, user.org_id, project_id)])[0]
+    return _out(db, [service.get_project(db, user, project_id)])[0]
 
 
 @router.patch("/{project_id}", response_model=ProjectOut)
@@ -54,3 +62,16 @@ def update_project(project_id: uuid.UUID, data: ProjectUpdate, user: User = Depe
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_project(project_id: uuid.UUID, user: User = Depends(require(P.PROJECT_DELETE)), db: Session = Depends(get_db, scope="function")) -> None:
     service.delete_project(db, user, project_id)
+
+
+@router.get("/{project_id}/access", response_model=ProjectAccessOut)
+def get_access(project_id: uuid.UUID, user: User = Depends(require(P.PROJECT_READ)), db: Session = Depends(get_db, scope="function")) -> object:
+    """Who may open the project. Anyone who may open it may read this."""
+    return service.project_access(db, user, project_id)
+
+
+@router.put("/{project_id}/access", response_model=ProjectAccessOut)
+def set_access(project_id: uuid.UUID, data: ProjectAccessIn, user: User = Depends(require(P.PROJECT_ACCESS)),
+               db: Session = Depends(get_db, scope="function")) -> object:
+    """Open the project to the organisation, or restrict it to the members given (owners and administrators)."""
+    return service.set_access(db, user, project_id, data)

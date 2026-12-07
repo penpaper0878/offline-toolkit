@@ -3,7 +3,7 @@
 // isolated, combined, trapezoidal and strap footings, a continuous beam (by coefficients and by elastic analysis), save, import a schedule of rates,
 // write a rate analysis and an estimate (measured and design quantities), have a reviewer issue it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
-// clause from a calculation (with an entry, a note and a bookmark),
+// clause from a calculation (with an entry, a note and a bookmark), restrict the project to its members and open it again,
 // export and import a project, back up the database, download each report / schedule / drawing, switch theme, search, use the calculator,
 // reload.
 //
@@ -77,6 +77,7 @@ let browser = null;
   await shot('03-new-project');
   await page.getByRole('button', { name: 'Create project' }).click();
   await page.getByRole('heading', { name: /Ward 12 Community Hall/ }).waitFor();
+  const projectUrl = page.url();
 
   step('project settings');
   await page.getByRole('link', { name: 'Project settings' }).click();
@@ -494,7 +495,6 @@ let browser = null;
   await rpage.goto(billUrl);
   await rpage.getByRole('button', { name: 'Pass the bill' }).click();
   await rpage.getByText(/Passed by Vikram Joshi/).waitFor({ timeout: 10000 });
-  await rctx.close();
   await page.reload();
   await page.getByText(/Passed by Vikram Joshi/).waitFor({ timeout: 10000 });
   await page.waitForTimeout(400);
@@ -573,6 +573,33 @@ let browser = null;
   await shot('s3-standard');
   await page.getByRole('link', { name: 'Standards library', exact: true }).first().click();
   await page.getByRole('list', { name: 'My bookmarks' }).getByRole('link', { name: 'IS 456:2000, Cl. 26.5.1.1' }).waitFor({ timeout: 10000 });
+
+  step('project access: restricted to its members, the reviewer no longer finds it; opened to the organisation again');
+  await rpage.goto(BASE + '/projects'); // nothing of the project open on the reviewer's screen while it is restricted
+  await rpage.getByRole('cell', { name: 'Ward 12 Community Hall, Rajkot' }).waitFor({ timeout: 10000 });
+  await page.goto(projectUrl + '/settings');
+  await page.getByRole('heading', { name: 'Project settings' }).waitFor();
+  await page.getByLabel('Members only').check();
+  await page.getByText('With no members, only the owners and administrators open this project.').waitFor();
+  await page.getByRole('checkbox', { name: /Vikram Joshi/ }).waitFor();
+  await page.waitForTimeout(300);
+  await shot('03c-project-access');
+  // each save waits for its own answer: the first one's notice may still be showing at the second
+  const saveAccess = () => Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/access') && r.request().method() === 'PUT' && r.ok(), { timeout: 10000 }),
+    page.getByRole('button', { name: 'Save access' }).click()]);
+  await saveAccess();
+  await page.getByText(/Access to .* saved/).first().waitFor({ timeout: 10000 });
+  await rpage.reload();
+  await rpage.getByText('No projects yet').waitFor({ timeout: 10000 });
+  await page.goto(projectUrl);
+  await page.getByText('Members only', { exact: true }).waitFor({ timeout: 10000 });
+  await page.goto(projectUrl + '/settings');
+  await page.getByLabel('Everyone in the organisation').check();
+  await saveAccess();
+  await rpage.reload();
+  await rpage.getByRole('cell', { name: 'Ward 12 Community Hall, Rajkot' }).waitFor({ timeout: 10000 });
+  await rctx.close();
 
   await page.goto(designUrl);
   await page.locator('[data-ribbon="project"]').waitFor({ timeout: 15000 });
