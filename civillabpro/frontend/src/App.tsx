@@ -24,6 +24,7 @@ const StandardsPage = lazy(() => import("./pages/StandardsPage").then((m) => ({ 
 const StandardPage = lazy(() => import("./pages/StandardPage").then((m) => ({ default: m.StandardPage })));
 const ClausePage = lazy(() => import("./pages/ClausePage").then((m) => ({ default: m.ClausePage })));
 const CitePage = lazy(() => import("./pages/CitePage").then((m) => ({ default: m.CitePage })));
+const ProjectSettingsPage = lazy(() => import("./pages/ProjectSettingsPage").then((m) => ({ default: m.ProjectSettingsPage })));
 
 const Splash = ({ label }: { label: string }) => (
   <div className="h-full flex flex-col items-center justify-center gap-3 text-[var(--clp-ink-2)]"><CircularProgress size={22} /><span>{label}</span></div>
@@ -61,6 +62,7 @@ export function App() {
           <Route index element={<DashboardPage />} />
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="projects/:projectId" element={<ProjectDetailPage />} />
+          <Route path="projects/:projectId/settings" element={<ProjectSettingsPage />} />
           <Route path="projects/:projectId/designs/new/:elementType" element={<DesignWorkspacePage />} />
           <Route path="designs/:designId" element={<DesignWorkspacePage />} />
           <Route path="structural" element={<StructuralPage />} />

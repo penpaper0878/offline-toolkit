@@ -1,4 +1,4 @@
-// End-to-end walkthrough in a real browser: register, create a project, design a beam, a column, a slab,
+// End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam, a column, a slab,
 // isolated, combined, trapezoidal and strap footings, a continuous beam (by coefficients and by elastic analysis), save, import a schedule of rates,
 // write a rate analysis and an estimate (measured and design quantities), have a reviewer issue it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
@@ -46,6 +46,18 @@ const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
   await shot('03-new-project');
   await page.getByRole('button', { name: 'Create project' }).click();
   await page.getByRole('heading', { name: /Ward 12 Community Hall/ }).waitFor();
+
+  step('project settings');
+  await page.getByRole('link', { name: 'Project settings' }).click();
+  await page.getByRole('heading', { name: 'Project settings' }).waitFor();
+  await page.getByLabel('Client').fill('Rajkot Municipal Corporation');
+  await page.getByLabel('Start date').fill('2026-04-01');
+  await page.getByLabel('Description').fill('Two-storey community hall with a 600-seat auditorium');
+  await page.waitForTimeout(300); // the labels settle
+  await shot('03b-project-settings');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByText('Rajkot Municipal Corporation, Rajkot').waitFor();
+  await page.getByText(/600-seat auditorium/).waitFor();
 
   step('workspace');
   await page.getByRole('link', { name: /New RCC beam/ }).click();

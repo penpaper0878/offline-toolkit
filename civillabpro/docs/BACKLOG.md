@@ -146,7 +146,7 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 
 | ID | Item | State | Notes |
 |---|---|---|---|
-| UI-010 | Edit project details; project settings page | ready | |
+| UI-010 | Edit project details; project settings page | done | 0.9.0: every detail including the job number (unique, case-insensitive), sent as changed fields only; nulls for required fields refused, optional texts cleared; the audit records old -> new; delete moved to the settings page; module note 14 |
 | UI-011 | Revision history panel in the workspace | ready | endpoint exists |
 | UI-012 | Print view of the calculation sheet from the browser | ready | PDF export exists |
 | UI-013 | ESLint with the React hooks rules in CI | ready | TypeScript strict is on |

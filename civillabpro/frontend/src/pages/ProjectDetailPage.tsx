@@ -2,13 +2,14 @@ import AddOutlined from "@mui/icons-material/AddOutlined";
 import DeleteOutlined from "@mui/icons-material/DeleteOutlined";
 import DownloadOutlined from "@mui/icons-material/DownloadOutlined";
 import PictureAsPdfOutlined from "@mui/icons-material/PictureAsPdfOutlined";
+import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
 import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
 import MenuItem from "@mui/material/MenuItem";
 import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { api, type ApiError, download } from "../api/client";
 import { useDesigns, useElements, useEstimates, useInvalidatingMutation, useProject } from "../api/hooks";
 import type { Project } from "../api/types";
@@ -16,10 +17,10 @@ import { Card, Empty, PageHeader } from "../components/Card";
 import { EstimateStatus, NewEstimateDialog } from "../components/EstimateCommon";
 import { ReviewChip, StatusChip, Utilisation } from "../components/Status";
 import { fmt, fmtDate, timeAgo, titleCase } from "../lib/format";
+import { PROJECT_STATUSES, projectPeriod } from "../lib/projects";
 import { useTab } from "../shell/hooks";
 import { useAuth } from "../stores/auth";
 import { useUi } from "../stores/ui";
-import { PROJECT_STATUSES } from "./ProjectsPage";
 
 export function ProjectDetailPage() {
   const { projectId } = useParams();
@@ -30,13 +31,11 @@ export function ProjectDetailPage() {
   const [newEstimate, setNewEstimate] = useState(false);
   const can = useAuth((s) => s.can);
   const notify = useUi((s) => s.notify);
-  const navigate = useNavigate();
   useTab(project.data ? `${project.data.code} ${project.data.name}` : undefined);
 
   const fail = (e: unknown) => notify((e as ApiError).message, "error");
   const setStatus = useInvalidatingMutation((status: string) => api<Project>(`/projects/${projectId}`, { method: "PATCH", body: { status } }));
   const removeDesign = useInvalidatingMutation((id: string) => api<void>(`/designs/${id}`, { method: "DELETE" }));
-  const removeProject = useInvalidatingMutation(() => api<void>(`/projects/${projectId}`, { method: "DELETE" }));
 
   if (project.error) return <div className="p-6 text-[var(--clp-bad)]" role="alert">{(project.error as Error).message} <Link to="/projects">Back to projects</Link></div>;
   if (!project.data) return <div className="p-6 text-[var(--clp-ink-3)]">Loading project</div>;
@@ -51,14 +50,14 @@ export function ProjectDetailPage() {
         {can("design:read") && (
           <Button startIcon={<DownloadOutlined />} onClick={() => download(`/projects/${p.id}/export`, `${p.code}.clp.json`).catch(fail)}>Export project</Button>
         )}
-        {can("project:delete") && (
-          <Button color="error" onClick={() => {
-            if (window.confirm(`Delete project ${p.code}, its ${p.design_count} design(s) and its ${estimates.data?.length ?? 0} estimate(s)? This cannot be undone.`)) {
-              removeProject.mutate(undefined, { onSuccess: () => { notify(`Project ${p.code} deleted`, "success"); navigate("/projects"); }, onError: fail });
-            }
-          }}>Delete project</Button>
-        )}
+        <Button startIcon={<SettingsOutlined />} component={Link} to={`/projects/${p.id}/settings`}>Project settings</Button>
       </PageHeader>
+      {(p.description || p.start_date || p.end_date) && (
+        <p className="-mt-2 mb-4 text-[13px] text-[var(--clp-ink-2)] whitespace-pre-line">
+          {(p.start_date || p.end_date) && <span className="text-[var(--clp-ink-3)]">{projectPeriod(p.start_date, p.end_date)}{p.description && ". "}</span>}
+          {p.description}
+        </p>
+      )}
 
       <Card
         title="Structural designs"

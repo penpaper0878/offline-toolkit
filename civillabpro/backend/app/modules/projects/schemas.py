@@ -34,6 +34,9 @@ class ProjectCreate(ProjectBase):
 
 
 class ProjectUpdate(BaseModel):
+    """Only the fields sent change. The job number, name, type and status cannot be removed; the other texts and the dates clear to empty."""
+
+    code: str | None = Field(None, min_length=1, max_length=40, pattern=r"^[A-Za-z0-9][A-Za-z0-9 _./-]*$", description="Job number")
     name: str | None = Field(None, min_length=2, max_length=200)
     client: str | None = Field(None, max_length=200)
     location: str | None = Field(None, max_length=200)

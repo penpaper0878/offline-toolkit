@@ -170,3 +170,26 @@ def test_bills_belong_to_their_organisation(client, team, project):
     assert client.get(f"/api/v1/bills/{b['id']}/bill.pdf", headers=other).status_code == 404
     assert client.delete(f"/api/v1/bills/{b['id']}", headers=other).status_code == 404
     assert client.get(f"/api/v1/bills/{b['id']}", headers=team["viewer"]).status_code == 200
+
+
+def test_deleting_the_project_removes_its_estimates_measurements_and_bills(client, team, project):
+    """The project settings page says so; the foreign keys cascade on SQLite and PostgreSQL alike."""
+    from sqlalchemy import func, select
+    from sqlalchemy.orm import Session
+
+    from app.core.database import get_engine
+    from app.modules.estimation.models import Bill, Estimate, EstimateRevision, MbEntry
+
+    est = _issued(client, team, project)
+    _measure(client, team, est, "a", [{"description": "F1", "nos": 1, "length": 1.8, "breadth": 1.8, "depth": 0.45}], _day(2))
+    bill = client.post(f"/api/v1/estimates/{est['id']}/bills", headers=team["engineer"], json=_bill()).json()
+
+    def rows():
+        with Session(get_engine()) as db:
+            return [db.scalar(select(func.count()).select_from(m)) for m in (Estimate, EstimateRevision, MbEntry, Bill)]
+
+    assert all(n >= 1 for n in rows())
+    assert client.delete(f"/api/v1/projects/{project['id']}", headers=team["owner"]).status_code == 204
+    assert client.get(f"/api/v1/estimates/{est['id']}", headers=team["owner"]).status_code == 404
+    assert client.get(f"/api/v1/bills/{bill['id']}", headers=team["owner"]).status_code == 404
+    assert rows() == [0, 0, 0, 0]

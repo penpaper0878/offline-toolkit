@@ -16,15 +16,11 @@ import type { Project } from "../api/types";
 import { Card, Empty, PageHeader } from "../components/Card";
 import { ImportProjectButton } from "../components/ImportProject";
 import { fmtDate, titleCase } from "../lib/format";
+import { JOB_NUMBER, PROJECT_STATUSES, PROJECT_TYPES, STATES } from "../lib/projects";
 import { useTab } from "../shell/hooks";
 import { useAuth } from "../stores/auth";
 import { useUi } from "../stores/ui";
 
-export const PROJECT_TYPES = ["building", "water_supply", "sewerage", "highway", "bridge", "irrigation", "industrial", "other"];
-export const PROJECT_STATUSES = ["planning", "active", "on_hold", "completed"];
-export const STATES = ["Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala",
-  "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh",
-  "Uttarakhand", "West Bengal", "Andaman and Nicobar Islands", "Chandigarh", "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Jammu and Kashmir", "Ladakh", "Lakshadweep", "Puducherry"];
 
 type Form = Pick<Project, "code" | "name" | "client" | "location" | "state" | "project_type" | "status">;
 
@@ -53,12 +49,12 @@ export function ProjectDialog({ open, onClose }: { open: boolean; onClose: () =>
         <DialogTitle>New project</DialogTitle>
         <DialogContent className="!pt-2 grid grid-cols-2 gap-3">
           {failure && <Alert severity="error" className="col-span-2">{failure}</Alert>}
-          <TextField label="Job number" autoFocus {...register("code", { required: "Enter the job number.", pattern: { value: /^[A-Za-z0-9][A-Za-z0-9 _./-]*$/, message: "Letters, digits, spaces and . _ / - only." } })} error={!!errors.code} helperText={errors.code?.message} />
+          <TextField label="Job number" autoFocus {...register("code", { required: "Enter the job number.", pattern: { value: JOB_NUMBER, message: "Letters, digits, spaces and . _ / - only." } })} error={!!errors.code} helperText={errors.code?.message} />
           <TextField label="Type" select defaultValue="building" {...register("project_type")}>{PROJECT_TYPES.map((t) => <MenuItem key={t} value={t}>{titleCase(t)}</MenuItem>)}</TextField>
           <TextField label="Project name" className="col-span-2" {...register("name", { required: "Enter the project name.", minLength: { value: 2, message: "Enter the project name." } })} error={!!errors.name} helperText={errors.name?.message} />
           <TextField label="Client" {...register("client")} />
           <TextField label="Location" {...register("location")} />
-          <TextField label="State or union territory" select defaultValue="" {...register("state")} helperText="Selects the schedule of rates later">
+          <TextField label="State or union territory" select defaultValue="" {...register("state")}>
             <MenuItem value="">Not set</MenuItem>
             {STATES.map((s) => <MenuItem key={s} value={s}>{s}</MenuItem>)}
           </TextField>

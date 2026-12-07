@@ -14,7 +14,7 @@ Version 0.8.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever 
 
 | Area | State |
 |---|---|
-| Platform core (identity, roles, audit, projects) | built, tested on SQLite and PostgreSQL 16 |
+| Platform core (identity, roles, audit, projects with a settings page, UI-010) | built, tested on SQLite and PostgreSQL 16 |
 | Shell and client | built, walked through in a browser in light and dark |
 | Structural: beam engine 1.4.0 (rectangular, T, L; curtailment, stirrup zones, anchorage with bends and U-hooks) | built, independent hand check passing; Fig. 6, Cl. 23.1.2(c), (d) and 26.2.3 to compare with the code |
 | Structural: continuous beam engine 2.0.0 (Tables 12 and 13, or elastic analysis of any spans, point loads and cantilever ends with redistribution, optional face moments, supports and spans of their own widths and sections; both methods on one per-span pipeline with curtailment, zones, anchorage, U-hooks) | built, independent hand check passing; Table 13 and Cl. 22.2(b), 22.3.1, 22.4.1, 26.2.3 to compare with the code |
@@ -37,7 +37,7 @@ Test counts at 0.8.0: backend 475 passed and 1 skipped (the PostgreSQL-only migr
 
 ## NEXT STEPS
 
-1. **The ready items, in order**: UI-010 to UI-014; PLAT-016, PLAT-017, PLAT-019; IDN-010, IDN-012, IDN-014; the library's STD-004, STD-006, STD-007. Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
+1. **The ready items, in order**: UI-011 to UI-014 (UI-010 is done); PLAT-016, PLAT-017, PLAT-019; IDN-010, IDN-012, IDN-014; the library's STD-004, STD-006, STD-007. Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
 2. **STR-009, blocked: compare the column, slab and footing clauses with the code text** (the three "To cross-check" lists in the code register). It needs the user: either approval of a direct download of the public copy, or the pages pasted into the session. Do not work around a declined download. Fix anything that differs and re-run every hand check.
 3. **The continuous beam** has no open item: STR-043 put the coefficient method on the per-span pipeline (2.0.0). Its two cross-check entries (interpretations 125 and 126) join STR-009's list.
 4. **Desktop**: PLAT-022 code-signing (needs a certificate), PLAT-011 auto-update.
@@ -127,6 +127,23 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * Library versions at 0.1.0 are recent majors (React 19, MUI 9, Vite 8, Tailwind 4, TypeScript 7, dockview-react 8, recharts 3, FastAPI 0.16x, SQLAlchemy 2.1). Check the installed typings before assuming an older API.
 
 ## Log
+
+### 0.9.0 in progress (7 December 2026): UI-010 project settings
+
+* Built: the project settings page (`/projects/{id}/settings`, from **Project settings** on the project page). It edits every detail, the job number and the dates and description among them, and sends only the fields that changed. The server's refusals show against their fields, and the form is read only without `project:write`. Its record card gives the dates and counts. Deleting a project moved here from the project page's header and says what goes with it. The project page shows the period and description under its header.
+* The update endpoint:
+  * The job number can be changed; it is unique in the organisation regardless of case.
+  * A null for the job number, name, type or status is refused (it used to reach the database); a null for the other texts clears them.
+  * The end date is checked against the stored start.
+  * A save that changes nothing writes no audit entry; a change records each field as old -> new.
+* Tidied: the project type, status and state lists moved to `src/lib/projects.ts`. The create dialog's hint that the state selects the schedule of rates was dropped: nothing does that.
+* Module note `docs/modules/14-project-settings.md`.
+* Validation:
+  * API tests: the edit, conflicts and refusals, and the audit. A deletion is shown to remove the project's estimates, revisions, measurements and bills.
+  * 6 client tests.
+  * The walkthrough edits the settings and finds them on the project page.
+  * Screenshots read: after a save, prefilled after a reload.
+  * **Full checks.** ruff; the backend suite, 514 passed with the PostgreSQL-only one skipped; the frontend's type-check, 30 tests and build; the browser walkthrough (ERRORS 0).
 
 ### 0.9.0 in progress (7 December 2026): STR-047 trapezoidal combined footing
 
