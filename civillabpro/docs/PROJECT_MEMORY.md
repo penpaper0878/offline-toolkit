@@ -194,7 +194,11 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
   * Every hand check passing (the counts are under Current status).
   * Walkthrough ERRORS 0.
   * A Word sample opened in LibreOffice (the trapezoidal footing's, 9 pages, with the letterhead).
-* **CI** for the release commit: see the next entry, as at 0.8.0.
+* **CI green on the release commit** (ee4e96f): backend (SQLite and PostgreSQL), frontend, walkthrough, and the desktop workflow on Ubuntu and Windows.
+  * **Desktop smoke test.** The packaged app passed on both: server 0.9.0, all nine designs (the trapezoidal footing and the elastic continuous beam among them) with their 36 exports (the Word reports among them). A backup was then restored with its one project and nine designs.
+  * The NSIS installer and the AppImage are kept as build artifacts for 14 days.
+  * STD-007's commit (b98af8d) is green too.
+  * **Notice.** GitHub warns that actions on Node.js 20 (`actions/checkout@v4`, `setup-node@v4`, `setup-python@v5`, `upload-artifact@v4`) are deprecated and now forced onto Node.js 24. Nothing fails yet. Move the workflows to the actions' next major versions when they are published.
 
 ### 0.9.0 in progress (7 December 2026): STD-007 reminders of status checks over a year old
 
