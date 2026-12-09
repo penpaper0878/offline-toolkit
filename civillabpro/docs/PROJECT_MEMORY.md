@@ -30,7 +30,7 @@ Still open from phase 1: the comparison of the clauses with the printed code (ST
 | Structural: continuous beam engine 2.0.0 (Tables 12 and 13, or elastic analysis of any spans, point loads and cantilever ends with redistribution, optional face moments, supports and spans of their own widths and sections; both methods on one per-span pipeline with curtailment, zones, anchorage, U-hooks) | built, independent hand check passing; Table 13 and Cl. 22.2(b), 22.3.1, 22.4.1, 26.2.3 to compare with the code |
 | Structural: column engine 1.0.0 | built, independent hand check passing; code text not yet compared (see the code register) |
 | Structural: slab engine 1.0.0 (one-way, two-way) | built, independent hand check passing; Table 26 rows and Annex D extents to compare with the code |
-| Structural: isolated footing engine 1.2.0 (founding depth and earthwork, EST-007) | built, independent hand check passing; Cl. 34 wording to compare with the code |
+| Structural: isolated footing engine 1.3.0 (founding depth and earthwork, EST-007; punching with the moments' share carried by eccentric shear, STR-049) | built, independent hand check passing; Cl. 34 wording and Cl. 31.3.3, 31.6.2.2 for a footing to compare with the code |
 | Structural: combined footing engine 1.3.0 (two columns, rectangular, uniform depth; loads and moments along; moments across and horizontal shears, sliding and overturning; earthwork) | built (0.6.0, moments along 0.7.0, across 0.9.0), independent hand check passing; the band width across and the bands under moments across are interpretations (no clause); Cl. 20.1 and 20.2 to compare with the code |
 | Structural: strap footing engine 1.1.0 (exterior column at a property line, strap to an interior column; pad 2 by the isolated footing engine; earthwork) | built (0.7.0), independent hand check passing; pad 1's proportion and the strap's critical shear are interpretations |
 | Structural: trapezoidal footing engine 1.0.0 (two columns, the heavier at a property line; a trapezoid with its centroid on the resultant; fanned bars along, bands across; earthwork) | built (0.9.0), independent hand check passing and cross-checked against the combined footing with equal ends; Cl. 6.2.2 for a nib, Cl. 26.3.2(a) at converging bars and the bands' development to compare with the code |
@@ -69,11 +69,11 @@ Test counts at 0.9.0:
 
 ## NEXT STEPS
 
-1. **0.9.0 is released and no item is marked ready.** UI-010 to UI-014, PLAT-016, PLAT-017, PLAT-019, IDN-010, IDN-012, IDN-014, STD-004, STD-006 and STD-007 are done. Choose the next items from the later ones with the owner. Estimation's later items are EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
+1. **STR-049 is in progress** (item 5): the isolated footing is done, and the combined and trapezoidal footings are next. 0.9.0 is released. STR-049 was the one item still marked ready; after it, choose from the later ones with the owner. Estimation's later items are EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
 2. **STR-009, blocked: compare the column, slab and footing clauses with the code text** (the three "To cross-check" lists in the code register). It needs the user: either approval of a direct download of the public copy, or the pages pasted into the session. Do not work around a declined download. Fix anything that differs and re-run every hand check.
 3. **The continuous beam** has no open item: STR-043 put the coefficient method on the per-span pipeline (2.0.0). Its two cross-check entries (interpretations 125 and 126) join STR-009's list.
 4. **Desktop**: PLAT-022 code-signing (needs a certificate), PLAT-011 auto-update.
-5. **Footings**: STR-049 the moment a column transfers by eccentric shear on the punching perimeter (isolated, combined and trapezoidal footings; the flat slab clauses to confirm against the code text). STR-046 (combined footing 1.3.0) and STR-047 (trapezoidal footing 1.0.0) are done. The trapezoid takes no moments across or horizontal shears; a steep taper that crowds its fanned bars stops (bars parallel to the axis, cut by the sloping sides, would be a later item if wanted).
+5. **Footings**: STR-049 the moment a column transfers by eccentric shear on the punching perimeter. Done for the isolated footing (1.3.0, note 25). Next, the combined and trapezoidal footings: `punching_zones` should build each outline as pieces for `app/engineering/punching.py`; the moment about the outline's centroid takes in the column moments, the loads' eccentricity and the pressure inside. The flat slab clauses are to confirm against the code text (STR-009's list). STR-046 (combined footing 1.3.0) and STR-047 (trapezoidal footing 1.0.0) are done. The trapezoid takes no moments across or horizontal shears; a steep taper that crowds its fanned bars stops (bars parallel to the axis, cut by the sloping sides, would be a later item if wanted).
 
 ## Decisions (do not reopen without a reason recorded here)
 
@@ -169,6 +169,22 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * Library versions at 0.1.0 are recent majors (React 19, MUI 9, Vite 8, Tailwind 4, TypeScript 7, dockview-react 8, recharts 3, FastAPI 0.16x, SQLAlchemy 2.1). Check the installed typings before assuming an older API.
 
 ## Log
+
+### Next release in progress (9 December 2026): STR-049 punching with a column's moment, isolated footing
+
+* Built:
+  * **`app/engineering/punching.py`** (pure). A critical section as pieces parallel to the axes, with its b_0, centroid, extent and J_c summed piece by piece. Also alpha of Cl. 31.3.3, each moment's share carried by shear (Cl. 31.6.2.2), and the greatest stress. It is written for any outline, so the combined footing's cut and merged perimeters can use it next.
+  * **Isolated footing 1.3.0.** Punching adds the share 1 - alpha of each factored column moment, at the perimeter's corner, whenever the perimeter lies within the footing. The depth search counts it, so a footing with moments may come out deeper. A footing without moments is unchanged.
+  * **The sheet.** It shows the load's stress, gamma_v, J_c and each moment's stress, and the check sums them. An info line says the share is added, or that the perimeter reaches the edge.
+  * The clause index is regenerated (Cl. 31.3.3 and 31.6.2.2 under the footing).
+* **Interpretation 133** is rewritten as the STR-049 rule: the flat slab clauses read for a footing's perimeter, ACI's J_c, the two planes added at a corner, the flexure share left to the bending at the face, and nothing added beyond the footing. It is on the footing's cross-check list.
+* Module note 25 (new), code register, BACKLOG (STR-049 in progress), README (engine 1.3.0, note 25).
+* **Correction.** The 0.9.0 report and next step 1 said no item was marked ready. STR-049 was: it is the item now in progress.
+* Validation:
+  * **Kernel.** 8 tests: the textbook J_c of a rectangle and of an edge section, alpha, both moments, the side loaded.
+  * **Hand check.** The shares are computed independently from the closed-form J_c. 30 results and 465 values of 18 cases agree. Two cases are new: one where the share sets the depth (600 mm against 550 on the load alone), and one whose perimeter reaches beyond the footing.
+  * **Unit tests.** 3 more footing tests.
+  * **Report.** The example's PDF was read: the steps' substitutions, once garbled, now read in order.
 
 ### 0.9.0 released (9 December 2026)
 

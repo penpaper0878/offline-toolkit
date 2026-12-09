@@ -2,7 +2,8 @@
 
 Size from the service loads and the safe bearing pressure, with moments in both planes and no
 loss of contact; depth from flexure without compression steel, one-way shear at d from the column
-faces (Cl. 34.2.4.1(a)) and punching shear at d/2 (Cl. 31.6, 34.2.4.1(b)); steel both ways at
+faces (Cl. 34.2.4.1(a)) and punching shear at d/2 (Cl. 31.6, 34.2.4.1(b)), with the share of the column's moments carried by
+eccentric shear on the perimeter (Cl. 31.3.3, 31.6.2.2; interpretation 133); steel both ways at
 the column faces (Cl. 34.2.3), the short-direction steel split by the central band rule
 (Cl. 34.3.1(b)); development length within the projection (Cl. 34.2.4.3); bearing at the base
 of the column (Cl. 34.4); edge thickness (Cl. 34.1.2); cover for footings (Cl. 26.4.2.2).
@@ -23,13 +24,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.engineering import is456
+from app.engineering import is456, punching
 from app.engineering import is456_slabs as sl
 from app.engineering.rebar import bar_area, bend_radius
 from app.engineering.trace import CalcSheet
 
 ELEMENT_TYPE = "footing"
-ENGINE_VERSION = "1.2.0"
+ENGINE_VERSION = "1.3.0"
 CODE_BASIS = ("IS 456:2000", "IS 2502:1963")
 REF = is456.CODE
 
@@ -174,6 +175,10 @@ class Trial:
     ok_spacing: bool
     ok_anchorage: bool
     bent_ends: bool  # bars need a 90 degree bend at each end to develop their stress
+    tau_p_direct: float = math.nan  # N/mm2, V_p / (b_0 d)
+    inside: bool = True  # the perimeter at d/2 lies within the footing, so the moments' shear share is added
+    tr_l: punching.Transfer | None = None  # the moment in the plane of L carried by eccentric shear
+    tr_b: punching.Transfer | None = None
 
 
 def bars_across(as_req: float, width: float, dia: int, s_max: float, cover: float) -> tuple[float, int, float]:
@@ -254,7 +259,16 @@ def trial(inp: FootingInput, L: float, B: float, D: float, dia: int, cover: floa
     d_avg = (d_l + d_b) / 2.0
     b0 = 2.0 * ((bc + d_avg) + (dc + d_avg))
     vp = q * (L * B - (bc + d_avg) * (dc + d_avg))
-    tau_p = vp / (b0 * d_avg)
+    tau_p_direct = vp / (b0 * d_avg)
+    # Cl. 31.3.3 and 31.6.2.2 (interpretation 133): the share 1 - alpha of each factored column moment is carried by shear varying
+    # linearly about the perimeter's centroid; x along L (the moment in the plane of L), y along B. The pressure is uniform, so
+    # within the perimeter it adds no moment about the centroid.
+    inside = dc + d_avg < L - 1e-9 and bc + d_avg < B - 1e-9
+    perimeter = punching.Section(punching.rectangle(-(dc + d_avg) / 2, (dc + d_avg) / 2, -(bc + d_avg) / 2, (bc + d_avg) / 2), d_avg)
+    m_ul = inp.load_factor * inp.m_l_service_knm * 1e6 if inside else 0.0
+    m_ub = inp.load_factor * inp.m_b_service_knm * 1e6 if inside else 0.0
+    _, tr_l, tr_b = punching.stress(perimeter, vp, m_ul, m_ub)
+    tau_p = tau_p_direct + tr_l.tau + tr_b.tau
     ks = min(0.5 + min(bc, dc) / max(bc, dc), 1.0)
     tau_p_allow = ks * 0.25 * math.sqrt(fck)
     ok_shear = tau1_l <= tc_l + 1e-12 and tau1_b <= tc_b + 1e-12 and tau_p <= tau_p_allow + 1e-12
@@ -267,7 +281,7 @@ def trial(inp: FootingInput, L: float, B: float, D: float, dia: int, cover: floa
     bent_ends = ld > straight + 1e-9
     return Trial(D, dia, d_l, d_b, m_l / 1e6, m_b / 1e6, as_l, as_b, as_flex_l, as_flex_b, s_l, n_l, n_band, n_out, s_band, s_out, ap_l, ap_b,
                  v1_l / 1e3, v1_b / 1e3, tau1_l, tau1_b, tc_l, tc_b, vp / 1e3, b0, tau_p, tau_p_allow, ks, ok_flexure, ok_shear, ok_spacing, ok_anchorage,
-                 bent_ends)
+                 bent_ends, tau_p_direct, inside, tr_l, tr_b)
 
 
 def select_section(inp: FootingInput, L: float, B: float, cover: float, qu: float) -> tuple[Trial | None, bool]:
@@ -435,9 +449,29 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
     sheet.step(f"{REF}, Cl. 31.6.1", "Punching: perimeter at d/2 from the column faces", "b_0 = 2 [(b_c + d) + (D_c + d)]",
                f"d = {_n((t.d_l + t.d_b) / 2, 1)}", t.b0, "mm", 0)
     sheet.step(f"{REF}, Cl. 31.6.1", "Punching shear: the load outside the perimeter", "V_p = q_u [L B - (b_c + d)(D_c + d)]", "", t.vp, "kN", 1)
+    moments = [(name, tr) for name, tr in (("L", t.tr_l), ("B", t.tr_b)) if tr is not None and tr.m]
+    if moments:
+        sheet.step(f"{REF}, Cl. 31.6.2.2", "Punching stress of the load", "tau_V = V_p / (b_0 d)", "", t.tau_p_direct, "N/mm2", 3)
+        da = (t.d_l + t.d_b) / 2
+        for name, tr in moments:
+            a1, a2 = ("D_c + d", "b_c + d") if name == "L" else ("b_c + d", "D_c + d")
+            sheet.step(f"{REF}, Cl. 31.3.3", f"Column moment in the plane of {name}, M_u = {_n(abs(tr.m) / 1e6, 1)} kN m: the share carried by shear "
+                       f"on the perimeter, a_1 = {a1} = {_n(tr.a1, 0)} in the plane, a_2 = {a2} = {_n(tr.a2, 0)} across",
+                       "gamma_v = 1 - 1 / (1 + (2/3) sqrt(a_1/a_2))", f"1 - 1 / (1 + (2/3) sqrt({_n(tr.a1, 0)} / {_n(tr.a2, 0)}))", tr.gamma, "", 3)
+            sheet.step("Interpretation 133", f"Polar property of the perimeter for the moment in the plane of {name}",
+                       "J_c = d a_1^3/6 + a_1 d^3/6 + d a_2 a_1^2/2",
+                       f"{_n(da, 1)} x {_n(tr.a1, 0)}^3/6 + {_n(tr.a1, 0)} x {_n(da, 1)}^3/6 + {_n(da, 1)} x {_n(tr.a2, 0)} x {_n(tr.a1, 0)}^2/2",
+                       tr.j / 1e9, "10^9 mm^4", 3)
+            sheet.step(f"{REF}, Cl. 31.6.2.2", "Shear stress of that share at the perimeter's side, varying linearly",
+                       f"tau_M,{name} = gamma_v M_u (a_1/2) / J_c",
+                       f"{_n(tr.gamma, 3)} x {_n(abs(tr.m) / 1e6, 1)} x 10^6 x {_n(tr.a1 / 2, 1)} / ({_n(tr.j / 1e9, 3)} x 10^9)", tr.tau, "N/mm2", 3)
     sheet.step(f"{REF}, Cl. 31.6.3.1", "Allowable punching stress", "k_s 0.25 sqrt(f_ck), k_s = 0.5 + beta_c <= 1",
                f"beta_c = {_n(min(bc, dc) / max(bc, dc), 3)}", t.tau_p_allow, "N/mm2", 3)
-    sheet.check("punching", f"{REF}, Cl. 31.6.3", "Punching shear", "tau_v", t.tau_p, "<=", "k_s tau_c", t.tau_p_allow, "N/mm2", 3)
+    if moments:
+        sheet.check("punching", f"{REF}, Cl. 31.6.2.2, 31.6.3", "Punching shear with the moments' share, at the corner of the perimeter",
+                    "tau_v = tau_V + " + " + ".join(f"tau_M,{name}" for name, _ in moments), t.tau_p, "<=", "k_s tau_c", t.tau_p_allow, "N/mm2", 3)
+    else:
+        sheet.check("punching", f"{REF}, Cl. 31.6.3", "Punching shear", "tau_v", t.tau_p, "<=", "k_s tau_c", t.tau_p_allow, "N/mm2", 3)
 
     sheet.section("6. Transfer of load at the base of the column")
     pu = inp.load_factor * inp.p_service_kn
@@ -463,6 +497,13 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
     # ------------------------------------------------------------------ flags and outputs
     if inp.m_l_service_knm or inp.m_b_service_knm:
         sheet.flag("info", "The largest factored pressure is applied over the whole footing for bending and shear, which is on the safe side with moments.")
+        if t.inside:
+            sheet.flag("info", "Punching adds the share of the column's moments carried by shear on the perimeter (Cl. 31.3.3 and 31.6.2.2, "
+                               "read for a footing: interpretation 133). The share carried by flexure is within the bending at the column face, "
+                               "which takes all the soil pressure beyond it.")
+        else:
+            sheet.flag("info", "The punching perimeter at d/2 reaches the footing's edge, so no moment is carried across it by eccentric shear; "
+                               "one-way shear governs such a footing.")
     sheet.flag("info", "One-way shear uses tau_c of Table 19 without the enhancement for slabs, which is on the safe side.")
     if inp.depth_mm and not t.ok_shear:
         sheet.flag("warning", "The depth entered fails a shear check: increase it, or leave it blank for the engine to choose.")
@@ -508,7 +549,10 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
             "n_l": t.n_l, "s_l": t.s_l, "n_b_band": t.n_b_band, "s_b_band": t.s_b_band, "n_b_outer": t.n_b_outer, "s_b_outer": t.s_b_outer,
             "v1_l": round(t.v1_l, 6), "v1_b": round(t.v1_b, 6), "tau1_l": round(t.tau1_l, 6), "tau1_b": round(t.tau1_b, 6),
             "tc_l": round(t.tc_l, 6), "tc_b": round(t.tc_b, 6), "vp": round(t.vp, 6), "b0": round(t.b0, 4), "tau_p": round(t.tau_p, 6),
-            "tau_p_allow": round(t.tau_p_allow, 6), "ks": round(t.ks, 6), "ld": round(ld, 3), "bearing": round(sigma, 6),
+            "tau_p_allow": round(t.tau_p_allow, 6), "ks": round(t.ks, 6), "tau_p_direct": round(t.tau_p_direct, 6),
+            "punching_moments": {name: {"m": round(tr.m / 1e6, 6), "a1": round(tr.a1, 3), "a2": round(tr.a2, 3), "gamma": round(tr.gamma, 6),
+                                        "j": round(tr.j, 1), "c": round(tr.c, 3), "tau": round(tr.tau, 6)}
+                                 for name, tr in (("L", t.tr_l), ("B", t.tr_b)) if tr is not None and tr.m}, "ld": round(ld, 3), "bearing": round(sigma, 6),
             "bearing_allow": round(bearing_allow, 6), "dowels_min": round(dowels, 3), "bent_ends": t.bent_ends,
         },
         "reinforcement": reinforcement, "sheet": sheet.to_dict(), "bbs": bbs, "quantities": quantities, "drawing": drawing, "charts": [],

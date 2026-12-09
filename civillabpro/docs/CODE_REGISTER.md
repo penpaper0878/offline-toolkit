@@ -355,6 +355,7 @@ As for the slab, the code text was not read; Cl. 34.1.2, 34.3.1, 34.4 and 26.4.2
 | Cl. 34.2.3.1, 34.2.3.2 | bending moment at the face of the column, over the whole width | `trial` |
 | Cl. 34.2.4.1(a), Table 19 | one-way shear at d from the face | `trial`, checks `shear_L`, `shear_B` |
 | Cl. 34.2.4.1(b), Cl. 31.6 | punching at d/2; k_s tau_c with k_s = 0.5 + beta_c not more than 1 and tau_c = 0.25 sqrt(f_ck) | `trial`, check `punching` |
+| Cl. 31.3.3, 31.6.2.2 | footing 1.3.0 (STR-049): the share 1 - alpha of each column moment carried by shear on the punching perimeter, varying linearly (interpretation 133) | `trial` with `app/engineering/punching.py`, check `punching` |
 | Cl. 34.2.4.3, Cl. 26.2.1 | development length within the projection | `trial` (`ok_anchorage`) |
 | Cl. 26.2.2.1(b) | anchorage value of a 90 degree bend: 8 diameters | `BEND_90_VALUE` |
 | Cl. 34.3.1(a), (b) | steel uniform across the width; in the short direction 2/(beta + 1) of it in the central band | `bars_short_direction`, check `band` |
@@ -377,6 +378,7 @@ As for the slab, the code text was not read; Cl. 34.1.2, 34.3.1, 34.4 and 26.4.2
 * Cl. 34.2.4.3 wording on development length at the face and the use of bends.
 * Cl. 34.4 wording on A_1 for footings of uniform depth (the frustum is printed for sloped and stepped footings).
 * Cl. 31.6.3.1: k_s and 0.25 sqrt(f_ck).
+* Cl. 31.3.3 and 31.6.2.2 (footing 1.3.0, interpretation 133): the expression for alpha, what a_1 and a_2 measure, and the linear variation; and whether the clauses are meant for a footing's punching perimeter.
 * Whether Amendments 1 to 6 change any of the clauses above.
 
 ### Combined footing engine 1.0.0: clauses taken (STR-020)
@@ -462,7 +464,13 @@ Each column may also carry a service moment across, horizontal shears along and 
     * across: about the edge the moment across pushes down.
 
     The restoring moment is that of the columns' dead loads at their positions and the footing's concrete at its centre. The imposed loads are left out, as the clause says. The dead and imposed parts of the moments are not entered, so the whole overturning moment takes the imposed factor, 1.4 (the dead factor is 1.2): 1.4 M_o is at most 0.9 M_r. Without the dead loads, overturning is not checked, and the sheet says so where moments are entered. A footing in full contact under the service loads may still fail this, since only 0.9 times the dead load restores (a unit test shows one).
-133. **Punching with moments** is checked for the column loads alone, as before. The soil pressure within a perimeter centred across is unchanged by the moment across. The share of a column's moment that a slab-column joint carries by eccentric shear on the perimeter (the flat slab clauses, Cl. 31.3.3 and 31.6.2 as we read them) is not added, as in the isolated footing; the sheet says so where moments are entered. STR-049 takes it up for both footings.
+133. **Punching with a column's moment** (STR-049: isolated footing 1.3.0; until the combined and trapezoidal footings take it up they check punching for the column loads alone, and their sheets say so). IS 456 gives its rules for the moment a column passes to a slab in the flat slab clauses, read here as applying to a footing's punching perimeter, which is a slab's critical section loaded from below:
+    * **The split.** Cl. 31.3.3 sends the fraction alpha = 1/(1 + (2/3) sqrt(a_1/a_2)) through flexure, a_1 being the critical section's overall dimension in the plane of the moment and a_2 the one across it. Cl. 31.6.2.2 sends the rest, 1 - alpha, through shear on the critical section, varying linearly about its centroid.
+    * **The moment.** It is the factored column moment, about the perimeter's centroid. The isolated footing's design pressure is uniform (interpretation 35), so the pressure within the perimeter adds no moment.
+    * **The section's property.** IS 456 gives no expression; J_c of ACI 318 is used, summed piece by piece over the outline (`app/engineering/punching.py`). For a closed rectangle it is d a_1^3/6 + a_1 d^3/6 + d a_2 a_1^2/2.
+    * **The check.** The stresses of the moments in the two planes are added at their greatest, at a corner of the perimeter, to the load's stress V_p/(b_0 d). The sum is checked against k_s tau_c (Cl. 31.6.3.1), with no shear reinforcement.
+    * **The flexure share** needs no band of its own: the bending at the column face already takes all the soil pressure beyond the face, over the whole width.
+    * **A perimeter beyond the footing.** One at d/2 that reaches beyond the footing carries no moment by eccentric shear, and the sheet says so.
 
 ### Strap footing engine 1.0.0: clauses taken (STR-044)
 

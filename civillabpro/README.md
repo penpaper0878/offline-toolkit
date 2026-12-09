@@ -22,7 +22,7 @@ The remaining modules are designed and scheduled; see the roadmap.
 | Structural design: RCC continuous beam (Tables 12 and 13, or elastic analysis of any spans, point loads and cantilever ends with redistribution, supports of their own widths and spans of their own sections) | built (engine 2.0.0) |
 | Structural design: RCC column to IS 456:2000 | built (engine 1.0.0); clauses still to be compared with the printed code |
 | Structural design: RCC slab (one-way, two-way) to IS 456:2000 | built (engine 1.0.0); Table 26 rows still to be compared with the printed code |
-| Structural design: RCC isolated footing to IS 456:2000 | built (engine 1.2.0) |
+| Structural design: RCC isolated footing to IS 456:2000 | built (engine 1.3.0) |
 | Structural design: RCC combined footing under two columns (moments both ways, horizontal shears) | built (engine 1.3.0) |
 | Structural design: RCC trapezoidal footing (two columns, the heavier at a property line) | built (engine 1.0.0) |
 | Structural design: RCC strap footing (a column at a property line) | built (engine 1.1.0) |
@@ -39,7 +39,7 @@ The remaining modules are designed and scheduled; see the roadmap.
 * Continuous beam design: equal spans by Tables 12 and 13, or any spans, point loads and cantilever ends by elastic analysis with redistribution, the supports at their centre lines or (monolithic) at their faces; spans of their own sections, a deeper span's stiffness entering the analysis; both methods on one pipeline of bars, cut-offs, anchorage and stirrup bands; one schedule and an elevation of every span.
 * Column design: effective length, slenderness, minimum eccentricity, additional moments, biaxial bending by strain compatibility, ties and cross-ties, with interaction diagrams.
 * Slab design: one panel by its spans and the condition of its four edges; one-way strips (simply supported or Tables 12 and 13) or two-way panels (Table 26 held down, Table 27 free), flexure, shear, deflection, corner torsion steel, top and bottom steel with Annex D extents.
-* Isolated footing design: plan size from the bearing pressure with moments both ways, depth from bending, one-way and punching shear, central band steel, development length (with end bends where needed), bearing at the column base.
+* Isolated footing design: plan size from the bearing pressure with moments both ways, depth from bending, one-way and punching shear (with the share of the column's moments carried by eccentric shear on the perimeter), central band steel, development length (with end bends where needed), bearing at the column base.
 * Combined footing design: two columns on one footing, centred on their loads and moments or set from a property line; bending and shear along and across, bands of steel under the columns, punching round each, development at the stress of each section, bearing under both columns; moments across and horizontal shears, with sliding and overturning.
 * Trapezoidal footing design: two columns with the heavier at a property line, on a trapezoid whose centroid sits on their resultant; bars along fanned to the taper, bands across under each column, punching round each, bearing.
 * Strap footing design: a column at a property line on an eccentric pad, tied by a strap beam to an interior column; reactions by statics, the strap's bending and shear with stirrups, both pads, bearing.
@@ -203,6 +203,7 @@ node e2e/walkthrough.js <folder for screenshots>      # both servers running; CI
 | [docs/modules/22-project-access.md](docs/modules/22-project-access.md) | 0.9.0: projects restricted to their members (IDN-010) |
 | [docs/modules/23-session-cookie.md](docs/modules/23-session-cookie.md) | 0.9.0: the refresh token in an httpOnly cookie (IDN-012) |
 | [docs/modules/24-invitations.md](docs/modules/24-invitations.md) | 0.9.0: invitations and password resets by link (IDN-014) |
+| [docs/modules/25-punching-with-moments.md](docs/modules/25-punching-with-moments.md) | next release: punching with a column's moment carried by eccentric shear, isolated footing 1.3.0 (STR-049) |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Backup, restore and moving projects between installations |
 
 ## A note on engineering use

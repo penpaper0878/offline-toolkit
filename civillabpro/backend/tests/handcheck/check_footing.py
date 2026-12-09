@@ -9,6 +9,9 @@ From the clauses of IS 456:2000, by a different route where one exists:
   * tau_c: the SP 16 closed form (engine: Table 19);
   * pressures, moments at the faces, one-way and punching shear, k_s, bearing and development
     length: recomputed line by line;
+  * the share of the column's moments carried by eccentric shear on the punching perimeter (Cl. 31.3.3, 31.6.2.2,
+    interpretation 133): the closed-form J_c of a rectangular perimeter, d a1^3/6 + a1 d^3/6 + d a2 a1^2/2, and the two
+    stresses added at the corner (engine: the property summed piece by piece over any outline);
   * plans enlarged to anchor the bars: the development length of a T10 bar against the projection
     (engine: a search over depths and bar sizes at growing plans).
 
@@ -50,6 +53,15 @@ CASES: list[tuple[str, dict]] = [
     ("no own-weight allowance", dict(self_weight_pct=0)),
     ("small column big load", dict(column_width_mm=230, column_depth_mm=230, p_service_kn=1000, fck=35)),
     ("long pier, bearing area limited by the depth", dict(column_width_mm=500, column_depth_mm=2000, p_service_kn=1200, sbc_kn_m2=100)),
+    # STR-049: moments both ways where the share carried by eccentric shear sets the depth: at 550 mm the load alone gives
+    # tau_V = 1.218 <= 1.25 N/mm2, with the moments' shares 1.478 > 1.25, so 600 mm
+    ("the moments' shear share sets the depth", dict(column_width_mm=300, column_depth_mm=300, p_service_kn=900, m_l_service_knm=100,
+                                                     m_b_service_knm=80)),
+    # STR-049: a perimeter at d/2 that reaches beyond the footing (d/2 = 470 against projections of 400) carries no moment by
+    # eccentric shear; M40 lets T10 develop straight within the short projections
+    ("deep, short projections, with moments", dict(column_width_mm=600, column_depth_mm=600, p_service_kn=300, m_l_service_knm=20,
+                                                   m_b_service_knm=20, sbc_kn_m2=300, length_mm=1400, width_mm=1400, depth_mm=1000, fck=40,
+                                                   bar_dia_mm=10)),
 ]
 
 # Light loads on strong soil: the bearing plan leaves projections too short to develop even a 10 mm bar with a
@@ -128,7 +140,18 @@ def hand(s: dict, d: dict) -> dict:
     da = (dl + db) / 2
     out["b0"] = 2 * ((bc + da) + (dc + da))
     out["vp"] = qu * (Lm * Bm - (bc + da) * (dc + da) / 1e6)
-    out["tau_p"] = out["vp"] * 1e3 / (out["b0"] * da)
+    out["tau_p_direct"] = out["vp"] * 1e3 / (out["b0"] * da)
+    # Cl. 31.3.3 and 31.6.2.2: the share 1 - 1/(1 + (2/3) sqrt(a1/a2)) of each factored moment, carried by shear varying linearly
+    # about the centre of the rectangle a1 x a2 (a1 along the moment's plane), J_c in closed form; added at the corner. Only where
+    # the perimeter lies within the footing.
+    out["moments"] = {}
+    if dc + da < L and bc + da < B:
+        for name, m, a1, a2 in (("L", s["m_l_service_knm"], dc + da, bc + da), ("B", s["m_b_service_knm"], bc + da, dc + da)):
+            if m:
+                gamma = 1 - 1 / (1 + 2 / 3 * math.sqrt(a1 / a2))
+                jc = da * a1 ** 3 / 6 + a1 * da ** 3 / 6 + da * a2 * a1 ** 2 / 2
+                out["moments"][name] = {"gamma": gamma, "j": jc, "tau": gamma * f * m * 1e6 * (a1 / 2) / jc}
+    out["tau_p"] = out["tau_p_direct"] + sum(v["tau"] for v in out["moments"].values())
     out["ks"] = min(0.5 + min(bc, dc) / max(bc, dc), 1.0)
     out["tau_p_allow"] = out["ks"] * 0.25 * math.sqrt(fck)
     tbd = {20: 1.2, 25: 1.4, 30: 1.5, 35: 1.7, 40: 1.9}[min(int(fck), 40)] * (1.6 if fy >= 415 else 1.0)
@@ -147,6 +170,15 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     d = res["data"]
     h = hand(s, d)
     bad, n = [], 0
+    engine_moments = d.get("punching_moments", {})
+    if set(engine_moments) != set(h["moments"]):
+        bad.append(f"{name}: moments carried by eccentric shear, engine {sorted(engine_moments)} hand {sorted(h['moments'])}")
+    for plane, hm in h.pop("moments").items():
+        for key, hv in hm.items():
+            n += 1
+            ev = engine_moments.get(plane, {}).get(key, math.nan)
+            if not abs(ev - hv) <= 1e-4 * max(abs(hv), 1e-9) + 1e-6:
+                bad.append(f"{name}: punching moment {plane} {key} engine {ev} hand {hv:.6g}")
     for key, hv in h.items():
         if key in ("L", "B") and s["length_mm"] is None:
             continue  # checked separately against the quadratic

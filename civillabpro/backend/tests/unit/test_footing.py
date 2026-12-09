@@ -198,3 +198,41 @@ def test_enlarge_plan_keeps_equal_projections_and_never_shrinks():
     assert ft.enlarge_plan(950, 950, 230, 230) == (1000, 1000)
     L, B = ft.enlarge_plan(1350, 1200, 300, 450)
     assert (L, B) == (1400, 1250) and (L - 450) / 2 == (B - 300) / 2
+
+
+MOMENTS_SET_THE_DEPTH = dict(column_width_mm=300, column_depth_mm=300, p_service_kn=900, m_l_service_knm=100, m_b_service_knm=80)
+
+
+def test_punching_adds_the_share_of_the_moments_carried_by_eccentric_shear():
+    """STR-049: Cl. 31.3.3 and 31.6.2.2 (interpretation 133). A square perimeter sends 0.4 of each moment through shear."""
+    r = design_footing(FootingInput(**MOMENTS_SET_THE_DEPTH))
+    d = r["data"]
+    assert r["status"] == "ok" and d["D"] == 600.0
+    da = (d["d_l"] + d["d_b"]) / 2
+    a = 300 + da
+    jc = da * a ** 3 / 6 + a * da ** 3 / 6 + da * a * a ** 2 / 2
+    for plane, m in (("L", 100), ("B", 80)):
+        pm = d["punching_moments"][plane]
+        assert pm["gamma"] == pytest.approx(0.4) and pm["m"] == pytest.approx(1.5 * m)
+        assert pm["tau"] == pytest.approx(0.4 * 1.5 * m * 1e6 * (a / 2) / jc, abs=1e-6)
+    assert d["tau_p"] == pytest.approx(d["tau_p_direct"] + d["punching_moments"]["L"]["tau"] + d["punching_moments"]["B"]["tau"], abs=2e-6)
+    c = checks(r)["punching"]
+    assert "31.6.2.2" in c["ref"] and c["lhs"] == pytest.approx(d["tau_p"], abs=1e-3) and c["lhs_label"].startswith("tau_v = tau_V + tau_M,L")
+    lines = [i for s in r["sheet"]["sections"] for i in s["items"] if i["kind"] == "step"]
+    assert sum("share carried by shear on the perimeter" in i["title"] for i in lines) == 2
+    assert any(i["ref"] == "Interpretation 133" for i in lines)
+    # 50 mm less passes on the load alone, and fails with the moments' share: the share sets the depth
+    t = ft.trial(FootingInput(**MOMENTS_SET_THE_DEPTH), d["L"], d["B"], 550.0, d["dia"], d["cover"], d["qu"])
+    assert t.tau_p_direct <= t.tau_p_allow < t.tau_p
+
+
+def test_without_moments_punching_is_the_load_alone():
+    d = design_footing(FootingInput())["data"]
+    assert d["punching_moments"] == {} and d["tau_p"] == d["tau_p_direct"]
+
+
+def test_a_perimeter_beyond_the_footing_carries_no_moment():
+    r = design_footing(FootingInput(column_width_mm=600, column_depth_mm=600, p_service_kn=300, m_l_service_knm=20, m_b_service_knm=20,
+                                    sbc_kn_m2=300, length_mm=1400, width_mm=1400, depth_mm=1000, fck=40, bar_dia_mm=10))
+    assert r["data"]["punching_moments"] == {} and r["data"]["tau_p"] == r["data"]["tau_p_direct"]
+    assert any("reaches the footing's edge" in f["message"] for f in r["sheet"]["flags"])
