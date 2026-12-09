@@ -11,7 +11,7 @@ It checks the soil at the corners and designs each band across for its heavier s
 | Item | State | Engine |
 |---|---|---|
 | STR-046 moments across a combined footing and horizontal loads | done | combined footing 1.3.0 |
-| STR-049 the moment a column transfers by eccentric shear on the punching perimeter | new, ready | isolated and combined footings |
+| STR-049 the moment a column transfers by eccentric shear on the punching perimeter | done later: combined footing 1.4.0 ([note 25](25-punching-with-moments.md)) | isolated, combined and trapezoidal footings |
 
 The rules are interpretations 127 to 133 in [CODE_REGISTER.md](../CODE_REGISTER.md).
 
@@ -48,7 +48,7 @@ Validation refuses a dead load larger than its service load, one dead load witho
    * **Sliding.** R = mu 0.9 (P_d1 + P_d2 + W_f), and R/H must be at least 1.4, with H the resultant of all the shears.
    * **Overturning.** It is checked about the end, or the edge, that the moments push down. 1.4 M_o must be at most 0.9 M_r. The whole overturning moment takes the imposed factor, because the dead and imposed parts of the moments are not entered.
    * **Without the dead loads,** where moments are entered, the sheet says that overturning is not checked.
-7. **Punching** is unchanged: the pressure inside a perimeter centred across does not change with the moment across. The sheet notes that the moment carried by eccentric shear at the column is not added, which STR-049 takes up.
+7. **Punching** is unchanged: the pressure inside a perimeter centred across does not change with the moment across. The sheet notes that the moment carried by eccentric shear at the column is not added, which STR-049 takes up. (Combined footing 1.4.0 adds it, the moment across included: [note 25](25-punching-with-moments.md).)
 
 ## Examples (hand check cases, M25, Fe 415 unless stated)
 
@@ -106,5 +106,5 @@ In the last case the width and the depth alternate: 2200 mm needs 950 mm of dept
 * One load case as entered. Moments and shears that reverse need a design for each sense, as the sheet says.
 * The bands are the transverse-beam model, each balancing its own column. Where the columns' moments across oppose, the footing also carries them from column to column by torsion along its length, which the model leaves out. That is on the safe side for each band's heavier side. As a band's eccentricity nears half the width, its triangle of pressure shortens (58 mm in the 950 kN m case) and its moment approaches the whole load times the projection. The design stays bounded but heavy.
 * The axial force of the shears in the footing is left out of its bending (interpretation 130).
-* The share of the column moments carried by eccentric shear on the punching perimeter is not added (STR-049).
+* The share of the column moments carried by eccentric shear on the punching perimeter is not added (STR-049; added in 1.4.0, [note 25](25-punching-with-moments.md)).
 * Cl. 20.1 and 20.2 join the cross-check list (STR-009), with the flat slab clauses STR-049 needs.

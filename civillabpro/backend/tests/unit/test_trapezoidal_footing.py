@@ -196,3 +196,23 @@ def test_sweep_never_breaks_and_ok_results_are_self_consistent():
         assert all(b["as_prov"] >= b["as_req"] - 1e-6 for b in d["bands"])
         n_ok += 1
     assert n == 48 and n_ok >= 30
+
+
+def test_punching_carries_the_moment_about_each_perimeter_cut_by_an_end(monkeypatch):
+    """STR-049 (1.1.0): column 1 stands at the property line and column 2 at the right end, so each perimeter is open at an end and
+    the column's load turns it about its centroid."""
+    r = design_trapezoidal_footing(TrapezoidalFootingInput())
+    d = r["data"]
+    p1, p2 = d["punching"]
+    assert p1["carries"] and p1["x_bar"] > d["x1"] and p1["moments"]["L"]["m"] < 0  # toward the left end
+    assert p2["carries"] and p2["x_bar"] < d["x2"] and p2["moments"]["L"]["m"] > 0  # toward the right end
+    for p in (p1, p2):
+        assert p["tau"] == pytest.approx(p["tau_v"] + p["moments"]["L"]["tau"], abs=2e-6) and p["tau"] <= p["allow"]
+    checks = [i for s in r["sheet"]["sections"] for i in s["items"] if i.get("id", "").startswith("punching")]
+    assert [c["lhs_label"] for c in checks] == ["tau_v = tau_V + tau_M,L"] * 2
+    # with Fe 250 and M20 the share sets the depth: 900 mm, where the loads alone would take 850
+    mild = dict(fy=250, fck=20, exposure="mild")
+    assert design_trapezoidal_footing(TrapezoidalFootingInput(**mild))["data"]["D"] == 900
+    real = cf.punching.stress
+    monkeypatch.setattr(cf.punching, "stress", lambda s, v, mx=0.0, my=0.0: real(s, v, 0.0, 0.0))
+    assert design_trapezoidal_footing(TrapezoidalFootingInput(**mild))["data"]["D"] == 850

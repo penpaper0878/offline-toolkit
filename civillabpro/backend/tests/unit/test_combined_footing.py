@@ -243,11 +243,11 @@ def _check(r, cid):
 def test_nothing_new_entered_changes_nothing():
     r = design_combined_footing(CombinedFootingInput())
     d = r["data"]
-    assert r["engine_version"] == "1.3.0" and "IS 875 (Part 1):1987" in r["code_basis"]
+    assert r["engine_version"] == "1.4.0" and "IS 875 (Part 1):1987" in r["code_basis"]
     assert d["stability"] is None and d["m_across"] == 0 and d["mb1"] == d["mb2"] == 0
     assert all(b["contact"] == d["B"] and b["mb"] == 0 for b in d["bands"])
     assert not any(s["title"].startswith("7.") for s in r["sheet"]["sections"])
-    assert not any("Punching is checked" in f["message"] or "Overturning" in f["message"] for f in r["sheet"]["flags"])
+    assert not any("Punching adds" in f["message"] or "Overturning" in f["message"] for f in r["sheet"]["flags"])
 
 
 def test_across_pressure_keeps_its_resultant_and_centroid():
@@ -370,7 +370,7 @@ def test_dead_loads_are_validated_and_needed_for_horizontal_shears():
     # moments without dead loads: designed, overturning not checked and said so
     r = design_combined_footing(CombinedFootingInput(m2_across_knm=100))
     assert r["data"]["stability"] is None and any("Overturning (Cl. 20.1) is not checked" in f["message"] for f in r["sheet"]["flags"])
-    assert any("eccentric shear" in f["message"] for f in r["sheet"]["flags"])
+    assert any("Punching adds the share" in f["message"] for f in r["sheet"]["flags"])
 
 
 def test_the_width_is_the_least_at_the_depth_it_takes():
@@ -408,3 +408,68 @@ def test_sweep_of_moments_and_shears_never_breaks():
         assert all(b["as_prov"] >= b["as_req"] - 1e-6 for b in d["bands"])
         assert all(p["tau"] <= p["allow"] + 1e-9 for p in d["punching"])
     assert n == 24
+
+
+# ---------------------------------------------------------------------------- punching with the moment about the perimeter (STR-049, 1.4.0)
+
+EDGE = dict(left_end_mm=200, p1_service_kn=1200, p2_service_kn=1500, sbc_kn_m2=600, spacing_mm=2400, m1_service_knm=-100)
+
+
+def _punch(r, cols):
+    return next(p for p in r["data"]["punching"] if p["cols"] == cols)
+
+
+def test_a_perimeter_cut_by_the_end_carries_the_loads_offset_from_its_centroid(monkeypatch):
+    r = design_combined_footing(CombinedFootingInput(**EDGE))
+    d = r["data"]
+    assert r["status"] == "ok" and d["D"] == 850
+    p = _punch(r, [1])
+    # three sides, open at the left end: the centroid lies inward of the column, so its load turns the perimeter toward the end
+    assert p["carries"] and p["x_bar"] > d["x1"] and p["m_load"] == pytest.approx(d["pu1"] * (d["x1"] - p["x_bar"]) / 1000, rel=1e-5)
+    assert p["m_cols"] == pytest.approx(d["mu1"]) and p["m_pressure"] < 0  # the pressure within also lies toward the end, and resists
+    sh = p["moments"]["L"]
+    assert sh["m"] == pytest.approx(p["m_cols"] + p["m_load"] - p["m_pressure"], abs=1e-5) and sh["m"] < 0
+    assert sh["c"] == pytest.approx(p["x_bar"], abs=1e-3)  # the stress is greatest at the ends of the sides, on the footing's edge
+    assert p["tau"] == pytest.approx(p["tau_v"] + sh["tau"], abs=2e-6) and "B" not in p["moments"]
+    check = next(i for s in r["sheet"]["sections"] for i in s["items"] if i.get("id") == "punching_1")
+    assert check["lhs_label"] == "tau_v = tau_V + tau_M,L" and check["ref"].endswith("Cl. 31.6.2.2, 31.6.3")
+    titles = [i["title"] for s in r["sheet"]["sections"] for i in s["items"]]
+    assert any(t.startswith("Moment along about the centroid of the perimeter, x_bar = ") for t in titles)
+    assert any("Punching adds the share" in f["message"] for f in r["sheet"]["flags"])
+    # 50 mm less passes on the loads alone, but not with the share: the share sets the depth
+    thinner = design_combined_footing(CombinedFootingInput(**EDGE, depth_mm=800))
+    assert thinner["status"] != "ok" and set(_failed(thinner)) <= {"punching_1", "punching_2"} and _failed(thinner)
+    real = cf.punching.stress
+    monkeypatch.setattr(cf.punching, "stress", lambda s, v, mx=0.0, my=0.0: real(s, v, 0.0, 0.0))
+    assert design_combined_footing(CombinedFootingInput(**EDGE, depth_mm=800))["status"] == "ok"
+
+
+def test_a_perimeter_centred_on_a_column_without_moments_carries_none():
+    r = design_combined_footing(CombinedFootingInput())
+    for p in r["data"]["punching"]:
+        assert p["carries"] and p["moments"] == {} and p["tau"] == p["tau_v"]
+        assert p["m_load"] == pytest.approx(0, abs=1e-9) and p["m_pressure"] == pytest.approx(0, abs=1e-9)
+    checks = [i for s in r["sheet"]["sections"] for i in s["items"] if i.get("id", "").startswith("punching")]
+    assert [c["lhs_label"] for c in checks] == ["tau_v", "tau_v"]
+    assert not any("Punching adds" in f["message"] or "one edge of the footing" in f["message"] for f in r["sheet"]["flags"])
+
+
+def test_a_merged_perimeter_takes_both_columns_about_its_centroid():
+    kw = dict(spacing_mm=1050, p1_service_kn=1500, p2_service_kn=1500, sbc_kn_m2=250, m1_service_knm=250, m1_across_knm=150, m2_across_knm=-200)
+    r = design_combined_footing(CombinedFootingInput(**kw))
+    d = r["data"]
+    (p,) = d["punching"]
+    assert p["cols"] == [1, 2] and p["carries"]
+    assert p["m_load"] == pytest.approx((d["pu1"] * (d["x1"] - p["x_bar"]) + d["pu2"] * (d["x2"] - p["x_bar"])) / 1000, rel=1e-4)
+    assert p["m_cols"] == pytest.approx(d["mu1"] + d["mu2"]) and p["moments"]["B"]["m"] == pytest.approx(d["mb1"] + d["mb2"])
+    assert p["moments"]["B"]["a1"] == p["moments"]["L"]["a2"] and p["tau"] <= p["allow"]
+
+
+def test_a_perimeter_from_side_to_side_carries_no_moment():
+    kw = dict(length_mm=6100, width_mm=1800, left_end_mm=975, depth_mm=1200, column1_width_mm=700, column2_width_mm=700, p1_service_kn=800,
+              p2_service_kn=1000, m2_service_knm=50)
+    r = design_combined_footing(CombinedFootingInput(**kw))
+    assert r["status"] == "ok"
+    for p in r["data"]["punching"]:
+        assert not p["carries"] and p["moments"] == {} and p["x_bar"] is None and p["tau"] == p["tau_v"]
+    assert sum("runs from one edge of the footing to the opposite one" in f["message"] for f in r["sheet"]["flags"]) == 2

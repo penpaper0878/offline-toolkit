@@ -12,6 +12,9 @@ From the clauses of IS 456:2000, by a different route where one exists:
   * steel areas: the stress block of Cl. 38.1 by bisection (engine: Annex G-1.1(b) closed form); tau_c: the SP 16 closed form;
   * fanned bars: their number from the area along the axis and the spacing at each end; bands, one-way shear, punching (by
     cases), development at the stress of each section, bearing: recomputed line by line;
+  * the moment about each punching outline's centroid and the share carried by eccentric shear (1.1.0, STR-049): the outline
+    as the rectangles' sides less what lies within another, J_c from its definition by Simpson's rule (punching_by_hand.py;
+    engine: the strips' pieces, J_c in closed form);
   * schedule and take-off: each set of varying bars from the width at the mean of its places (the width is linear), the fanned
     bars by the series for their length; concrete, formwork and the levelling course from the plan.
 
@@ -30,6 +33,9 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
 from app.modules.structural.domain.trapezoidal_footing import TrapezoidalFootingInput, design_trapezoidal_footing  # noqa: E402
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from punching_by_hand import moments_by_hand  # noqa: E402  (punching outlines by hand)
 
 BASE = dict(
     mark="TF1", column1_width_mm=450, column1_depth_mm=450, p1_service_kn=1200, m1_service_knm=0, column2_width_mm=400, column2_depth_mm=400,
@@ -438,19 +444,22 @@ def check(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         for x0, x1, hh in ((a0, c0, h1), (c0, a1, max(h1, h2)), (a1, c1_, h2)):
             per += 2 * (x1 - x0) if hh < least(x0, x1) - 1e-9 else 0.0
         per += (h1 if a0 > 0 else 0.0) + (h2 if c1_ < L else 0.0) + abs(h1 - h2)
-        hand_p = [((1, 2), per, sum(h.pu) - inside)]
+        hand_p = [((1, 2), per, sum(h.pu) - inside, [(a0, a1, h1), (c0, c1_, h2)])]
     else:
         hand_p = []
         for i, x0, x1, hh in rects:
             per = (2 * (x1 - x0) if hh < least(x0, x1) - 1e-9 else 0.0) + (hh if x0 > 0 else 0.0) + (hh if x1 < L else 0.0)
-            hand_p.append(((i + 1,), per, h.pu[i] - load(x0, x1, hh)))
-    rule([tuple(p["cols"]) for p in d["punching"]] == [c for c, _, _ in hand_p], f"punching groups {[p['cols'] for p in d['punching']]}")
-    for p, (cs, b0, vp) in zip(d["punching"], hand_p, strict=False):
+            hand_p.append(((i + 1,), per, h.pu[i] - load(x0, x1, hh), [(x0, x1, hh)]))
+    rule([tuple(p["cols"]) for p in d["punching"]] == [c for c, _, _, _ in hand_p], f"punching groups {[p['cols'] for p in d['punching']]}")
+    for p, (cs, b0, vp, rr) in zip(d["punching"], hand_p, strict=False):
         same(f"b0 {cs}", p["b0"], b0)
         same(f"V_p {cs}", p["vp"], vp)
         ks = min(min(0.5 + min(c[1], c[2]) / max(c[1], c[2]), 1.0) for c in (cols[j - 1] for j in cs))
         same(f"allow {cs}", p["allow"], ks * 0.25 * math.sqrt(fck))
-        rule(s["depth_mm"] or vp * 1e3 / (b0 * dp) <= ks * 0.25 * math.sqrt(fck) + 1e-9, f"punching {cs} fails by hand")
+        tau = moments_by_hand(name, p, cs, vp, rr, dp, L, lambda r: r[2] >= least(r[0], r[1]) - 1e-9, [d["x1"], d["x2"]], h.pu, h.mu, [0.0, 0.0],
+                              same, bad)
+        same(f"tau {cs}", p["tau"], tau)
+        rule(s["depth_mm"] or tau <= ks * 0.25 * math.sqrt(fck) + 1e-9, f"punching {cs} fails by hand ({tau:.3f})")
     # bearing at the column bases, the width the least under the column
     for i, (bg, (x, b, Dc), pu) in enumerate(zip(d["bearing"], cols, h.pu, strict=True), start=1):
         along = min(2 * min(x, L - x), Dc + 4 * D) / Dc
@@ -586,6 +595,12 @@ def sabotage() -> dict[str, bool]:
         out["the fanned bars at their whole area"] = any("as_eff_" in b or "steel along the axis" in b for b in run("a steep taper", dict(CASES)["a steep taper"]))
     finally:
         tf.fan_bars = real_fan
+    real_stress = tf.cf.punching.stress
+    try:  # punching on the column loads alone, as before STR-049
+        tf.cf.punching.stress = lambda section, v, mx=0.0, my=0.0: real_stress(section, v, 0.0, 0.0)  # type: ignore[assignment]
+        out["punching without the moment by eccentric shear"] = any("moments in the planes [] against ['L']" in b for b in run("base", {}))
+    finally:
+        tf.cf.punching.stress = real_stress
     return out
 
 

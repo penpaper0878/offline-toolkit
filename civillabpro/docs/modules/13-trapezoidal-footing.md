@@ -139,4 +139,4 @@ In the steep taper, the narrow end, 850 mm wide, holds the 14-T25 bars of each s
 * One load case as entered. The footing is rigid, and settlement is not checked.
 * A trapezoid symmetric about the axis, of uniform depth, without shear reinforcement.
 * The bars along fan from end to end, uncurtailed, at the least steel of the widest section. A very steep taper crowds them at the narrow end. The engine widens up to 3000 mm and then stops, rather than detailing bars parallel to the axis cut by the sloping sides.
-* The moment carried by eccentric shear on the punching perimeter is not added (STR-049).
+* The moment carried by eccentric shear on the punching perimeter is not added (STR-049; added in 1.1.0, [note 25](25-punching-with-moments.md)).

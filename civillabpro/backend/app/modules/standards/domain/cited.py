@@ -239,23 +239,27 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Tie pitch provided",
             "Tie pitch: least of the least lateral dimension, 16 times the main bar, 300 mm",
         )),
-        "Cl. 31.3.3": (("footing",), (
+        "Cl. 31.3.3": (("footing", "combined_footing", "trapezoidal_footing"), (
             "Column moment in the plane of ..., M_u = ... kN m: the share carried by shear on the perimeter, a_1 = ... = ... in the plane, a_2 = ... = ... across",
+            "The share of the moment ... carried by shear on the perimeter, a_1 = ... mm in its plane, a_2 = ... mm across",
         )),
         "Cl. 31.6.1": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
-            "Punching around ...: perimeter at d/2 from the faces, within the footing",
+            "Punching around ...: perimeter at d/2 from the faces, ..., d = ... mm",
             "Punching shear around ...: the load less the pressure within the perimeter",
             "Punching shear: the load outside the perimeter",
             "Punching: perimeter at d/2 from the column faces",
         )),
-        "Cl. 31.6.2.2": (("footing",), (
+        "Cl. 31.6.2.2": (("footing", "combined_footing", "trapezoidal_footing"), (
+            "Punching shear around ..., with the moments' share",
             "Punching shear with the moments' share, at the corner of the perimeter",
             "Punching stress of the load",
             "Shear stress of that share at the perimeter's side, varying linearly",
+            "Shear stress of that share, varying linearly, at the side it loads, c = ... mm from the centroid",
         )),
         "Cl. 31.6.3": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
             "Punching shear",
             "Punching shear around ...",
+            "Punching shear around ..., with the moments' share",
             "Punching shear with the moments' share, at the corner of the perimeter",
         )),
         "Cl. 31.6.3.1": (("footing", "strap_footing"), (

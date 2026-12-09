@@ -392,6 +392,7 @@ IS 456 has no clause for combined footings as such. Section 34 is applied to the
 | Cl. 34.2.3.2 | bending at the faces of the columns, along and across | `Statics`, `trial`, checks `mulim_*` |
 | Cl. 34.2.4.1(a), Table 19 | one-way shear at d from the faces of the columns, along and in the bands across | `trial`, checks `shear_<x>`, `shear_band<i>` |
 | Cl. 34.2.4.1(b), Cl. 31.6.1, 31.6.3.1 | punching at d/2; k_s 0.25 sqrt(f_ck) | `punching_zones`, checks `punching_<columns>` |
+| Cl. 31.3.3, 31.6.2.2 | combined footing 1.4.0 (STR-049): the share 1 - alpha of the moment about each perimeter's centroid carried by shear on it (interpretation 133) | `punching_zones` with `app/engineering/punching.py`, `punching_lines`, checks `punching_<columns>` |
 | Cl. 26.2.1, 34.2.4.3 | development of every set at the stress of its critical sections | checks `anchor_bottom_<x>`, `anchor_top`, `anchor_band<i>` |
 | Cl. 26.2.2.1(b) | anchorage value of a 90 degree bend: 8 diameters | `footing.bent_value` |
 | Cl. 26.5.2.1, 26.3.3(b), 26.3.2(a) | minimum steel each way; spacing at most 3 d and 300 mm; clear spacing | `trial`, checks `as_*`, `spacing_*` |
@@ -464,13 +465,18 @@ Each column may also carry a service moment across, horizontal shears along and 
     * across: about the edge the moment across pushes down.
 
     The restoring moment is that of the columns' dead loads at their positions and the footing's concrete at its centre. The imposed loads are left out, as the clause says. The dead and imposed parts of the moments are not entered, so the whole overturning moment takes the imposed factor, 1.4 (the dead factor is 1.2): 1.4 M_o is at most 0.9 M_r. Without the dead loads, overturning is not checked, and the sheet says so where moments are entered. A footing in full contact under the service loads may still fail this, since only 0.9 times the dead load restores (a unit test shows one).
-133. **Punching with a column's moment** (STR-049: isolated footing 1.3.0; until the combined and trapezoidal footings take it up they check punching for the column loads alone, and their sheets say so). IS 456 gives its rules for the moment a column passes to a slab in the flat slab clauses, read here as applying to a footing's punching perimeter, which is a slab's critical section loaded from below:
+133. **Punching with a column's moment** (STR-049: isolated footing 1.3.0, combined footing 1.4.0, trapezoidal footing 1.1.0). IS 456 gives its rules for the moment a column passes to a slab in the flat slab clauses, read here as applying to a footing's punching perimeter, which is a slab's critical section loaded from below:
     * **The split.** Cl. 31.3.3 sends the fraction alpha = 1/(1 + (2/3) sqrt(a_1/a_2)) through flexure, a_1 being the critical section's overall dimension in the plane of the moment and a_2 the one across it. Cl. 31.6.2.2 sends the rest, 1 - alpha, through shear on the critical section, varying linearly about its centroid.
-    * **The moment.** It is the factored column moment, about the perimeter's centroid. The isolated footing's design pressure is uniform (interpretation 35), so the pressure within the perimeter adds no moment.
-    * **The section's property.** IS 456 gives no expression; J_c of ACI 318 is used, summed piece by piece over the outline (`app/engineering/punching.py`). For a closed rectangle it is d a_1^3/6 + a_1 d^3/6 + d a_2 a_1^2/2.
-    * **The check.** The stresses of the moments in the two planes are added at their greatest, at a corner of the perimeter, to the load's stress V_p/(b_0 d). The sum is checked against k_s tau_c (Cl. 31.6.3.1), with no shear reinforcement.
+    * **The moment** is the one about the perimeter's centroid that the shear on the perimeter must balance, from the statics of the part within it:
+      * the factored column moments, as the bending takes them (with a horizontal shear's H D, interpretation 130);
+      * the column loads about the centroid, sum P_u (x - x_bar). This is nought for a closed perimeter centred on its column. It is large where the perimeter is cut by an end (a column at a property line) or drawn round two columns;
+      * less the pressure within the perimeter about the centroid. The pressure is taken at its mean over the area within, so it acts at that area's centroid: Q (x_A - x_bar). Its variation over the perimeter is left out: it is small, and nil for the isolated footing, whose design pressure is uniform (interpretation 35);
+      * across, the perimeter, the loads and the pressure as designed are symmetric about the long axis, so the moment is the columns' moments across (with their shears').
+    * ACI 318 takes the moment about the centroid in the same way for an edge column. Its relaxation of gamma_f for an edge or corner column with low shear is not taken: IS 456 has none.
+    * **The section's property.** IS 456 gives no expression; J_c of ACI 318 is used, summed face by face over the outline (`app/engineering/punching.py`). A face in the plane of the moment, from u_1 to u_2 measured from the centroid, gives d (u_2^3 - u_1^3)/3 + l d^3/12. A face across it, at u, gives l d u^2. For a closed rectangle the sum is d a_1^3/6 + a_1 d^3/6 + d a_2 a_1^2/2. a_1 and a_2 are the outline's overall extents.
+    * **The check.** The stresses of the moments in the two planes are added at their greatest to the load's stress V_p/(b_0 d). On a rectangle they meet at a corner. On a perimeter merged round two columns, with steps, the sum may overstate the stress at any one point, which is on the safe side. The total is checked against k_s tau_c (Cl. 31.6.3.1), with no shear reinforcement.
     * **The flexure share** needs no band of its own: the bending at the column face already takes all the soil pressure beyond the face, over the whole width.
-    * **A perimeter beyond the footing.** One at d/2 that reaches beyond the footing carries no moment by eccentric shear, and the sheet says so.
+    * **A perimeter that parts the footing.** Some perimeters run from one edge of the footing to the opposite one: from side to side, from end to end, or, for the isolated footing, beyond its edges. Such a perimeter is in effect a one-way shear section. It carries no moment by eccentric shear, and the sheet says so. A perimeter cut by one end only is an edge section and does carry it.
 
 ### Strap footing engine 1.0.0: clauses taken (STR-044)
 
@@ -512,7 +518,7 @@ IS 456 has no clause for strap footings; the statics are the standard ones, and 
 * Cl. 26.2.1: sigma_s "at the section considered" for the development length, as used for the stress at each section.
 * Cl. 34.2.4.1(b) applied to a perimeter cut by the footing's edge.
 * Cl. 20.1 and 20.2 (combined footing 1.3.0, interpretations 131 and 132): the factors 1.2, 1.4 and 0.9 and the sliding factor of 1.4 as used, and whether the clauses read on the dead load of the structure as a whole or allow the footing's own weight as here.
-* Cl. 31.3.3 and 31.6.2: the clause numbers and text for the moment a slab transfers to a column by eccentric shear, and whether they apply to a footing's punching perimeter (interpretation 133, STR-049).
+* Cl. 31.3.3 and 31.6.2.2 (combined footing 1.4.0, interpretation 133): the clause numbers and text for the moment a slab transfers to a column by eccentric shear, and whether they apply to a footing's punching perimeter, also one cut by an end or drawn round two columns, about its centroid.
 
 ### Trapezoidal footing engine 1.0.0: clauses taken (STR-047)
 
@@ -530,6 +536,7 @@ IS 456 has no clause for trapezoidal footings. The plan follows from statics (th
 | Cl. 26.2.1, 26.2.2.1(b), 34.2.4.3 | development at the stress of each section; end bends | checks `anchor_bottom_<x>`, `anchor_top`, `anchor_band<i>` |
 | Cl. 34.2.4.1(a), Table 19 | one-way shear along at d from each face over the width there, and in each band | checks `shear_<x>`, `shear_band<i>` |
 | Cl. 31.6.1, 31.6.3 | punching at d/2 from the column faces, cut by the ends and the sloping sides, merged where the perimeters overlap | checks `punching_<i>` |
+| Cl. 31.3.3, 31.6.2.2 | trapezoidal footing 1.1.0 (STR-049): the share of the moment about each perimeter's centroid carried by shear on it, as for the combined footing (interpretation 133) | `combined_footing.punching_zones`, checks `punching_<i>` |
 | Cl. 34.4, 34.4.3 | bearing at the base of each column; dowels | checks `bearing1`, `bearing2` |
 | IS 2502 | the schedule of the fanned and the cut bars | `trapezoidal_footing_detailing.bar_schedule` |
 
@@ -564,7 +571,7 @@ IS 456 has no clause for trapezoidal footings. The plan follows from statics (th
     * Outside the bands, the least steel, each bar cut to the width at its place.
 139. **Shear, punching and bearing.**
     * One-way shear along is taken at d from each face, over the width there, with tau_c from the bars in tension there.
-    * The punching perimeter is at d/2 from the column faces, d the mean of the two layers. Across, it reaches b + d, but no more than the least width over its length: where a sloping side comes within it, that side is not counted. It is cut by the ends and merged where two perimeters overlap, as in the combined footing. The pressure within is taken at its middle.
+    * The punching perimeter is at d/2 from the column faces, d the mean of the two layers. Across, it reaches b + d, but no more than the least width over its length: where a sloping side comes within it, that side is not counted. It is cut by the ends and merged where two perimeters overlap, as in the combined footing. The pressure within is taken at its middle. From 1.1.0 the perimeter also carries the share of the moment about its centroid (interpretation 133).
     * Bearing at each column base (Cl. 34.4) takes sqrt(A_1/A_2) = min(2 min(x, L - x)/D, B_c/b, 1 + 4 D/max(b, D), 2), not less than 1, with B_c the least width under the column.
 140. **Schedule and take-off.**
     * A set of varying bars (the fanned bars, and the bars across cut to the width) is scheduled at the mean of its cutting lengths, each rounded up to 5 mm, with the shortest and the longest.
@@ -577,6 +584,7 @@ IS 456 has no clause for trapezoidal footings. The plan follows from statics (th
 * Cl. 6.2.2: the flexural strength 0.7 sqrt(f_ck) as used for a nib that no bar reaches.
 * Cl. 26.3.2(a): the clear spacing taken square to converging bars.
 * Cl. 26.2.1: sigma_s "at the section considered", as used for each bar of a band at the stress of its own strip.
+* Cl. 31.3.3 and 31.6.2.2 (trapezoidal footing 1.1.0, interpretation 133): as for the combined footing.
 
 ## SP 16:1980, Design aids for reinforced concrete to IS 456:1978
 

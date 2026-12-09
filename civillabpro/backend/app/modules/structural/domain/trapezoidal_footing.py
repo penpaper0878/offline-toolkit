@@ -16,13 +16,14 @@ Design follows the combined footing (interpretations 95 to 104), with the width 
   widest section, which they all cross;
 * bending across in a band under each column, for the widest section of the band, its bars developed in the narrowest;
 * one-way shear at d from the column faces over the width there, and in the bands (Cl. 34.2.4.1(a)); punching at d/2 from
-  the column faces (Cl. 31.6, 34.2.4.1(b)), the perimeter cut by the ends and the sloping sides;
+  the column faces (Cl. 31.6, 34.2.4.1(b)), the perimeter cut by the ends and the sloping sides, with the share of the
+  moment about its centroid carried by eccentric shear (Cl. 31.3.3, 31.6.2.2, interpretation 133; 1.1.0);
 * development at the stress of each section (Cl. 26.2.1, 34.2.4.3) with end bends where needed (Cl. 26.2.2.1(b)); bearing
   at the base of each column (Cl. 34.4); edge thickness (Cl. 34.1.2); cover (Cl. 26.4.2.2).
 
 Worked example (the defaults): column 1, 450 x 450 with 1200 kN, its face on the property line; column 2, 400 x 400 with
-900 kN, 4.5 m away; safe bearing pressure 200 kN/m2, 10 percent for own weight, M25 / Fe 415. The footing is 4950 mm long,
-3250 mm wide at the property line and 1450 mm at the right end. tests/handcheck/check_trapezoidal_footing.py reproduces it.
+900 kN, 4.5 m away; safe bearing pressure 200 kN/m2, 10 percent for own weight, M25 / Fe 415. The footing is 4925 mm long,
+3300 mm wide at the property line, 1500 mm at the right end and 1050 mm deep. tests/handcheck/check_trapezoidal_footing.py reproduces it.
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ from app.modules.structural.domain import combined_footing as cf
 from app.modules.structural.domain.footing import FOOTING_BAR_DIAMETERS, FOOTING_MIN_COVER, bent_value
 
 ELEMENT_TYPE = "trapezoidal_footing"
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.1.0"
 CODE_BASIS = ("IS 456:2000", "IS 2502:1963")
 REF = is456.CODE
 
@@ -1012,12 +1013,7 @@ def design_trapezoidal_footing(inp: TrapezoidalFootingInput) -> dict[str, Any]:
             sheet.check(f"shear_band{i}", f"{REF}, Cl. 34.2.4.1(a), Table 19", f"One-way shear across, band {i}, at d from the column face",
                         "tau_v = q_b (a_t - d)/d", band.tau, "<=", "tau_c", band.tc, "N/mm2", 3)
     for pz in t.punching:
-        who = " and ".join(f"column {i + 1}" for i in pz.cols)
-        sheet.step(f"{REF}, Cl. 31.6.1", f"Punching around {who}: perimeter at d/2 from the faces, within the ends and the sloping sides "
-                   "(interpretation 139)", "b_0", f"d = {_n(pz.d, 1)}", pz.b0, "mm", 0)
-        sheet.step(f"{REF}, Cl. 31.6.1", f"Punching shear around {who}: the load less the pressure within the perimeter", "V_p", "", pz.vp, "kN", 1)
-        sheet.check(f"punching_{'_'.join(str(i + 1) for i in pz.cols)}", f"{REF}, Cl. 31.6.3", f"Punching shear around {who}", "tau_v", pz.tau, "<=",
-                    "k_s 0.25 sqrt(f_ck)", pz.allow, "N/mm2", 3)
+        cf.punching_lines(sheet, pz, "within the ends and the sloping sides (interpretation 139)")
 
     # ------------------------------------------------------------------ bearing
     sheet.section("6. Transfer of load at the base of the columns")
@@ -1041,14 +1037,13 @@ def design_trapezoidal_footing(inp: TrapezoidalFootingInput) -> dict[str, Any]:
     # ------------------------------------------------------------------ flags and outputs
     sheet.flag("info", "The footing is taken as rigid: the soil pressure varies linearly along it and is uniform across it.")
     sheet.flag("info", "One-way shear uses tau_c of Table 19 without the enhancement for slabs, which is on the safe side.")
+    cf.punching_flags(sheet, t.punching)
     sheet.flag("info", f"The sides slope at {math.degrees(math.atan(plan.tan)):.1f} degrees to the axis. The bars along fan from end to end, evenly "
                        "spread across each section; the bars across are cut to the width at their place.")
     if inp.depth_mm and not t.ok_shear:
         sheet.flag("warning", "The depth entered fails a shear check: increase it, or leave it blank for the engine to choose.")
     if inp.m1_service_knm or inp.m2_service_knm:
         sheet.flag("info", "The column moments are one load case as entered. Moments that reverse (wind, earthquake) need a design for each sense.")
-        sheet.flag("info", "Punching is checked for the column loads: the part of a column's moment that the joint carries by eccentric shear on "
-                           "the perimeter is not added (interpretation 133).")
     if abs(e) > 1.0:
         sheet.flag("info", f"The resultant is {abs(e):.0f} mm from the centroid of the footing, so the pressure varies along it; the design uses that "
                            "variation.")
@@ -1111,8 +1106,7 @@ def design_trapezoidal_footing(inp: TrapezoidalFootingInput) -> dict[str, Any]:
         "s_dist": t.dist.s,
         "shear": [{"x": round(s.x, 3), "where": s.where, "v": round(s.v, 6), "m": round(s.m, 6), "steel": s.steel, "d": round(s.d, 3),
                    "b": round(s.b, 6), "tau": round(s.tau, 6), "tc": round(s.tc, 6)} for s in t.shear],
-        "punching": [{"cols": [i + 1 for i in pz.cols], "b0": round(pz.b0, 3), "vp": round(pz.vp, 6), "tau": round(pz.tau, 6), "ks": round(pz.ks, 6),
-                      "allow": round(pz.allow, 6), "d": round(pz.d, 3)} for pz in t.punching],
+        "punching": [cf.punching_data(pz) for pz in t.punching],
         "bearing": [{"sigma": round(s, 6), "allow": round(al, 6), "ratio": round(r, 6)} for s, al, r in bearing],
     }
     return {

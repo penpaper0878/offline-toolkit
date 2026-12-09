@@ -11,6 +11,9 @@ From the clauses of IS 456:2000, by a different route where one exists:
   * steel areas: the stress block of Cl. 38.1 by bisection (engine: Annex G-1.1(b) closed form);
   * tau_c: the SP 16 closed form (engine: Table 19);
   * punching: each perimeter by cases, two overlapping ones by inclusion and exclusion (engine: strips of the union);
+    the moment about each outline's centroid and the share carried by eccentric shear (1.4.0, STR-049) from the outline as
+    the rectangles' sides less what lies within another, J_c from its definition by Simpson's rule, the area within by
+    inclusion and exclusion (punching_by_hand.py; engine: the strips' pieces, J_c in closed form);
   * bands, one-way shear, development at the stress of each section, bearing: recomputed line by line;
   * moments across and horizontal shears (1.3.0): the corner pressures; each band's pressure across as a trapezoid, or a
     triangle where it would pull, its moment and shear from the resultant and centroid of that shape (engine: integrals
@@ -29,6 +32,9 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
 from app.modules.structural.domain.combined_footing import CombinedFootingInput, design_combined_footing  # noqa: E402
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from punching_by_hand import moments_by_hand  # noqa: E402  (punching outlines by hand)
 
 BASE = dict(
     mark="CF1", column1_width_mm=400, column1_depth_mm=400, p1_service_kn=900, m1_service_knm=0, m1_across_knm=0, h1_along_kn=0, h1_across_kn=0,
@@ -91,6 +97,13 @@ CASES: list[tuple[str, dict]] = [
                                               fy=500, friction=0.4)),
     ("moments across on a given plan", dict(length_mm=6100, width_mm=2800, left_end_mm=975, m1_across_knm=-150, m2_across_knm=-180,
                                             h1_across_kn=-30, pd1_service_kn=600, pd2_service_kn=800)),
+    # punching with the moment about each perimeter's centroid (1.4.0, STR-049)
+    ("the moment's share sets the depth at a property line", dict(left_end_mm=200, p1_service_kn=1200, p2_service_kn=1500, sbc_kn_m2=600,
+                                                                  spacing_mm=2400, m1_service_knm=-100)),
+    ("merged perimeters with moments both ways", dict(spacing_mm=1050, p1_service_kn=1500, p2_service_kn=1500, sbc_kn_m2=250, m1_service_knm=250,
+                                                      m1_across_knm=150, m2_across_knm=-200)),
+    ("perimeters from side to side", dict(length_mm=6100, width_mm=1800, left_end_mm=975, depth_mm=1200, column1_width_mm=700, column2_width_mm=700,
+                                          p1_service_kn=800, p2_service_kn=1000, m2_service_knm=50)),
 ]
 
 STOPS: list[tuple[str, dict, str]] = [
@@ -261,8 +274,8 @@ def balance(s: dict, a: float) -> float:
     return abs(m_hog - m_pos)
 
 
-def punching(s: dict, h: Hand, d: dict, dp: float) -> list[tuple[tuple[int, ...], float, float]]:
-    """(columns, b0, V_p) by cases."""
+def punching(s: dict, h: Hand, d: dict, dp: float) -> list[tuple[tuple[int, ...], float, float, list[tuple[float, float, float]]]]:
+    """(columns, b0, V_p, the rectangles) by cases."""
     L, B = d["L"], d["B"]
     rects = []
     for i, (x, b, D) in enumerate(((d["x1"], s["column1_width_mm"], s["column1_depth_mm"]), (d["x2"], s["column2_width_mm"], s["column2_depth_mm"]))):
@@ -282,11 +295,11 @@ def punching(s: dict, h: Hand, d: dict, dp: float) -> list[tuple[tuple[int, ...]
         if h1 < B and h2 < B:
             per = 2 * (b1 - a0)
         per += (h1 if a0 > 0 else 0.0) + (h2 if b1 < L else 0.0) + abs(h1 - h2)
-        return [((1, 2), per, sum(h.pu) - inside)]
+        return [((1, 2), per, sum(h.pu) - inside, [(a0, a1, h1), (b0_, b1, h2)])]
     out = []
     for i, x0, x1, hh in rects:
         per = (2 * (x1 - x0) if hh < B else 0.0) + (hh if x0 > 0 else 0.0) + (hh if x1 < L else 0.0)
-        out.append(((i + 1,), per, h.pu[i] - load(x0, x1, hh)))
+        out.append(((i + 1,), per, h.pu[i] - load(x0, x1, hh), [(x0, x1, hh)]))
     return out
 
 
@@ -370,7 +383,7 @@ def check(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     # moments and shears at the faces (outside the columns the point loads give the same as the spread ones)
     for f, me, ve in zip(faces(s, a), d["m_faces"], d["v_faces"], strict=True):
         same(f"M at {f:.0f}", me, h.moment(f / 1000), 1e-6)
-        same(f"V at {f:.0f}", ve, h.shear(f / 1000 + (1e-9 if f in (faces(s, a)[1], faces(s, a)[3]) else -1e-9)), 1e-6)
+        same(f"V at {f:.0f}", ve, h.shear(f / 1000 + (1e-12 if f in (faces(s, a)[1], faces(s, a)[3]) else -1e-12)), 1e-6)
     g0, g1 = faces(s, a)[1] / 1000, faces(s, a)[2] / 1000
     xz = h.zero_shear()
     cand = [g0, g1] + ([xz] if g0 < xz < g1 else [])
@@ -485,18 +498,20 @@ def check(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     dp = (dt + db) / 2
     hand_p = punching(s, h, d, dp)
     n += 1
-    if [tuple(p["cols"]) for p in d["punching"]] != [c for c, _, _ in hand_p]:
-        bad.append(f"{name}: punching groups {[p['cols'] for p in d['punching']]} against {[c for c, _, _ in hand_p]}")
+    if [tuple(p["cols"]) for p in d["punching"]] != [c for c, _, _, _ in hand_p]:
+        bad.append(f"{name}: punching groups {[p['cols'] for p in d['punching']]} against {[c for c, _, _, _ in hand_p]}")
     else:
-        for p, (cols, b0, vp) in zip(d["punching"], hand_p, strict=True):
+        for p, (cols, b0, vp, rr) in zip(d["punching"], hand_p, strict=True):
             same(f"b0 {cols}", p["b0"], b0)
             same(f"V_p {cols}", p["vp"], vp)
             dims = [(s["column1_width_mm"], s["column1_depth_mm"]), (s["column2_width_mm"], s["column2_depth_mm"])]
             ks = min(min(0.5 + min(dims[c - 1]) / max(dims[c - 1]), 1.0) for c in cols)
             allow = ks * 0.25 * math.sqrt(fck)
             same(f"allow {cols}", p["allow"], allow)
-            if not s["depth_mm"] and vp * 1e3 / (b0 * dp) > allow + 1e-9:
-                bad.append(f"{name}: punching {cols} fails by hand")
+            tau = moments_by_hand(name, p, cols, vp, rr, dp, L, lambda r: r[2] >= B - 1e-9, [d["x1"], d["x2"]], h.pu, h.mu, h.mb, same, bad)
+            same(f"tau {cols}", p["tau"], tau)
+            if not s["depth_mm"] and tau > allow + 1e-9:
+                bad.append(f"{name}: punching {cols} fails by hand ({tau:.3f} > {allow:.3f})")
     # bearing at the column bases
     for i, (bg, x, b, Dc, pu) in enumerate(zip(d["bearing"], (d["x1"], d["x2"]), (s["column1_width_mm"], s["column2_width_mm"]),
                                              (s["column1_depth_mm"], s["column2_depth_mm"]), h.pu, strict=True), start=1):
@@ -597,6 +612,18 @@ def sabotage() -> dict[str, bool]:
         out["sliding on the whole service load"] = any("stability r engine" in b for b in run("horizontal shears both ways"))
     finally:
         cf.stability = real_st
+    real_along = cf.Punch.m_along
+    try:  # the moment about a perimeter cut by the end taken as the columns' moments alone, the loads' offset left out
+        cf.Punch.m_along = property(lambda self: self.m_cols - self.m_pressure)  # type: ignore[assignment, method-assign]
+        out["the loads' offset from the perimeter's centroid left out"] = any("(1,) L m engine" in b for b in run("moment against the property line"))
+    finally:
+        cf.Punch.m_along = real_along  # type: ignore[method-assign]
+    real_alpha = cf.punching.alpha
+    try:  # alpha of Cl. 31.3.3 with a_1 and a_2 the wrong way round
+        cf.punching.alpha = lambda a1, a2: real_alpha(a2, a1)
+        out["alpha with a_1 and a_2 swapped"] = any("L gamma engine" in b for b in run("property line at column 1"))
+    finally:
+        cf.punching.alpha = real_alpha
     return out
 
 

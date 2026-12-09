@@ -13,6 +13,8 @@ Design, with the factored net pressure from the column loads (own weight acts ag
   band the column's length plus 0.75 d each side (interpretation 96), minimum steel elsewhere;
 * one-way shear at d from the faces of the columns, along and across (Cl. 34.2.4.1(a)), and punching at d/2 around
   each column (Cl. 31.6, 34.2.4.1(b)), the perimeter cut by the footing's ends or merged where two of them overlap;
+  with the share of the moment about each perimeter's centroid carried by eccentric shear (Cl. 31.3.3, 31.6.2.2,
+  1.4.0): the columns' moments, their loads' offset from the centroid and the pressure within (interpretation 133);
 * development of every bar group beyond its critical sections at the stress there (Cl. 26.2.1, 34.2.4.3), with
   90 degree end bends where straight bars fall short (Cl. 26.2.2.1(b));
 * bearing at the base of each column (Cl. 34.4), edge thickness (Cl. 34.1.2), cover (Cl. 26.4.2.2);
@@ -33,14 +35,14 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.engineering import is456
+from app.engineering import is456, punching
 from app.engineering import is456_slabs as sl
 from app.engineering.rebar import bar_area, bend_radius
 from app.engineering.trace import CalcSheet
 from app.modules.structural.domain.footing import FOOTING_BAR_DIAMETERS, FOOTING_MIN_COVER, PRACTICAL_MIN_SPACING, bars_across, bent_value
 
 ELEMENT_TYPE = "combined_footing"
-ENGINE_VERSION = "1.3.0"
+ENGINE_VERSION = "1.4.0"
 CODE_BASIS = ("IS 456:2000", "IS 875 (Part 1):1987", "IS 2502:1963")
 REF = is456.CODE
 
@@ -404,13 +406,40 @@ class ShearSection:
 
 @dataclass
 class Punch:
+    """One punching outline, round one column or two, and the stresses on it."""
+
     cols: tuple[int, ...]
     b0: float
     vp: float
-    tau: float
+    tau: float  # the greatest stress: the load's, with the moments' shares
     ks: float
     allow: float
     d: float
+    tau_v: float = math.nan  # the load's own stress, V_p / (b_0 d)
+    carries: bool = True  # False where the outline runs from one edge of the footing to the opposite one
+    x_bar: float = math.nan  # the outline's centroid along, mm from the left end
+    m_cols: float = 0.0  # the columns' factored moments along, with their shears' H D, kN m clockwise
+    m_load: float = 0.0  # the columns' loads about the centroid, sum P_u (x - x_bar), kN m clockwise
+    x_area: float = math.nan  # the centroid of the area within the outline, mm from the left end
+    m_pressure: float = 0.0  # the pressure within the outline about the centroid, Q (x_A - x_bar), kN m (against the clockwise)
+    tr_l: punching.Transfer | None = None  # the moment along, in the plane of L
+    tr_b: punching.Transfer | None = None  # the moment across, in the plane of B
+    pu: tuple[float, ...] = ()  # the columns' factored loads, kN
+
+    @property
+    def m_along(self) -> float:
+        """The moment along about the outline's centroid that the shear on it balances, kN m clockwise (loads the right side)."""
+        return self.m_cols + self.m_load - self.m_pressure
+
+    @property
+    def vp_inside(self) -> float:
+        """The pressure within the outline, kN."""
+        return sum(self.pu) - self.vp
+
+    @property
+    def moments(self) -> list[tuple[str, punching.Transfer]]:
+        """The planes whose moment the outline carries by eccentric shear."""
+        return [(name, tr) for name, tr in (("L", self.tr_l), ("B", self.tr_b)) if tr is not None and tr.m]
 
 
 @dataclass
@@ -489,7 +518,14 @@ def band_limits(plan: Plan, d_t: float) -> list[tuple[float, float]]:
 def punching_zones(plan: Any, st: Statics, d: float, width: Callable[[float, float], float] | None = None) -> list[Punch]:
     """Punching at d/2 from the faces of each column (Cl. 31.6.1), the perimeter cut where it would leave the footing.
     Where the two perimeters overlap, the columns are checked together on the outline of the union. ``width(lo, hi)`` is the
-    footing's least width from x = lo to hi: a constant B for this footing, the narrower end of the stretch for a trapezoid."""
+    footing's least width from x = lo to hi: a constant B for this footing, the narrower end of the stretch for a trapezoid.
+
+    Each outline carries by shear the share 1 - alpha of the moment about its centroid (Cl. 31.3.3, 31.6.2.2,
+    interpretation 133). Along, that is the columns' moments, the offset of their loads from the centroid (an outline cut
+    by an end, or round two columns) and the pressure within it, taken at its mean over the area within and so acting at
+    that area's centroid; across, the columns' moments, the outline and the pressure being symmetric about the long axis.
+    An outline that runs from one edge of the footing to the opposite one (from side to side, or from end to end) parts the
+    footing like a one-way shear section and carries none."""
     least = width or (lambda lo, hi: plan.B)
     rects = []
     for i, c in enumerate(plan.cols):
@@ -510,24 +546,106 @@ def punching_zones(plan: Any, st: Statics, d: float, width: Callable[[float, flo
             return max((r[3] for r in g if r[1] - 1e-9 <= mid <= r[2] + 1e-9), default=0.0)
 
         heights = [height(xs[i], xs[i + 1]) for i in range(len(xs) - 1)]
-        b0 = 0.0
+        pieces: list[punching.Piece] = []
         inside = 0.0  # kN of soil pressure within the outline
+        area = first = 0.0  # mm2 within the outline, and its first moment about the left end, mm3
+        sides = False  # the outline reaches the footing's sides
         for i in range(len(xs) - 1):
-            h, ln = heights[i], xs[i + 1] - xs[i]
-            if h < least(xs[i], xs[i + 1]) - 1e-9:
-                b0 += 2.0 * ln  # the two long sides, unless on the footing's edges
-            inside += st.q((xs[i] + xs[i + 1]) / 2) * ln * h / 1e6
+            h = heights[i]
+            if h < least(xs[i], xs[i + 1]) - 1e-9:  # the two long sides, unless on the footing's edges
+                pieces += [punching.Piece(xs[i], -h / 2, xs[i + 1], -h / 2), punching.Piece(xs[i], h / 2, xs[i + 1], h / 2)]
+            else:
+                sides = True
+            inside += st.q((xs[i] + xs[i + 1]) / 2) * (xs[i + 1] - xs[i]) * h / 1e6
+            area += (xs[i + 1] - xs[i]) * h
+            first += (xs[i + 1] - xs[i]) * h * (xs[i] + xs[i + 1]) / 2
         for j, x in enumerate(xs):  # the ends and the steps between rectangles of different widths
             left = heights[j - 1] if j > 0 else 0.0
             right = heights[j] if j < len(heights) else 0.0
-            if 1e-9 < x < plan.L - 1e-9:
-                b0 += abs(left - right)
+            if 1e-9 < x < plan.L - 1e-9 and abs(left - right) > 1e-9:
+                lo, hi = sorted((left, right))
+                pieces += [punching.Piece(x, lo / 2, x, hi / 2), punching.Piece(x, -hi / 2, x, -lo / 2)]
+        section = punching.Section(tuple(pieces), d)
+        b0 = section.length
         cols = tuple(r[0] for r in g)
         vp = sum(st.pu[i] for i in cols) - inside
         cs = [plan.cols[i] for i in cols]
         ks = min(min(0.5 + min(c.b, c.D) / max(c.b, c.D), 1.0) for c in cs)
-        out.append(Punch(cols, b0, vp, vp * 1e3 / (b0 * d) if b0 > 0 else math.inf, ks, 0.0, d))
+        tau_v = vp * 1e3 / (b0 * d) if b0 > 0 else math.inf
+        pz = Punch(cols, b0, vp, tau_v, ks, 0.0, d, tau_v, pu=tuple(st.pu[i] for i in cols))
+        pz.carries = b0 > 0 and not sides and not (xs[0] <= 1e-9 and xs[-1] >= plan.L - 1e-9)
+        if pz.carries:
+            xb = pz.x_bar = section.centroid("x")
+            pz.x_area = first / area
+            pz.m_cols = sum(st.mu[i] for i in cols)
+            pz.m_load = sum(st.pu[i] * (plan.cols[i].x - xb) / 1000.0 for i in cols)
+            pz.m_pressure = inside * (pz.x_area - xb) / 1000.0
+            m_l, m_b = pz.m_along, sum(st.mb[i] for i in cols)
+            # an outline centred on a column without moments has none: drop the rounding of the centroids
+            m_l, m_b = (m if abs(m) > 1e-6 else 0.0 for m in (m_l, m_b))
+            _, pz.tr_l, pz.tr_b = punching.stress(section, vp * 1e3, m_l * 1e6, m_b * 1e6)
+            pz.tau = tau_v + pz.tr_l.tau + pz.tr_b.tau
+        out.append(pz)
     return out
+
+
+def punching_lines(sheet: CalcSheet, pz: Punch, perimeter: str) -> None:
+    """The steps and the check of one punching outline on a footing's sheet; ``perimeter`` describes where it is cut."""
+    who = " and ".join(f"column {i + 1}" for i in pz.cols)
+    sheet.step(f"{REF}, Cl. 31.6.1", f"Punching around {who}: perimeter at d/2 from the faces, {perimeter}, d = {_n(pz.d, 1)} mm", "b_0", "", pz.b0,
+               "mm", 0)
+    sheet.step(f"{REF}, Cl. 31.6.1", f"Punching shear around {who}: the load less the pressure within the perimeter", "V_p", "", pz.vp, "kN", 1)
+    cid = f"punching_{'_'.join(str(i + 1) for i in pz.cols)}"
+    moments = pz.moments
+    if not moments:
+        sheet.check(cid, f"{REF}, Cl. 31.6.3", f"Punching shear around {who}", "tau_v", pz.tau, "<=", "k_s 0.25 sqrt(f_ck)", pz.allow, "N/mm2", 3)
+        return
+    sheet.step(f"{REF}, Cl. 31.6.2.2", "Punching stress of the load", "tau_V = V_p / (b_0 d)", f"{_n(pz.vp, 1)} x 10^3 / ({_n(pz.b0, 0)} x {_n(pz.d, 1)})",
+               pz.tau_v, "N/mm2", 3)
+    for name, tr in moments:
+        if name == "L":
+            sheet.step("Interpretation 133", f"Moment along about the centroid of the perimeter, x_bar = {_n(pz.x_bar, 0)} mm from the left end: the "
+                       f"columns' moments, the offset of their loads from x_bar, and the pressure within, Q = {_n(pz.vp_inside, 1)} kN, at the "
+                       f"centroid of the area within, x_A = {_n(pz.x_area, 0)} mm (clockwise positive)",
+                       "M_u = sum M_u,i + sum P_u,i (x_i - x_bar) - Q (x_A - x_bar)",
+                       f"{_n(pz.m_cols, 1)} + ({_n(pz.m_load, 1)}) - ({_n(pz.m_pressure, 1)})", tr.m / 1e6, "kN m", 1)
+        else:
+            sheet.step("Interpretation 133", "Moment across: the columns' moments across (the perimeter and the pressure are symmetric about the long "
+                       "axis)", "M_u = sum M_ub,i", "", tr.m / 1e6, "kN m", 1)
+        plane = "along" if name == "L" else "across"
+        sheet.step(f"{REF}, Cl. 31.3.3", f"The share of the moment {plane} carried by shear on the perimeter, a_1 = {_n(tr.a1, 0)} mm in its plane, "
+                   f"a_2 = {_n(tr.a2, 0)} mm across", "gamma_v = 1 - 1 / (1 + (2/3) sqrt(a_1/a_2))",
+                   f"1 - 1 / (1 + (2/3) sqrt({_n(tr.a1, 0)} / {_n(tr.a2, 0)}))", tr.gamma, "", 3)
+        sheet.step("Interpretation 133", f"Polar property of the perimeter for the moment {plane}, about the centroid: each face in the plane of the "
+                   "moment, from u_1 to u_2, and each face across it, at u", "J_c = sum [d (u_2^3 - u_1^3)/3 + l d^3/12] + sum l d u^2", "", tr.j / 1e9,
+                   "10^9 mm^4", 3)
+        sheet.step(f"{REF}, Cl. 31.6.2.2", f"Shear stress of that share, varying linearly, at the side it loads, c = {_n(tr.c, 1)} mm from the centroid",
+                   f"tau_M,{name} = gamma_v |M_u| c / J_c",
+                   f"{_n(tr.gamma, 3)} x {_n(abs(tr.m) / 1e6, 1)} x 10^6 x {_n(tr.c, 1)} / ({_n(tr.j / 1e9, 3)} x 10^9)", tr.tau, "N/mm2", 3)
+    sheet.check(cid, f"{REF}, Cl. 31.6.2.2, 31.6.3", f"Punching shear around {who}, with the moments' share", "tau_v = tau_V + " +
+                " + ".join(f"tau_M,{name}" for name, _ in moments), pz.tau, "<=", "k_s 0.25 sqrt(f_ck)", pz.allow, "N/mm2", 3)
+
+
+def punching_flags(sheet: CalcSheet, zones: list[Punch]) -> None:
+    """What the punching checks add for the moments, and the outlines that carry none."""
+    if any(pz.moments for pz in zones):
+        sheet.flag("info", "Punching adds the share of the moment about each perimeter's centroid carried by shear on it (Cl. 31.3.3 and 31.6.2.2, "
+                           "read for a footing: interpretation 133): the columns' moments, the offset of their loads from the centroid where the "
+                           "perimeter is cut by an end or merged, and the pressure within. The share carried by flexure is within the bending.")
+    for pz in zones:
+        if not pz.carries:
+            who = " and ".join(f"column {i + 1}" for i in pz.cols)
+            sheet.flag("info", f"The punching perimeter around {who} runs from one edge of the footing to the opposite one, so it carries no "
+                               "moment by eccentric shear; it is a one-way shear section, checked on the load alone.")
+
+
+def punching_data(pz: Punch) -> dict[str, Any]:
+    return {"cols": [i + 1 for i in pz.cols], "b0": round(pz.b0, 3), "vp": round(pz.vp, 6), "tau": round(pz.tau, 6), "ks": round(pz.ks, 6),
+            "allow": round(pz.allow, 6), "d": round(pz.d, 3), "tau_v": round(pz.tau_v, 6), "carries": pz.carries,
+            "x_bar": round(pz.x_bar, 3) if pz.carries else None, "x_area": round(pz.x_area, 3) if pz.carries else None,
+            "m_cols": round(pz.m_cols, 6), "m_load": round(pz.m_load, 6), "m_pressure": round(pz.m_pressure, 6),
+            "moments": {name: {"m": round(tr.m / 1e6, 6), "a1": round(tr.a1, 3), "a2": round(tr.a2, 3), "gamma": round(tr.gamma, 6),
+                               "j": round(tr.j, 0), "c": round(tr.c, 3), "tau": round(tr.tau, 6)} for name, tr in pz.moments}}
 
 
 def trial(inp: CombinedFootingInput, plan: Plan, st: Statics, D: float, cover: float) -> Trial:
@@ -1144,12 +1262,7 @@ def design_combined_footing(inp: CombinedFootingInput) -> dict[str, Any]:
                         "tau_v = V_u/(w d), V_u the pressure beyond d" if band.mb else "tau_v = (P_u/B)(a_t - d)/(w d)", band.tau, "<=", "tau_c",
                         band.tc, "N/mm2", 3)
     for pz in t.punching:
-        who = " and ".join(f"column {i + 1}" for i in pz.cols)
-        sheet.step(f"{REF}, Cl. 31.6.1", f"Punching around {who}: perimeter at d/2 from the faces, within the footing", "b_0",
-                   f"d = {_n(pz.d, 1)}", pz.b0, "mm", 0)
-        sheet.step(f"{REF}, Cl. 31.6.1", f"Punching shear around {who}: the load less the pressure within the perimeter", "V_p", "", pz.vp, "kN", 1)
-        sheet.check(f"punching_{'_'.join(str(i + 1) for i in pz.cols)}", f"{REF}, Cl. 31.6.3", f"Punching shear around {who}", "tau_v", pz.tau, "<=",
-                    "k_s 0.25 sqrt(f_ck)", pz.allow, "N/mm2", 3)
+        punching_lines(sheet, pz, "within the footing")
 
     # ------------------------------------------------------------------ bearing
     sheet.section("6. Transfer of load at the base of the columns")
@@ -1199,14 +1312,13 @@ def design_combined_footing(inp: CombinedFootingInput) -> dict[str, Any]:
     sheet.flag("info", "The footing is taken as rigid: the soil pressure varies linearly along it and " +
                ("across it." if inp.across() else "is uniform across it."))
     sheet.flag("info", "One-way shear uses tau_c of Table 19 without the enhancement for slabs, which is on the safe side.")
+    punching_flags(sheet, t.punching)
     if inp.depth_mm and not t.ok_shear:
         sheet.flag("warning", "The depth entered fails a shear check: increase it, or leave it blank for the engine to choose.")
     if moments:
         what = "moments and horizontal shears" if inp.horizontal() else "moments"
         sheet.flag("info", f"The column {what} are one load case as entered. {what.capitalize()} that reverse (wind, earthquake) need a design for "
                            "each sense.")
-        sheet.flag("info", "Punching is checked for the column loads: the part of a column's moment that the joint carries by eccentric shear on "
-                           "the perimeter is not added (interpretation 133).")
         if not inp.dead_loads():
             sheet.flag("info", "Overturning (Cl. 20.1) is not checked: enter the dead load of each column to check it.", f"{REF}, Cl. 20.1")
     for i, band in enumerate(t.bands, start=1):
@@ -1268,8 +1380,7 @@ def design_combined_footing(inp: CombinedFootingInput) -> dict[str, Any]:
         "s_dist": t.dist.s,
         "shear": [{"x": round(s.x, 3), "where": s.where, "v": round(s.v, 6), "m": round(s.m, 6), "steel": s.steel, "d": round(s.d, 3),
                    "tau": round(s.tau, 6), "tc": round(s.tc, 6)} for s in t.shear],
-        "punching": [{"cols": [i + 1 for i in pz.cols], "b0": round(pz.b0, 3), "vp": round(pz.vp, 6), "tau": round(pz.tau, 6), "ks": round(pz.ks, 6),
-                      "allow": round(pz.allow, 6), "d": round(pz.d, 3)} for pz in t.punching],
+        "punching": [punching_data(pz) for pz in t.punching],
         "bearing": [{"sigma": round(s, 6), "allow": round(al, 6), "ratio": round(r, 6)} for s, al, r in bearing],
         "stability": None if stab is None else {
             "w_f": round(stab.w_f, 6), "pd": round(stab.pd, 6), "h": round(stab.h, 6), "r": round(stab.r, 6),

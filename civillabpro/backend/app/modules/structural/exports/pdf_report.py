@@ -59,6 +59,7 @@ BODY = ParagraphStyle("body", fontName=REG, fontSize=8.5, leading=11, textColor=
 SMALL = ParagraphStyle("small", parent=BODY, fontSize=7.5, leading=9.5, textColor=MUTED)
 H2 = ParagraphStyle("h2", parent=BODY, fontName=BOLD, fontSize=10.5, leading=14, spaceBefore=8, spaceAfter=4, keepWithNext=1)
 EQ = ParagraphStyle("eq", parent=BODY, fontName=ITAL, fontSize=8.5, leading=11.5)
+EQ_WRAPPED = ParagraphStyle("eq_wrapped", parent=EQ, leading=14)  # room between lines for a subscript above a power
 RIGHT = ParagraphStyle("right", parent=BODY, alignment=2)
 
 _GREEK = {"tau": "\u03c4", "gamma": "\u03b3", "eps": "\u03b5", "alpha": "\u03b1"}
@@ -97,6 +98,14 @@ def fx(text: str, prose: bool = False, unicode: bool = UNICODE_FONT) -> str:
 
 
 _LE, _GE = ("\u2264", "\u2265") if UNICODE_FONT else ("&lt;=", "&gt;=")
+
+
+def _eq(markup: str, width: float) -> Paragraph:
+    """A formula line; one that wraps within the width gets the wider leading, so that a power on its second line does not meet
+    a subscript on its first."""
+    p = Paragraph(markup, EQ)
+    p.wrap(width, 1e6)
+    return Paragraph(markup, EQ_WRAPPED) if len(p.blPara.lines) > 1 else p
 
 
 def fmt(value: Any, dp: int = 2) -> str:
@@ -409,22 +418,23 @@ def build_pdf(meta: dict[str, Any], inputs: dict[str, Any], input_schema: dict[s
 
     s.append(Paragraph("Calculation", H2))
     col = [width * 0.20, width * 0.58, width * 0.22]
+    inner = col[1] - 6  # less the cell's padding
     for section in result["sheet"]["sections"]:
         rows: list[list[Any]] = [[section["title"], "", ""]]
         for it in section["items"]:
             if it["kind"] == "step":
                 body = [Paragraph(fx(it["title"], prose=True), BODY)]
                 if it["eq"]:
-                    body.append(Paragraph(fx(it["eq"]) + (f" = {fx(it['sub'])}" if it["sub"] and it["eq"] else ""), EQ))
+                    body.append(_eq(fx(it["eq"]) + (f" = {fx(it['sub'])}" if it["sub"] and it["eq"] else ""), inner))
                 elif it["sub"]:
-                    body.append(Paragraph(fx(it["sub"]), EQ))
+                    body.append(_eq(fx(it["sub"]), inner))
                 value = f"<b>{html.escape(fmt(it['value'], it['dp']))}</b> {fx(it['unit'])}"
                 rows.append([Paragraph(html.escape(it["ref"]), SMALL), body, Paragraph(value, RIGHT)])
             else:
                 util = f" (utilisation {it['util']:.2f})" if it["util"] is not None else ""
                 line = (f"{fx(it['lhs_label'])} = {fmt(it['lhs'], it['dp'])} {_LE if it['op'] == '<=' else _GE} "
                         f"{fx(it['rhs_label'])} = {fmt(it['rhs'], it['dp'])} {fx(it['unit'])}{util}")
-                rows.append([Paragraph(html.escape(it["ref"]), SMALL), [Paragraph(f"<b>Check:</b> {fx(it['title'], prose=True)}", BODY), Paragraph(line, EQ)],
+                rows.append([Paragraph(html.escape(it["ref"]), SMALL), [Paragraph(f"<b>Check:</b> {fx(it['title'], prose=True)}", BODY), _eq(line, inner)],
                              _verdict(it["ok"])])
         s.append(_table(rows, col, extra=[("SPAN", (0, 0), (-1, 0))]))
         s.append(Spacer(1, 4))
