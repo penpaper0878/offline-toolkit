@@ -124,4 +124,4 @@ The report renderer now gives a formula line that wraps more room between its li
 
 * The strap footing takes no column moments, and its pads' punching is unchanged.
 * ACI 318's relaxation for an edge column with low shear is not taken, as IS 456 has none.
-* The clause text of Cl. 31.3.3 and 31.6.2.2 is to be confirmed against a printed copy (STR-009's list).
+* The clause text of Cl. 31.3.3 and 31.6.2.2 is as commonly published; it was not compared with a printed copy (STR-009 dropped, D53).

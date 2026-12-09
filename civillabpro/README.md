@@ -20,8 +20,8 @@ The remaining modules are designed and scheduled; see the roadmap.
 | Backup, restore, project export and import | built ([docs/OPERATIONS.md](docs/OPERATIONS.md)) |
 | Structural design: RCC beam (rectangular, T, L) to IS 456:2000 | built (engine 1.4.0) |
 | Structural design: RCC continuous beam (Tables 12 and 13, or elastic analysis of any spans, point loads and cantilever ends with redistribution, supports of their own widths and spans of their own sections) | built (engine 2.0.0) |
-| Structural design: RCC column to IS 456:2000 | built (engine 1.0.0); clauses still to be compared with the printed code |
-| Structural design: RCC slab (one-way, two-way) to IS 456:2000 | built (engine 1.0.0); Table 26 rows still to be compared with the printed code |
+| Structural design: RCC column to IS 456:2000 | built (engine 1.0.0); clauses not compared with a printed copy of the code |
+| Structural design: RCC slab (one-way, two-way) to IS 456:2000 | built (engine 1.0.0); Table 26 rows not all compared with a printed copy of the code |
 | Structural design: RCC isolated footing to IS 456:2000 | built (engine 1.3.0) |
 | Structural design: RCC combined footing under two columns (moments both ways, horizontal shears) | built (engine 1.4.0) |
 | Structural design: RCC trapezoidal footing (two columns, the heavier at a property line) | built (engine 1.1.0) |

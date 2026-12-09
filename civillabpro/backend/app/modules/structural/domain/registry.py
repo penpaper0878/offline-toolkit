@@ -112,7 +112,7 @@ ELEMENTS: dict[str, ElementSpec] = {
             "Continuous one-way panels use Tables 12 and 13, which assume three or more nearly equal spans.",
             "Unequal support moments of adjacent two-way panels are not redistributed (Annex D).",
             "One bar size for the panel; no flat slabs, ribbed slabs, openings or concentrated loads.",
-            "Table 26 coefficients are still to be compared with the printed code (see the code register).",
+            "Table 26 coefficients are transcribed, not compared with a printed copy of the code (see the code register).",
         ),
     ),
     footing.ELEMENT_TYPE: ElementSpec(

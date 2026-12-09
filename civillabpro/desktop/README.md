@@ -58,7 +58,8 @@ packaged app and keeps the installers as build artifacts for 14 days.
 
 ## Limits
 
-* The installers are not code-signed, so Windows SmartScreen warns on the first run (PLAT-022).
+* The installers are not code-signed (not required), so Windows SmartScreen warns on the first run: choose
+  More info, then Run anyway.
 * No automatic updates: install the new version over the old one; the data folder is kept and migrated on start
   (PLAT-011).
 * No macOS build yet.

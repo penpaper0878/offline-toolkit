@@ -2,6 +2,8 @@
 
 The standards the engines implement: their status, the clauses taken, every place where the text was interpreted, and what still has to be cross-checked against a printed copy. An engine is not released until its codes are entered here.
 
+**The comparison with a printed copy is not required** (decision D53, 9 December 2026: STR-009 dropped). The "To cross-check" lists stay as the record of which values rest on the text as commonly published and on secondary sources; nothing in them has been compared with a printed, amended copy.
+
 Status last checked: 16 November 2026. Column clauses added 17 November 2026; slab and footing clauses 18 November 2026; estimation rules 21 November 2026; the standards library's reading of references 6 December 2026.
 
 ## IS 456:2000, Plain and reinforced concrete: code of practice (fourth revision)
@@ -253,7 +255,7 @@ The two methods share one pipeline (`continuous_elastic.design`). The coefficien
 
 ### Column engine 1.0.0: clauses taken
 
-**Read this first.** The text of IS 456:2000 could not be read while the column engine was built. The public copy at law.resource.org was outside the reach of the session's page-fetching tool, and a direct download was declined by the session's permission check. The clauses below are implemented from the code as commonly published, and the key rules were corroborated against secondary sources (listed at the end). Until a printed, fully amended copy has been compared, treat every item in "To cross-check" below as open.
+**Read this first.** The text of IS 456:2000 could not be read while the column engine was built. The public copy at law.resource.org was outside the reach of the session's page-fetching tool, and a direct download was declined by the session's permission check. The clauses below are implemented from the code as commonly published, and the key rules were corroborated against secondary sources (listed at the end). No printed, fully amended copy has been compared (the comparison was dropped, D53), so every item in "To cross-check" below remains uncompared.
 
 | Clause | Subject | Where |
 |---|---|---|

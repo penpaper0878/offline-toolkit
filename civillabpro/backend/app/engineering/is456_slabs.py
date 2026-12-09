@@ -7,7 +7,7 @@ Sources and status (see docs/CODE_REGISTER.md):
   tabulated ratios; a test checks the generated values against the printed ones for r up to 2.
 * Table 26 is transcribed. Rows confirmed against published reproductions: case 1 (both rows),
   case 2 (negative), cases 5 and 6 (positive, in part), case 7 (positive), case 9. The rest are
-  listed to cross-check against the printed code.
+  as commonly published and were not compared with a printed copy (the comparison was dropped).
 * Tables 12 and 13, the slab shear factor k and the Annex D detailing rules are the values of the
   2000 text as commonly published; the code register records which were corroborated.
 

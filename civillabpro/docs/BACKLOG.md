@@ -1,7 +1,7 @@
 # CivilLabPro OS: development backlog
 
 Ordered within each epic. IDs are stable: refer to them in commits and in [PROJECT_MEMORY.md](PROJECT_MEMORY.md).
-State: **done**, **next** (the item to start with), **ready** (can be started), **later** (needs something before it).
+State: **done**, **next** (the item to start with), **ready** (can be started), **later** (needs something before it), **dropped** (not required, by the owner's decision).
 
 ## Done (versions 0.1 to 0.4)
 
@@ -64,7 +64,7 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 
 | ID | Item | State | Notes |
 |---|---|---|---|
-| STR-009 | Compare the column, slab and footing clauses with the printed code | **blocked** | the three cross-check lists in CODE_REGISTER.md; needs the code text (a download the user approves, or pasted pages) |
+| STR-009 | Compare the column, slab and footing clauses with the printed code | dropped | not required (owner, 9 December 2026); the cross-check lists in CODE_REGISTER.md stay as the record of what rests on the text as commonly published |
 | STR-033 | Slab: unequal support moments of adjacent panels (Annex D-1.1 distribution) | ready | needs a panel group: several slabs sharing edges |
 | STR-034 | Footing: sloped and stepped footings | ready | Cl. 34.1.2, 34.4 frustum already in place |
 | STR-035 | Footing: pressure distribution with moments for bending (instead of the uniform maximum) | ready | lighter footings under large moments |
@@ -118,7 +118,7 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | ID | Item | State | Notes |
 |---|---|---|---|
 | PLAT-011 | Auto-update of the desktop app | later | installers exist (PLAT-010); needs a release channel |
-| PLAT-022 | Code-signing of the desktop installers | ready | Windows SmartScreen warns on unsigned installers; needs a certificate |
+| PLAT-022 | Code-signing of the desktop installers | dropped | not required (owner, 9 December 2026); the installers stay unsigned and SmartScreen warns on the first run |
 | PLAT-023 | macOS build of the desktop app | later | the shell is platform-neutral; needs a Mac runner and notarisation |
 | PLAT-012 | File storage port (S3-compatible and local folder), `files` table | ready | |
 | PLAT-013 | Document control register and transmittals | later | after PLAT-012 |

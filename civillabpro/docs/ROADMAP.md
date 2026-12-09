@@ -18,10 +18,10 @@ Phases are ordered by what the next one needs, not by size. No dates are given: 
 | Reports: PDF calculation, Excel bar schedule, DXF drawing | done |
 | Revisions and approval | done |
 | Section analysis kernel (strain compatibility, Cl. 39.1) | done |
-| Column (axial load with biaxial bending, slenderness, ties) | done, engine 1.0.0; clauses to compare with the printed code |
+| Column (axial load with biaxial bending, slenderness, ties) | done, engine 1.0.0; clauses not compared with a printed copy |
 | Charts in the result contract (interaction diagrams) | done |
 | Slab rules kernel (Tables 12, 13, 26, 27; Annex D) | done |
-| Slab (one-way, two-way to Annex D, torsion steel) | done, engine 1.0.0; Table 26 rows to compare with the printed code |
+| Slab (one-way, two-way to Annex D, torsion steel) | done, engine 1.0.0; Table 26 rows not all compared with a printed copy |
 | Isolated footing (uniform depth; plan, shear, central band, anchorage, bearing) | done, engine 1.0.0 |
 | Beam extensions: flanged sections (T, L), continuous beams (Tables 12 and 13), curtailment and stirrup zones, anchorage at supports | done, beam 1.3.0 and continuous beam 1.2.0 |
 | Continuous beams of any spans and point loads (elastic analysis, Cl. 37.1.1 redistribution); U-hooks | done at 0.5.0, beam 1.4.0 and continuous beam 1.5.0 |
@@ -30,11 +30,11 @@ Phases are ordered by what the next one needs, not by size. No dates are given: 
 | Spans of their own sections (STR-048); the coefficient method on the per-span pipeline (STR-043) | done at 0.9.0, continuous beam 1.8.0 and 2.0.0 |
 | IS 13920 ductile detailing | planned (needs frame context) |
 
-Exit: beam, column, slab and isolated footing designed, hand-checked and issued from one workspace. Met at 0.3.0; the beam extensions followed at 0.4.0. The comparison of the clauses with the printed code (STR-009) is still open: it needs the code text.
+Exit: beam, column, slab and isolated footing designed, hand-checked and issued from one workspace. Met at 0.3.0; the beam extensions followed at 0.4.0. The comparison of the clauses with the printed code (STR-009) was dropped by the owner on 9 December 2026.
 
 ## Phase 2: platform completion, estimation and standards library
 
-* Desktop shell (Electron) for Windows and Linux on the single-process backend with SQLite; installer. **Done at 0.5.0** (installers not yet code-signed; auto-update and macOS later).
+* Desktop shell (Electron) for Windows and Linux on the single-process backend with SQLite; installer. **Done at 0.5.0** (installers not code-signed, by the owner's decision; auto-update and macOS later).
 * Backup and restore; projects exported and imported between installations. **Done at 0.6.0** (`docs/OPERATIONS.md`).
 * Files and document control; object storage port. Word export of reports (**done at 0.9.0**, PLAT-016), with the organisation's letterhead (PLAT-017).
 * Per-project membership (**done at 0.9.0**, IDN-010) and custom roles; OIDC single sign-on; refresh token in an httpOnly cookie (**done at 0.9.0**, IDN-012); invitations and password reset by link, mailed or handed over (**done at 0.9.0**, IDN-014).
