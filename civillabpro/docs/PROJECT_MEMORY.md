@@ -188,6 +188,7 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
   * **Unit tests.** 5 new: 4 for the combined footing, 1 for the trapezoid.
   * **Report.** The PDF was read for the property-line case with a moment across.
 * Records: interpretation 133 rewritten; the combined and trapezoidal clause tables and cross-check lists; module note 25 rewritten; notes 12 and 13 point to it; BACKLOG (STR-049 done); README (engines 1.4.0 and 1.1.0).
+* CI green on both STR-049 commits (d9163a9, the isolated footing; 8f76cc1, these two): backend on SQLite and PostgreSQL with the hand checks, frontend, and the browser walkthrough.
 
 ### Next release in progress (9 December 2026): STR-049 punching with a column's moment, isolated footing
 
