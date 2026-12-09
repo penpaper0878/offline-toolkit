@@ -1,6 +1,6 @@
 # Module note: trapezoidal combined footing (STR-047)
 
-Built for 0.9.0, 7 December 2026. The trapezoidal footing 1.0.0 carries two columns on one footing, with column 1 at a property line. It is for the case where column 1 is the heavier, so a rectangle centred on the loads would end short of column 2. The plan tapers from the property line, so that its centroid falls on the resultant and the soil pressure is uniform.
+Built 7 December 2026; released in 0.9.0 on 9 December 2026. The trapezoidal footing 1.0.0 carries two columns on one footing, with column 1 at a property line. It is for the case where column 1 is the heavier, so a rectangle centred on the loads would end short of column 2. The plan tapers from the property line, so that its centroid falls on the resultant and the soil pressure is uniform.
 
 | Item | State | Engine |
 |---|---|---|

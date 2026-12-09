@@ -1,6 +1,6 @@
 # Module note: invitations and password reset (IDN-014)
 
-Built for 0.9.0, 7 December 2026. Before this, an administrator added a person with a temporary password and told them what it was. A forgotten password had no way back except an administrator setting a new one. Now a person can be invited by a link and choose their own password, and a forgotten password can be reset by a link. Where a mail server is set up the links are mailed. Where there is none, as on the desktop, the administrator is given the link to hand over.
+Built 7 December 2026; released in 0.9.0 on 9 December 2026. Before this, an administrator added a person with a temporary password and told them what it was. A forgotten password had no way back except an administrator setting a new one. Now a person can be invited by a link and choose their own password, and a forgotten password can be reset by a link. Where a mail server is set up the links are mailed. Where there is none, as on the desktop, the administrator is given the link to hand over.
 
 | Item | State |
 |---|---|

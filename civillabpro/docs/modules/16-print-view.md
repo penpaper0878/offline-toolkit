@@ -1,6 +1,6 @@
 # Module note: printing a calculation from the browser (UI-012)
 
-Built for 0.9.0, 7 December 2026. The design workspace is a dock of panels, so printing the page printed the shell. The calculation now prints as a document of its own, from **Print** on the ribbon (Issue group) or Ctrl P. The server's PDF report stays the issued document; the print is for reading on paper and for trials.
+Built 7 December 2026; released in 0.9.0 on 9 December 2026. The design workspace is a dock of panels, so printing the page printed the shell. The calculation now prints as a document of its own, from **Print** on the ribbon (Issue group) or Ctrl P. The server's PDF report stays the issued document; the print is for reading on paper and for trials.
 
 | Item | State |
 |---|---|

@@ -2,42 +2,52 @@
 
 An Indian civil engineering operating system: design to Indian Standards, estimation, laboratory, GIS and project control in one application, for the web, as a PWA and as a desktop install for Windows and Linux.
 
-**Version 0.8.0.** Phase 1 is complete: the platform core and the structural engines (beam, continuous beam, column, slab, isolated, combined and strap footing) are built and tested. Release 0.8.0 opens phase 2 with quantity estimation (schedules of rates, rate analysis, estimates priced with quantities from the designs, the measurement book, running account and final bills, and a history of revisions compared item by item) and the standards library (the register of standards, the clauses the engines cite, notes and bookmarks, every reference in a calculation opening its clause). The remaining modules are designed and scheduled; see the roadmap.
+**Version 0.9.0.** Phase 1 is complete: the platform core and the structural engines (beam, continuous beam, column, slab, isolated, combined, trapezoidal and strap footing) are built and tested. Release 0.8.0 opened phase 2 with quantity estimation (schedules of rates, rate analysis, estimates priced with quantities from the designs, the measurement book, running account and final bills, and a history of revisions compared item by item) and the standards library (the register of standards, the clauses the engines cite, notes and bookmarks, every reference in a calculation opening its clause).
+
+Release 0.9.0 adds:
+
+* **Structural.** The trapezoidal footing. Spans of a continuous beam with sections of their own, and both its methods on one pipeline. Moments across combined footings, with horizontal shears.
+* **Reports and the workspace.** Reports in Word, with the organisation's letterhead. A revision history in the workspace, and printing from the browser.
+* **People and access.** Projects restricted to their members. Invitations and password resets by link. Request logs and metrics.
+* **Standards library.** Its hits in Ctrl K search, amendments imported and exported, and reminders of status checks.
+
+The remaining modules are designed and scheduled; see the roadmap.
 
 | Module | State |
 |---|---|
-| Dashboard, projects, users and roles | built |
+| Dashboard, projects (restricted to their members where wanted), users and roles, invitations by link | built |
 | Desktop app for Windows and Linux (Electron, offline, SQLite) | built (installers from CI; not code-signed) |
 | Backup, restore, project export and import | built ([docs/OPERATIONS.md](docs/OPERATIONS.md)) |
 | Structural design: RCC beam (rectangular, T, L) to IS 456:2000 | built (engine 1.4.0) |
-| Structural design: RCC continuous beam (Tables 12 and 13, or elastic analysis of any spans, point loads and cantilever ends with redistribution, supports of their own widths) | built (engine 1.7.0) |
+| Structural design: RCC continuous beam (Tables 12 and 13, or elastic analysis of any spans, point loads and cantilever ends with redistribution, supports of their own widths and spans of their own sections) | built (engine 2.0.0) |
 | Structural design: RCC column to IS 456:2000 | built (engine 1.0.0); clauses still to be compared with the printed code |
 | Structural design: RCC slab (one-way, two-way) to IS 456:2000 | built (engine 1.0.0); Table 26 rows still to be compared with the printed code |
-| Structural design: RCC isolated footing to IS 456:2000 | built (engine 1.1.0) |
-| Structural design: RCC combined footing under two columns | built (engine 1.1.0) |
-| Structural design: RCC trapezoidal footing (two columns, the heavier at a property line) | built for 0.9.0 (engine 1.0.0) |
-| Structural design: RCC strap footing (a column at a property line) | built (engine 1.0.0) |
+| Structural design: RCC isolated footing to IS 456:2000 | built (engine 1.2.0) |
+| Structural design: RCC combined footing under two columns (moments both ways, horizontal shears) | built (engine 1.3.0) |
+| Structural design: RCC trapezoidal footing (two columns, the heavier at a property line) | built (engine 1.0.0) |
+| Structural design: RCC strap footing (a column at a property line) | built (engine 1.1.0) |
 | Structural design: staircase, retaining wall and others | phase 2 |
 | Quantity estimation: schedules of rates, rate analysis, estimates with quantities from the designs, measurement book, running account and final bills | built |
-| Standards library: register, clause index, the designs citing a clause, notes and bookmarks | built (no code text shipped) |
+| Standards library: register, clause index, the designs citing a clause, notes and bookmarks, Ctrl K search | built (no code text shipped) |
 | Water, sewerage, highway, laboratory, GIS, project management, AI assistant | designed, not started |
 
 ## What works today
 
-* Organisations, users, five roles, an audit trail, tenant isolation; a project can be restricted to its members.
-* Projects.
+* Organisations, users, five roles, an audit trail, tenant isolation; a project can be restricted to its members. People are invited by a link and choose their own password; a forgotten password is reset by a link, mailed, or handed over by an administrator where no mail server is set.
+* Projects, with a settings page for their details.
 * Beam design: rectangular, T and L sections; flexure, shear, torsion, deflection and detailing checks, each line with its clause and each limit with a verdict; bars curtailed and stirrups zoned along the span, with the anchorage at the supports checked (Cl. 26.2.3).
-* Continuous beam design: equal spans by Tables 12 and 13, or any spans, point loads and cantilever ends by elastic analysis with redistribution, the supports at their centre lines or (monolithic) at their faces; one schedule and an elevation of every span.
+* Continuous beam design: equal spans by Tables 12 and 13, or any spans, point loads and cantilever ends by elastic analysis with redistribution, the supports at their centre lines or (monolithic) at their faces; spans of their own sections, a deeper span's stiffness entering the analysis; both methods on one pipeline of bars, cut-offs, anchorage and stirrup bands; one schedule and an elevation of every span.
 * Column design: effective length, slenderness, minimum eccentricity, additional moments, biaxial bending by strain compatibility, ties and cross-ties, with interaction diagrams.
 * Slab design: one panel by its spans and the condition of its four edges; one-way strips (simply supported or Tables 12 and 13) or two-way panels (Table 26 held down, Table 27 free), flexure, shear, deflection, corner torsion steel, top and bottom steel with Annex D extents.
 * Isolated footing design: plan size from the bearing pressure with moments both ways, depth from bending, one-way and punching shear, central band steel, development length (with end bends where needed), bearing at the column base.
-* Combined footing design: two columns on one footing, centred on their loads and moments or set from a property line; bending and shear along and across, bands of steel under the columns, punching round each, development at the stress of each section, bearing under both columns.
+* Combined footing design: two columns on one footing, centred on their loads and moments or set from a property line; bending and shear along and across, bands of steel under the columns, punching round each, development at the stress of each section, bearing under both columns; moments across and horizontal shears, with sliding and overturning.
+* Trapezoidal footing design: two columns with the heavier at a property line, on a trapezoid whose centroid sits on their resultant; bars along fanned to the taper, bands across under each column, punching round each, bearing.
 * Strap footing design: a column at a property line on an eccentric pad, tied by a strap beam to an interior column; reactions by statics, the strap's bending and shear with stirrups, both pads, bearing.
 * Bar bending schedule, quantities and a to-scale drawing from the same calculation.
 * Calculation report (PDF, and Word to edit or annotate), bar schedule (Excel), drawing (DXF). Reports and schedules carry the organisation's letterhead: its logo in the title block, its address and contact details.
-* Revisions, and approval by a second engineer.
+* Revisions, listed beside the inputs, each reissued or compared with the screen; approval by a second engineer. The calculation on screen prints from the browser (Ctrl P).
 * Quantity estimation: the organisation's schedules of rates imported from CSV or Excel (none shipped), rate analyses in the CPWD form whose basic rates follow a new schedule by item code, and project estimates whose items are measured, entered or taken from the designs (concrete, formwork, steel, and a footing's levelling course, excavation and backfill from its founding depth, with the design's revision recorded and later revisions flagged); percentage additions and the abstract; issued by a second person, revised as R numbers, each issued revision recorded and compared with another item by item (a comparative statement, PDF too); Excel with live formulas and PDF; a measurement book of the work done against an issued estimate, each entry checked by a second person, with progress, balance and excess per item; running account and final bills from the checked entries, with the tender premium and deductions, passed by a second person, the final bill closing the book; carried with the project when it is exported.
-* Standards library: the organisation's register of standards (editions, status, amendments; the standards the engines cite loaded on request; CSV and Excel import), the clauses the engines cite in each, every reference in a calculation opening its clause with the designs that cite it, search, the organisation's entries and signed notes on clauses, and each user's bookmarks. No code text is shipped: the organisation writes its own entries or adds text it holds a licence for.
+* Standards library: the organisation's register of standards (editions, status, amendments; the standards the engines cite loaded on request; CSV and Excel import), the clauses the engines cite in each, every reference in a calculation opening its clause with the designs that cite it, search (from Ctrl K too), the organisation's entries and signed notes on clauses, and each user's bookmarks; amendments imported and exported in a file of their own; a reminder when a standard's status was last checked over a year ago. No code text is shipped: the organisation writes its own entries or adds text it holds a licence for.
 * Backup of the database, restore on the desktop, and projects exported and imported between installations as calculated.
 * A request id on every answer and a line in the log (JSON on a server, text on the desktop), Prometheus metrics behind a token, and an unexpected error given to the user as a reference that finds it in the log; a screen that fails says so and reports itself.
 * A workspace with dockable panels, a ribbon, document tabs, Ctrl K search, a floating calculator, light and dark themes.
@@ -66,7 +76,7 @@ Continuous beam: the whole beam in one design, with long and short top bars over
 
 Continuous beam by elastic analysis: spans of any length and point loads in tables, redistribution of support moments, an elevation of every span, and the design envelopes:
 
-| Spans, schedule and the elevation of span 4 | Moment and shear envelopes |
+| Span 2 deeper than the rest: the elevation of span 3, where the soffit steps | Moment and shear envelopes, and the schedule |
 |---|---|
 | ![Elastic method](docs/screenshots/continuous-beam-elastic.png) | ![Envelopes](docs/screenshots/continuous-beam-elastic-charts.png) |
 
@@ -81,6 +91,16 @@ Strap footing: a column at a property line on an eccentric pad, tied by a strap 
 | Plan and summary | Section along the strap, and the schedule |
 |---|---|
 | ![Strap footing](docs/screenshots/strap-footing.png) | ![Strap footing section](docs/screenshots/strap-footing-section.png) |
+
+Trapezoidal footing: two columns with the heavier at a property line, the bars along fanned to the taper:
+
+| Plan and summary | Section along, and the schedule |
+|---|---|
+| ![Trapezoidal footing](docs/screenshots/trapezoidal-footing.png) | ![Trapezoidal footing section](docs/screenshots/trapezoidal-footing-section.png) |
+
+Revision history: every revision of a design beside its inputs, one loaded back or compared with the screen:
+
+![Revision history](docs/screenshots/revision-history.png)
 
 Backup and moving projects: a project exported from one installation and imported into another as calculated, and the backup page:
 
@@ -104,16 +124,17 @@ Standards library: the register with a search, and a clause opened from a beam's
 
 Sample output of the worked examples, produced by the running application:
 
-| Element | Report | Bar schedule | Drawing |
-|---|---|---|---|
-| Beam B1 | [PDF](docs/samples/beam_B1_R0_report.pdf) | [Excel](docs/samples/beam_B1_R0_bbs.xlsx) | [DXF](docs/samples/beam_B1_R0.dxf) |
-| Continuous beam CB1 | [PDF](docs/samples/continuous_beam_CB1_R0_report.pdf) | [Excel](docs/samples/continuous_beam_CB1_R0_bbs.xlsx) | [DXF](docs/samples/continuous_beam_CB1_R0.dxf) |
-| Continuous beam CB2 (elastic, four unequal spans, a point load) | [PDF](docs/samples/continuous_beam_CB2_R0_report.pdf) | [Excel](docs/samples/continuous_beam_CB2_R0_bbs.xlsx) | [DXF](docs/samples/continuous_beam_CB2_R0.dxf) |
-| Column C1 | [PDF](docs/samples/column_C1_R0_report.pdf) | [Excel](docs/samples/column_C1_R0_bbs.xlsx) | [DXF](docs/samples/column_C1_R0.dxf) |
-| Slab S1 | [PDF](docs/samples/slab_S1_R0_report.pdf) | [Excel](docs/samples/slab_S1_R0_bbs.xlsx) | [DXF](docs/samples/slab_S1_R0.dxf) |
-| Footing F1 | [PDF](docs/samples/footing_F1_R0_report.pdf) | [Excel](docs/samples/footing_F1_R0_bbs.xlsx) | [DXF](docs/samples/footing_F1_R0.dxf) |
-| Combined footing CF1 | [PDF](docs/samples/combined_footing_CF1_R0_report.pdf) | [Excel](docs/samples/combined_footing_CF1_R0_bbs.xlsx) | [DXF](docs/samples/combined_footing_CF1_R0.dxf) |
-| Strap footing SF1 | [PDF](docs/samples/strap_footing_SF1_R0_report.pdf) | [Excel](docs/samples/strap_footing_SF1_R0_bbs.xlsx) | [DXF](docs/samples/strap_footing_SF1_R0.dxf) |
+| Element | Report | Word | Bar schedule | Drawing |
+|---|---|---|---|---|
+| Beam B1 | [PDF](docs/samples/beam_B1_R0_report.pdf) | [Word](docs/samples/beam_B1_R0_report.docx) | [Excel](docs/samples/beam_B1_R0_bbs.xlsx) | [DXF](docs/samples/beam_B1_R0.dxf) |
+| Continuous beam CB1 | [PDF](docs/samples/continuous_beam_CB1_R0_report.pdf) | [Word](docs/samples/continuous_beam_CB1_R0_report.docx) | [Excel](docs/samples/continuous_beam_CB1_R0_bbs.xlsx) | [DXF](docs/samples/continuous_beam_CB1_R0.dxf) |
+| Continuous beam CB2 (elastic, four unequal spans, a point load, span 2 deeper) | [PDF](docs/samples/continuous_beam_CB2_R0_report.pdf) | [Word](docs/samples/continuous_beam_CB2_R0_report.docx) | [Excel](docs/samples/continuous_beam_CB2_R0_bbs.xlsx) | [DXF](docs/samples/continuous_beam_CB2_R0.dxf) |
+| Column C1 | [PDF](docs/samples/column_C1_R0_report.pdf) | [Word](docs/samples/column_C1_R0_report.docx) | [Excel](docs/samples/column_C1_R0_bbs.xlsx) | [DXF](docs/samples/column_C1_R0.dxf) |
+| Slab S1 | [PDF](docs/samples/slab_S1_R0_report.pdf) | [Word](docs/samples/slab_S1_R0_report.docx) | [Excel](docs/samples/slab_S1_R0_bbs.xlsx) | [DXF](docs/samples/slab_S1_R0.dxf) |
+| Footing F1 | [PDF](docs/samples/footing_F1_R0_report.pdf) | [Word](docs/samples/footing_F1_R0_report.docx) | [Excel](docs/samples/footing_F1_R0_bbs.xlsx) | [DXF](docs/samples/footing_F1_R0.dxf) |
+| Combined footing CF1 | [PDF](docs/samples/combined_footing_CF1_R0_report.pdf) | [Word](docs/samples/combined_footing_CF1_R0_report.docx) | [Excel](docs/samples/combined_footing_CF1_R0_bbs.xlsx) | [DXF](docs/samples/combined_footing_CF1_R0.dxf) |
+| Trapezoidal footing TF1 | [PDF](docs/samples/trapezoidal_footing_TF1_R0_report.pdf) | [Word](docs/samples/trapezoidal_footing_TF1_R0_report.docx) | [Excel](docs/samples/trapezoidal_footing_TF1_R0_bbs.xlsx) | [DXF](docs/samples/trapezoidal_footing_TF1_R0.dxf) |
+| Strap footing SF1 | [PDF](docs/samples/strap_footing_SF1_R0_report.pdf) | [Word](docs/samples/strap_footing_SF1_R0_report.docx) | [Excel](docs/samples/strap_footing_SF1_R0_bbs.xlsx) | [DXF](docs/samples/strap_footing_SF1_R0.dxf) |
 
 Estimation, from the walkthrough's made-up schedule of rates ([CSV](docs/samples/illustrative_schedule_of_rates.csv), the import's format; not an official schedule): the estimate as first saved ([PDF](docs/samples/estimate_Foundations_R0.pdf), [Excel](docs/samples/estimate_Foundations_R0.xlsx)), its [measurement book](docs/samples/measurement_book_Foundations.pdf), the [first running account bill](docs/samples/RA_bill_1_Foundations.pdf), and the [comparative statement of R0 and R1](docs/samples/comparison_Foundations_R0_R1.pdf).
 
@@ -166,7 +187,22 @@ node e2e/walkthrough.js <folder for screenshots>      # both servers running; CI
 | [docs/modules/06-faces-cantilevers-backup-combined-footing.md](docs/modules/06-faces-cantilevers-backup-combined-footing.md) | 0.6.0: face moments and cantilever ends of continuous beams, backup and restore, the combined footing |
 | [docs/modules/07-footing-moments-strap-spans.md](docs/modules/07-footing-moments-strap-spans.md) | 0.7.0: column moments on combined footings, strap footings, supports of their own widths |
 | [docs/modules/08-estimation.md](docs/modules/08-estimation.md) | 0.8.0: quantity estimation: schedules of rates, rate analysis, estimates, measurement book, bills, footing earthwork, revision history (EST-001 to EST-008) |
-| [docs/modules/09-standards-library.md](docs/modules/09-standards-library.md) | 0.8.0: standards library: register, clause index, the designs citing a clause, notes and bookmarks (STD-001 to STD-003) |
+| [docs/modules/09-standards-library.md](docs/modules/09-standards-library.md) | 0.8.0: standards library: register, clause index, the designs citing a clause, notes and bookmarks (STD-001 to STD-003); 0.9.0: Ctrl K search, amendments imported and exported, reminders of status checks (STD-004, STD-006, STD-007) |
+| [docs/modules/10-continuous-beam-sections.md](docs/modules/10-continuous-beam-sections.md) | 0.9.0: spans of a continuous beam with sections of their own (STR-048) |
+| [docs/modules/11-continuous-beam-one-pipeline.md](docs/modules/11-continuous-beam-one-pipeline.md) | 0.9.0: the coefficient method on the per-span pipeline, continuous beam 2.0.0 (STR-043) |
+| [docs/modules/12-combined-footing-moments-across.md](docs/modules/12-combined-footing-moments-across.md) | 0.9.0: moments across a combined footing, horizontal shears, sliding and overturning (STR-046) |
+| [docs/modules/13-trapezoidal-footing.md](docs/modules/13-trapezoidal-footing.md) | 0.9.0: the trapezoidal combined footing (STR-047) |
+| [docs/modules/14-project-settings.md](docs/modules/14-project-settings.md) | 0.9.0: the project settings page (UI-010) |
+| [docs/modules/15-design-revision-history.md](docs/modules/15-design-revision-history.md) | 0.9.0: the revision history in the design workspace (UI-011) |
+| [docs/modules/16-print-view.md](docs/modules/16-print-view.md) | 0.9.0: printing a calculation from the browser (UI-012) |
+| [docs/modules/17-lint.md](docs/modules/17-lint.md) | 0.9.0: ESLint with the React hooks rules (UI-013) |
+| [docs/modules/18-walkthrough-in-ci.md](docs/modules/18-walkthrough-in-ci.md) | 0.9.0: the browser walkthrough in CI (UI-014) |
+| [docs/modules/19-word-report.md](docs/modules/19-word-report.md) | 0.9.0: the calculation report in Word (PLAT-016) |
+| [docs/modules/20-letterhead.md](docs/modules/20-letterhead.md) | 0.9.0: the organisation's letterhead on reports (PLAT-017) |
+| [docs/modules/21-request-logging-metrics.md](docs/modules/21-request-logging-metrics.md) | 0.9.0: request logging, metrics and error references (PLAT-019) |
+| [docs/modules/22-project-access.md](docs/modules/22-project-access.md) | 0.9.0: projects restricted to their members (IDN-010) |
+| [docs/modules/23-session-cookie.md](docs/modules/23-session-cookie.md) | 0.9.0: the refresh token in an httpOnly cookie (IDN-012) |
+| [docs/modules/24-invitations.md](docs/modules/24-invitations.md) | 0.9.0: invitations and password resets by link (IDN-014) |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Backup, restore and moving projects between installations |
 
 ## A note on engineering use

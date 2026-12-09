@@ -1,6 +1,6 @@
 # Module note: design revision history (UI-011)
 
-Built for 0.9.0, 7 December 2026. Saving changed inputs has always archived the design's state as a revision, but only the API could list the archive. The design workspace now has a **Revisions** panel, a tab beside **Properties**. It shows every revision, reissues any of them, compares any of them with the screen, and can bring an old revision's inputs back.
+Built 7 December 2026; released in 0.9.0 on 9 December 2026. Saving changed inputs has always archived the design's state as a revision, but only the API could list the archive. The design workspace now has a **Revisions** panel, a tab beside **Properties**. It shows every revision, reissues any of them, compares any of them with the screen, and can bring an old revision's inputs back.
 
 | Item | State |
 |---|---|

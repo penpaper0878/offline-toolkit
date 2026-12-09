@@ -1,6 +1,6 @@
 # Module note: the calculation report in Word (PLAT-016)
 
-Built for 0.9.0, 7 December 2026. Every structural design can now be downloaded as a Word document as well as a PDF. The Word file is for a document to edit, annotate or put into a submission. The PDF stays the issued record.
+Built 7 December 2026; released in 0.9.0 on 9 December 2026. Every structural design can now be downloaded as a Word document as well as a PDF. The Word file is for a document to edit, annotate or put into a submission. The PDF stays the issued record.
 
 | Item | State |
 |---|---|

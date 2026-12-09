@@ -1,6 +1,6 @@
 # Module note: the refresh token in an httpOnly cookie (IDN-012)
 
-Built for 0.9.0, 7 December 2026. The client no longer keeps the refresh token where its own script can read it. A script injected into the page could otherwise copy the token and keep a user's session for two weeks from anywhere.
+Built 7 December 2026; released in 0.9.0 on 9 December 2026. The client no longer keeps the refresh token where its own script can read it. A script injected into the page could otherwise copy the token and keep a user's session for two weeks from anywhere.
 
 | Item | State |
 |---|---|

@@ -1,6 +1,6 @@
 # Module note: the organisation's letterhead on reports (PLAT-017)
 
-Built for 0.9.0, 7 December 2026. An organisation keeps its address, a contact line and a logo. Every report, schedule and estimate it prints carries them.
+Built 7 December 2026; released in 0.9.0 on 9 December 2026. An organisation keeps its address, a contact line and a logo. Every report, schedule and estimate it prints carries them.
 
 | Item | State |
 |---|---|

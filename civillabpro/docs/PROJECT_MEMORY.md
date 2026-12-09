@@ -10,7 +10,17 @@ It lives in `civillabpro/` of the `offline-toolkit` repository. The rest of that
 
 ## Current status
 
-Version 0.8.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever and continuous, with curtailment, stirrup zones and anchorage at supports), columns, slabs, and isolated, combined, trapezoidal and strap footings are designed, hand-checked and issued from one workspace. The desktop app runs on Windows and Linux, with backup and restore. 0.8.0 opens phase 2 with quantity estimation (schedules of rates, rate analysis, estimates priced with quantities from the designs and the footings' earthwork, the measurement book, running account and final bills, revisions compared item by item) and the standards library (register, the engines' clause index, references in calculations opening their clause, notes, bookmarks). Still open from phase 1: the comparison of the clauses with the printed code (STR-009, blocked on the code text).
+Version 0.9.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever and continuous, with curtailment, stirrup zones and anchorage at supports), columns, slabs, and isolated, combined, trapezoidal and strap footings are designed, hand-checked and issued from one workspace. The desktop app runs on Windows and Linux, with backup and restore. 0.8.0 opened phase 2 with quantity estimation (schedules of rates, rate analysis, estimates priced with quantities from the designs and the footings' earthwork, the measurement book, running account and final bills, revisions compared item by item) and the standards library (register, the engines' clause index, references in calculations opening their clause, notes, bookmarks).
+
+0.9.0 added:
+
+* **Structural.** The trapezoidal footing. Spans of a continuous beam with their own sections, and both its methods on one pipeline (2.0.0). Moments across combined footings, with horizontal shears.
+* **Reports and the workspace.** Word reports and the organisation's letterhead. A revision history panel, printing from the browser, and a project settings page.
+* **People and access.** Projects restricted to their members. The refresh token in an httpOnly cookie. Invitations and password resets by link. Request logs, metrics and error references.
+* **Checks.** ESLint and the browser walkthrough in CI.
+* **Standards library.** Its hits in Ctrl K search, amendments in the import and export, and reminders of status checks.
+
+Still open from phase 1: the comparison of the clauses with the printed code (STR-009, blocked on the code text).
 
 | Area | State |
 |---|---|
@@ -24,26 +34,46 @@ Version 0.8.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever 
 | Structural: combined footing engine 1.3.0 (two columns, rectangular, uniform depth; loads and moments along; moments across and horizontal shears, sliding and overturning; earthwork) | built (0.6.0, moments along 0.7.0, across 0.9.0), independent hand check passing; the band width across and the bands under moments across are interpretations (no clause); Cl. 20.1 and 20.2 to compare with the code |
 | Structural: strap footing engine 1.1.0 (exterior column at a property line, strap to an interior column; pad 2 by the isolated footing engine; earthwork) | built (0.7.0), independent hand check passing; pad 1's proportion and the strap's critical shear are interpretations |
 | Structural: trapezoidal footing engine 1.0.0 (two columns, the heavier at a property line; a trapezoid with its centroid on the resultant; fanned bars along, bands across; earthwork) | built (0.9.0), independent hand check passing and cross-checked against the combined footing with equal ends; Cl. 6.2.2 for a nib, Cl. 26.3.2(a) at converging bars and the bands' development to compare with the code |
-| Quantity estimation: schedules of rates (imported, none shipped), rate analysis (basic rates from a schedule, repriced by code), estimates with measured, entered and design quantities (a footing's earthwork among them), additions, four-eyes issue, revisions recorded as issued and compared item by item, Excel and PDF; measurement book with checked entries and progress; running account and final bills | built for 0.8.0 (EST-001 to EST-008), independent hand check passing |
+| Quantity estimation: schedules of rates (imported, none shipped), rate analysis (basic rates from a schedule, repriced by code), estimates with measured, entered and design quantities (a footing's earthwork among them), additions, four-eyes issue, revisions recorded as issued and compared item by item, Excel and PDF; measurement book with checked entries and progress; running account and final bills | built at 0.8.0 (EST-001 to EST-008), independent hand check passing |
 | Exports: PDF, Word (PLAT-016), Excel, DXF; the organisation's logo, address and contact on every report and schedule (PLAT-017) | built, reviewed page by page (the Word report in LibreOffice) |
 | Deployment | single-process mode verified; Dockerfile and compose file written, compose validated, image not built (no Docker daemon in the build session) |
-| Observability (PLAT-019): request ids, the access log (JSON in production, text on the desktop), error references, Prometheus metrics behind a token, client error reports, the desktop log rotated | built for 0.9.0; API, unit, server-process, desktop and client tests; the walkthrough fails on any screen's error report |
+| Observability (PLAT-019): request ids, the access log (JSON in production, text on the desktop), error references, Prometheus metrics behind a token, client error reports, the desktop log rotated | built at 0.9.0; API, unit, server-process, desktop and client tests; the walkthrough fails on any screen's error report |
 | Desktop app (Electron) | built: shell, PyInstaller server bundle, Linux AppImage verified here (packaged smoke test, a killed shell's server stops itself); Windows NSIS built and smoke-tested by CI only (`civillabpro-desktop.yml`) |
 | Backup, restore, project transfer | built (0.6.0): project archive export and import, backup from the client for a single-organisation SQLite database, restore from the desktop menu; procedures in OPERATIONS.md |
-| Standards library: the register of standards (built-in entries loaded on request, CSV and Excel import), the clause index generated from the engines' source, references in calculations opening their clause with the designs citing it, search, the organisation's entries and notes, bookmarks; no code text shipped | built for 0.8.0 (STD-001 to STD-003); for 0.9.0 the library in Ctrl K search (STD-004), amendments in the import and export (STD-006) and reminders of status checks over a year old (STD-007); unit, API and client tests (no arithmetic, so no hand check) |
+| Standards library: the register of standards (built-in entries loaded on request, CSV and Excel import), the clause index generated from the engines' source, references in calculations opening their clause with the designs citing it, search, the organisation's entries and notes, bookmarks; no code text shipped | built at 0.8.0 (STD-001 to STD-003); at 0.9.0 the library in Ctrl K search (STD-004), amendments in the import and export (STD-006) and reminders of status checks over a year old (STD-007); unit, API and client tests (no arithmetic, so no hand check) |
 | Modules for water onward (phases 3 to 9) | designed in ARCHITECTURE.md and DATABASE_SCHEMA.md, not started |
 | Cloud environment | personal environment `offline-toolkit` (allows law.resource.org; setup script installs the venv, npm packages and PostGIS). The script is unproven until a fresh session starts on it. |
 
-Test counts at 0.8.0: backend 475 passed and 1 skipped (the PostgreSQL-only migration test), covering engineering, architecture, hand checks, the server entry and the API, and run on SQLite and PostgreSQL 16; frontend 24; desktop launcher 10. Hand checks: beam 716 values over 27 cases, continuous beam 897 over 15, continuous beam by elastic analysis 1493 over 21, column 471 over 17, slab 379 over 18, footing 384 over 16 and 11 of earthwork, combined footing 1746 over 25 and 11 of earthwork, strap footing 826 over 14 and 11 of earthwork, estimation 3573 (measurements, analyses, abstracts, progress, bills, comparisons), with 1 to 4 stop states for each engine. The standards library has no arithmetic and so no hand check; its parser and index have unit tests. The browser walkthrough designs every element, prices, measures, bills and compares an estimate across two sessions, opens a clause from a calculation, exports and imports a project and downloads a backup, with 0 console errors. The desktop smoke test checks the packaged app, with backup and restore (Linux here; Linux and Windows in CI).
+Test counts at 0.9.0:
+
+* **Backend.** 627 passed and 1 skipped (the PostgreSQL-only migration test), covering engineering, architecture, hand checks, the server entry and the API, run on SQLite and PostgreSQL 16.
+* **Frontend** 85; **desktop launcher** 11.
+* **Hand checks** (values over alternative-input cases):
+  * beam 716 over 27; continuous beam 3182 over 15; by elastic analysis 2796 over 28;
+  * column 471 over 17; slab 379 over 18;
+  * footing 384 over 16, and 11 of earthwork;
+  * combined footing 2905 over 36, and 11 of earthwork;
+  * trapezoidal footing 2941 over 21, 46 of schedule and earthwork, and 59 against the combined footing with equal ends;
+  * strap footing 826 over 14, and 11 of earthwork;
+  * estimation 3573 (measurements, analyses, abstracts, progress, bills, comparisons);
+  * 1 to 4 stop states for each engine, and faulty engines caught where a check plants them.
+* **The standards library** has no arithmetic and so no hand check. Its parser, index and status checks have unit tests.
+* **The browser walkthrough**, with 0 console errors, covers:
+  * every element designed, the trapezoidal footing among them;
+  * a design revised, its history, a report in Word and a print;
+  * the letterhead, an invitation and a password link, and a project restricted and opened again;
+  * an estimate priced, measured, billed and compared across two sessions;
+  * a clause opened from a calculation and found with Ctrl K, and the amendments downloaded;
+  * a project exported and imported, and a backup downloaded.
+* **The desktop smoke test** checks the packaged app, with backup and restore (Linux here; Linux and Windows in CI).
 
 ## NEXT STEPS
 
-1. **The ready items are all done** (UI-010 to UI-014, PLAT-016, PLAT-017, PLAT-019, IDN-010, IDN-012, IDN-014, STD-004, STD-006 and STD-007). Next is the 0.9.0 release (item 6). Estimation's remaining items are later: EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
+1. **0.9.0 is released and no item is marked ready.** UI-010 to UI-014, PLAT-016, PLAT-017, PLAT-019, IDN-010, IDN-012, IDN-014, STD-004, STD-006 and STD-007 are done. Choose the next items from the later ones with the owner. Estimation's later items are EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
 2. **STR-009, blocked: compare the column, slab and footing clauses with the code text** (the three "To cross-check" lists in the code register). It needs the user: either approval of a direct download of the public copy, or the pages pasted into the session. Do not work around a declined download. Fix anything that differs and re-run every hand check.
 3. **The continuous beam** has no open item: STR-043 put the coefficient method on the per-span pipeline (2.0.0). Its two cross-check entries (interpretations 125 and 126) join STR-009's list.
 4. **Desktop**: PLAT-022 code-signing (needs a certificate), PLAT-011 auto-update.
 5. **Footings**: STR-049 the moment a column transfers by eccentric shear on the punching perimeter (isolated, combined and trapezoidal footings; the flat slab clauses to confirm against the code text). STR-046 (combined footing 1.3.0) and STR-047 (trapezoidal footing 1.0.0) are done. The trapezoid takes no moments across or horizontal shears; a steep taper that crowds its fanned bars stops (bars parallel to the axis, cut by the sloping sides, would be a later item if wanted).
-6. **The 0.9.0 release**: regenerate the samples by the running application. Add a Word column to the README's samples table and the trapezoidal footing's row, which it still lacks.
 
 ## Decisions (do not reopen without a reason recorded here)
 
@@ -139,6 +169,32 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * Library versions at 0.1.0 are recent majors (React 19, MUI 9, Vite 8, Tailwind 4, TypeScript 7, dockview-react 8, recharts 3, FastAPI 0.16x, SQLAlchemy 2.1). Check the installed typings before assuming an older API.
 
 ## Log
+
+### 0.9.0 released (9 December 2026)
+
+* Released: version 0.9.0. Its contents:
+  * **Structural.** The trapezoidal footing (STR-047). The continuous beam's spans with their own sections (STR-048), and the coefficient method on the per-span pipeline (STR-043, 2.0.0). Moments across combined footings, with horizontal shears (STR-046).
+  * **Client and reports.** The project settings page, the revision history panel and printing from the browser (UI-010 to UI-012). ESLint and the walkthrough in CI (UI-013, UI-014). Word reports and the letterhead (PLAT-016, PLAT-017).
+  * **Platform.** Request logs and metrics (PLAT-019). Per-project membership, the session cookie, and invitations and password resets (IDN-010, IDN-012, IDN-014).
+  * **Standards library.** STD-004, STD-006 and STD-007.
+* **Samples.** Regenerated by the running application, from the walkthrough's database. Each design's R0 is taken through the revision exports, because the walkthrough revises B1 to R1.
+  * The README's samples table has a Word column, and the trapezoidal footing TF1's row.
+  * The estimate, measurement book, bill and comparative statement come from the walkthrough's downloads. The illustrative schedule is unchanged.
+* **Screenshots.** Refreshed, each matched to its walkthrough shot by image comparison. The trapezoidal footing (plan, and section with the schedule) and the revision history panel are added.
+* **README.** The 0.9.0 summary. The module table's engine versions had fallen behind and are corrected:
+  * continuous beam 2.0.0, not 1.7.0;
+  * isolated footing 1.2.0, not 1.1.0;
+  * combined footing 1.3.0, not 1.1.0;
+  * strap footing 1.1.0, not 1.0.0.
+  * The documents table gains notes 10 to 24, and what works today covers the release.
+  * Convention from now on: a change of engine version also updates the README's module table.
+* **Other documents.** Roadmap (0.9.0 items done at 0.9.0; the continuous beam's two steps in phase 1), notes 09 to 24 marked released, this file.
+* **Validation.**
+  * Backend 627 passed and 1 skipped; frontend 85; desktop launcher 11.
+  * Every hand check passing (the counts are under Current status).
+  * Walkthrough ERRORS 0.
+  * A Word sample opened in LibreOffice (the trapezoidal footing's, 9 pages, with the letterhead).
+* **CI** for the release commit: see the next entry, as at 0.8.0.
 
 ### 0.9.0 in progress (7 December 2026): STD-007 reminders of status checks over a year old
 

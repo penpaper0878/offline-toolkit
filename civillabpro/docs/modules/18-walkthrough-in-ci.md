@@ -1,6 +1,6 @@
 # Module note: the browser walkthrough in CI (UI-014)
 
-Built for 0.9.0, 7 December 2026. Until now, `e2e/walkthrough.js` ran only by hand in a session with both servers up. CI now runs it on every push that touches `civillabpro/`, so a change that breaks a screen fails the build.
+Built 7 December 2026; released in 0.9.0 on 9 December 2026. Until now, `e2e/walkthrough.js` ran only by hand in a session with both servers up. CI now runs it on every push that touches `civillabpro/`, so a change that breaks a screen fails the build.
 
 | Item | State |
 |---|---|

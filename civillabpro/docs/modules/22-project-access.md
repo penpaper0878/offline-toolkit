@@ -1,6 +1,6 @@
 # Module note: per-project membership (IDN-010)
 
-Built for 0.9.0, 7 December 2026. A project can be restricted to its members. Restriction is opt-in, so an open project keeps the behaviour it had before. Everyone else in the organisation finds nothing of a restricted project, exactly as they find nothing of another organisation's.
+Built 7 December 2026; released in 0.9.0 on 9 December 2026. A project can be restricted to its members. Restriction is opt-in, so an open project keeps the behaviour it had before. Everyone else in the organisation finds nothing of a restricted project, exactly as they find nothing of another organisation's.
 
 | Item | State |
 |---|---|

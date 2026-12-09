@@ -1,6 +1,6 @@
 # Module note: the coefficient method on the per-span pipeline (STR-043)
 
-Built for 0.9.0, 6 December 2026. Continuous beam 2.0.0 runs both methods through one engine. Tables 12 and 13 still size the sections. The bars' extents, cut-offs, anchorage, laps, stirrup bands, schedule and drawing now come from the elastic method's per-span detailing, for every span and every support. The coefficient method's own detailing and curtailment (`continuous_beam_detailing.py`, `continuous_curtailment.py`, about 1,400 lines) are gone.
+Built 6 December 2026; released in 0.9.0 on 9 December 2026. Continuous beam 2.0.0 runs both methods through one engine. Tables 12 and 13 still size the sections. The bars' extents, cut-offs, anchorage, laps, stirrup bands, schedule and drawing now come from the elastic method's per-span detailing, for every span and every support. The coefficient method's own detailing and curtailment (`continuous_beam_detailing.py`, `continuous_curtailment.py`, about 1,400 lines) are gone.
 
 | Item | State | Engine |
 |---|---|---|

@@ -1,6 +1,6 @@
 # Module note: ESLint with the React hooks rules (UI-013)
 
-Built for 0.9.0, 7 December 2026. The web client had TypeScript strict but no linter. The React hooks rules now run on every push, with no warnings allowed:
+Built 7 December 2026; released in 0.9.0 on 9 December 2026. The web client had TypeScript strict but no linter. The React hooks rules now run on every push, with no warnings allowed:
 
 * the rules of hooks;
 * exhaustive effect dependencies;

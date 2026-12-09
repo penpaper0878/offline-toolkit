@@ -83,7 +83,7 @@ Pydantic is allowed in the domain: it is the value-object and validation library
 | structural | member designs, revisions, approval, reports | built for beams |
 | dashboard | read models and search across contexts (queries only) | built |
 | transfer | project archives (export, import) and the database backup | built |
-| standards | register of standards, clause index (the engines' citations and the organisation's entries), search, notes, bookmarks | built (0.8.0) |
+| standards | register of standards, clause index (the engines' citations and the organisation's entries), search, notes, bookmarks | built (0.8.0; Ctrl K search, amendments in the import and export, status check reminders at 0.9.0) |
 | estimation | schedules of rates, rate analyses, estimates (measurement, design quantities, abstract), measurement book, running account and final bills | built (0.8.0) |
 | water | demand, networks, reservoirs, pumping, treatment | designed |
 | sewerage | sewer networks, STP process design, pumping | designed |

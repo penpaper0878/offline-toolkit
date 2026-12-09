@@ -26,7 +26,8 @@ Phases are ordered by what the next one needs, not by size. No dates are given: 
 | Beam extensions: flanged sections (T, L), continuous beams (Tables 12 and 13), curtailment and stirrup zones, anchorage at supports | done, beam 1.3.0 and continuous beam 1.2.0 |
 | Continuous beams of any spans and point loads (elastic analysis, Cl. 37.1.1 redistribution); U-hooks | done at 0.5.0, beam 1.4.0 and continuous beam 1.5.0 |
 | Face moments at monolithic supports; cantilever ends of continuous beams | done at 0.6.0, continuous beam 1.6.0 |
-| Supports of their own widths (continuous beams, elastic method) | done at 0.7.0, continuous beam 1.7.0; a section per span is STR-048 |
+| Supports of their own widths (continuous beams, elastic method) | done at 0.7.0, continuous beam 1.7.0 |
+| Spans of their own sections (STR-048); the coefficient method on the per-span pipeline (STR-043) | done at 0.9.0, continuous beam 1.8.0 and 2.0.0 |
 | IS 13920 ductile detailing | planned (needs frame context) |
 
 Exit: beam, column, slab and isolated footing designed, hand-checked and issued from one workspace. Met at 0.3.0; the beam extensions followed at 0.4.0. The comparison of the clauses with the printed code (STR-009) is still open: it needs the code text.
@@ -35,12 +36,12 @@ Exit: beam, column, slab and isolated footing designed, hand-checked and issued 
 
 * Desktop shell (Electron) for Windows and Linux on the single-process backend with SQLite; installer. **Done at 0.5.0** (installers not yet code-signed; auto-update and macOS later).
 * Backup and restore; projects exported and imported between installations. **Done at 0.6.0** (`docs/OPERATIONS.md`).
-* Files and document control; object storage port; Word export.
-* Per-project membership (**done for 0.9.0**, IDN-010) and custom roles; OIDC single sign-on; refresh token in an httpOnly cookie (**done for 0.9.0**, IDN-012); invitations and password reset by link, mailed or handed over (**done for 0.9.0**, IDN-014).
+* Files and document control; object storage port. Word export of reports (**done at 0.9.0**, PLAT-016), with the organisation's letterhead (PLAT-017).
+* Per-project membership (**done at 0.9.0**, IDN-010) and custom roles; OIDC single sign-on; refresh token in an httpOnly cookie (**done at 0.9.0**, IDN-012); invitations and password reset by link, mailed or handed over (**done at 0.9.0**, IDN-014).
 * Job queue (Redis, Celery) and WebSocket notifications.
-* **Standards library**: register of IS, IRC, CPHEEO, MoRTH and NBC with status and amendments; clause index; search; bookmarks; organisation notes. **Done for 0.8.0** (STD-001 to STD-003): the register with the built-in entries for the standards the engines cite, the engines' clause index, references in calculations opening their clause and the designs citing it, search, notes and bookmarks; no code text shipped. Other publishers' references are parsed when an engine first cites them (STD-005).
+* **Standards library**: register of IS, IRC, CPHEEO, MoRTH and NBC with status and amendments; clause index; search; bookmarks; organisation notes. **Done for 0.8.0** (STD-001 to STD-003): the register with the built-in entries for the standards the engines cite, the engines' clause index, references in calculations opening their clause and the designs citing it, search, notes and bookmarks; no code text shipped. **At 0.9.0**: hits in Ctrl K search, amendments in the import and export, reminders of status checks over a year old (STD-004, STD-006, STD-007). Other publishers' references are parsed when an engine first cites them (STD-005).
 * **Quantity estimation**: SOR import (CPWD DSR, MoRTH, GWSSB, Gujarat R&B first), rate analysis, BOQ, abstract and detailed estimates, measurement book, running and final bills. Quantities flow in from designs. **Schedules, analyses (repriced from a new schedule), estimates with footings' earthwork and a history of revisions compared item by item, the measurement book and bills done for 0.8.0** (EST-001 to EST-008; the organisation imports its own schedule, none is shipped).
-* Remaining structural members: combined footing (**done at 0.6.0**; column moments at 0.7.0), strap footing (**done at 0.7.0**), trapezoidal footing (**done for 0.9.0**), pile cap, staircase, retaining wall.
+* Remaining structural members: combined footing (**done at 0.6.0**; column moments at 0.7.0, moments across at 0.9.0), strap footing (**done at 0.7.0**), trapezoidal footing (**done at 0.9.0**), pile cap, staircase, retaining wall.
 
 Exit: a consultant can design a building frame's members, price them against a state SOR and issue the estimate, on a laptop with no network.
 

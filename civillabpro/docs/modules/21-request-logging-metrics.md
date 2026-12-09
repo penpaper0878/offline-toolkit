@@ -1,6 +1,6 @@
 # Module note: request logging, metrics and error references (PLAT-019)
 
-Built for 0.9.0, 7 December 2026. Every request gets an id and a line in the log. A server running in production can be scraped for metrics. An error nobody expected gives the user a reference that finds its traceback, and a screen that fails in the browser reports itself.
+Built 7 December 2026; released in 0.9.0 on 9 December 2026. Every request gets an id and a line in the log. A server running in production can be scraped for metrics. An error nobody expected gives the user a reference that finds its traceback, and a screen that fails in the browser reports itself.
 
 | Item | State |
 |---|---|

@@ -1,6 +1,6 @@
 # Module note: project settings (UI-010)
 
-Built for 0.9.0, 7 December 2026. A project's details could be set only when it was created: the API accepted changes, but the client offered only the status. The project settings page edits every detail, and it is now the one place a project is deleted from.
+Built 7 December 2026; released in 0.9.0 on 9 December 2026. A project's details could be set only when it was created: the API accepted changes, but the client offered only the status. The project settings page edits every detail, and it is now the one place a project is deleted from.
 
 | Item | State |
 |---|---|

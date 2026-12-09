@@ -1,6 +1,6 @@
 # Module note: moments across a combined footing and horizontal shears (STR-046)
 
-Built for 0.9.0, 6 December 2026. Combined footing 1.3.0 takes what a frame puts on a footing besides loads and moments along:
+Built 6 December 2026; released in 0.9.0 on 9 December 2026. Combined footing 1.3.0 takes what a frame puts on a footing besides loads and moments along:
 
 * a moment across at each column;
 * horizontal shears along and across at each column base;

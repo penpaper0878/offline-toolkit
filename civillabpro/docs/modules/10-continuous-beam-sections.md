@@ -1,6 +1,6 @@
 # Module note: spans of their own sections (STR-048)
 
-Built for 0.9.0, 6 December 2026. The elastic method of the continuous beam now takes a section for each span. A longer span is often made deeper, or wider, than the rest; each span's stiffness then enters the analysis, and each span and support is designed, detailed and drawn in its own section.
+Built 6 December 2026; released in 0.9.0 on 9 December 2026. The elastic method of the continuous beam now takes a section for each span. A longer span is often made deeper, or wider, than the rest; each span's stiffness then enters the analysis, and each span and support is designed, detailed and drawn in its own section.
 
 | Item | State | Engine |
 |---|---|---|

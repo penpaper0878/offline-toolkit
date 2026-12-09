@@ -1,15 +1,15 @@
 # Module note: standards library (STD-001 to STD-003)
 
-Built and released in 0.8.0, 6 December 2026. The organisation's register of the standards it works to, the clauses CivilLabPro's engines cite in each, the organisation's own entries and notes on those clauses, and each user's bookmarks. A reference in any calculation sheet opens the clause it cites, with the designs that cite it.
+Built and released in 0.8.0, 6 December 2026; STD-004, STD-006 and STD-007 released in 0.9.0 on 9 December 2026. The organisation's register of the standards it works to, the clauses CivilLabPro's engines cite in each, the organisation's own entries and notes on those clauses, and each user's bookmarks. A reference in any calculation sheet opens the clause it cites, with the designs that cite it.
 
 | Item | State |
 |---|---|
 | STD-001 register: editions, status, amendments, the built-in register, import and export | done |
 | STD-002 clause index: the engines' citations, the organisation's entries, search, references in calculations opening their clause, the designs citing a clause | done |
 | STD-003 notes on clauses, signed; bookmarks with a private note | done |
-| STD-004 hits from the library in Ctrl K search | done for 0.9.0 |
-| STD-006 amendments in the register's CSV import and export | done for 0.9.0 |
-| STD-007 a reminder when a standard's status was last checked over a year ago | done for 0.9.0 |
+| STD-004 hits from the library in Ctrl K search | done, released in 0.9.0 |
+| STD-006 amendments in the register's CSV import and export | done, released in 0.9.0 |
+| STD-007 a reminder when a standard's status was last checked over a year ago | done, released in 0.9.0 |
 
 The rules are interpretation 123 in [CODE_REGISTER.md](../CODE_REGISTER.md); the decision is D41 in [PROJECT_MEMORY.md](../PROJECT_MEMORY.md).
 
