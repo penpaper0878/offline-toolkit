@@ -176,6 +176,7 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
   * Every hand check passing (the counts are under Current status).
   * Walkthrough ERRORS 0.
   * The trapezoidal footing's Word sample opened in LibreOffice (10 pages, with the moments' share on the punching checks).
+* **CI green on the release commit** (daa637c): backend (SQLite and PostgreSQL), frontend, walkthrough, and the desktop workflow on Ubuntu and Windows. The packaged app passed the smoke test on both: server 0.10.0, all nine designs with their 36 exports, then a backup restored with its one project and nine designs. The drop of STR-009 and PLAT-022 (d3dd705) is green too.
 
 ### 0.10.0 in progress (9 December 2026): STR-009 and PLAT-022 dropped
 
