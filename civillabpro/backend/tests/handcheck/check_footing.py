@@ -7,8 +7,11 @@ From the clauses of IS 456:2000, by a different route where one exists:
     (engine: stepping the projection);
   * steel areas: the stress block of Cl. 38.1 by bisection (engine: Annex G-1.1(b) closed form);
   * tau_c: the SP 16 closed form (engine: Table 19);
-  * pressures, moments at the faces, one-way and punching shear, k_s, bearing and development
-    length: recomputed line by line;
+  * the factored pressure written from the flexure formula, P_u/A + M_u x/I with I = B L^3/12 (engine: the slopes 12 M_u/(B L^3)),
+    or its largest value over the whole footing where chosen; the moments at the faces, one-way shear and the punching load as
+    double integrals of that pressure over the footing on one side of each section, by Simpson's rule each way (exact for these
+    polynomials), on both sides, the larger taken (engine: the trapezoid's closed forms on the side of the larger pressure);
+  * k_s, bearing and development length: recomputed line by line;
   * the share of the column's moments carried by eccentric shear on the punching perimeter (Cl. 31.3.3, 31.6.2.2,
     interpretation 133): the closed-form J_c of a rectangular perimeter, d a1^3/6 + a1 d^3/6 + d a2 a1^2/2, and the two
     stresses added at the corner (engine: the property summed piece by piece over any outline);
@@ -31,7 +34,7 @@ from app.modules.structural.domain.footing import FootingInput, design_footing  
 BASE = dict(
     mark="F1", column_width_mm=300, column_depth_mm=450, p_service_kn=800, m_l_service_knm=0, m_b_service_knm=0, load_factor=1.5,
     self_weight_pct=10, sbc_kn_m2=200, founding_depth_mm=None, length_mm=None, width_mm=None, depth_mm=None, fck=25, fy=415, exposure="moderate",
-    clear_cover_mm=None, max_aggregate_mm=20, bar_dia_mm=None,
+    clear_cover_mm=None, max_aggregate_mm=20, bar_dia_mm=None, pressure_for_design="linear",
 )
 
 # By hand: A = 880 / 200 = 4.40 m2; (0.45 + 2a)(0.30 + 2a) = 4.40 gives a = 0.862 m, so L = 2.174 m and
@@ -40,12 +43,15 @@ BASE_EXPECTED = dict(L=2200.0, B=2050.0, qu=1200 / (2.2 * 2.05), cover=50.0)
 
 CASES: list[tuple[str, dict]] = [
     ("moments both ways", dict(m_l_service_knm=80, m_b_service_knm=30)),
+    ("moments both ways, the largest pressure taken as uniform", dict(m_l_service_knm=80, m_b_service_knm=30, pressure_for_design="uniform")),
     ("square column, heavy", dict(column_width_mm=400, column_depth_mm=400, p_service_kn=1800, sbc_kn_m2=250)),
     ("long footing, outer bars", dict(length_mm=4000, width_mm=2000, column_depth_mm=600, p_service_kn=1200)),
     ("Fe500 M30", dict(fy=500, fck=30)),
     ("weak soil", dict(sbc_kn_m2=80)),
     ("strong soil", dict(sbc_kn_m2=450)),
     ("large moment", dict(m_l_service_knm=300)),
+    ("large moment, the largest pressure taken as uniform", dict(m_l_service_knm=300, pressure_for_design="uniform")),
+    ("large moment in the plane of B, entered plan", dict(m_b_service_knm=150, length_mm=2600, width_mm=2800)),
     ("fixed T16", dict(bar_dia_mm=16)),
     ("given size and depth", dict(length_mm=2600, width_mm=2400, depth_mm=600)),
     ("mild steel M20", dict(fy=250, fck=20, exposure="mild")),
@@ -53,9 +59,9 @@ CASES: list[tuple[str, dict]] = [
     ("no own-weight allowance", dict(self_weight_pct=0)),
     ("small column big load", dict(column_width_mm=230, column_depth_mm=230, p_service_kn=1000, fck=35)),
     ("long pier, bearing area limited by the depth", dict(column_width_mm=500, column_depth_mm=2000, p_service_kn=1200, sbc_kn_m2=100)),
-    # STR-049: moments both ways where the share carried by eccentric shear sets the depth: at 550 mm the load alone gives
-    # tau_V = 1.218 <= 1.25 N/mm2, with the moments' shares 1.478 > 1.25, so 600 mm
-    ("the moments' shear share sets the depth", dict(column_width_mm=300, column_depth_mm=300, p_service_kn=900, m_l_service_knm=100,
+    # STR-049: moments both ways where the share carried by eccentric shear sets the depth: at 500 mm the load alone gives
+    # tau_V = 1.132 <= 1.25 N/mm2, with the moments' shares 1.466 > 1.25, so 550 mm
+    ("the moments' shear share sets the depth", dict(column_width_mm=300, column_depth_mm=300, p_service_kn=1000, m_l_service_knm=100,
                                                      m_b_service_knm=80)),
     # STR-049: a perimeter at d/2 that reaches beyond the footing (d/2 = 470 against projections of 400) carries no moment by
     # eccentric shear; M40 lets T10 develop straight within the short projections
@@ -97,6 +103,16 @@ def tau_c(fck: float, pt: float) -> float:
     return 0.85 * math.sqrt(0.8 * fc) * (math.sqrt(1 + 5 * beta) - 1) / (6 * beta)
 
 
+def simpson(f, a: float, b: float, n: int = 4) -> float:
+    h = (b - a) / n
+    return h / 3 * sum((1 if i in (0, n) else 4 if i % 2 else 2) * f(a + i * h) for i in range(n + 1))
+
+
+def integral(f, x0: float, x1: float, y0: float, y1: float) -> float:
+    """The double integral of f(x, y) over a rectangle, by Simpson's rule each way: exact for a linear pressure times a lever arm."""
+    return simpson(lambda x: simpson(lambda y: f(x, y), y0, y1), x0, x1)
+
+
 def hand(s: dict, d: dict) -> dict:
     fck, fy = float(s["fck"]), float(s["fy"])
     bc, dc = s["column_width_mm"], s["column_depth_mm"]
@@ -119,27 +135,54 @@ def hand(s: dict, d: dict) -> dict:
     var = 6 * s["m_l_service_knm"] / (Bm * Lm * Lm) + 6 * s["m_b_service_knm"] / (Lm * Bm * Bm)
     out["q_max"], out["q_min"] = p / (Lm * Bm) + var, p / (Lm * Bm) - var
     f = s["load_factor"]
-    qu = f * s["p_service_kn"] / (Lm * Bm) + f * var
-    out["qu"] = qu
+    pu, mul, mub = f * s["p_service_kn"], f * s["m_l_service_knm"], f * s["m_b_service_knm"]
+    i_l, i_b = Bm * Lm ** 3 / 12, Lm * Bm ** 3 / 12
+
+    def q_linear(x: float, y: float) -> float:  # kN/m2, x along L and y along B from the centre, m
+        return pu / (Lm * Bm) + mul * x / i_l + mub * y / i_b
+
+    corners = [q_linear(sx * Lm / 2, sy * Bm / 2) for sx in (-1, 1) for sy in (-1, 1)]
+    out["qu"], out["qu_min"], out["q0"] = max(corners), min(corners), pu / (Lm * Bm)
+    linear = s["pressure_for_design"] == "linear"
+    if linear:
+        q = q_linear
+    else:
+        out["qu_min"] = out["q0"] = out["qu"]
+
+        def q(x: float, y: float) -> float:
+            return out["qu"]
     D, dia, c = d["D"], d["dia"], out["cover"]
     dl, db = D - c - dia / 2, D - c - 1.5 * dia
     al, ab = (L - dc) / 2, (B - bc) / 2
-    out["m_l"] = qu * Bm * (al / 1000) ** 2 / 2
-    out["m_b"] = qu * Lm * (ab / 1000) ** 2 / 2
+    hl, hb, cl, cb = Lm / 2, Bm / 2, dc / 2000, bc / 2000
+    # Cl. 34.2.3.1: the forces over the whole footing on one side of a vertical plane across it at the column face, their moment
+    # about that plane; each side, the larger designed for and the lesser to be sagging
+    sides_l = (integral(lambda x, y: q(x, y) * (x - cl), cl, hl, -hb, hb), integral(lambda x, y: q(x, y) * (-cl - x), -hl, -cl, -hb, hb))
+    sides_b = (integral(lambda x, y: q(x, y) * (y - cb), -hl, hl, cb, hb), integral(lambda x, y: q(x, y) * (-cb - y), -hl, hl, -hb, -cb))
+    out["m_l"], out["m_b"] = max(sides_l), max(sides_b)
+    light = {}
+    if linear and mul:
+        light["L"] = min(sides_l)
+    if linear and mub:
+        light["B"] = min(sides_b)
     out["as_flex_l"] = steel(out["m_l"], B, dl, fck, fy)
     out["as_flex_b"] = steel(out["m_b"], L, db, fck, fy)
     rmin = 0.0015 if fy <= 250 else 0.0012
     out["as_l"] = max(out["as_flex_l"], rmin * B * D)
     out["as_b"] = max(out["as_flex_b"], rmin * L * D)
-    out["v1_l"] = qu * Bm * max(al - dl, 0) / 1000
-    out["v1_b"] = qu * Lm * max(ab - db, 0) / 1000
+    # Cl. 34.2.4.1(a): the forces beyond d from the face, each side, the larger
+    xl, yb = cl + dl / 1000, cb + db / 1000
+    out["v1_l"] = max(integral(q, xl, hl, -hb, hb), integral(q, -hl, -xl, -hb, hb)) if al > dl else 0.0
+    out["v1_b"] = max(integral(q, -hl, hl, yb, hb), integral(q, -hl, hl, -hb, -yb)) if ab > db else 0.0
     out["tau1_l"] = out["v1_l"] * 1e3 / (B * dl)
     out["tau1_b"] = out["v1_b"] * 1e3 / (L * db)
     out["tc_l"] = tau_c(fck, 100 * d["as_prov_l"] / (B * dl))
     out["tc_b"] = tau_c(fck, 100 * d["as_prov_b"] / (L * db))
     da = (dl + db) / 2
     out["b0"] = 2 * ((bc + da) + (dc + da))
-    out["vp"] = qu * (Lm * Bm - (bc + da) * (dc + da) / 1e6)
+    # the load outside the perimeter: the pressure over the whole footing less that within the perimeter, within the footing
+    px, py = min((dc + da) / 2000, hl), min((bc + da) / 2000, hb)
+    out["vp"] = integral(q, -hl, hl, -hb, hb) - integral(q, -px, px, -py, py)
     out["tau_p_direct"] = out["vp"] * 1e3 / (out["b0"] * da)
     # Cl. 31.3.3 and 31.6.2.2: the share 1 - 1/(1 + (2/3) sqrt(a1/a2)) of each factored moment, carried by shear varying linearly
     # about the centre of the rectangle a1 x a2 (a1 along the moment's plane), J_c in closed form; added at the corner. Only where
@@ -160,6 +203,7 @@ def hand(s: dict, d: dict) -> dict:
     # Cl. 34.4: the similar area grows by 2 D on each side at most (frustum at 1 in 2), so sqrt(A1/A2) is that scale
     a1_l, a1_b = min(L, dc + 4 * D), min(B, bc + 4 * D)
     out["bearing_allow"] = 0.45 * fck * min(a1_l / dc, a1_b / bc, 2.0)  # similar to the column: the smaller scale governs
+    out["m_light"] = light
     return out
 
 
@@ -173,6 +217,15 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     engine_moments = d.get("punching_moments", {})
     if set(engine_moments) != set(h["moments"]):
         bad.append(f"{name}: moments carried by eccentric shear, engine {sorted(engine_moments)} hand {sorted(h['moments'])}")
+    engine_light, hand_light = d.get("m_light", {}), h.pop("m_light")
+    if set(engine_light) != set(hand_light):
+        bad.append(f"{name}: moments on the side of the lesser pressure, engine {sorted(engine_light)} hand {sorted(hand_light)}")
+    for plane, hv in hand_light.items():
+        n += 1
+        if not abs(engine_light.get(plane, math.nan) - hv) <= 1e-4 * max(abs(hv), 1e-9) + 1e-6:
+            bad.append(f"{name}: moment on the side of the lesser pressure {plane} engine {engine_light.get(plane)} hand {hv:.6g}")
+        if hv < 0:
+            bad.append(f"{name}: the face on the side of the lesser pressure bends upward ({hv:.1f} kN m)")
     for plane, hm in h.pop("moments").items():
         for key, hv in hm.items():
             n += 1

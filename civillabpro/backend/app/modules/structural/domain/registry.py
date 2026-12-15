@@ -126,7 +126,8 @@ ELEMENTS: dict[str, ElementSpec] = {
         limitations=(
             "Uniform depth; sloped and stepped footings are not covered.",
             "Service loads and moments from the column, with an allowance for own weight; one load case.",
-            "The largest factored pressure is used over the whole footing, which is on the safe side with moments.",
+            "Rigid footing in full contact: the pressure varies linearly under the moments, or its largest value is taken over the whole footing "
+            "where chosen.",
             "Safe bearing pressure from the soil investigation; settlement is not checked.",
             "Combined footings are their own element; strap and pile footings are in the backlog.",
         ),

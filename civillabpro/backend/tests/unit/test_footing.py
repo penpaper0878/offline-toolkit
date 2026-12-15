@@ -30,7 +30,7 @@ def test_worked_example():
     # the depth is the least with straight bars: 50 mm less has no straight-bar design (bent ends are the fallback)
     assert not d["bent_ends"]
     for dia in ft.FOOTING_BAR_DIAMETERS:
-        t = ft.trial(FootingInput(), 2200, 2050, 400.0, dia, 50.0, d["qu"])
+        t = ft.trial(FootingInput(), 2200, 2050, 400.0, dia, 50.0, ft.factored_pressure(FootingInput(), 2200, 2050))
         assert not (t.ok_flexure and t.ok_spacing and t.ok_shear and t.ok_anchorage and not t.bent_ends)
     assert d["ks"] == 1.0  # 0.5 + 300/450 = 1.17, not more than 1
     assert d["tau_p_allow"] == pytest.approx(1.0 * 0.25 * 5)
@@ -45,7 +45,7 @@ def test_plan_sizing_with_moments_keeps_contact_and_bearing():
     L, B = d["L"] - 50, d["B"] - 50
     pr = ft.service_pressures(inp, L / 1000, B / 1000)
     assert pr.q_max > 200 or pr.q_min < 0
-    assert any("safe side with moments" in f["message"] for f in r["sheet"]["flags"])
+    assert any("varies linearly under the moments" in f["message"] for f in r["sheet"]["flags"])
 
 
 def test_central_band_rule():
@@ -187,7 +187,7 @@ def test_plan_grows_until_the_bars_can_be_anchored():
     avail = (d["L"] - 230) / 2 - 50
     assert d["ld"] <= avail - 5 * d["dia"] + 8 * d["dia"]
     smaller = d["L"] - 50
-    t, blocked = ft.select_section(inp, smaller, smaller, 50.0, ft.factored_pressure(inp, smaller / 1000, smaller / 1000))
+    t, blocked = ft.select_section(inp, smaller, smaller, 50.0, ft.factored_pressure(inp, smaller, smaller))
     assert t is None and blocked
     # an entered plan is never changed: too small a one stops with the remedy
     s = design_footing(FootingInput(**small, length_mm=950, width_mm=950))
@@ -200,14 +200,14 @@ def test_enlarge_plan_keeps_equal_projections_and_never_shrinks():
     assert (L, B) == (1400, 1250) and (L - 450) / 2 == (B - 300) / 2
 
 
-MOMENTS_SET_THE_DEPTH = dict(column_width_mm=300, column_depth_mm=300, p_service_kn=900, m_l_service_knm=100, m_b_service_knm=80)
+MOMENTS_SET_THE_DEPTH = dict(column_width_mm=300, column_depth_mm=300, p_service_kn=1000, m_l_service_knm=100, m_b_service_knm=80)
 
 
 def test_punching_adds_the_share_of_the_moments_carried_by_eccentric_shear():
     """STR-049: Cl. 31.3.3 and 31.6.2.2 (interpretation 133). A square perimeter sends 0.4 of each moment through shear."""
     r = design_footing(FootingInput(**MOMENTS_SET_THE_DEPTH))
     d = r["data"]
-    assert r["status"] == "ok" and d["D"] == 600.0
+    assert r["status"] == "ok" and d["D"] == 550.0
     da = (d["d_l"] + d["d_b"]) / 2
     a = 300 + da
     jc = da * a ** 3 / 6 + a * da ** 3 / 6 + da * a * a ** 2 / 2
@@ -222,7 +222,8 @@ def test_punching_adds_the_share_of_the_moments_carried_by_eccentric_shear():
     assert sum("share carried by shear on the perimeter" in i["title"] for i in lines) == 2
     assert any(i["ref"] == "Interpretation 133" for i in lines)
     # 50 mm less passes on the load alone, and fails with the moments' share: the share sets the depth
-    t = ft.trial(FootingInput(**MOMENTS_SET_THE_DEPTH), d["L"], d["B"], 550.0, d["dia"], d["cover"], d["qu"])
+    inp = FootingInput(**MOMENTS_SET_THE_DEPTH)
+    t = ft.trial(inp, d["L"], d["B"], 500.0, d["dia"], d["cover"], ft.factored_pressure(inp, d["L"], d["B"]))
     assert t.tau_p_direct <= t.tau_p_allow < t.tau_p
 
 
@@ -236,3 +237,63 @@ def test_a_perimeter_beyond_the_footing_carries_no_moment():
                                     sbc_kn_m2=300, length_mm=1400, width_mm=1400, depth_mm=1000, fck=40, bar_dia_mm=10))
     assert r["data"]["punching_moments"] == {} and r["data"]["tau_p"] == r["data"]["tau_p_direct"]
     assert any("reaches the footing's edge" in f["message"] for f in r["sheet"]["flags"])
+
+
+def test_the_pressure_varies_linearly_under_the_moments():
+    """STR-035 (interpretation 35): bending and shear at each face from the forces on one side of it (Cl. 34.2.3.1), on the side of
+    the larger pressure; punching from the load outside the perimeter. Lighter than the largest pressure over the whole footing."""
+    kw = dict(m_l_service_knm=150, m_b_service_knm=40, length_mm=2800, width_mm=2400, depth_mm=600, bar_dia_mm=16)
+    lin, uni = design_footing(FootingInput(**kw)), design_footing(FootingInput(**kw, pressure_for_design="uniform"))
+    dl, du = lin["data"], uni["data"]
+    pu, mul, mub = 1.5 * 800, 1.5 * 150, 1.5 * 40
+    q0 = pu / (2.8 * 2.4)
+    assert dl["q0"] == pytest.approx(q0) and du["q0"] == pytest.approx(du["qu"])
+    assert dl["qu"] == pytest.approx(q0 + 6 * mul / (2.4 * 2.8 ** 2) + 6 * mub / (2.8 * 2.4 ** 2)) == pytest.approx(du["qu"])
+    assert dl["qu_min"] == pytest.approx(q0 - 6 * mul / (2.4 * 2.8 ** 2) - 6 * mub / (2.8 * 2.4 ** 2))
+    # bars along L: the trapezoid beyond the face at x = 0.225 m, from the pressure across the whole width
+    qf, qe = q0 + 12 * mul * 0.225 / (2.4 * 2.8 ** 3), q0 + 12 * mul * 1.4 / (2.4 * 2.8 ** 3)
+    a = (2.8 - 0.45) / 2
+    assert dl["m_l"] == pytest.approx(2.4 * a * a * (qf + 2 * qe) / 6, abs=1e-5)
+    assert du["m_l"] == pytest.approx(du["qu"] * 2.4 * a * a / 2, abs=1e-5)
+    # the lighter face, from the mirror image of the pressure
+    qf2, qe2 = q0 - 12 * mul * 0.225 / (2.4 * 2.8 ** 3), q0 - 12 * mul * 1.4 / (2.4 * 2.8 ** 3)
+    assert dl["m_light"]["L"] == pytest.approx(2.4 * a * a * (qf2 + 2 * qe2) / 6, abs=1e-5) and du["m_light"] == {}
+    # one-way shear beyond d; punching takes the mean pressure outside the perimeter, the linear part summing to nothing within
+    x = 0.225 + dl["d_l"] / 1000
+    assert dl["v1_l"] == pytest.approx(2.4 * (a - dl["d_l"] / 1000) * (q0 + 12 * mul * x / (2.4 * 2.8 ** 3) + qe) / 2, abs=1e-5)
+    da = (dl["d_l"] + dl["d_b"]) / 2000
+    assert dl["vp"] == pytest.approx(q0 * (2.8 * 2.4 - (0.3 + da) * (0.45 + da)), abs=1e-5)
+    assert du["vp"] == pytest.approx(du["qu"] * (2.8 * 2.4 - (0.3 + da) * (0.45 + da)), abs=1e-5)
+    for key in ("m_l", "m_b", "v1_l", "v1_b", "vp", "as_l", "as_b"):
+        assert dl[key] <= du[key] + 1e-9, key
+    assert dl["m_b"] < 0.8 * du["m_b"]  # across, the moment in the plane of L sums to nothing: the pressure is the mean plus M_B's
+    c = checks(lin)["sagging"]
+    assert c["ok"] and c["lhs"] == pytest.approx(min(dl["m_light"].values()), abs=1e-2) and "sagging" not in checks(uni)
+    lines = [i for s in lin["sheet"]["sections"] for i in s["items"] if i["kind"] == "step"]
+    assert sum("trapezoid of pressure" in i["title"] for i in lines) == 2
+    assert any(f["message"].startswith("The factored pressure varies linearly") for f in lin["sheet"]["flags"])
+    assert any("safe side with moments" in f["message"] for f in uni["sheet"]["flags"])
+
+
+def test_without_moments_both_pressures_give_the_same_footing():
+    lin, uni = design_footing(FootingInput()), design_footing(FootingInput(pressure_for_design="uniform"))
+    assert lin["data"] == uni["data"] and lin["sheet"] == uni["sheet"]
+    assert "sagging" not in checks(lin)
+
+
+def test_the_lighter_face_bending_upward_fails_its_check():
+    """A heavy own-weight allowance lets the factored net pressure fall below nought at the lighter edge with contact kept. Where the
+    column is large beside the footing, the face there then bends upward, which bottom bars do not carry. Rare, and slight."""
+    r = design_footing(FootingInput(column_width_mm=450, column_depth_mm=450, p_service_kn=300, m_l_service_knm=150, self_weight_pct=40,
+                                    length_mm=2200, width_mm=1500, sbc_kn_m2=500))
+    d = r["data"]
+    assert d["q_min"] >= 0 and d["qu_min"] < 0  # in contact, the net factored pressure negative at the edge
+    c = checks(r)["sagging"]
+    assert d["m_light"]["L"] < 0 and not c["ok"] and r["status"] == "not_ok"
+
+
+def test_a_perimeter_beyond_the_footing_carries_no_load():
+    """The area within a perimeter that reaches beyond the footing is taken within the footing: no punching load, not a negative one."""
+    r = design_footing(FootingInput(column_width_mm=600, column_depth_mm=600, p_service_kn=300, sbc_kn_m2=300, length_mm=1400, width_mm=1400,
+                                    depth_mm=1000, fck=40, bar_dia_mm=10))
+    assert r["data"]["vp"] == 0.0 and r["data"]["tau_p"] == 0.0

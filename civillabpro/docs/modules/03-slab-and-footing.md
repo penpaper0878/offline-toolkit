@@ -83,7 +83,7 @@ Worked example (the defaults): corner panel, clear spans 3.3 x 4.5 m on 230 mm b
 |---|---|---|
 | Cover | at least 50 mm, more if Table 16 asks | Cl. 26.4.2.2, Table 16 |
 | Plan | equal projections; q_max within the safe bearing pressure, q_min not negative, with moments both ways | statics |
-| Design pressure | largest factored net pressure, uniform | Table 18 |
+| Design pressure | largest factored net pressure, uniform (from footing 1.4.0, the linear pressure under moments by default: note 28) | Table 18 |
 | Moments | at the column faces over the full width | Cl. 34.2.3.1, 34.2.3.2 |
 | Steel | Annex G; minimum as for slabs; spacing 3d or 300 | Annex G-1.1, Cl. 26.5.2.1, 26.3.3(b) |
 | Short-direction steel | 2/(beta + 1) in the central band of width B, the rest outside | Cl. 34.3.1(b) |

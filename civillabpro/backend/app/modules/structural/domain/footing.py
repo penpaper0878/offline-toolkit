@@ -8,6 +8,10 @@ the column faces (Cl. 34.2.3), the short-direction steel split by the central ba
 (Cl. 34.3.1(b)); development length within the projection (Cl. 34.2.4.3); bearing at the base
 of the column (Cl. 34.4); edge thickness (Cl. 34.1.2); cover for footings (Cl. 26.4.2.2).
 
+Under moments the factored pressure varies linearly, as under a rigid footing in full contact, and bending and shear take
+the forces on one side of each section (Cl. 34.2.3.1; interpretation 35); the largest pressure over the whole footing may be
+chosen instead.
+
 Directions: L, the length, is in the plane of the column depth D_c; B, the width, in the plane of
 the column width b_c. "Bars along L" span the length and are spread across the width.
 
@@ -30,7 +34,7 @@ from app.engineering.rebar import bar_area, bend_radius
 from app.engineering.trace import CalcSheet
 
 ELEMENT_TYPE = "footing"
-ENGINE_VERSION = "1.3.0"
+ENGINE_VERSION = "1.4.0"
 CODE_BASIS = ("IS 456:2000", "IS 2502:1963")
 REF = is456.CODE
 
@@ -76,6 +80,9 @@ class FootingInput(BaseModel):
     m_b_service_knm: float = _f(0, "Service moment in the plane of B", "Loading", "kN m", ge=0, le=1e5)
     load_factor: float = _f(1.5, "Load factor", "Loading", "", ge=1.0, le=2.0, description="For design of the concrete, Table 18")
     self_weight_pct: float = _f(10, "Allowance for own weight", "Loading", "%", ge=0, le=40, description="Footing and backfill, for sizing only")
+    pressure_for_design: Literal["linear", "uniform"] = _f(
+        "linear", "Pressure for bending and shear", "Loading", labels={"linear": "Linear", "uniform": "Largest, uniform"},
+        description="With moments: the linear pressure of a rigid footing, or its largest value taken as uniform (on the safe side). The same without moments")
 
     sbc_kn_m2: float = _f(200, "Safe bearing pressure", "Soil", "kN/m2", gt=0, le=5000, description="Net, from the soil investigation")
     founding_depth_mm: float | None = _f(None, "Founding depth", "Soil", "mm", blank="none", ge=300, le=10000,
@@ -117,10 +124,60 @@ def service_pressures(inp: FootingInput, L: float, B: float) -> Pressures:
     return Pressures(p / a + var, p / a - var)
 
 
-def factored_pressure(inp: FootingInput, L: float, B: float) -> float:
-    """Largest factored net upward pressure from the column load (own weight excluded), kN/m2. Used as uniform."""
+@dataclass(frozen=True)
+class FactoredPressure:
+    """The factored net upward pressure from the column load (own weight excluded, as it bears on its own reaction), N/mm2:
+    q(x, y) = q0 + k_l x + k_b y, with x along L and y along B from the footing's centre, in mm (interpretation 35). The moments
+    are not negative, so the larger pressure is on the side of positive x and y. The slopes are nought for a uniform pressure."""
+
+    q0: float
+    k_l: float  # N/mm3
+    k_b: float
+    half_l: float  # mm
+    half_b: float
+
+    @property
+    def q_max(self) -> float:
+        return self.q0 + self.k_l * self.half_l + self.k_b * self.half_b
+
+    @property
+    def q_min(self) -> float:
+        return self.q0 - self.k_l * self.half_l - self.k_b * self.half_b
+
+    @property
+    def uniform(self) -> bool:
+        return self.k_l == 0 and self.k_b == 0
+
+
+def factored_pressure(inp: FootingInput, L: float, B: float) -> FactoredPressure:
+    """The factored net pressure on a plan L x B (mm): linear under the moments, P_u/A + M_u x / I, I = B L^3/12 and L B^3/12 (a rigid
+    footing in full contact); or, where chosen, its largest value at a corner over the whole footing."""
     pu, ml, mb = inp.load_factor * inp.p_service_kn, inp.load_factor * inp.m_l_service_knm, inp.load_factor * inp.m_b_service_knm
-    return pu / (L * B) + 6 * ml / (B * L * L) + 6 * mb / (L * B * B)
+    q0 = pu * 1e3 / (L * B)
+    k_l, k_b = 12.0 * ml * 1e6 / (B * L ** 3), 12.0 * mb * 1e6 / (L * B ** 3)
+    if inp.pressure_for_design == "uniform":
+        return FactoredPressure(q0 + k_l * L / 2 + k_b * B / 2, 0.0, 0.0, L / 2, B / 2)
+    return FactoredPressure(q0, k_l, k_b, L / 2, B / 2)
+
+
+def face_pressures(q0: float, k: float, c: float, a: float, d: float = 0.0) -> tuple[float, float]:
+    """The pressure q0 + k x averaged across the footing, at d beyond the face at x = c and at the edge at x = c + a, N/mm2."""
+    return q0 + k * (c + d), q0 + k * (c + a)
+
+
+def face_moment(q0: float, k: float, c: float, a: float, width: float) -> float:
+    """Cl. 34.2.3.1: the moment, about the face at x = c, of the pressure q0 + k x over the whole width beyond it to the edge at c + a,
+    N mm; the trapezoid of pressure gives width a^2 (q_f + 2 q_e)/6. A pressure varying across the width adds nothing over it."""
+    qf, qe = face_pressures(q0, k, c, a)
+    return width * a * a * (qf + 2.0 * qe) / 6.0
+
+
+def face_shear(q0: float, k: float, c: float, a: float, d: float, width: float) -> float:
+    """Cl. 34.2.4.1(a): the pressure over the whole width beyond d from the face at x = c, N."""
+    if a <= d:
+        return 0.0
+    qd, qe = face_pressures(q0, k, c, a, d)
+    return width * (a - d) * (qd + qe) / 2.0
 
 
 def size_plan(inp: FootingInput) -> tuple[float, float]:
@@ -225,15 +282,15 @@ def bars_short_direction(as_b: float, L: float, B: float, dia: int, s_max: float
     return n_band, s_band, n_out, s_out, (n_band + 2 * n_out) * a1
 
 
-def trial(inp: FootingInput, L: float, B: float, D: float, dia: int, cover: float, qu: float) -> Trial:
+def trial(inp: FootingInput, L: float, B: float, D: float, dia: int, cover: float, p: FactoredPressure) -> Trial:
     fck, fy = float(inp.fck), float(inp.fy)
     bc, dc = inp.column_width_mm, inp.column_depth_mm
     d_l = D - cover - dia / 2.0
     d_b = D - cover - 1.5 * dia
     a_l, a_b = (L - dc) / 2.0, (B - bc) / 2.0  # projections, mm
-    q = qu / 1000.0  # kN/m2 to N/mm2
-    m_l = q * B * a_l * a_l / 2.0  # N mm, Cl. 34.2.3.2: at the face of the column
-    m_b = q * L * a_b * a_b / 2.0
+    # N mm, Cl. 34.2.3.1 and 34.2.3.2: at the face of the column, on the side of the larger pressure
+    m_l = face_moment(p.q0, p.k_l, dc / 2.0, a_l, B)
+    m_b = face_moment(p.q0, p.k_b, bc / 2.0, a_b, L)
     ok_flexure = m_l <= is456.limiting_moment(fck, fy, B, d_l) and m_b <= is456.limiting_moment(fck, fy, L, d_b)
     as_flex_l = is456.design_rectangular(m_l, fck, fy, B, d_l, 0).ast_req if ok_flexure else math.inf
     as_flex_b = is456.design_rectangular(m_b, fck, fy, L, d_b, 0).ast_req if ok_flexure else math.inf
@@ -249,20 +306,22 @@ def trial(inp: FootingInput, L: float, B: float, D: float, dia: int, cover: floa
     n_band, s_band, n_out, s_out, ap_b = bars_short_direction(as_b, L, B, dia, s_max_b, cover)
     ok_spacing = min(s_l, s_band, s_out if n_out else s_band) >= PRACTICAL_MIN_SPACING - 1e-9 and min(s_l, s_band, s_out if n_out else s_band) - dia >= \
         is456.min_clear_bar_spacing_horizontal(dia, inp.max_aggregate_mm) - 1e-9
-    # one-way shear at d from the column faces, Cl. 34.2.4.1(a)
-    v1_l = q * B * max(a_l - d_l, 0.0)
-    v1_b = q * L * max(a_b - d_b, 0.0)
+    # one-way shear at d from the column faces, Cl. 34.2.4.1(a), on the side of the larger pressure
+    v1_l = face_shear(p.q0, p.k_l, dc / 2.0, a_l, d_l, B)
+    v1_b = face_shear(p.q0, p.k_b, bc / 2.0, a_b, d_b, L)
     tau1_l, tau1_b = v1_l / (B * d_l), v1_b / (L * d_b)
     tc_l = is456.tau_c(fck, 100.0 * ap_l / (B * d_l))
     tc_b = is456.tau_c(fck, 100.0 * ap_b / (L * d_b))
     # punching at d/2 from the faces, Cl. 31.6.1 with the average effective depth
     d_avg = (d_l + d_b) / 2.0
     b0 = 2.0 * ((bc + d_avg) + (dc + d_avg))
-    vp = q * (L * B - (bc + d_avg) * (dc + d_avg))
+    # the load outside the perimeter: the pressure within, over the part of the area within the footing, which is centred on it, so
+    # the linear part of the pressure sums to nothing there
+    vp = p.q0 * (L * B - min(bc + d_avg, B) * min(dc + d_avg, L))
     tau_p_direct = vp / (b0 * d_avg)
     # Cl. 31.3.3 and 31.6.2.2 (interpretation 133): the share 1 - alpha of each factored column moment is carried by shear varying
-    # linearly about the perimeter's centroid; x along L (the moment in the plane of L), y along B. The pressure is uniform, so
-    # within the perimeter it adds no moment about the centroid.
+    # linearly about the perimeter's centroid; x along L (the moment in the plane of L), y along B. The pressure within the
+    # perimeter is taken at its mean, which acts at the centroid, so it adds no moment about it.
     inside = dc + d_avg < L - 1e-9 and bc + d_avg < B - 1e-9
     perimeter = punching.Section(punching.rectangle(-(dc + d_avg) / 2, (dc + d_avg) / 2, -(bc + d_avg) / 2, (bc + d_avg) / 2), d_avg)
     m_ul = inp.load_factor * inp.m_l_service_knm * 1e6 if inside else 0.0
@@ -284,7 +343,7 @@ def trial(inp: FootingInput, L: float, B: float, D: float, dia: int, cover: floa
                  bent_ends, tau_p_direct, inside, tr_l, tr_b)
 
 
-def select_section(inp: FootingInput, L: float, B: float, cover: float, qu: float) -> tuple[Trial | None, bool]:
+def select_section(inp: FootingInput, L: float, B: float, cover: float, p: FactoredPressure) -> tuple[Trial | None, bool]:
     """The least depth, then the smallest bar, that passes; and whether development length alone blocked a design.
 
     Straight bars at any depth come first; bent ends only where no straight bar can develop within the projection.
@@ -297,7 +356,7 @@ def select_section(inp: FootingInput, L: float, B: float, cover: float, qu: floa
     for allow_bent in (False, True):
         for D in depths:
             for dia in dias:
-                t = trial(inp, L, B, D, dia, cover, qu)
+                t = trial(inp, L, B, D, dia, cover, p)
                 anchored = t.ok_anchorage and (allow_bent or not t.bent_ends)
                 if t.ok_flexure and t.ok_spacing and anchored and (t.ok_shear or inp.depth_mm):
                     return t, anchorage_blocked
@@ -358,14 +417,14 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
     else:
         L, B = float(inp.length_mm), float(inp.width_mm or 0)
         sheet.step("Input", "Plan size", "L x B", "", f"{_n(L, 0)} x {_n(B, 0)}", "mm")
-    chosen, anchorage_blocked = select_section(inp, L, B, cover, factored_pressure(inp, L / 1000, B / 1000))
+    chosen, anchorage_blocked = select_section(inp, L, B, cover, factored_pressure(inp, L, B))
     if chosen is None and anchorage_blocked and inp.length_mm is None:
         # A small footing on strong soil: the bars cannot develop their stress within the projections even with
         # end bends, so the plan grows beyond what the bearing pressure needs (the pressure only falls).
         L0, B0 = L, B
         while chosen is None and anchorage_blocked and min(L - dc, B - bc) / 2 < MAX_PROJECTION:
             L, B = enlarge_plan(L, B, bc, dc)
-            chosen, anchorage_blocked = select_section(inp, L, B, cover, factored_pressure(inp, L / 1000, B / 1000))
+            chosen, anchorage_blocked = select_section(inp, L, B, cover, factored_pressure(inp, L, B))
         if chosen is not None:
             sheet.step(f"{REF}, Cl. 34.2.4.3 and 26.2.1", "Enlarged, equal projections in 50 mm steps, until the bars can develop "
                        "their stress within the projections (with end bends where needed)", "L x B",
@@ -377,9 +436,22 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
                f"A = {_n(L * B / 1e6, 3)} m2", f"{_n(pr.q_max, 1)}, {_n(pr.q_min, 1)}", "kN/m2")
     sheet.check("bearing_soil", "Soil", "Largest pressure within the safe bearing pressure", "q_max", pr.q_max, "<=", "q_safe", inp.sbc_kn_m2, "kN/m2", 1)
     sheet.check("contact", "Soil", "No loss of contact (smallest pressure not negative)", "q_min", pr.q_min, ">=", "0", 0.0, "kN/m2", 1, ratio=False)
-    qu = factored_pressure(inp, L / 1000, B / 1000)
-    sheet.step(f"{REF}, Table 18", "Largest factored net upward pressure, from the column load only, taken as uniform",
-               "q_u = gamma_f (P/A + 6 M_L/(B L^2) + 6 M_B/(L B^2))", f"gamma_f = {_n(inp.load_factor)}", qu, "kN/m2", 1)
+    fp = factored_pressure(inp, L, B)
+    qu, qu_min, q0 = fp.q_max * 1e3, fp.q_min * 1e3, fp.q0 * 1e3  # kN/m2
+    pu = inp.load_factor * inp.p_service_kn
+    linear = not fp.uniform
+    if linear:
+        sheet.step(f"{REF}, Table 18", "Factored net upward pressure from the column load only, varying linearly under the moments "
+                   "(a rigid footing in full contact): largest and least, at the corners",
+                   "q_u = gamma_f (P/A +/- 6 M_L/(B L^2) +/- 6 M_B/(L B^2))", f"gamma_f = {_n(inp.load_factor)}", f"{_n(qu, 1)}, {_n(qu_min, 1)}", "kN/m2")
+        sheet.step("Statics", "Mean factored pressure", "q_0 = P_u / A", f"{_n(pu, 1)} / {_n(L * B / 1e6, 3)}", q0, "kN/m2", 1)
+        if pr.q_min < 0:
+            sheet.flag("warning", "Contact is lost under the lighter edge, so the pressure is not linear there: bending and shear hold only "
+                                  "once the plan is enlarged.")
+    else:
+        sheet.step(f"{REF}, Table 18", "Largest factored net upward pressure, from the column load only, taken as uniform",
+                   "q_u = gamma_f (P/A + 6 M_L/(B L^2) + 6 M_B/(L B^2))", f"gamma_f = {_n(inp.load_factor)}", qu, "kN/m2", 1)
+    q_sym = "q_0" if linear else "q_u"
 
     # ------------------------------------------------------------------ depth and bars
     if chosen is None:
@@ -401,10 +473,26 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
     sheet.check("edge", f"{REF}, Cl. 34.1.2", "Thickness at the edge of a footing on soil", "D", D, ">=", "D_edge,min", EDGE_MIN, "mm", 0, ratio=False)
     sheet.step("Geometry", f"Effective depths with T{t.dia}: bars along L (outer), bars along B (inner)", "d_L, d_B",
                f"{_n(D, 0)} - {_n(cover, 0)} - {t.dia}/2; d_L - {t.dia}", f"{_n(t.d_l, 1)}, {_n(t.d_b, 1)}", "mm")
-    sheet.step(f"{REF}, Cl. 34.2.3.2", "Moment at the face of the column, bars along L (projection a_L, over width B)", "M_L = q_u B a_L^2 / 2",
-               f"{_n(qu, 1)} x {_n(B / 1000, 3)} x {_n(a_l / 1000, 3)}^2 / 2", t.m_l, "kN m", 2)
-    sheet.step(f"{REF}, Cl. 34.2.3.2", "Moment at the face of the column, bars along B (projection a_B, over length L)", "M_B = q_u L a_B^2 / 2",
-               f"{_n(qu, 1)} x {_n(L / 1000, 3)} x {_n(a_b / 1000, 3)}^2 / 2", t.m_b, "kN m", 2)
+    sides = (("L", "B", "x", "D_c", fp.k_l, dc / 2.0, a_l, B, t.m_l, t.d_l), ("B", "L", "y", "b_c", fp.k_b, bc / 2.0, a_b, L, t.m_b, t.d_b))
+    light: dict[str, float] = {}
+    for name, across, x, col, k, c, a, width, m, _ in sides:
+        over = "over width B" if name == "L" else "over length L"
+        if k:
+            qf, qe = (v * 1e3 for v in face_pressures(fp.q0, k, c, a))
+            sheet.step("Statics", f"Pressure across the footing at the column face and at the edge, on the side of the larger pressure, bars along {name}",
+                       f"q({x}) = q_0 + 12 M_u{name} {x} / ({across} {name}^3), {x} = {col}/2 and {name}/2",
+                       f"{x} = {_n(c / 1000, 3)} and {_n((c + a) / 1000, 3)} m", f"{_n(qf, 1)}, {_n(qe, 1)}", "kN/m2")
+            sheet.step(f"{REF}, Cl. 34.2.3.1, 34.2.3.2", f"Moment at the face of the column, bars along {name} (projection a_{name}, {over}): the trapezoid of pressure "
+                       "beyond the face", f"M_{name} = {across} a_{name}^2 (q_f + 2 q_e) / 6",
+                       f"{_n(width / 1000, 3)} x {_n(a / 1000, 3)}^2 x ({_n(qf, 1)} + 2 x {_n(qe, 1)}) / 6", m, "kN m", 2)
+            light[name] = face_moment(fp.q0, -k, c, a, width) / 1e6
+        else:
+            sheet.step(f"{REF}, Cl. 34.2.3.2", f"Moment at the face of the column, bars along {name} (projection a_{name}, {over})",
+                       f"M_{name} = {q_sym} {across} a_{name}^2 / 2", f"{_n(q0 if linear else qu, 1)} x {_n(width / 1000, 3)} x {_n(a / 1000, 3)}^2 / 2", m, "kN m", 2)
+    if light:
+        least = min(light, key=lambda n: light[n])
+        sheet.check("sagging", f"{REF}, Cl. 34.2.3.1", f"Bending at the column face on the side of the lesser pressure is sagging, as the bottom bars "
+                    f"take it (least: bars along {least})", f"M_{least},light", light[least], ">=", "0", 0.0, "kN m", 2, ratio=False)
     for name, m, b_w, d, asf, asr in (("L", t.m_l, B, t.d_l, t.as_flex_l, t.as_l), ("B", t.m_b, L, t.d_b, t.as_flex_b, t.as_b)):
         mu_lim = is456.limiting_moment(fck, fy, b_w, d) / 1e6
         sheet.check(f"mulim_{name}", f"{REF}, Annex G-1.1(c)", f"Bars along {name}: no compression steel needed", "M", m, "<=", "M_u,lim", mu_lim, "kN m", 2)
@@ -440,15 +528,21 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
                     "L_d", ld, "<=", "a - c", avail, "mm", 0)
 
     sheet.section("5. Shear")
-    for name, v, tau, tc, d in (("L", t.v1_l, t.tau1_l, t.tc_l, t.d_l), ("B", t.v1_b, t.tau1_b, t.tc_b, t.d_b)):
-        a = a_l if name == "L" else a_b
-        width = B if name == "L" else L
-        sheet.step(f"{REF}, Cl. 34.2.4.1(a)", f"One-way shear for bars along {name}, at d from the face", f"V_{name} = q_u x {_n(width / 1000, 3)} x (a - d)",
-                   f"{_n(qu, 1)} x {_n(width / 1000, 3)} x ({_n(a / 1000, 3)} - {_n(d / 1000, 3)})", v, "kN", 1)
+    for (name, across, x, col, k, c, a, width, _m, d), v, tau, tc in zip(sides, (t.v1_l, t.v1_b), (t.tau1_l, t.tau1_b), (t.tc_l, t.tc_b), strict=True):
+        if k and a > d:
+            qd, qe = (q * 1e3 for q in face_pressures(fp.q0, k, c, a, d))
+            sheet.step(f"{REF}, Cl. 34.2.4.1(a)", f"One-way shear for bars along {name}, at d from the face, on the side of the larger pressure "
+                       f"(q_d at {x} = {col}/2 + d)", f"V_{name} = {across} (a - d)(q_d + q_e) / 2",
+                       f"{_n(width / 1000, 3)} x ({_n(a / 1000, 3)} - {_n(d / 1000, 3)}) x ({_n(qd, 1)} + {_n(qe, 1)}) / 2", v, "kN", 1)
+        else:
+            sheet.step(f"{REF}, Cl. 34.2.4.1(a)", f"One-way shear for bars along {name}, at d from the face", f"V_{name} = {q_sym} x {_n(width / 1000, 3)} x (a - d)",
+                       f"{_n(q0 if linear else qu, 1)} x {_n(width / 1000, 3)} x ({_n(a / 1000, 3)} - {_n(d / 1000, 3)})", v, "kN", 1)
         sheet.check(f"shear_{name}", f"{REF}, Cl. 34.2.4.1(a), Table 19", f"One-way shear, bars along {name}", "tau_v", tau, "<=", "tau_c", tc, "N/mm2", 3)
     sheet.step(f"{REF}, Cl. 31.6.1", "Punching: perimeter at d/2 from the column faces", "b_0 = 2 [(b_c + d) + (D_c + d)]",
                f"d = {_n((t.d_l + t.d_b) / 2, 1)}", t.b0, "mm", 0)
-    sheet.step(f"{REF}, Cl. 31.6.1", "Punching shear: the load outside the perimeter", "V_p = q_u [L B - (b_c + d)(D_c + d)]", "", t.vp, "kN", 1)
+    sheet.step(f"{REF}, Cl. 31.6.1", "Punching shear: the load outside the perimeter" + (", the linear part of the pressure summing to nothing over the "
+               "area within, which is centred on the footing" if linear else "") + ("" if t.inside else "; the area within taken within the footing"),
+               f"V_p = {q_sym} [L B - (b_c + d)(D_c + d)]", "", t.vp, "kN", 1)
     moments = [(name, tr) for name, tr in (("L", t.tr_l), ("B", t.tr_b)) if tr is not None and tr.m]
     if moments:
         sheet.step(f"{REF}, Cl. 31.6.2.2", "Punching stress of the load", "tau_V = V_p / (b_0 d)", "", t.tau_p_direct, "N/mm2", 3)
@@ -474,7 +568,6 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
         sheet.check("punching", f"{REF}, Cl. 31.6.3", "Punching shear", "tau_v", t.tau_p, "<=", "k_s tau_c", t.tau_p_allow, "N/mm2", 3)
 
     sheet.section("6. Transfer of load at the base of the column")
-    pu = inp.load_factor * inp.p_service_kn
     # A_1: the lower base of the largest frustum, similar to the column and wholly within the footing, sides 1 vertical
     # to 2 horizontal, so each side grows by at most 2 D; sqrt(A_1/A_2) is then the scale factor of that base.
     ratio = min(L / dc, B / bc, 1.0 + 4.0 * D / max(bc, dc), 2.0)
@@ -495,8 +588,12 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
                dowels, "mm2", 0)
 
     # ------------------------------------------------------------------ flags and outputs
-    if inp.m_l_service_knm or inp.m_b_service_knm:
+    if linear:
+        sheet.flag("info", "The factored pressure varies linearly under the moments, as under a rigid footing in full contact (interpretation 35): "
+                           "bending and one-way shear at each face take the side of the larger pressure, and punching the load outside the perimeter.")
+    elif inp.m_l_service_knm or inp.m_b_service_knm:
         sheet.flag("info", "The largest factored pressure is applied over the whole footing for bending and shear, which is on the safe side with moments.")
+    if inp.m_l_service_knm or inp.m_b_service_knm:
         if t.inside:
             sheet.flag("info", "Punching adds the share of the column's moments carried by shear on the perimeter (Cl. 31.3.3 and 31.6.2.2, "
                                "read for a footing: interpretation 133). The share carried by flexure is within the bending at the column face, "
@@ -543,7 +640,8 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
         "key_results": key_results,
         "data": {
             "cover": cover, "L": L, "B": B, "D": D, "dia": t.dia, "d_l": round(t.d_l, 3), "d_b": round(t.d_b, 3),
-            "q_max": round(pr.q_max, 6), "q_min": round(pr.q_min, 6), "qu": round(qu, 6),
+            "q_max": round(pr.q_max, 6), "q_min": round(pr.q_min, 6), "qu": round(qu, 6), "qu_min": round(qu_min, 6), "q0": round(q0, 6),
+            "m_light": {name: round(m, 6) for name, m in light.items()},
             "m_l": round(t.m_l, 6), "m_b": round(t.m_b, 6), "as_flex_l": round(t.as_flex_l, 4), "as_flex_b": round(t.as_flex_b, 4),
             "as_l": round(t.as_l, 4), "as_b": round(t.as_b, 4), "as_prov_l": round(t.as_prov_l, 4), "as_prov_b": round(t.as_prov_b, 4),
             "n_l": t.n_l, "s_l": t.s_l, "n_b_band": t.n_b_band, "s_b_band": t.s_b_band, "n_b_outer": t.n_b_outer, "s_b_outer": t.s_b_outer,
