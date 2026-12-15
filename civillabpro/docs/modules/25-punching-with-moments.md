@@ -1,6 +1,6 @@
 # Module note: punching with a column's moment (STR-049)
 
-Built for the next release, 9 December 2026. A column that carries a moment into its footing passes part of it by shear on the punching perimeter. The shear is then greater on one side than the other. A column at the end of a footing does the same with its load alone: the perimeter there has only three sides, so its centroid lies inward of the column. Until now the footings checked punching for the load alone. They now add the moment's share:
+Built 9 December 2026; released in 0.10.0 on 15 December 2026. A column that carries a moment into its footing passes part of it by shear on the punching perimeter. The shear is then greater on one side than the other. A column at the end of a footing does the same with its load alone: the perimeter there has only three sides, so its centroid lies inward of the column. Until now the footings checked punching for the load alone. They now add the moment's share:
 
 | Item | State | Engine |
 |---|---|---|

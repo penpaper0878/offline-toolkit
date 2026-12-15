@@ -2,14 +2,11 @@
 
 An Indian civil engineering operating system: design to Indian Standards, estimation, laboratory, GIS and project control in one application, for the web, as a PWA and as a desktop install for Windows and Linux.
 
-**Version 0.9.0.** Phase 1 is complete: the platform core and the structural engines (beam, continuous beam, column, slab, isolated, combined, trapezoidal and strap footing) are built and tested. Release 0.8.0 opened phase 2 with quantity estimation (schedules of rates, rate analysis, estimates priced with quantities from the designs, the measurement book, running account and final bills, and a history of revisions compared item by item) and the standards library (the register of standards, the clauses the engines cite, notes and bookmarks, every reference in a calculation opening its clause).
+**Version 0.10.0.** Phase 1 is complete: the platform core and the structural engines (beam, continuous beam, column, slab, isolated, combined, trapezoidal and strap footing) are built and tested. Release 0.8.0 opened phase 2 with quantity estimation (schedules of rates, rate analysis, estimates priced with quantities from the designs, the measurement book, running account and final bills, and a history of revisions compared item by item) and the standards library (the register of standards, the clauses the engines cite, notes and bookmarks, every reference in a calculation opening its clause). Release 0.9.0 added the trapezoidal footing, reports in Word with the organisation's letterhead, a revision history in the workspace, projects restricted to their members, invitations and password resets by link, and the standards library's search, amendments and reminders.
 
-Release 0.9.0 adds:
+Release 0.10.0 adds:
 
-* **Structural.** The trapezoidal footing. Spans of a continuous beam with sections of their own, and both its methods on one pipeline. Moments across combined footings, with horizontal shears.
-* **Reports and the workspace.** Reports in Word, with the organisation's letterhead. A revision history in the workspace, and printing from the browser.
-* **People and access.** Projects restricted to their members. Invitations and password resets by link. Request logs and metrics.
-* **Standards library.** Its hits in Ctrl K search, amendments imported and exported, and reminders of status checks.
+* **Punching with a column's moment.** The isolated, combined and trapezoidal footings check punching shear with the share of the moment that the perimeter carries by shear (IS 456 Cl. 31.3.3 and 31.6.2.2, read for a footing). A perimeter cut by an end of the footing, as at a property line, carries the offset of its column's load even without a moment. Some footings come out deeper than before; the trapezoidal footing TF1 keeps its size, its punching utilisation rising from 0.35 to 0.65.
 
 The remaining modules are designed and scheduled; see the roadmap.
 
@@ -203,11 +200,11 @@ node e2e/walkthrough.js <folder for screenshots>      # both servers running; CI
 | [docs/modules/22-project-access.md](docs/modules/22-project-access.md) | 0.9.0: projects restricted to their members (IDN-010) |
 | [docs/modules/23-session-cookie.md](docs/modules/23-session-cookie.md) | 0.9.0: the refresh token in an httpOnly cookie (IDN-012) |
 | [docs/modules/24-invitations.md](docs/modules/24-invitations.md) | 0.9.0: invitations and password resets by link (IDN-014) |
-| [docs/modules/25-punching-with-moments.md](docs/modules/25-punching-with-moments.md) | next release: punching with the moment carried by eccentric shear on the perimeter: isolated footing 1.3.0, combined footing 1.4.0, trapezoidal footing 1.1.0 (STR-049) |
+| [docs/modules/25-punching-with-moments.md](docs/modules/25-punching-with-moments.md) | 0.10.0: punching with the moment carried by eccentric shear on the perimeter: isolated footing 1.3.0, combined footing 1.4.0, trapezoidal footing 1.1.0 (STR-049) |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Backup, restore and moving projects between installations |
 
 ## A note on engineering use
 
-The engines implement the clauses listed in the code register and are checked by independent hand calculations, but they are design aids. The register lists table values that still need cross-checking against a printed, fully amended copy of the code. Results must be reviewed by a qualified engineer before they are built from.
+The engines implement the clauses listed in the code register and are checked by independent hand calculations, but they are design aids. The register lists the table values that were not compared with a printed, fully amended copy of the code. Results must be reviewed by a qualified engineer before they are built from.
 
 Report fonts: DejaVu Sans, bundled under its own licence (`backend/app/assets/fonts/LICENSE-DejaVu.txt`).

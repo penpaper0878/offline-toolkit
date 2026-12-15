@@ -10,30 +10,24 @@ It lives in `civillabpro/` of the `offline-toolkit` repository. The rest of that
 
 ## Current status
 
-Version 0.9.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever and continuous, with curtailment, stirrup zones and anchorage at supports), columns, slabs, and isolated, combined, trapezoidal and strap footings are designed, hand-checked and issued from one workspace. The desktop app runs on Windows and Linux, with backup and restore. 0.8.0 opened phase 2 with quantity estimation (schedules of rates, rate analysis, estimates priced with quantities from the designs and the footings' earthwork, the measurement book, running account and final bills, revisions compared item by item) and the standards library (register, the engines' clause index, references in calculations opening their clause, notes, bookmarks).
+Version 0.10.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever and continuous, with curtailment, stirrup zones and anchorage at supports), columns, slabs, and isolated, combined, trapezoidal and strap footings are designed, hand-checked and issued from one workspace. The desktop app runs on Windows and Linux, with backup and restore. 0.8.0 opened phase 2 with quantity estimation (schedules of rates, rate analysis, estimates priced with quantities from the designs and the footings' earthwork, the measurement book, running account and final bills, revisions compared item by item) and the standards library (register, the engines' clause index, references in calculations opening their clause, notes, bookmarks).
 
-0.9.0 added:
+0.9.0 added the trapezoidal footing, the continuous beam's spans of their own sections on one pipeline (2.0.0), moments across combined footings, Word reports with the letterhead, the revision history panel, printing, the project settings page, projects restricted to their members, the session cookie, invitations and password resets by link, request logs and metrics, ESLint and the walkthrough in CI, and the standards library's search, amendments and reminders.
 
-* **Structural.** The trapezoidal footing. Spans of a continuous beam with their own sections, and both its methods on one pipeline (2.0.0). Moments across combined footings, with horizontal shears.
-* **Reports and the workspace.** Word reports and the organisation's letterhead. A revision history panel, printing from the browser, and a project settings page.
-* **People and access.** Projects restricted to their members. The refresh token in an httpOnly cookie. Invitations and password resets by link. Request logs, metrics and error references.
-* **Checks.** ESLint and the browser walkthrough in CI.
-* **Standards library.** Its hits in Ctrl K search, amendments in the import and export, and reminders of status checks.
-
-Phase 1 has no open item: the comparison of the clauses with the printed code (STR-009) was dropped by the owner (D53).
+0.10.0 added punching with the moment's share carried by eccentric shear on the perimeter (STR-049): isolated footing 1.3.0, combined footing 1.4.0, trapezoidal footing 1.1.0. STR-009 and PLAT-022 were dropped by the owner (D53).
 
 | Area | State |
 |---|---|
 | Platform core (identity, roles, audit, projects with a settings page, UI-010; the organisation's letterhead, PLAT-017; projects restricted to their members, IDN-010; the refresh token in an httpOnly cookie, IDN-012; invitations and password resets by one-time link, mailed or handed over, IDN-014) | built, tested on SQLite and PostgreSQL 16 |
 | Shell and client (a revision history panel in the design workspace, UI-011; printing a calculation from the browser, UI-012; ESLint with the React hooks rules in CI, UI-013; the browser walkthrough in CI, UI-014) | built, walked through in a browser in light and dark, by CI on every push; linted with no warnings |
-| Structural: beam engine 1.4.0 (rectangular, T, L; curtailment, stirrup zones, anchorage with bends and U-hooks) | built, independent hand check passing; Fig. 6, Cl. 23.1.2(c), (d) and 26.2.3 to compare with the code |
-| Structural: continuous beam engine 2.0.0 (Tables 12 and 13, or elastic analysis of any spans, point loads and cantilever ends with redistribution, optional face moments, supports and spans of their own widths and sections; both methods on one per-span pipeline with curtailment, zones, anchorage, U-hooks) | built, independent hand check passing; Table 13 and Cl. 22.2(b), 22.3.1, 22.4.1, 26.2.3 to compare with the code |
-| Structural: column engine 1.0.0 | built, independent hand check passing; code text not yet compared (see the code register) |
-| Structural: slab engine 1.0.0 (one-way, two-way) | built, independent hand check passing; Table 26 rows and Annex D extents to compare with the code |
-| Structural: isolated footing engine 1.3.0 (founding depth and earthwork, EST-007; punching with the moments' share carried by eccentric shear, STR-049) | built, independent hand check passing; Cl. 34 wording and Cl. 31.3.3, 31.6.2.2 for a footing to compare with the code |
-| Structural: combined footing engine 1.4.0 (two columns, rectangular, uniform depth; loads and moments along; moments across and horizontal shears, sliding and overturning; earthwork; punching with the moment about each perimeter's centroid, STR-049) | built (0.6.0, moments along 0.7.0, across 0.9.0, punching moments next release), independent hand check passing; the band width across and the bands under moments across are interpretations (no clause); Cl. 20.1, 20.2, 31.3.3 and 31.6.2.2 to compare with the code |
+| Structural: beam engine 1.4.0 (rectangular, T, L; curtailment, stirrup zones, anchorage with bends and U-hooks) | built, independent hand check passing; Fig. 6, Cl. 23.1.2(c), (d) and 26.2.3 not compared with a printed copy (D53) |
+| Structural: continuous beam engine 2.0.0 (Tables 12 and 13, or elastic analysis of any spans, point loads and cantilever ends with redistribution, optional face moments, supports and spans of their own widths and sections; both methods on one per-span pipeline with curtailment, zones, anchorage, U-hooks) | built, independent hand check passing; Table 13 and Cl. 22.2(b), 22.3.1, 22.4.1, 26.2.3 not compared with a printed copy (D53) |
+| Structural: column engine 1.0.0 | built, independent hand check passing; code text not compared (D53; see the code register) |
+| Structural: slab engine 1.0.0 (one-way, two-way) | built, independent hand check passing; Table 26 rows and Annex D extents not compared with a printed copy (D53) |
+| Structural: isolated footing engine 1.3.0 (founding depth and earthwork, EST-007; punching with the moments' share carried by eccentric shear, STR-049) | built, independent hand check passing; Cl. 34 wording and Cl. 31.3.3, 31.6.2.2 for a footing not compared with a printed copy (D53) |
+| Structural: combined footing engine 1.4.0 (two columns, rectangular, uniform depth; loads and moments along; moments across and horizontal shears, sliding and overturning; earthwork; punching with the moment about each perimeter's centroid, STR-049) | built (0.6.0, moments along 0.7.0, across 0.9.0, punching moments 0.10.0), independent hand check passing; the band width across and the bands under moments across are interpretations (no clause); Cl. 20.1, 20.2, 31.3.3 and 31.6.2.2 not compared with a printed copy (D53) |
 | Structural: strap footing engine 1.1.0 (exterior column at a property line, strap to an interior column; pad 2 by the isolated footing engine; earthwork) | built (0.7.0), independent hand check passing; pad 1's proportion and the strap's critical shear are interpretations |
-| Structural: trapezoidal footing engine 1.1.0 (two columns, the heavier at a property line; a trapezoid with its centroid on the resultant; fanned bars along, bands across; earthwork; punching with the moment about each perimeter's centroid, STR-049) | built (0.9.0; punching moments next release), independent hand check passing and cross-checked against the combined footing with equal ends; Cl. 6.2.2 for a nib, Cl. 26.3.2(a) at converging bars, the bands' development and Cl. 31.3.3, 31.6.2.2 to compare with the code |
+| Structural: trapezoidal footing engine 1.1.0 (two columns, the heavier at a property line; a trapezoid with its centroid on the resultant; fanned bars along, bands across; earthwork; punching with the moment about each perimeter's centroid, STR-049) | built (0.9.0; punching moments 0.10.0), independent hand check passing and cross-checked against the combined footing with equal ends; Cl. 6.2.2 for a nib, Cl. 26.3.2(a) at converging bars, the bands' development and Cl. 31.3.3, 31.6.2.2 not compared with a printed copy (D53) |
 | Quantity estimation: schedules of rates (imported, none shipped), rate analysis (basic rates from a schedule, repriced by code), estimates with measured, entered and design quantities (a footing's earthwork among them), additions, four-eyes issue, revisions recorded as issued and compared item by item, Excel and PDF; measurement book with checked entries and progress; running account and final bills | built at 0.8.0 (EST-001 to EST-008), independent hand check passing |
 | Exports: PDF, Word (PLAT-016), Excel, DXF; the organisation's logo, address and contact on every report and schedule (PLAT-017) | built, reviewed page by page (the Word report in LibreOffice) |
 | Deployment | single-process mode verified; Dockerfile and compose file written, compose validated, image not built (no Docker daemon in the build session) |
@@ -44,17 +38,17 @@ Phase 1 has no open item: the comparison of the clauses with the printed code (S
 | Modules for water onward (phases 3 to 9) | designed in ARCHITECTURE.md and DATABASE_SCHEMA.md, not started |
 | Cloud environment | personal environment `offline-toolkit` (allows law.resource.org; setup script installs the venv, npm packages and PostGIS). The script is unproven until a fresh session starts on it. |
 
-Test counts at 0.9.0:
+Test counts at 0.10.0:
 
-* **Backend.** 627 passed and 1 skipped (the PostgreSQL-only migration test), covering engineering, architecture, hand checks, the server entry and the API, run on SQLite and PostgreSQL 16.
+* **Backend.** 643 passed and 1 skipped (the PostgreSQL-only migration test), covering engineering, architecture, hand checks, the server entry and the API, run on SQLite and PostgreSQL 16.
 * **Frontend** 85; **desktop launcher** 11.
 * **Hand checks** (values over alternative-input cases):
   * beam 716 over 27; continuous beam 3182 over 15; by elastic analysis 2796 over 28;
   * column 471 over 17; slab 379 over 18;
-  * footing 384 over 16, and 11 of earthwork;
-  * combined footing 2905 over 36, and 11 of earthwork;
-  * trapezoidal footing 2941 over 21, 46 of schedule and earthwork, and 59 against the combined footing with equal ends;
-  * strap footing 826 over 14, and 11 of earthwork;
+  * footing 465 over 18, and 11 of earthwork;
+  * combined footing 3974 over 39, and 11 of earthwork;
+  * trapezoidal footing 3436 over 21, 46 of schedule and earthwork, and 59 against the combined footing with equal ends;
+  * strap footing 840 over 14, and 11 of earthwork;
   * estimation 3573 (measurements, analyses, abstracts, progress, bills, comparisons);
   * 1 to 4 stop states for each engine, and faulty engines caught where a check plants them.
 * **The standards library** has no arithmetic and so no hand check. Its parser, index and status checks have unit tests.
@@ -69,7 +63,7 @@ Test counts at 0.9.0:
 
 ## NEXT STEPS
 
-1. **STR-049 is done** (item 4): punching with the moment carried by eccentric shear, in the isolated (1.3.0), combined (1.4.0) and trapezoidal (1.1.0) footings. It changes designs (a property-line footing may come out deeper), so it wants a release (0.10.0) before long: regenerate the samples, screenshots where a sheet changed, and the notes. Then the items marked ready in BACKLOG.md: STR-027 two revisions side by side, STR-028 design groups, STR-029 circular columns, STR-033 adjacent slab panels, STR-034 sloped and stepped footings, STR-035 the footing's pressure under moments for bending, PLAT-012 file storage and IDN-016 rate limiting on sign-in. Phase 2 also still holds document control, custom roles, single sign-on, the job queue, the pile cap, the staircase and the retaining wall. Estimation's later items are EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
+1. **0.10.0 is released** (STR-049, punching with the moment's share; see item 4). Next, the items marked ready in BACKLOG.md, in this order: STR-027 two revisions side by side, IDN-016 rate limiting on sign-in, STR-035 the footing's pressure under moments for bending, then STR-028 design groups, PLAT-012 file storage, STR-029 circular columns, STR-034 sloped and stepped footings and STR-033 adjacent slab panels. Phase 2 also still holds document control, custom roles, single sign-on, the job queue, the pile cap, the staircase and the retaining wall. Estimation's later items are EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
 2. **The continuous beam** has no open item: STR-043 put the coefficient method on the per-span pipeline (2.0.0).
 3. **Desktop**: PLAT-011 auto-update, PLAT-023 a macOS build. The installers stay unsigned (D53).
 4. **Footings**: STR-049 is done (note 25, interpretation 133, decision D52). The strap footing takes no column moments, so its pads' punching is unchanged. STR-046 (combined footing 1.3.0) and STR-047 (trapezoidal footing 1.0.0) are done. The trapezoid takes no moments across or horizontal shears; a steep taper that crowds its fanned bars stops (bars parallel to the axis, cut by the sloping sides, would be a later item if wanted).
@@ -171,13 +165,25 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 
 ## Log
 
-### Next release in progress (9 December 2026): STR-009 and PLAT-022 dropped
+### 0.10.0 released (15 December 2026)
+
+* Released: version 0.10.0, with punching with the moment's share carried by eccentric shear on the perimeter (STR-049): isolated footing 1.3.0, combined footing 1.4.0, trapezoidal footing 1.1.0. STR-009 and PLAT-022 dropped by the owner (D53).
+* **Samples.** Regenerated by the running application from the walkthrough's database, each design's R0 through the revision exports, as at 0.9.0. Of the worked examples only TF1's numbers changed: the same size, its punching utilisation rising from 0.35 to 0.65 (the perimeter round column 1 is cut by the property line). F1 and CF1 changed only in the wording of the punching lines; the rest in engine versions and the job number.
+* **Screenshots.** All 26 refreshed, each matched to its walkthrough shot by image comparison (every match exact against the 0.9.0 shots).
+* **README.** The 0.10.0 summary, 0.9.0's folded into the opening paragraph, note 25 marked released, the engineering-use note reworded for D53. Roadmap: STR-049 done at 0.10.0. Note 25 marked released; the status table's "to compare with the code" now reads "not compared with a printed copy (D53)".
+* **Validation.**
+  * Backend 643 passed and 1 skipped; frontend 85; desktop launcher 11.
+  * Every hand check passing (the counts are under Current status).
+  * Walkthrough ERRORS 0.
+  * The trapezoidal footing's Word sample opened in LibreOffice (10 pages, with the moments' share on the punching checks).
+
+### 0.10.0 in progress (9 December 2026): STR-009 and PLAT-022 dropped
 
 * The owner does not require the comparison with the printed code (STR-009) or the code-signing of the installers (PLAT-022). Both are marked dropped in the backlog (a new state) and recorded as D53.
 * Wording that called them pending is changed: the code register's opening, the slab's Table 26 limitation and the slab rules' docstring, the README, the roadmap, the desktop README (which now says how to get past SmartScreen) and note 25. Release notes of earlier versions are left as they were written.
 * Next steps renumbered: STR-009's step is removed.
 
-### Next release in progress (9 December 2026): STR-049 for the combined and trapezoidal footings
+### 0.10.0 in progress (9 December 2026): STR-049 for the combined and trapezoidal footings
 
 * Built: combined footing 1.4.0 and trapezoidal footing 1.1.0. Each punching perimeter carries the share 1 - alpha of the moment about its own centroid (interpretation 133 rewritten, decision D52):
   * **The perimeter.** `punching_zones` builds each perimeter, closed, cut by an end or merged round two columns, as pieces for `app/engineering/punching.py`. It finds whether the perimeter parts the footing (from side to side, or end to end); one that does carries no moment, and the sheet says so.
@@ -197,7 +203,7 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * **Correction.** The report on STR-049 and next step 1 said no item was marked ready, as the 0.9.0 report had. Eight are (listed in next step 1). Read BACKLOG.md's State column before saying what is ready.
 * CI green on both STR-049 commits (d9163a9, the isolated footing; 8f76cc1, these two): backend on SQLite and PostgreSQL with the hand checks, frontend, and the browser walkthrough.
 
-### Next release in progress (9 December 2026): STR-049 punching with a column's moment, isolated footing
+### 0.10.0 in progress (9 December 2026): STR-049 punching with a column's moment, isolated footing
 
 * Built:
   * **`app/engineering/punching.py`** (pure). A critical section as pieces parallel to the axes, with its b_0, centroid, extent and J_c summed piece by piece. Also alpha of Cl. 31.3.3, each moment's share carried by shear (Cl. 31.6.2.2), and the greatest stress. It is written for any outline, so the combined footing's cut and merged perimeters can use it next.
