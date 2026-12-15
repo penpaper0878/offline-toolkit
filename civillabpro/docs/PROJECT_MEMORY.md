@@ -167,6 +167,12 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 
 ## Log
 
+### Next release in progress (15 December 2026): a saved design opens with the defaults of inputs added since
+
+* Found while building STR-028: a footing saved before 1.4.0 has no `pressure_for_design`, and the property grid reads a missing value of a required field as "Enter a value.". The design opened with that error and was not worked until the field was set.
+* Fixed in the workspace: a saved design's inputs pass through `loadable` (`lib/revisions.ts`), as a revision's inputs already did when loaded. Any input added since takes today's default, which is what the server takes when it works the design again.
+* Checked in Chromium: a footing saved through the API, then the key removed from its stored inputs. Before the fix: "Enter a value." and no calculation. After: no alert, and it is worked.
+
 ### Next release in progress (15 December 2026): STR-035 the isolated footing's pressure under moments
 
 * Built: isolated footing 1.4.0 (D55, interpretation 35 rewritten, note 28). The factored net pressure varies linearly under the moments, as under a rigid footing in full contact (`FactoredPressure`):

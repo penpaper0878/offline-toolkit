@@ -27,7 +27,7 @@ A design with moments, worked again, comes out lighter in bending and shear:
 
 The plan does not change: it comes from the service pressures, as before. The engine still picks the least depth first, then the smallest bar that passes. Under a large moment the shallower footing can therefore take more steel, as the second row shows. An engineer who wants the deeper section can enter the depth.
 
-Saved revisions keep their results as calculated. A design worked again takes the linear pressure unless the old rule is chosen. The revision comparison (note 26) shows the difference between the two.
+Saved revisions keep their results as calculated. A design saved before 1.4.0 has no value for the new input. It opens with the default, Linear, as the server would work it again, so it takes the linear pressure unless the old rule is chosen before the revision is saved. The revision comparison (note 26) shows the difference between the two.
 
 ## Also corrected
 

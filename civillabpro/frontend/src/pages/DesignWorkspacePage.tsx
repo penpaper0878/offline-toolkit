@@ -29,6 +29,7 @@ import { RevisionHistory } from "../components/Revisions";
 import { ReviewChip, StatusChip } from "../components/Status";
 import { fmt, fmtDate, fmtDateTime, titleCase } from "../lib/format";
 import { addressLine, type PrintMeta } from "../lib/print";
+import { loadable } from "../lib/revisions";
 import { isTyping, useOnChange, useRibbon, useTab } from "../shell/hooks";
 import { useAuth } from "../stores/auth";
 import { useUi } from "../stores/ui";
@@ -194,8 +195,10 @@ export function DesignWorkspacePage() {
   const { mode, systemMode } = useColorScheme();
   const dark = (mode === "system" ? systemMode : mode) === "dark";
 
-  // Inputs start from the saved design or the element's worked example, then live here until saved.
-  const baseline = saved.data?.inputs ?? spec?.defaults;
+  // Inputs start from the saved design or the element's worked example, then live here until saved. A design saved before an input
+  // was added takes that input's default, as the server does when it works the design again.
+  const baseline = useMemo(() => (saved.data && spec ? loadable(spec.input_schema.properties, spec.defaults, saved.data.inputs) : spec?.defaults),
+    [saved.data, spec]);
   const [values, setValues] = useState<Values | null>(() => (baseline ? { ...baseline } : null));
   // Reset only when the document changes (another design, a new revision, or the baseline arriving), not on a refetch.
   useOnChange(`${designId ?? "new"}:${saved.data?.revision ?? ""}:${elementType ?? ""}:${!!baseline}`, () => { if (baseline) setValues({ ...baseline }); });
