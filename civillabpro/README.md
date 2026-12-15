@@ -19,7 +19,7 @@ The remaining modules are designed and scheduled; see the roadmap.
 | Structural design: RCC continuous beam (Tables 12 and 13, or elastic analysis of any spans, point loads and cantilever ends with redistribution, supports of their own widths and spans of their own sections) | built (engine 2.0.0) |
 | Structural design: RCC column to IS 456:2000 | built (engine 1.0.0); clauses not compared with a printed copy of the code |
 | Structural design: RCC slab (one-way, two-way) to IS 456:2000 | built (engine 1.0.0); Table 26 rows not all compared with a printed copy of the code |
-| Structural design: RCC isolated footing to IS 456:2000 | built (engine 1.3.0) |
+| Structural design: RCC isolated footing to IS 456:2000 | built (engine 1.4.0) |
 | Structural design: RCC combined footing under two columns (moments both ways, horizontal shears) | built (engine 1.4.0) |
 | Structural design: RCC trapezoidal footing (two columns, the heavier at a property line) | built (engine 1.1.0) |
 | Structural design: RCC strap footing (a column at a property line) | built (engine 1.1.0) |
@@ -42,6 +42,7 @@ The remaining modules are designed and scheduled; see the roadmap.
 * Strap footing design: a column at a property line on an eccentric pad, tied by a strap beam to an interior column; reactions by statics, the strap's bending and shear with stirrups, both pads, bearing.
 * Bar bending schedule, quantities and a to-scale drawing from the same calculation.
 * Calculation report (PDF, and Word to edit or annotate), bar schedule (Excel), drawing (DXF). Reports and schedules carry the organisation's letterhead: its logo in the title block, its address and contact details.
+* A design for several members of one size: the number of members and their marks, the calculation for each, the bar schedule (the number in one member and in all), the quantities and the estimate for all of them.
 * Revisions, listed beside the inputs, each reissued, compared with the screen, or compared with another revision (the inputs that differ, the results, every check, the quantities and the steel by diameter, as a PDF too); approval by a second engineer. The calculation on screen prints from the browser (Ctrl P).
 * Quantity estimation: the organisation's schedules of rates imported from CSV or Excel (none shipped), rate analyses in the CPWD form whose basic rates follow a new schedule by item code, and project estimates whose items are measured, entered or taken from the designs (concrete, formwork, steel, and a footing's levelling course, excavation and backfill from its founding depth, with the design's revision recorded and later revisions flagged); percentage additions and the abstract; issued by a second person, revised as R numbers, each issued revision recorded and compared with another item by item (a comparative statement, PDF too); Excel with live formulas and PDF; a measurement book of the work done against an issued estimate, each entry checked by a second person, with progress, balance and excess per item; running account and final bills from the checked entries, with the tender premium and deductions, passed by a second person, the final bill closing the book; carried with the project when it is exported.
 * Standards library: the organisation's register of standards (editions, status, amendments; the standards the engines cite loaded on request; CSV and Excel import), the clauses the engines cite in each, every reference in a calculation opening its clause with the designs that cite it, search (from Ctrl K too), the organisation's entries and signed notes on clauses, and each user's bookmarks; amendments imported and exported in a file of their own; a reminder when a standard's status was last checked over a year ago. No code text is shipped: the organisation writes its own entries or adds text it holds a licence for.
@@ -204,6 +205,7 @@ node e2e/walkthrough.js <folder for screenshots>      # both servers running; CI
 | [docs/modules/26-revision-comparison.md](docs/modules/26-revision-comparison.md) | next release: two revisions of a design side by side, in the panel and as a PDF (STR-027) |
 | [docs/modules/27-sign-in-limits.md](docs/modules/27-sign-in-limits.md) | next release: limits per address on failed sign-ins, reset requests and registrations (IDN-016) |
 | [docs/modules/28-footing-pressure-under-moments.md](docs/modules/28-footing-pressure-under-moments.md) | next release: the isolated footing's bending and shear from the linear pressure under moments, footing 1.4.0 (STR-035) |
+| [docs/modules/29-design-groups.md](docs/modules/29-design-groups.md) | next release: one design for several members, the schedule and quantities for all of them (STR-028) |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Backup, restore and moving projects between installations; logs, metrics, mail and sign-in limits |
 
 ## A note on engineering use

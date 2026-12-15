@@ -24,6 +24,9 @@ def build_bbs_xlsx(meta: dict[str, Any], bbs: dict[str, Any]) -> bytes:
     ws["A1"].font = Font(bold=True, size=14)
     info = [("Project", meta["project"]), ("Job no.", meta["job"]), ("Member", bbs["member"]), ("Calculation", meta["calculation"]),
             ("Revision", meta["revision"]), ("Designed", meta["designed"]), ("Checked", meta["checked"]), ("Date", meta["date"])]
+    if bbs.get("members", 1) >= 2:  # one design for several members (STR-028)
+        marks = bbs.get("member_marks") or []
+        info.append(("Members", f"{bbs['members']}" + (f": {', '.join(marks)}" if marks else "")))
     if meta.get("superseded"):  # a superseded revision reissued from the record
         info.append(("Status", meta["superseded"][:1].upper() + meta["superseded"][1:]))
     for i, (k, v) in enumerate(info):
@@ -32,10 +35,18 @@ def build_bbs_xlsx(meta: dict[str, Any], bbs: dict[str, Any]) -> bytes:
         ws.cell(r, c + 1, v).font = Font(bold=True)
     xlsx_letterhead(ws, meta, 9)  # top right, over the cutting length and later columns
 
-    head = ["Mark", "Description", "Shape", "Dia (mm)", "Nos.", "A (mm)", "B (mm)", "Hook (mm)", "Cutting length (mm)", "Total length (m)",
-            "Unit mass (kg/m)", "Mass (kg)", "Cutting length formula"]
+    # A design for several members (STR-028) adds the number of members and each bar's total number after its number in one member.
+    grouped = bbs.get("members", 1) >= 2
+    cols = [("mark", "Mark", 7), ("description", "Description", 38), ("shape", "Shape", 26), ("dia", "Dia (mm)", 9),
+            ("count", "Nos. per member" if grouped else "Nos.", 9 if grouped else 7)]
+    if grouped:
+        cols += [("members", "Members", 9), ("total_count", "Total nos.", 8)]
+    cols += [("A", "A (mm)", 10), ("B", "B (mm)", 10), ("hook", "Hook (mm)", 10), ("cut", "Cutting length (mm)", 13), ("length", "Total length (m)", 12),
+             ("unit", "Unit mass (kg/m)", 11), ("mass", "Mass (kg)", 11), ("formula", "Cutting length formula", 60)]
+    at = {key: i for i, (key, _, _) in enumerate(cols, 1)}
+    col = {key: get_column_letter(i) for key, i in at.items()}  # the column letters, as a formula names them
     top = 7
-    for c, h in enumerate(head, 1):
+    for c, (_, h, _) in enumerate(cols, 1):
         cell = ws.cell(top, c, h)
         cell.font, cell.fill, cell.border = Font(bold=True), _HEAD, _BORDER
         cell.alignment = Alignment(wrap_text=True, vertical="center", horizontal="center")
@@ -43,26 +54,30 @@ def build_bbs_xlsx(meta: dict[str, Any], bbs: dict[str, Any]) -> bytes:
     for it in bbs["items"]:
         r += 1
         d = it["dims"]
-        row = [it["mark"], it["description"], it["shape"], it["dia"], it["count"], d.get("A"), d.get("B"), d.get("hook"), it["cutting_length_mm"],
-               None, it["unit_weight_kg_m"], None, it["formula"]]
-        for c, v in enumerate(row, 1):
-            ws.cell(r, c, v).border = _BORDER
+        values = {"mark": it["mark"], "description": it["description"], "shape": it["shape"], "dia": it["dia"], "count": it["count"],
+                  "members": bbs.get("members", 1), "A": d.get("A"), "B": d.get("B"), "hook": d.get("hook"), "cut": it["cutting_length_mm"],
+                  "unit": it["unit_weight_kg_m"], "formula": it["formula"]}
+        for key, c in at.items():
+            ws.cell(r, c, values.get(key)).border = _BORDER
         # Totals are live formulas so an edited count or length re-prices the schedule.
-        ws.cell(r, 10, f"=ROUND(E{r}*I{r}/1000,3)")
-        ws.cell(r, 12, f"=ROUND(J{r}*K{r},2)")
-        ws.cell(r, 11).number_format = "0.0000"
+        bars = f"{col['total_count']}{r}" if grouped else f"{col['count']}{r}"
+        if grouped:
+            ws.cell(r, at["total_count"], f"={col['count']}{r}*{col['members']}{r}")
+        ws.cell(r, at["length"], f"=ROUND({bars}*{col['cut']}{r}/1000,3)")
+        ws.cell(r, at["mass"], f"=ROUND({col['length']}{r}*{col['unit']}{r},2)")
+        ws.cell(r, at["unit"]).number_format = "0.0000"
     first, last = top + 1, r
     r += 1
     ws.cell(r, 2, "Total").font = Font(bold=True)
-    ws.cell(r, 10, f"=SUM(J{first}:J{last})").font = Font(bold=True)
-    ws.cell(r, 12, f"=SUM(L{first}:L{last})").font = Font(bold=True)
-    for c in range(1, len(head) + 1):
+    for key in ("length", "mass"):
+        ws.cell(r, at[key], f"=SUM({col[key]}{first}:{col[key]}{last})").font = Font(bold=True)
+    for c in range(1, len(cols) + 1):
         ws.cell(r, c).border = _BORDER
     r += 2
     for note in bbs["notes"]:
         ws.cell(r, 1, note).font = Font(color="5B6675", italic=True)
         r += 1
-    for c, w in enumerate([7, 38, 26, 9, 7, 10, 10, 10, 13, 12, 11, 11, 60], 1):
+    for c, (_, _, w) in enumerate(cols, 1):
         ws.column_dimensions[get_column_letter(c)].width = w
     ws.freeze_panes = ws.cell(top + 1, 1)
     ws.page_setup.orientation = "landscape"

@@ -14,7 +14,17 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from app.modules.structural.domain import beam, column, combined_footing, continuous_beam, footing, slab, strap_footing, trapezoidal_footing
+from app.modules.structural.domain import (
+    beam,
+    column,
+    combined_footing,
+    continuous_beam,
+    footing,
+    groups,
+    slab,
+    strap_footing,
+    trapezoidal_footing,
+)
 
 
 @dataclass(frozen=True)
@@ -29,9 +39,14 @@ class ElementSpec:
     limitations: tuple[str, ...] = ()
 
     def input_schema(self) -> dict[str, Any]:
-        """The input model's JSON schema with the definitions of list items inlined, as the property grid and the report read it."""
+        """The input model's JSON schema with the definitions of list items inlined, as the property grid and the report read it, and the
+        fields every element shares (the members a design is for, STR-028) after the member's mark."""
         schema = self.input_model.model_json_schema()
         defs = schema.pop("$defs", {})
+        own = schema.get("properties", {})
+        at = list(own).index("mark") + 1 if "mark" in own else 0
+        items = list(own.items())
+        schema["properties"] = dict(items[:at] + list(groups.schema_properties().items()) + items[at:])
 
         def inline(node: Any) -> Any:
             if isinstance(node, dict):
@@ -43,6 +58,18 @@ class ElementSpec:
             return node
 
         return inline(schema)  # type: ignore[no-any-return]
+
+    def defaults(self) -> dict[str, Any]:
+        """Every input at its default, the shared fields included."""
+        return {**self.input_model().model_dump(mode="json"), **groups.GroupInput().model_dump(mode="json")}
+
+    def run(self, inputs: dict[str, Any]) -> tuple[BaseModel, groups.GroupInput, dict[str, Any]]:
+        """Validate the inputs (pydantic's ValidationError on the first part that fails, the members first) and design: the engine's input,
+        the group, and the result for the group."""
+        own, shared = groups.split(inputs)
+        group = groups.GroupInput.model_validate(shared)
+        model = self.input_model.model_validate(own)
+        return model, group, groups.apply(self.design(model), group)
 
 
 ELEMENTS: dict[str, ElementSpec] = {

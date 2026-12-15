@@ -355,6 +355,26 @@ def _input_rows(schema: dict[str, Any], inputs: dict[str, Any]) -> list[tuple[st
             for group, rows in input_groups(schema, inputs)]
 
 
+def schedule_table(bbs: dict[str, Any]) -> tuple[str, list[str], list[str], list[list[str]], list[float]]:
+    """The bar schedule as the reports print it: (heading, lines under it, column heads, rows of plain text with the total last,
+    column widths as fractions). A design for several members (STR-028) gives each bar's number in one member and its total number,
+    the lengths and masses for all members."""
+    n, marks = bbs.get("members", 1), bbs.get("member_marks") or []
+    heading = f"Bar bending schedule: member {bbs['member']}" + (f", {n} members" if n >= 2 else "")
+    lines = [f"Members: {', '.join(marks)}."] if marks and n >= 2 else []
+    grouped = n >= 2
+    heads = ["Mark", "Description", "Shape", "Dia", *(["Nos. each", "Total nos."] if grouped else ["Nos."]), "Dimensions (mm)", "Cut length (mm)",
+             "Total (m)", "Mass (kg)"]
+    rows = []
+    for it in bbs["items"]:
+        counts = [str(it["count"]), str(it.get("total_count", it["count"] * n))] if grouped else [str(it["count"])]
+        rows.append([it["mark"], it["description"], it["shape"], f"T{it['dia']}", *counts, ", ".join(f"{k} {v:.0f}" for k, v in it["dims"].items()),
+                     f"{it['cutting_length_mm']:.0f}", f"{it['total_length_m']:.2f}", f"{it['weight_kg']:.2f}"])
+    rows.append(["", "Total", *[""] * (len(heads) - 3), f"{bbs['total_weight_kg']:.2f}"])
+    widths = ([0.06, 0.21, 0.14, 0.05, 0.06, 0.06, 0.14, 0.10, 0.08, 0.10] if grouped else [0.06, 0.23, 0.15, 0.06, 0.06, 0.15, 0.10, 0.09, 0.10])
+    return heading, lines, heads, rows, widths
+
+
 def build_pdf(meta: dict[str, Any], inputs: dict[str, Any], input_schema: dict[str, Any], result: dict[str, Any]) -> bytes:
     """Render the report. ``meta`` holds the title-block strings."""
     buf = io.BytesIO()
@@ -414,17 +434,17 @@ def build_pdf(meta: dict[str, Any], inputs: dict[str, Any], input_schema: dict[s
 
     bbs = result.get("bbs")
     if bbs:
-        s.append(Paragraph(f"Bar bending schedule: member {html.escape(bbs['member'])}", H2))
+        heading, lines, heads, body, fr = schedule_table(bbs)
+        s.append(Paragraph(html.escape(heading), H2))
+        s += [Paragraph(html.escape(line), BODY) for line in lines]
         head = ParagraphStyle("head", parent=SMALL, fontName=BOLD, alignment=1)
-        rows = [[Paragraph(h, head) for h in ("Mark", "Description", "Shape", "Dia", "Nos.", "Dimensions (mm)", "Cut length (mm)", "Total (m)", "Mass (kg)")]]
-        for it in bbs["items"]:
-            dims = ", ".join(f"{k} {v:.0f}" for k, v in it["dims"].items())
-            rows.append([it["mark"], Paragraph(html.escape(it["description"]), BODY), Paragraph(html.escape(it["shape"]), SMALL), f"T{it['dia']}", str(it["count"]),
-                         Paragraph(dims, SMALL), f"{it['cutting_length_mm']:.0f}", f"{it['total_length_m']:.2f}", f"{it['weight_kg']:.2f}"])
-        rows.append(["", "Total", "", "", "", "", "", "", f"{bbs['total_weight_kg']:.2f}"])
-        fr = [0.06, 0.23, 0.15, 0.06, 0.06, 0.15, 0.10, 0.09, 0.10]
-        s.append(_table(rows, [width * f for f in fr], extra=[("FONT", (0, -1), (-1, -1), BOLD, 8.5), ("ALIGN", (3, 0), (4, -1), "CENTER"),
-                                                              ("ALIGN", (6, 0), (-1, -1), "RIGHT")]))
+        dims = heads.index("Dimensions (mm)")
+        wrapped = {1: BODY, 2: SMALL, dims: SMALL}  # description, shape and dimensions wrap in their cells
+        rows = [[Paragraph(h, head) for h in heads]]
+        rows += [[Paragraph(html.escape(v), wrapped[c]) if c in wrapped and i < len(body) - 1 else v for c, v in enumerate(row)]
+                 for i, row in enumerate(body)]
+        s.append(_table(rows, [width * f for f in fr], extra=[("FONT", (0, -1), (-1, -1), BOLD, 8.5), ("ALIGN", (3, 0), (dims - 1, -1), "CENTER"),
+                                                              ("ALIGN", (dims + 1, 0), (-1, -1), "RIGHT")]))
         for note in bbs["notes"]:
             s.append(Paragraph(html.escape(note), SMALL))
 

@@ -323,8 +323,14 @@ def design_quantities(db: Session, viewer: User, project_id: uuid.UUID) -> list[
         vals = {k: float(q[k]) for k in DESIGN_QUANTITIES if isinstance(q.get(k), int | float)}
         if vals:
             out.append({"design_id": d.id, "name": d.name, "element_type": d.element_type, "title": element_title(d.element_type),
-                        "revision": d.revision, "status": d.status, "quantities": vals})
+                        "revision": d.revision, "status": d.status, "members": _members(q), "quantities": vals})
     return out
+
+
+def _members(q: dict[str, Any]) -> int:
+    """How many members a design's quantities are for (STR-028): one where it does not say."""
+    n = q.get("members")
+    return n if isinstance(n, int) and not isinstance(n, bool) and n >= 1 else 1
 
 
 def _design_now(db: Session, org_id: uuid.UUID, project_id: uuid.UUID, design_id: uuid.UUID, key: str) -> tuple[int, float, str] | None:
@@ -334,7 +340,8 @@ def _design_now(db: Session, org_id: uuid.UUID, project_id: uuid.UUID, design_id
     q = (d.result or {}).get("quantities") or {}
     if not isinstance(q.get(key), int | float):
         return None
-    return d.revision, float(q[key]), f"{element_title(d.element_type)} {d.name}"
+    n = _members(q)
+    return d.revision, float(q[key]), f"{element_title(d.element_type)} {d.name}" + (f" ({n} Nos)" if n > 1 else "")
 
 
 def _check_links(db: Session, e: Estimate, doc: EstimateDoc, refresh: bool, old: dict[str, Any] | None) -> EstimateDoc:

@@ -44,13 +44,21 @@ export interface Sheet { sections: { title: string; items: (Step | Check)[] }[];
 export interface BbsItem {
   mark: string; description: string; shape: string; dia: number; count: number; dims: Record<string, number>; cutting_length_mm: number;
   total_length_m: number; unit_weight_kg_m: number; weight_kg: number; formula: string;
+  /** For a design of several members (STR-028): the bar's number in all of them; `count` is one member's, lengths and mass all of them. */
+  total_count?: number;
 }
-export interface Bbs { member: string; members: number; items: BbsItem[]; summary: { dia: number; length_m: number; weight_kg: number }[]; total_weight_kg: number; stirrup_count: number; notes: string[] }
+export interface Bbs {
+  member: string; members: number; items: BbsItem[]; summary: { dia: number; length_m: number; weight_kg: number }[]; total_weight_kg: number; stirrup_count: number; notes: string[];
+  /** The marks of the members a design is for, where given, and one member's mass (STR-028). */
+  member_marks?: string[]; member_weight_kg?: number;
+}
 export interface Quantities {
   length_m: number; concrete_m3: number; formwork_m2: number; steel_kg: number; steel_kg_per_m3: number | null;
   /** A footing's levelling course, and its excavation and backfill when the founding depth is given. */
   pcc_m3?: number; excavation_m3?: number; backfill_m3?: number;
   basis: string[];
+  /** A design for several members (STR-028): the quantities are for all of them, one member's in `per_member`. */
+  members?: number; per_member?: Partial<Record<"concrete_m3" | "formwork_m2" | "steel_kg" | "pcc_m3" | "excavation_m3" | "backfill_m3", number>>;
 }
 
 export type Layer = "concrete" | "rebar" | "stirrup" | "dimension" | "text" | "support" | "centerline";
@@ -81,6 +89,8 @@ export interface SchemaProp {
   show_if?: Record<string, unknown>; labels?: Record<string, string>;
   /** What an empty optional field means, shown as its placeholder ("auto" when absent). */
   blank?: string;
+  /** A field every element shares (the members a design is for): missing reads as its default, and a report prints it only away from it. */
+  quiet_default?: boolean;
   /** A list of records (a table): its rows' schema, with the definitions inlined by the server. */
   items?: { properties?: Record<string, SchemaProp>; description?: string }; minItems?: number; maxItems?: number;
 }
@@ -165,7 +175,11 @@ export interface EstimateSummary {
   prepared_by_name: string; issued_by_name: string; issued_at: string | null; updated_at: string;
 }
 export interface Estimate extends EstimateSummary { notes: string; doc: EstimateDoc; result: EstimateResult }
-export interface DesignQuantities { design_id: string; name: string; element_type: string; title: string; revision: number; status: string; quantities: Partial<Record<DesignQuantityKey, number>> }
+export interface DesignQuantities {
+  design_id: string; name: string; element_type: string; title: string; revision: number; status: string;
+  /** The members the design is for (STR-028): its quantities are for all of them. */
+  members?: number; quantities: Partial<Record<DesignQuantityKey, number>>;
+}
 
 export interface MbEntry {
   id: string; entry_no: number; item_id: string; measured_on: string; location: string; lines: Measurement[]; line_quantities: number[]; quantity: number;

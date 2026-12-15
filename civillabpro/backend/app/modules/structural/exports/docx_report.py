@@ -31,7 +31,7 @@ from docx.table import Table, _Cell
 from docx.text.paragraph import Paragraph
 
 from app.modules.structural.exports.letterhead import LOGO_PAD_MM, LOGO_PANEL_MM, address_line, logo_fit
-from app.modules.structural.exports.pdf_report import fmt, fx, input_groups
+from app.modules.structural.exports.pdf_report import fmt, fx, input_groups, schedule_table
 from app.modules.structural.exports.raster import chart_png, view_png
 
 FONT = "Arial"
@@ -328,21 +328,21 @@ def build_docx(meta: dict[str, Any], inputs: dict[str, Any], input_schema: dict[
 
     bbs = result.get("bbs")
     if bbs:
-        _heading(doc, f"Bar bending schedule: member {bbs['member']}")
-        heads = ("Mark", "Description", "Shape", "Dia", "Nos.", "Dimensions (mm)", "Cut length (mm)", "Total (m)", "Mass (kg)")
-        t = _table(doc, 2 + len(bbs["items"]), [0.06, 0.23, 0.15, 0.06, 0.06, 0.15, 0.10, 0.09, 0.10])
-        right = {6, 7, 8}
+        heading, lines, heads, rows, widths = schedule_table(bbs)
+        _heading(doc, heading)
+        for line in lines:
+            _para(doc, html.escape(line))
+        dims = heads.index("Dimensions (mm)")
+        t = _table(doc, 1 + len(rows), widths)
         for c, h in enumerate(heads):
             _cell(t.cell(0, c), h, bold=True, size=7.5, colour=MUTED, align=WD_ALIGN_PARAGRAPH.CENTER)
-        for r, it in enumerate(bbs["items"], 1):
-            values = (it["mark"], it["description"], it["shape"], f"T{it['dia']}", str(it["count"]), ", ".join(f"{k} {v:.0f}" for k, v in it["dims"].items()),
-                      f"{it['cutting_length_mm']:.0f}", f"{it['total_length_m']:.2f}", f"{it['weight_kg']:.2f}")
-            for c, v in enumerate(values):
-                _cell(t.cell(r, c), html.escape(v), size=7.5 if c in (2, 5) else 8.5,
-                      align=WD_ALIGN_PARAGRAPH.RIGHT if c in right else WD_ALIGN_PARAGRAPH.CENTER if c in (3, 4) else None)
-        last = len(bbs["items"]) + 1
+        for r, row in enumerate(rows[:-1], 1):
+            for c, v in enumerate(row):
+                _cell(t.cell(r, c), html.escape(v), size=7.5 if c in (2, dims) else 8.5,
+                      align=WD_ALIGN_PARAGRAPH.RIGHT if c > dims else WD_ALIGN_PARAGRAPH.CENTER if 3 <= c < dims else None)
+        last = len(rows)
         _cell(t.cell(last, 1), "Total", bold=True)
-        _cell(t.cell(last, 8), f"{bbs['total_weight_kg']:.2f}", bold=True, align=WD_ALIGN_PARAGRAPH.RIGHT)
+        _cell(t.cell(last, len(heads) - 1), rows[-1][-1], bold=True, align=WD_ALIGN_PARAGRAPH.RIGHT)
         for note in bbs["notes"]:
             _para(doc, html.escape(note), size=7.5, colour=MUTED)
 

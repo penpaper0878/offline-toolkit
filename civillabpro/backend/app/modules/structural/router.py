@@ -41,7 +41,7 @@ router = APIRouter(tags=["structural"])
 def elements(_: User = Depends(require(P.DESIGN_READ))) -> list[ElementOut]:
     return [
         ElementOut(type=e.type, title=e.title, description=e.description, engine_version=e.engine_version, code_basis=list(e.code_basis),
-                   limitations=list(e.limitations), defaults=e.input_model().model_dump(mode="json"), input_schema=e.input_schema())
+                   limitations=list(e.limitations), defaults=e.defaults(), input_schema=e.input_schema())
         for e in ELEMENTS.values()
     ]
 

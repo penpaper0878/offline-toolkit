@@ -1,6 +1,6 @@
 // End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam (revise it and
 // compare the revisions with the screen and with each other, print it from the browser), a column, a slab,
-// isolated, combined, trapezoidal and strap footings, a continuous beam (by coefficients and by elastic analysis), save, import a schedule of rates,
+// isolated, combined, trapezoidal and strap footings (the strap footing for two members), a continuous beam (by coefficients and by elastic analysis), save, import a schedule of rates,
 // write a rate analysis and an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
 // the link, the reviewer sets a password from it) who issues it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
@@ -268,6 +268,14 @@ let browser = null;
       await page.getByText('Excavation', { exact: true }).first().waitFor({ timeout: 10000 });
       await page.getByText(/^9\.253 m3$/).first().waitFor({ timeout: 10000 }); // 2.5 x 2.35 x 1.575
       await shot('footing-1b-earthwork');
+    }
+    if (el.name === 'strap-footing') { // one design for two members (STR-028): each bar's total number, the quantities for both
+      await page.getByLabel('Number of members').fill('2');
+      await page.getByLabel('Marks of the members').fill('S1, S2');
+      await page.getByText('Bar schedule', { exact: true }).first().click();
+      await page.getByRole('columnheader', { name: 'Total nos.' }).waitFor({ timeout: 10000 });
+      await page.getByText('Quantities', { exact: true }).first().click();
+      await page.getByText('Concrete, 2 members', { exact: true }).waitFor({ timeout: 10000 });
     }
     await page.keyboard.press('Control+s');
     await page.waitForURL('**/designs/*', { timeout: 10000 });

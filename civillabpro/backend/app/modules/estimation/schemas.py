@@ -303,6 +303,7 @@ class DesignQuantities(BaseModel):
     title: str
     revision: int
     status: str
+    members: int = Field(1, description="The members the design is for (STR-028); its quantities are for all of them")
     quantities: dict[str, float]
 
 

@@ -35,6 +35,22 @@ describe("inputs for print", () => {
   });
 });
 
+describe("the members a design is for, in print (STR-028)", () => {
+  const GROUP: Record<string, SchemaProp> = {
+    mark: PROPS.mark,
+    members: { title: "Number of members", type: "integer", default: 1, unit: "Nos", group: "Member", quiet_default: true },
+    member_marks: { title: "Marks of the members", anyOf: [{ type: "string" }, { type: "null" }], default: null, group: "Member", quiet_default: true, blank: "none",
+      description: "One for each member" },
+  };
+  const titles = (values: Record<string, unknown>) => inputGroups(GROUP, values)[0][1].map((r) => `${r.title}: ${r.value}`);
+  it("prints them only away from their defaults, a design saved before them as one member", () => {
+    expect(titles({ mark: "F1", members: 1, member_marks: null })).toEqual(["Member mark: F1"]);
+    expect(titles({ mark: "F1" })).toEqual(["Member mark: F1"]);
+    expect(titles({ mark: "F1", members: 3 })).toEqual(["Member mark: F1", "Number of members: 3"]);
+    expect(titles({ mark: "F1", members: 2, member_marks: "A1, A2" })).toEqual(["Member mark: F1", "Number of members: 2", "Marks of the members: A1, A2"]);
+  });
+});
+
 const SPEC: ElementSpec = {
   type: "beam", title: "RCC beam", description: "", engine_version: "1.4.0", code_basis: ["IS 456:2000"], limitations: [], defaults: VALUES,
   input_schema: { properties: PROPS },

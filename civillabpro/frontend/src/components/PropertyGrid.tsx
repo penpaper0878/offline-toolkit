@@ -189,7 +189,8 @@ export function PropertyGrid({ properties, values, errors, onChange, disabled }:
             } else if (c.type === "number" || c.type === "integer") {
               control = <NumberCell id={id} value={typeof value === "number" ? value : null} onChange={(v) => onChange(key, v)} placeholder={isOptional(p) ? p.blank ?? "auto" : undefined} disabled={disabled} />;
             } else {
-              control = <input id={id} value={typeof value === "string" ? value : ""} onChange={(e) => onChange(key, e.target.value)} className={cell} />;
+              control = <input id={id} value={typeof value === "string" ? value : ""} onChange={(e) => onChange(key, isOptional(p) && e.target.value === "" ? null : e.target.value)}
+                placeholder={isOptional(p) ? p.blank : undefined} className={cell} />;
             }
             return (
               <div key={key} className={`grid grid-cols-[minmax(0,1fr)_136px_46px] items-center border-b border-[var(--clp-border)] ${error ? "bg-[color-mix(in_srgb,var(--clp-bad)_8%,transparent)]" : ""}`}>

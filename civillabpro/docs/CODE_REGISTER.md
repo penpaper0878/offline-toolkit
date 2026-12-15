@@ -607,6 +607,10 @@ Used for the expressions behind Fig. 4 and Fig. 5.
 
 Used for the bar schedule conventions: outside dimensions, deduction of 2d per 90 degree bend and 3d per 135 degree bend, lengths rounded up to 5 mm; internal radii of bends and hooks 2 phi for mild steel and 4 phi for deformed bars; the standard U-hook with a 4 phi straight tail (interpretation 76). These deductions are site practice consistent with the code's bending radii; the schedule states them in its notes so a fixer can adjust to the organisation's own rule. To cross-check: the code's tabulated bend and hook allowances against these deductions.
 
+### Bar schedule: interpretations
+
+141. **A design for several members** (STR-028). The calculation is one member's, done once for members alike in every input; the engineer confirms that each member named carries no more than the design. The schedule gives, for each bar, the number in one member, the number of members and the total number, the usual layout of a bar bending schedule, and the total length and mass for all the members. The total length is one member's (its number times the cutting length, to 0.001 m) times the members, so it equals the total number times the cutting length; the mass likewise. The reinforcement among the quantities is the schedule's total mass rounded to 0.1 kg, as for one member, not n times one member's rounded figure.
+
 ## IS 1786:2008, High strength deformed steel bars and wires for concrete reinforcement
 
 Used for nominal bar sizes and unit mass (7850 kg/m3).

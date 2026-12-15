@@ -14,7 +14,8 @@ export function inputGroups(props: Record<string, SchemaProp>, values: Values): 
   const groups = new Map<string, InputRow[]>();
   for (const [key, p] of Object.entries(props)) {
     if (!isVisible(p, values)) continue;
-    const v = values[key];
+    const v = p.quiet_default ? (values[key] ?? p.default) : values[key];
+    if (p.quiet_default && (v ?? null) === (p.default ?? null)) continue;  // a field every element shares, printed only away from its default
     const core = p.anyOf?.find((o) => o.type !== "null") ?? p;
     let value: string;
     if (Array.isArray(v)) {

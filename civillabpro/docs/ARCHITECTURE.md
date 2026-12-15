@@ -113,6 +113,8 @@ The combined footing (0.6.0) was the third: a domain module, its detailing, a ha
 
 Adding a column, slab or footing is therefore: a domain module, a hand check, a registry entry. No endpoint, migration, exporter or screen. The same pattern is the template for the water, sewerage and highway engines.
 
+Design groups (STR-028) went the other way: a feature for every element, made once in the registry. `ElementSpec` adds two fields to every element's schema (the number of members and their marks, after its `mark`), takes them off before the engine runs and applies them to its result (`domain/groups.py`): the schedule and quantities for all the members. The fields carry `quiet_default`, so a value left out reads as the default and a report prints them only away from it; a design saved before them is one member. The result is stored with the totals, so the estimate, the comparison and the exports needed no change of their own beyond showing the members.
+
 ## 4. The engineering kernel
 
 `app/engineering/` is the part that must be right. It has these pieces.

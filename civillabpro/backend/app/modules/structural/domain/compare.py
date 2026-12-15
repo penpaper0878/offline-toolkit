@@ -4,7 +4,8 @@ Each side is the revision as its engine worked it then: nothing is re-run, so tw
 compared as issued, and the comparison says so. Four parts:
 
 * **Inputs** that differ, in the element's own order and words (the calculation report's), a field compared where it shows for
-  either revision. A field shown for one revision only reads "not used" for the other.
+  either revision. A field shown for one revision only reads "not used" for the other. A field every element shares (the members a
+  design is for) reads as its default where a revision saved before it lacks it, and the report prints it only away from that.
 * **Results**: the outcome, the checks met, the highest utilisation and each key result, by its label.
 * **Checks**, matched by their identifier (the n-th of an identifier with the n-th): each check's verdict and utilisation in both,
   marked changed, added or removed. A utilisation is changed when it differs as printed, to two decimals; a check without one is
@@ -65,13 +66,20 @@ class InputRow:
     unit: str
 
 
+def input_value(prop: dict[str, Any], inputs: dict[str, Any], key: str) -> Any:
+    """The field's value; a quiet field (one every element shares) left out reads as its default."""
+    return inputs.get(key, prop.get("default")) if prop.get("quiet_default") else inputs.get(key)
+
+
 def input_rows(schema: dict[str, Any], inputs: dict[str, Any]) -> list[InputRow]:
-    """The inputs as the report prints them, in the schema's order, hidden fields left out. A table of records is a line per row,
-    each value with its column's title and unit; an empty value reads "-", with the field's description where it has one."""
+    """The inputs as the report prints them, in the schema's order, hidden fields and quiet fields at their default left out. A table
+    of records is a line per row, each value with its column's title and unit; an empty value reads "-", with the field's description
+    where it has one."""
     rows = []
     for key, prop in schema.get("properties", {}).items():
-        if shows(prop, inputs):
-            rows.append(_row(key, prop, inputs.get(key)))
+        v = input_value(prop, inputs, key)
+        if shows(prop, inputs) and not (prop.get("quiet_default") and v == prop.get("default")):
+            rows.append(_row(key, prop, v))
     return rows
 
 
@@ -83,7 +91,9 @@ def _row(key: str, prop: dict[str, Any], value: Any) -> InputRow:
                                       for k, c in cols.items()) for i, row in enumerate(value, 1)]
         return InputRow(key, group, title, lines or ["none"], "")
     shown = "-" if value is None else (prop.get("labels") or {}).get(str(value), plain(value))
-    if value is None and prop.get("description"):
+    if value is None and prop.get("quiet_default") and prop.get("blank"):
+        shown = prop["blank"]
+    elif value is None and prop.get("description"):
         shown = f"- ({prop['description']})"
     return InputRow(key, group, title, [shown], prop.get("unit", ""))
 
@@ -171,9 +181,10 @@ def compare_inputs(schema: dict[str, Any], a: dict[str, Any], b: dict[str, Any])
     out = []
     for key, prop in schema.get("properties", {}).items():
         on_a, on_b = shows(prop, a), shows(prop, b)
-        if not (on_a or on_b) or (on_a and on_b and _same(a.get(key), b.get(key))):
+        va, vb = input_value(prop, a, key), input_value(prop, b, key)
+        if not (on_a or on_b) or (on_a and on_b and _same(va, vb)):
             continue
-        ra, rb = _row(key, prop, a.get(key)), _row(key, prop, b.get(key))
+        ra, rb = _row(key, prop, va), _row(key, prop, vb)
         la, lb = (ra.lines if on_a else [NOT_USED]), (rb.lines if on_b else [NOT_USED])
         if la == lb:
             if on_a and on_b:

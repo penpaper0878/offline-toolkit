@@ -94,10 +94,13 @@ function PickDialog({ open, onClose, title, empty, rows }: {
   );
 }
 
+/** ", 4 Nos" for a design of several members (STR-028), whose quantities are for all of them; nothing for one. */
+const membersNote = (d: DesignQuantities) => ((d.members ?? 1) > 1 ? `, ${d.members} Nos` : "");
+
 const designOptions = (designs: DesignQuantities[] | undefined) =>
   (designs ?? []).flatMap((d) => (Object.keys(d.quantities) as DesignQuantityKey[]).map((key) => ({
     value: `${d.design_id}|${key}`, design: d, key, qty: d.quantities[key] as number,
-    label: `${d.name} (${d.title}, R${d.revision}): ${DESIGN_QUANTITY[key].label.toLowerCase()} ${fmt(d.quantities[key])} ${DESIGN_QUANTITY[key].unit}`,
+    label: `${d.name} (${d.title}, R${d.revision}${membersNote(d)}): ${DESIGN_QUANTITY[key].label.toLowerCase()} ${fmt(d.quantities[key])} ${DESIGN_QUANTITY[key].unit}`,
   })));
 
 export function EstimatePage() {
@@ -175,7 +178,7 @@ export function EstimatePage() {
     notify(`${a.title} added`, "success");
   };
   const fromDesign = (d: DesignQuantities, key: DesignQuantityKey) => {
-    addItem(blankItem({ description: `${DESIGN_QUANTITY[key].label}: ${d.title} ${d.name}`, unit: DESIGN_QUANTITY[key].unit, quantity_mode: "design",
+    addItem(blankItem({ description: `${DESIGN_QUANTITY[key].label}: ${d.title} ${d.name}${(d.members ?? 1) > 1 ? ` (${d.members} Nos)` : ""}`, unit: DESIGN_QUANTITY[key].unit, quantity_mode: "design",
       design: { design_id: d.design_id, key, revision: null, value: null, label: "" } }));
     notify(`${DESIGN_QUANTITY[key].label} of ${d.name} added: enter its rate`, "success");
   };
@@ -427,7 +430,7 @@ export function EstimatePage() {
         rows={(analyses.data ?? []).map((a) => ({ key: a.id, main: a.title, sub: `per ${a.unit}`, right: `Rs ${fmt(a.rate)}`, label: `Add ${a.title}`, onAdd: () => fromAnalysis(a) }))} />
       <PickDialog open={picker === "design"} onClose={() => setPicker("")} title="Add a quantity from a design"
         empty="No design in this project reports quantities yet."
-        rows={options.map((o) => ({ key: o.value, main: `${o.design.name}: ${DESIGN_QUANTITY[o.key].label.toLowerCase()}`, sub: `${o.design.title}, R${o.design.revision}`,
+        rows={options.map((o) => ({ key: o.value, main: `${o.design.name}: ${DESIGN_QUANTITY[o.key].label.toLowerCase()}`, sub: `${o.design.title}, R${o.design.revision}${membersNote(o.design)}`,
           right: `${fmt(o.qty)} ${DESIGN_QUANTITY[o.key].unit}`, label: `Add ${DESIGN_QUANTITY[o.key].label.toLowerCase()} of ${o.design.name}`, onAdd: () => fromDesign(o.design, o.key) }))} />
     </div>
   );
