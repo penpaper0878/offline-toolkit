@@ -120,6 +120,7 @@ class Metrics:
         self.in_progress = Gauge("clp_http_requests_in_progress", "Requests being answered now.")
         self.unhandled = Counter("clp_unhandled_errors_total", "Requests that failed with an unexpected server error (each one is in the log with its reference).")
         self.client_errors = Counter("clp_client_errors_total", "Errors the web client reported from a user's screen.")
+        self.rate_limited = Counter("clp_auth_rate_limited_total", "Sign-in requests refused because their address reached a limit, by limit.", ("limit",))
 
     def observe(self, method: str, route: str, status: int, seconds: float) -> None:
         self.requests.inc(method, route, str(status))
@@ -134,6 +135,6 @@ class Metrics:
             "# TYPE clp_process_start_time_seconds gauge",
             f"clp_process_start_time_seconds {_number(round(self.started, 3))}",
         ]
-        for series in (self.requests, self.duration, self.in_progress, self.unhandled, self.client_errors):
+        for series in (self.requests, self.duration, self.in_progress, self.unhandled, self.client_errors, self.rate_limited):
             out.extend(series.lines())
         return "\n".join(out) + "\n"

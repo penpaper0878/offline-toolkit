@@ -61,6 +61,9 @@ function serverEnv(p, secret, base) {
     CLP_JWT_SECRET: secret,
     CLP_CORS_ORIGINS: '[]', // the window loads the client from the server itself
     CLP_LOG_FORMAT: 'text', // the log is a file a person opens from the menu, not one a collector reads
+    // The server listens on 127.0.0.1 only, so every request has one address: a per-address limit would count the one
+    // user against themselves. The per-account lockout still holds.
+    CLP_AUTH_RATE_LIMITS: 'false',
     PYTHONUNBUFFERED: '1',
     PYTHONDONTWRITEBYTECODE: '1',
   };

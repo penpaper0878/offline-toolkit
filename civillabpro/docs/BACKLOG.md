@@ -139,7 +139,7 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | IDN-013 | OIDC single sign-on (Google, Microsoft, government SSO) | later | |
 | IDN-014 | Password reset by email; invitations | done | 0.9.0: a mail port (SMTP), one-time links, the link handed over where there is no mail ([note](modules/24-invitations.md)) |
 | IDN-015 | Two-factor authentication (TOTP) | later | |
-| IDN-016 | Rate limiting on auth endpoints at the proxy | ready | lockout exists; this adds per-IP limits |
+| IDN-016 | Rate limiting on auth endpoints | done | next release: per-address limits in the server, beside the account lockout: 20 failed sign-ins or link uses, 5 reset requests, 10 registrations per 15 minutes, then 429 with `Retry-After`; successful sign-ins and refreshes not counted; per process, in memory; off on the desktop; the proxy's trust list a deploy setting, with an nginx block in OPERATIONS.md; [note](modules/27-sign-in-limits.md) |
 | IDN-017 | Digital signature (DSC) on issued reports | later | with LIMS |
 
 ## Epic UI: client

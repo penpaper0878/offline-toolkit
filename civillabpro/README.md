@@ -30,7 +30,7 @@ The remaining modules are designed and scheduled; see the roadmap.
 
 ## What works today
 
-* Organisations, users, five roles, an audit trail, tenant isolation; a project can be restricted to its members. People are invited by a link and choose their own password; a forgotten password is reset by a link, mailed, or handed over by an administrator where no mail server is set.
+* Organisations, users, five roles, an audit trail, tenant isolation; a project can be restricted to its members. People are invited by a link and choose their own password; a forgotten password is reset by a link, mailed, or handed over by an administrator where no mail server is set. Sign-in is guarded by each account's lockout and, on a server, by limits per address on failed sign-ins, reset requests and registrations.
 * Projects, with a settings page for their details.
 * Beam design: rectangular, T and L sections; flexure, shear, torsion, deflection and detailing checks, each line with its clause and each limit with a verdict; bars curtailed and stirrups zoned along the span, with the anchorage at the supports checked (Cl. 26.2.3).
 * Continuous beam design: equal spans by Tables 12 and 13, or any spans, point loads and cantilever ends by elastic analysis with redistribution, the supports at their centre lines or (monolithic) at their faces; spans of their own sections, a deeper span's stiffness entering the analysis; both methods on one pipeline of bars, cut-offs, anchorage and stirrup bands; one schedule and an elevation of every span.
@@ -202,7 +202,8 @@ node e2e/walkthrough.js <folder for screenshots>      # both servers running; CI
 | [docs/modules/24-invitations.md](docs/modules/24-invitations.md) | 0.9.0: invitations and password resets by link (IDN-014) |
 | [docs/modules/25-punching-with-moments.md](docs/modules/25-punching-with-moments.md) | 0.10.0: punching with the moment carried by eccentric shear on the perimeter: isolated footing 1.3.0, combined footing 1.4.0, trapezoidal footing 1.1.0 (STR-049) |
 | [docs/modules/26-revision-comparison.md](docs/modules/26-revision-comparison.md) | next release: two revisions of a design side by side, in the panel and as a PDF (STR-027) |
-| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Backup, restore and moving projects between installations |
+| [docs/modules/27-sign-in-limits.md](docs/modules/27-sign-in-limits.md) | next release: limits per address on failed sign-ins, reset requests and registrations (IDN-016) |
+| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Backup, restore and moving projects between installations; logs, metrics, mail and sign-in limits |
 
 ## A note on engineering use
 

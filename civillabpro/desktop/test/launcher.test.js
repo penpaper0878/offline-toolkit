@@ -35,6 +35,7 @@ test('SQLite URLs on both platforms, and the server environment', () => {
   assert.equal(env.CLP_ALLOW_SQLITE, '1');
   assert.equal(env.CLP_STATIC_DIR, '/r/web');
   assert.equal(env.CLP_LOG_FORMAT, 'text');
+  assert.equal(env.CLP_AUTH_RATE_LIMITS, 'false');
   assert.equal(env.PATH, '/bin');
 });
 

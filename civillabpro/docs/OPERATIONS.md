@@ -1,4 +1,4 @@
-# Operations: backup, restore, moving projects, logs, metrics and mail
+# Operations: backup, restore, moving projects, logs, metrics, mail and sign-in limits
 
 What to keep, how to keep it, and how to bring it back, for each way CivilLabPro OS runs; and how to see what the server is doing.
 
@@ -119,6 +119,7 @@ The `clp.error` line has the traceback and the `clp.access` line has who and whe
 | `clp_http_requests_in_progress` | requests being answered now |
 | `clp_unhandled_errors_total` | unexpected errors (each is in the log under its reference) |
 | `clp_client_errors_total` | errors reported from users' screens |
+| `clp_auth_rate_limited_total{limit}` | sign-in requests refused by a limit per address: `sign-in`, `reset` or `register` (see "Sign-in limits") |
 | `clp_build_info{version,database}`, `clp_process_start_time_seconds` | what is running and since when |
 
 The counts belong to the process and start again at a restart. Run one server process per scrape target, as the container does.
@@ -156,3 +157,51 @@ Who may send links:
 * Only an owner may invite an owner, or send an owner a link.
 
 To check the settings, invite yourself at another address. If the mail does not arrive, the dialog shows why and the log has the server's answer.
+
+## Sign-in limits
+
+Each account is locked for 15 minutes after five failed sign-ins (`CLP_MAX_FAILED_LOGINS`, `CLP_LOCKOUT_MINUTES`). On top of that, the server limits what one address may do at the sign-in endpoints in a window of 15 minutes:
+
+| Limit | What counts | Default | Setting |
+|---|---|---|---|
+| Failed sign-ins | a refused sign-in, or a refused check or use of an invitation or reset link | 20 | `CLP_AUTH_FAILURES_PER_ADDRESS` |
+| Reset requests | every **Forgot your password?** request | 5 | `CLP_AUTH_RESETS_PER_ADDRESS` |
+| Registrations | every new organisation | 10 | `CLP_AUTH_REGISTRATIONS_PER_ADDRESS` |
+
+`CLP_AUTH_RATE_WINDOW_MINUTES` sets the window, and `CLP_AUTH_RATE_LIMITS=false` turns the limits off. The desktop app turns them off, because its server answers only its own computer.
+
+How the limits behave:
+
+* **A refused request** gets the answer 429, "Too many failed sign-ins from this address. Try again in 12 minutes.", with a `Retry-After` header. Once an address reaches the failure limit, its sign-ins are refused until the window ends, the right password included.
+* **Successful sign-ins and token refreshes are not counted.** An office behind one address works normally. An office whose people mistype their passwords 20 times in a quarter of an hour waits out the window; for a large office behind one address, raise `CLP_AUTH_FAILURES_PER_ADDRESS`.
+* **The counts are kept in the server process's memory.** They start again at a restart, and each process keeps its own, so with several workers an address gets that many times the limits. The container runs one process.
+* **To watch them**, use the metric `clp_auth_rate_limited_total{limit}` (`sign-in`, `reset` or `register`) and the `clp.security` warning. The warning, like every log line, is written without the address.
+
+**Behind a proxy, give the server the real address.** The limits count the address uvicorn reports, and behind a proxy uvicorn takes it from `X-Forwarded-For`, but only from a peer it trusts (`FORWARDED_ALLOW_IPS`). In the compose file that setting is `CLP_FORWARDED_ALLOW_IPS`, with the default `*`. With `*`, uvicorn believes the first address in the header, which the client writes itself unless the proxy replaces it. Do one of these:
+
+* **Have the proxy replace the header** with the address it sees, and let nothing but the proxy reach the container's port. When the proxy runs on the same host, publish the port on the loopback address only: `CLP_PORT=127.0.0.1:8000` in `deploy/.env`.
+* **Or set `CLP_FORWARDED_ALLOW_IPS`** to the proxy's address or network, for example `172.18.0.1` or `10.0.0.0/8`. uvicorn then takes the last address in the header that the trusted proxy did not add.
+
+Otherwise a client can claim a new address with every request and slip past the limits, though each account's lockout still holds. A client can also claim someone else's address and use up that address's count.
+
+An nginx block that does the first, with a limit of its own on the sign-in endpoints (a second layer that counts every request, which matters when several servers share the load):
+
+```nginx
+limit_req_zone $binary_remote_addr zone=clp_auth:10m rate=30r/m;   # in the http block
+
+location /api/v1/auth/ {
+    limit_req zone=clp_auth burst=20 nodelay;
+    proxy_pass http://127.0.0.1:8000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $remote_addr;   # replace the header, never append to it
+}
+location / {
+    proxy_pass http://127.0.0.1:8000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $remote_addr;
+}
+```
+
+Keep the proxy's limit loose. The application already counts failures, and the client refreshes its session through `/api/v1/auth/` from each open tab.

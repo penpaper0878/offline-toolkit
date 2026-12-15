@@ -189,7 +189,7 @@ Full schema: [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md).
 | Sessions | 30-minute JWT access token (memory only in the client) and a rotating opaque refresh token stored as a SHA-256 digest. The client holds the refresh token as an httpOnly, SameSite=Strict cookie scoped to `/api/v1/auth` (Secure over HTTPS), read only with the `X-CLP-Session: cookie` header; other API clients may keep it in the body (D49) |
 | Token theft | A reused refresh token ends every session of that user |
 | Invitations and resets | One-time links kept as SHA-256 digests, the token in the URL fragment (never sent to a server, so out of logs and the Referer). An invitation lasts 7 days and makes the account without a password; a reset lasts 60 minutes. A newer link ends the older, setting the password ends them all and every session. An anonymous reset request answers the same whether or not the account exists and mails after the answer; it is off without a mail server. Where there is no mail server or the mail fails, the administrator is shown the link to hand over. Only an owner may send an owner a link (D50) |
-| Brute force | Five failed logins lock the account for 15 minutes |
+| Brute force | Five failed logins lock the account for 15 minutes. Each client address is also limited in a 15-minute window: 20 failed sign-ins or link uses, 5 reset requests, 10 registrations; then 429 with `Retry-After` until the window ends. Successful sign-ins and refreshes are not counted. The counts are kept per process, in memory; behind a proxy the address is the forwarded one, as far as `FORWARDED_ALLOW_IPS` trusts it; the desktop, answering only 127.0.0.1, turns the limits off (D54) |
 | Authorisation | Endpoints require a permission (`design:approve`), roles map to permission sets; five system roles |
 | Four-eyes rule | A design is approved by someone other than its designer, and only when every check is OK; revising it withdraws the approval |
 | Tenancy | Organisation filter in every service; cross-tenant access returns 404 |
@@ -201,7 +201,7 @@ Full schema: [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md).
 | Production guard | The server refuses to start in production with the development secret or (unless explicitly allowed) SQLite |
 | Static files | Path traversal out of the client folder is blocked and tested |
 
-Open items, tracked in the backlog: OAuth2 / OIDC single sign-on, custom roles, rate limiting at the proxy, digital signatures on issued reports.
+Open items, tracked in the backlog: OAuth2 / OIDC single sign-on, custom roles, digital signatures on issued reports.
 
 ## 8. Client architecture
 

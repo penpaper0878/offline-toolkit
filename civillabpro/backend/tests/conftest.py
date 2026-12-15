@@ -25,6 +25,7 @@ def client():
     engine = database.init_engine(os.environ.get("CLP_TEST_DATABASE_URL", "sqlite://"))
     database.Base.metadata.drop_all(engine)
     database.Base.metadata.create_all(engine)
+    app.state.auth_limiter.reset()  # each test starts with no sign-in counted against the test client's address
     with TestClient(app) as c:
         yield c
     database.Base.metadata.drop_all(engine)

@@ -45,6 +45,10 @@ services:
       CLP_SMTP_PASSWORD: ${CLP_SMTP_PASSWORD:-}
       CLP_SMTP_FROM: ${CLP_SMTP_FROM:-}
       CLP_PUBLIC_URL: ${CLP_PUBLIC_URL:-}
+      # Per-address limits on sign-in (OPERATIONS.md, "Sign-in limits"). The proxy whose X-Forwarded-For is believed:
+      # "*" is right only when the proxy overwrites that header and nothing else reaches the port.
+      FORWARDED_ALLOW_IPS: ${CLP_FORWARDED_ALLOW_IPS:-*}
+      CLP_AUTH_RATE_LIMITS: ${CLP_AUTH_RATE_LIMITS:-true}
     ports:
       - "${CLP_PORT:-8000}:8000"
 

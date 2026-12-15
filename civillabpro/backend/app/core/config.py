@@ -26,6 +26,12 @@ class Settings(BaseSettings):
     allow_self_approval: bool = False  # four-eyes rule: a design is approved by someone other than its designer
     max_failed_logins: int = 5
     lockout_minutes: int = 15
+    # Per-address limits on the sign-in endpoints (IDN-016, app/core/ratelimit.py), counted in this process over a window.
+    auth_rate_limits: bool = True
+    auth_rate_window_minutes: int = 15
+    auth_failures_per_address: int = 20  # failed logins and link uses
+    auth_resets_per_address: int = 5  # "Forgot your password?" requests
+    auth_registrations_per_address: int = 10
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     # Built web client (frontend/dist). When set, this process also serves the UI: one process for
     # a desktop install or a small server. Leave unset when a web server or CDN serves the client.

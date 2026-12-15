@@ -21,6 +21,7 @@ from app.core.config import get_settings
 from app.core.database import get_engine
 from app.core.errors import NotFound, install_handlers
 from app.core.metrics import Metrics
+from app.core.ratelimit import AuthRateLimit, Limiter, auth_rules
 from app.core.telemetry import HEADER as REQUEST_ID_HEADER
 from app.core.telemetry import RequestTelemetry
 from app.modules.dashboard.router import router as dashboard_router
@@ -81,7 +82,13 @@ def create_app() -> FastAPI:
         redoc_url=None,
     )
     app.state.metrics = Metrics()
-    # Added first, so it runs inside CORS: its error response and its X-Request-ID reach a browser on another origin too.
+    app.state.auth_limiter = Limiter(settings.auth_rate_window_minutes * 60)
+    if settings.auth_rate_limits:
+        # Innermost: a refused request is still logged, counted and given its request id by the telemetry around it.
+        app.add_middleware(AuthRateLimit, limiter=app.state.auth_limiter, refused=app.state.metrics.rate_limited,
+                           rules=auth_rules("/api/v1", settings.auth_failures_per_address, settings.auth_resets_per_address,
+                                            settings.auth_registrations_per_address))
+    # Added before CORS, so it runs inside it: its error response and its X-Request-ID reach a browser on another origin too.
     app.add_middleware(RequestTelemetry, metrics=app.state.metrics)
     app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False, allow_methods=["*"], allow_headers=["*"],
                        expose_headers=["Content-Disposition", REQUEST_ID_HEADER])
