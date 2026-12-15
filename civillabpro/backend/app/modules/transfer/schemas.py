@@ -1,8 +1,8 @@
-"""The project archive: a portable JSON file of one project, its designs and their revision history, and its estimates.
+"""The project archive: a portable JSON file of one project, its designs and their revision history, its estimates and its files.
 
-Version 2 adds the estimates with their measurement books (and each design's reference, to which their quantities link); version 1 files
-still import. A reader
-refuses a format or version it does not know. Results travel as they were calculated, with the engine
+Version 2 adds the estimates with their measurement books (and each design's reference, to which their quantities link), version 3
+the checker of a superseded revision, version 4 the project's files (contents in base64); files of every earlier version still
+import. A reader refuses a format or version it does not know. Results travel as they were calculated, with the engine
 version that made them, so an issued calculation can be reproduced wherever the archive is opened.
 """
 
@@ -16,9 +16,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.modules.projects.schemas import ProjectBase, ProjectOut
 
 FORMAT = "civillabpro.project"
-FORMAT_VERSION = 3  # 3: a superseded design revision names its checker
+FORMAT_VERSION = 4  # 3: a superseded design revision names its checker; 4: the project's files
 MAX_DESIGNS = 2000
 MAX_ESTIMATES = 500
+MAX_FILES = 1000
 
 
 class RevisionRecord(BaseModel):
@@ -124,10 +125,23 @@ class ProjectRecord(ProjectBase):
     end_date: date | None = None
 
 
+class FileRecord(BaseModel):
+    """One of the project's files (format 4 on), its contents in base64, checked against the size and digest on import."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=255)
+    description: str = Field("", max_length=2000)
+    size: int = Field(ge=1)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    data: str = Field(description="the contents, base64")
+    uploaded_by_name: str = Field("", max_length=200)
+    created_at: datetime
+
+
 class ProjectArchive(BaseModel):
     model_config = ConfigDict(extra="forbid")
     format: Literal["civillabpro.project"]
-    format_version: Literal[1, 2, 3]
+    format_version: Literal[1, 2, 3, 4]
     app_version: str = Field(max_length=40)
     exported_at: datetime
     organization: str = Field("", max_length=200)
@@ -135,6 +149,7 @@ class ProjectArchive(BaseModel):
     project: ProjectRecord
     designs: list[DesignRecord] = Field(default_factory=list, max_length=MAX_DESIGNS)
     estimates: list[EstimateRecord] = Field(default_factory=list, max_length=MAX_ESTIMATES)
+    files: list[FileRecord] = Field(default_factory=list, max_length=MAX_FILES)
 
 
 class ImportResult(BaseModel):
@@ -142,5 +157,6 @@ class ImportResult(BaseModel):
     designs: int
     revisions: int
     estimates: int = 0
+    files: int = 0
     code_changed: bool
     note: str

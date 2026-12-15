@@ -59,7 +59,7 @@ function menu() {
       { type: 'separator' }, { role: 'togglefullscreen' }, ...(dev ? [{ role: 'toggleDevTools' }] : [])] },
     { label: 'Help', submenu: [{ label: 'About CivilLabPro OS', click: () => dialog.showMessageBox(win, {
       type: 'info', title: 'About CivilLabPro OS', message: `CivilLabPro OS ${app.getVersion()}`,
-      detail: `Your projects and designs are kept on this computer, in\n${paths.dataDir}`,
+      detail: `Your projects, designs and files are kept on this computer, in\n${paths.dataDir}`,
     }) }] },
   ]);
 }
@@ -183,7 +183,8 @@ async function restoreFrom(file) {
   }
 }
 
-/** The smoke test's second half: a backup, a project added after it, a restore, and the project gone with the designs back. */
+/** The smoke test's second half: a file added, a backup, a project added and the file deleted after it, a restore, and the project
+ * gone with the designs and the file back (its contents written back to the files folder from the backup). */
 async function smokeRestore(token, projectId, expected) {
   const fs = require('node:fs');
   const os = require('node:os');
@@ -193,17 +194,23 @@ async function smokeRestore(token, projectId, expected) {
     if (!r.ok) throw new Error(`${p}: ${r.status} ${(await r.text()).slice(0, 300)}`);
     return r;
   };
+  const report = Buffer.from('%PDF-1.7\n% Desktop smoke test: soil report\n'.repeat(50));
+  const added = await (await call(`/projects/${projectId}/files?name=${encodeURIComponent('Soil report.pdf')}`,
+    { method: 'POST', body: report, headers: { 'content-type': 'application/pdf' } })).json();
   const bytes = Buffer.from(await (await call('/admin/backup')).arrayBuffer());
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clp-smoke-')), 'backup.db');
   fs.writeFileSync(file, bytes);
   await call('/projects', { method: 'POST', body: JSON.stringify({ code: 'AFTER-BACKUP', name: 'Made after the backup', project_type: 'building' }) });
+  await call(`/files/${added.id}`, { method: 'DELETE' }); // its contents leave the files folder: the restore must bring them back
   const outcome = await restoreFrom(file);
   if (!outcome.ok) throw new Error(`restore: ${outcome.message}`);
   const projects = await (await call('/projects')).json();
   const designs = await (await call(`/projects/${projectId}/designs`)).json();
   if (projects.items.some((p) => p.code === 'AFTER-BACKUP')) throw new Error('restore: the project made after the backup is still there');
   if (designs.length !== expected) throw new Error(`restore: ${designs.length} designs after the restore, ${expected} before`);
-  return { backup_bytes: bytes.length, projects: projects.total, designs: designs.length };
+  const back = Buffer.from(await (await call(`/files/${added.id}/content`)).arrayBuffer());
+  if (!back.equals(report)) throw new Error('restore: the file deleted after the backup did not come back whole');
+  return { backup_bytes: bytes.length, projects: projects.total, designs: designs.length, file_bytes: back.length };
 }
 
 async function start() {

@@ -46,7 +46,7 @@ flowchart LR
     API --> X4
 ```
 
-Built today: web client, API, engineering kernel, database (both engines), DXF export. Designed, not built: job queue, object storage, the other integrations.
+Built today: web client, API, engineering kernel, database (both engines), DXF export, file storage (a folder or an S3-compatible bucket). Designed, not built: job queue, the other integrations.
 
 ## 3. Architecture style
 
@@ -179,9 +179,9 @@ Full schema: [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md).
 * **Documents beside columns.** A design's inputs and full result are JSON documents; the columns beside them (status, utilisation, revision, review state) are what lists and dashboards query. New element types need no migration.
 * **Revisions, not overwrites.** Saving new inputs archives the previous state. An issued calculation can always be reproduced.
 * **Audit trail.** An append-only log of who did what, written in the same transaction as the change.
-* **Backup and transfer.** A project travels between installations as one JSON archive (format `civillabpro.project`, version 1) with its designs, revisions and review record, imported as calculated. A single-organisation SQLite database is backed up from the client by `VACUUM INTO`; PostgreSQL by `pg_dump`. Procedures: [OPERATIONS.md](OPERATIONS.md).
+* **Backup and transfer.** A project travels between installations as one JSON archive (format `civillabpro.project`, version 4) with its designs, revisions and review record, estimates and files, imported as calculated. A single-organisation SQLite database is backed up from the client by `VACUUM INTO`; PostgreSQL by `pg_dump`. Procedures: [OPERATIONS.md](OPERATIONS.md).
 * **Spatial data** (designed): PostGIS geometry columns on PostgreSQL; on SQLite the same features are stored as GeoJSON with bounding-box columns, which is enough for the desktop viewer.
-* **Files** (designed): object storage (S3-compatible on servers, a folder on desktop) behind one port; the database stores keys and hashes, not blobs.
+* **Files** (PLAT-012): a project's files are kept behind one port, `app/core/storage.py`, with two adapters: a folder (the desktop's `civillabpro-files` beside its database; a volume on servers) and any S3-compatible object store, path-style, signed with AWS Signature Version 4 by the standard library (checked against botocore's signatures in the tests). The database's `files` table stores each file's key (`<organisation id>/<file id>`), size and SHA-256 digest, never its bytes; a read is checked against the digest. The store follows the transaction: contents written by a request that fails are removed (`after_rollback`), contents of a deleted file or project are removed only once the deletion is committed (`before_flush` notes them, `after_commit` removes them). A backup stays one `.db` file, with the contents inside it, written back to the store when the server starts on it; the project archive carries them in base64 (format 4) (D57).
 
 ## 7. Security
 
@@ -202,6 +202,7 @@ Full schema: [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md).
 | Metrics | Off unless `CLP_METRICS_TOKEN` is set; then only for that bearer token, compared in constant time |
 | Production guard | The server refuses to start in production with the development secret or (unless explicitly allowed) SQLite |
 | Static files | Path traversal out of the client folder is blocked and tested |
+| Project files | Read with the project's access, written with `file:write` (engineers, administrators, owners). Stored under a key the application makes, never the name given; the name is cleaned (no path, control characters or direction overrides). Always served as an attachment with `X-Content-Type-Options: nosniff` and the media type of its extension, never what the client sent, so an uploaded page cannot run in the application's origin. Size limited (`CLP_FILE_MAX_MB`) while the body is read; contents checked against their SHA-256 digest on every read, in an archive and in a backup |
 
 Open items, tracked in the backlog: OAuth2 / OIDC single sign-on, custom roles, digital signatures on issued reports.
 

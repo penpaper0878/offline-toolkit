@@ -49,8 +49,20 @@ services:
       # "*" is right only when the proxy overwrites that header and nothing else reaches the port.
       FORWARDED_ALLOW_IPS: ${CLP_FORWARDED_ALLOW_IPS:-*}
       CLP_AUTH_RATE_LIMITS: ${CLP_AUTH_RATE_LIMITS:-true}
+      # Project files (PLAT-012): the "files" volume below, or an S3-compatible bucket with CLP_STORAGE=s3.
+      CLP_STORAGE: ${CLP_STORAGE:-local}
+      CLP_S3_ENDPOINT: ${CLP_S3_ENDPOINT:-}
+      CLP_S3_BUCKET: ${CLP_S3_BUCKET:-}
+      CLP_S3_REGION: ${CLP_S3_REGION:-us-east-1}
+      CLP_S3_ACCESS_KEY: ${CLP_S3_ACCESS_KEY:-}
+      CLP_S3_SECRET_KEY: ${CLP_S3_SECRET_KEY:-}
+      CLP_S3_PREFIX: ${CLP_S3_PREFIX:-}
+      CLP_FILE_MAX_MB: ${CLP_FILE_MAX_MB:-25}
+    volumes:
+      - files:/data/files
     ports:
       - "${CLP_PORT:-8000}:8000"
 
 volumes:
   pgdata:
+  files:

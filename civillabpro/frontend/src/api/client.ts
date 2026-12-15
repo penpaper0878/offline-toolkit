@@ -86,10 +86,19 @@ export async function dataUrl(path: string): Promise<string> {
   });
 }
 
+/** The name a Content-Disposition header gives: the UTF-8 one (filename*) where there is one, else the plain one. */
+export function dispositionName(header: string | null): string | undefined {
+  const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(header ?? "")?.[1];
+  if (utf8) {
+    try { return decodeURIComponent(utf8); } catch { /* malformed: fall back to the plain name */ }
+  }
+  return /filename="([^"]+)"/.exec(header ?? "")?.[1];
+}
+
 /** Fetch a protected file and hand it to the browser as a download. */
 export async function download(path: string, fallbackName: string): Promise<void> {
   const res = await request(path);
-  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? fallbackName;
+  const name = dispositionName(res.headers.get("Content-Disposition")) ?? fallbackName;
   const url = URL.createObjectURL(await res.blob());
   const a = Object.assign(document.createElement("a"), { href: url, download: name });
   document.body.appendChild(a);

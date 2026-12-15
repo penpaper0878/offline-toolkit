@@ -20,12 +20,14 @@ The window stays on the local server; links elsewhere open in the system browser
 | What | Where |
 |---|---|
 | Database | `civillabpro.db` in the data folder |
+| Project files | `civillabpro-files` in the data folder, one file a stored file, named by its id (the names are in the database) |
 | Server log | `logs/server.log` in the data folder (File, Open server log), as text with a request id on each line; over 5 MB it becomes `server.log.1` at the next start |
 | Data folder | Windows `%APPDATA%\CivilLabPro OS`; Linux `~/.config/CivilLabPro OS`; or `CLP_DESKTOP_DATA` (a portable copy, a test) |
 
 On the first start, create an organisation as on the web. Approving a design still needs a second person (the
 four-eyes rule): add a reviewer under Users and roles. To back up, use File, Back up data (or Data and backup in the
-sidebar); to restore, File, Restore from backup. See `docs/OPERATIONS.md`.
+sidebar); to restore, File, Restore from backup. The backup is one `.db` file with the project files inside it; a restore
+writes them back to the files folder when the server starts. See `docs/OPERATIONS.md`.
 
 ## Run from a checkout
 
@@ -37,8 +39,8 @@ cd ../desktop && npm ci && npm start
 
 `npm run smoke` starts the app and checks it whole, without showing the window. It signs up, designs every element (the
 continuous beam by both methods), and fetches each design's PDF and Word reports, Excel and DXF through the window. It
-then backs up the database, adds a project, restores the backup, and checks that the project is gone and the designs are
-back. It exits 0 when all is well.
+then adds a file to the project, backs up the database, adds a project and deletes the file, restores the backup, and
+checks that the project is gone, the designs are back and the file comes back whole. It exits 0 when all is well.
 
 ## Build an installer
 

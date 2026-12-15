@@ -1,4 +1,4 @@
-# Operations: backup, restore, moving projects, logs, metrics, mail and sign-in limits
+# Operations: data, project files, backup, restore, moving projects, logs, metrics, mail and sign-in limits
 
 What to keep, how to keep it, and how to bring it back, for each way CivilLabPro OS runs; and how to see what the server is doing.
 
@@ -6,9 +6,17 @@ What to keep, how to keep it, and how to bring it back, for each way CivilLabPro
 
 | Installation | Data | Where |
 |---|---|---|
-| Desktop app | one SQLite file, with its write-ahead log | `civillabpro.db` (and `-wal`, `-shm`) in the data folder: Windows `%APPDATA%\CivilLabPro OS`, Linux `~/.config/CivilLabPro OS` |
-| Small server, single process | one SQLite file | the path in `CLP_DATABASE_URL` |
-| Server | PostgreSQL 16 | the database in `CLP_DATABASE_URL` |
+| Desktop app | one SQLite file, with its write-ahead log; the project files | `civillabpro.db` (and `-wal`, `-shm`) and the folder `civillabpro-files` in the data folder: Windows `%APPDATA%\CivilLabPro OS`, Linux `~/.config/CivilLabPro OS` |
+| Small server, single process | one SQLite file; the project files | the path in `CLP_DATABASE_URL`; `CLP_STORAGE_DIR`, else `<database name>-files` beside the database file |
+| Server | PostgreSQL 16; the project files | the database in `CLP_DATABASE_URL`; the folder `CLP_STORAGE_DIR` (the `files` volume in `deploy/docker-compose.yml`) or the bucket of `CLP_STORAGE=s3` |
+
+**Project files** (drawings, soil reports, letters, photographs, PLAT-012) are kept apart from the database: the database holds each file's name, size, SHA-256 digest and the key of its contents, and the store holds the contents under `<organisation id>/<file id>`. A file whose contents are missing from the store, or no longer match the digest, is listed but not served ("restore it from a backup"); nothing else is affected.
+
+### Project files in an object store
+
+Set `CLP_STORAGE=s3` with `CLP_S3_ENDPOINT` (`https://s3.ap-south-1.amazonaws.com`, `http://minio:9000`, an R2 account URL), `CLP_S3_BUCKET`, `CLP_S3_REGION`, `CLP_S3_ACCESS_KEY` and `CLP_S3_SECRET_KEY`, and optionally `CLP_S3_PREFIX`. Requests are path-style and signed with AWS Signature Version 4. The key needs `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on the bucket (or the prefix) and nothing else. Keep the bucket private: files are served through the application, which checks who may open the project. Moving from the folder to a bucket is a copy of the folder's contents to the bucket (under the prefix), keys unchanged (`aws s3 sync /data/files s3://<bucket>/<prefix>/`), then the setting.
+
+`CLP_FILE_MAX_MB` (25) is the largest file one upload may carry. A reverse proxy in front must let a request that large through (nginx: `client_max_body_size 26m;`).
 
 The signing key (`CLP_JWT_SECRET`; on the desktop, `secret.key` in the data folder) only signs sessions. Losing it signs everyone out and loses no data.
 
@@ -17,12 +25,14 @@ The signing key (`CLP_JWT_SECRET`; on the desktop, `secret.key` in the data fold
 **Desktop app or a single-organisation SQLite server.**
 
 1. The organisation's owner opens **Data and backup** (sidebar; on the desktop also File, Back up data) and chooses **Download a backup**.
-2. The server writes a consistent copy with SQLite's `VACUUM INTO` while it keeps running, and the browser saves it as `civillabpro-backup-<date>.db`.
+2. The server writes a consistent copy with SQLite's `VACUUM INTO` while it keeps running, puts the contents of every project file the copy lists into it (a table `clp_backup_files`), and the browser saves it as `civillabpro-backup-<date>.db`. The backup is still one file; it is larger by the size of the files.
 3. Keep copies somewhere other than the computer they came from.
+
+A file whose contents are already missing or damaged in the store is left out of the backup, and the audit trail says how many ("Database backed up with 12 files, 1 of them missing or damaged in the file storage and left out").
 
 The button refuses a database that holds more than one organisation, so that no owner can download another tenant's data. Such a server is backed up as a whole at the server.
 
-**SQLite server, by hand.** Stop the service and copy the file with its `-wal` and `-shm` files. Or, with it running, run `sqlite3 <file> "VACUUM INTO '<backup>.db'"`.
+**SQLite server, by hand.** Stop the service and copy the file with its `-wal` and `-shm` files, and the files folder. Or, with it running, run `sqlite3 <file> "VACUUM INTO '<backup>.db'"` and copy the files folder after it (a file added in between is an extra object in the copy, which does no harm).
 
 **PostgreSQL server.**
 
@@ -30,7 +40,7 @@ The button refuses a database that holds more than one organisation, so that no 
 pg_dump --format=custom --file=civillabpro-$(date +%F).dump "$DATABASE_URL"
 ```
 
-Schedule it (cron, or the platform's own backups) and keep the dumps off the server.
+Schedule it (cron, or the platform's own backups) and keep the dumps off the server. Back up the project files with it, after the dump: the files folder (`docker run --rm -v civillabpro_files:/data/files -v "$PWD":/out alpine tar czf /out/files-$(date +%F).tgz -C /data files`), or the bucket (its versioning, or `aws s3 sync s3://<bucket> <copy>`). Taken after the dump, the copy of the files holds every file the dump lists.
 
 ## Restore
 
@@ -38,12 +48,14 @@ Schedule it (cron, or the platform's own backups) and keep the dumps off the ser
 
 1. Choose File, **Restore from backup**, and pick a `.db` backup.
 2. The app stops its server, keeps the current data in the data folder as `civillabpro.before-restore-<date>.db`, puts the backup in its place and starts again.
-3. A backup from an older version is brought up to date by the migrations on start. If the backup cannot be opened, the previous data is put back and the app says so.
+3. A backup from an older version is brought up to date by the migrations on start. The project files the backup carries are written back to the files folder, and their table dropped from the database, before the server serves. If the backup cannot be opened, the previous data is put back and the app says so.
 4. Sign in again afterwards.
 
 To undo a restore, restore the kept `before-restore` file the same way.
 
-**SQLite server.** Stop the service, replace the file (and remove its `-wal` and `-shm`), then start it. `python -m app.serve` migrates before serving.
+**SQLite server.** Stop the service, replace the file (and remove its `-wal` and `-shm`), then start it. `python -m app.serve` migrates and writes the backup's project files back to the store before serving.
+
+Files added after the backup stay in the store with nothing referring to them; they take space but nobody can reach them.
 
 **PostgreSQL server.**
 
@@ -52,11 +64,13 @@ pg_restore --clean --if-exists --no-owner --dbname="$DATABASE_URL" civillabpro-2
 alembic upgrade head        # if the dump is from an older version
 ```
 
+Then put back the project files taken with that dump (the folder, or the bucket's objects); keys are unchanged, so nothing else is needed.
+
 ## Move a project between installations
 
 From desktop to the office server, between colleagues, or from one organisation to another:
 
-1. On the project's page choose **Export project**. That saves one `.clp.json` file with the project, every design, each design's revision history and its review record, and the project's estimates with their measurement books and bills.
+1. On the project's page choose **Export project**. That saves one `.clp.json` file with the project, every design, each design's revision history and its review record, the project's estimates with their measurement books and bills, and the project's files (their contents in base64, so the archive is about a third larger than the files; `GET /api/v1/projects/{id}/export?files=false` leaves them out).
 2. On the other installation choose **Import project** (on the Projects page, or on Data and backup) and pick the file.
 
 The import:
@@ -64,7 +78,8 @@ The import:
 * creates a new project in your organisation;
 * brings the designs in as they were calculated, with the engine version that made them, and does not recalculate them (a revision recalculates as usual);
 * brings the estimates in as drafts or issued as they were, each with its measurement book (entries recorded or checked as they were) and its bills (drafts and passed bills as they were, each entry still marked with the bill that paid it), their quantities still linked to the same designs (now the imported ones); schedules of rates and rate analyses are the organisation's, not the project's, and do not travel (an estimate keeps its rates);
-* reads files of format version 1 (before estimates), 2 and 3 (from 0.9.0: a superseded revision names who approved it);
+* brings the project's files in under their names, descriptions and who added them, each checked against its size and SHA-256 digest (an archive whose file does not match is refused as damaged), and refuses a file larger than this installation's `CLP_FILE_MAX_MB`;
+* reads files of format version 1 (before estimates), 2, 3 (from 0.9.0: a superseded revision names who approved it) and 4 (from 0.11.0: the project's files);
 * gives the project a suffixed job number (`-2`, `-3`) if its own is already in use, and says so;
 * opens the project to the whole organisation: a restriction to members does not travel, as the members are users of the other installation (restrict it again on its settings page; only a member, an owner or an administrator can export a restricted project);
 * refuses a file with an element this installation does not have (update it first), or with a design whose result disagrees with its own record (a damaged file);

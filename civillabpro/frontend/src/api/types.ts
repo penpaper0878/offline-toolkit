@@ -143,6 +143,13 @@ export interface SearchHit { kind: "project" | "design"; id: string; title: stri
 
 export interface SorBook { id: string; title: string; authority: string; state: string; year: number | null; source_name: string; created_at: string; item_count: number }
 export interface SorItem { id: string; item_code: string; chapter: string; description: string; unit: string; rate: number }
+/** A project's file (PLAT-012): what is recorded of it; the contents are fetched from /files/{id}/content. */
+export interface StoredFile {
+  id: string; project_id: string; name: string; description: string; media_type: string; size: number; sha256: string;
+  uploaded_by_name: string; created_at: string; updated_at: string;
+}
+export interface FileListing { items: StoredFile[]; total_size: number; max_size: number }
+
 export interface SorImportResult { book: SorBook; imported: number; headings: number; skipped: string[] }
 
 export type AnalysisKind = "material" | "labour" | "plant" | "sundries";

@@ -12,11 +12,20 @@ os.environ.setdefault("CLP_LOG_LEVEL", "WARNING")  # the access log is tested wh
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.core import database  # noqa: E402
+from app.core import database, storage  # noqa: E402
 from app.main import app  # noqa: E402
 from app.modules import models_registry  # noqa: E402,F401
 
 PASSWORD = "Structure2026"
+
+
+@pytest.fixture(autouse=True)
+def file_store(tmp_path):
+    """Every test keeps file contents in a folder of its own (PLAT-012)."""
+    store = storage.LocalFolderStore(tmp_path / "store")
+    storage.use_store(store)
+    yield store
+    storage.use_store(None)
 
 
 @pytest.fixture()

@@ -5,7 +5,7 @@
 // the link, the reviewer sets a password from it) who issues it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
 // clause from a calculation (with an entry, a note and a bookmark), restrict the project to its members and open it again,
-// export and import a project, back up the database, download each report / schedule / drawing, switch theme, search, use the calculator,
+// keep files with a project, export and import a project (its files with it), back up the database (the files in it), download each report / schedule / drawing, switch theme, search, use the calculator,
 // reload.
 //
 //   1. start the API, on a fresh database (the backup step needs one organisation alone), and the web client (see README.md)
@@ -97,6 +97,30 @@ let browser = null;
   await page.getByRole('button', { name: 'Save changes' }).click();
   await page.getByText('Rajkot Municipal Corporation, Rajkot').waitFor();
   await page.getByText(/600-seat auditorium/).waitFor();
+
+  step('project files: a soil report and a drawing kept with the project, one renamed and described, one downloaded');
+  const soil = Buffer.from('%PDF-1.7\n% Soil investigation report, bore holes BH1 to BH4, SBC 200 kN/m2\n'.repeat(400));
+  await page.getByLabel('Files to add').setInputFiles([
+    { name: 'soil-report.pdf', mimeType: 'application/pdf', buffer: soil },
+    { name: 'GA drawing Rev B.dwg', mimeType: 'application/octet-stream', buffer: Buffer.from('AC1032 general arrangement') },
+  ]);
+  await page.getByText('2 files added').waitFor({ timeout: 15000 });
+  await page.getByRole('button', { name: 'Edit soil-report.pdf' }).click();
+  await page.getByRole('dialog').getByLabel('Name').fill('Soil investigation report.pdf');
+  await page.getByRole('dialog').getByLabel('Description').fill('Geotechnical consultant, March 2026: bore holes BH1 to BH4, SBC 200 kN/m2 at 1.5 m');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Download Soil investigation report.pdf' }).waitFor();
+  await page.getByText('2 files, 29 KB. Up to 25 MB a file.').waitFor();
+  {
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.getByRole('button', { name: 'Download Soil investigation report.pdf' }).click()]);
+    await dl.saveAs(`${out}/export-project-file.pdf`);
+    if (dl.suggestedFilename() !== 'Soil investigation report.pdf') throw new Error('the file downloads as ' + dl.suggestedFilename());
+    if (!require('fs').readFileSync(`${out}/export-project-file.pdf`).equals(soil)) throw new Error('the downloaded file differs from the one added');
+  }
+  await page.getByRole('alert').filter({ hasText: 'File updated' }).waitFor({ state: 'hidden', timeout: 10000 });
+  await page.getByRole('heading', { name: 'Files' }).scrollIntoViewIfNeeded();
+  await page.waitForTimeout(500); // the last notice has faded
+  await shot('03c-project-files');
 
   step('workspace');
   await page.getByRole('link', { name: /New RCC beam/ }).click();
@@ -670,9 +694,12 @@ let browser = null;
   console.log('download', archive.suggestedFilename(), archived.designs.length, 'designs', archived.estimates.length, 'estimates');
   if (archived.estimates.length !== 1 || archived.estimates[0].measurements.length !== 1) throw new Error('the archive does not carry the estimate and its measurement book');
   if (archived.estimates[0].bills.length !== 1 || archived.estimates[0].measurements[0].bill_no !== 1) throw new Error('the archive does not carry the bill');
+  if (archived.files.length !== 2 || Buffer.from(archived.files.find((f) => f.name.startsWith('Soil')).data, 'base64').length !== soil.length) {
+    throw new Error('the archive does not carry the project files');
+  }
   await page.goto(BASE + '/projects');
   await page.getByLabel('Project archive file').setInputFiles(archivePath);
-  await page.getByText(/Imported as job number .*-2 /).first().waitFor({ timeout: 15000 });
+  await page.getByText(/Imported as job number .*-2 .* and 2 files imported\./).first().waitFor({ timeout: 15000 });
   await page.waitForURL('**/projects/*');
   await page.waitForTimeout(500);
   await shot('15-imported-project');
@@ -684,6 +711,7 @@ let browser = null;
   await db.saveAs(`${out}/backup.db`);
   const head = require('fs').readFileSync(`${out}/backup.db`).subarray(0, 15).toString('latin1');
   if (head !== 'SQLite format 3') throw new Error('the backup is not a database: ' + head);
+  if (!require('fs').readFileSync(`${out}/backup.db`).includes(soil.subarray(0, 200))) throw new Error('the backup does not carry the project files');
   console.log('download', db.suggestedFilename(), require('fs').statSync(`${out}/backup.db`).size);
   await shot('16-data-and-backup');
   await page.getByRole('alert').filter({ hasText: 'Backup saved' }).waitFor({ state: 'hidden', timeout: 10000 }); // not over the dashboard

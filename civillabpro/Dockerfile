@@ -20,11 +20,13 @@ COPY backend/alembic.ini ./
 RUN pip install .
 COPY --from=web /web/dist ./static
 ENV CLP_ENV=production CLP_STATIC_DIR=/app/static
+# Project files (PLAT-012) are kept in this folder unless CLP_STORAGE=s3; mount a volume on it (deploy/docker-compose.yml).
+ENV CLP_STORAGE_DIR=/data/files
 # Whose X-Forwarded-For and X-Forwarded-Proto to believe: "*" believes any peer, which is safe only when the proxy
 # overwrites the header and nothing reaches port 8000 but the proxy. Set it to the proxy's address otherwise
 # (OPERATIONS.md, "Sign-in limits"): the per-address sign-in limits count the address it yields.
 ENV FORWARDED_ALLOW_IPS=*
-RUN useradd --system --uid 10001 clp && chown -R clp /app
+RUN useradd --system --uid 10001 clp && mkdir -p /data/files && chown -R clp /app /data
 USER clp
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4).status == 200 else 1)"

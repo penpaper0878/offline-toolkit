@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, dataUrl } from "./client";
 import type {
-  AuthOptions, Bill, BillSummary, DashboardSummary, Design, DesignComparison, DesignHistory, DesignQuantities, DesignRevision, MeasurementBook, DesignResult, DesignSummary, ElementSpec, Estimate, EstimateComparison, EstimateDoc, EstimateHistory, EstimateResult, EstimateSummary, Me, Project,
+  AuthOptions, Bill, BillSummary, DashboardSummary, Design, DesignComparison, DesignHistory, DesignQuantities, DesignRevision, MeasurementBook, DesignResult, DesignSummary, ElementSpec, Estimate, EstimateComparison, EstimateDoc, EstimateHistory, EstimateResult, EstimateSummary, FileListing, Me, Project,
   ProjectAccess, ProjectPage, RateAnalysis, ResolvedCitation, RoleInfo, SearchHit, SorBook, SorItem, Standard, StandardBookmark, StandardDetail, StandardsSearchHit,
   ClauseDetail, Organization, User,
 } from "./types";
@@ -40,6 +40,9 @@ export const useProjectAccess = (id: string | undefined) =>
   useQuery({ queryKey: [...keys.project(id ?? ""), "access"], queryFn: () => api<ProjectAccess>(`/projects/${id}/access`), enabled: !!id });
 export const useDesigns = (projectId: string | undefined) =>
   useQuery({ queryKey: keys.designs(projectId ?? ""), queryFn: () => api<DesignSummary[]>(`/projects/${projectId}/designs`), enabled: !!projectId });
+/** The project's files, newest first (PLAT-012). */
+export const useProjectFiles = (projectId: string | undefined) =>
+  useQuery({ queryKey: ["files", projectId ?? ""], queryFn: () => api<FileListing>(`/projects/${projectId}/files`), enabled: !!projectId });
 export const useDesign = (id: string | undefined) =>
   useQuery({ queryKey: keys.design(id ?? ""), queryFn: () => api<Design>(`/designs/${id}`), enabled: !!id });
 /** A design's revisions, newest first; under the design's key, so a save refreshes it. */
@@ -84,7 +87,7 @@ export function useInvalidatingMutation<TIn, TOut>(fn: (input: TIn) => Promise<T
   return useMutation({
     mutationFn: fn,
     onSuccess: () => {
-      for (const key of ["projects", "project", "designs", "design", "dashboard", "users", "search", "estimates", "estimate", "sor-books", "rate-analyses", "measurement-book", "bills", "bill", "standards", "standard"]) {
+      for (const key of ["projects", "project", "designs", "design", "dashboard", "users", "search", "estimates", "estimate", "sor-books", "rate-analyses", "measurement-book", "bills", "bill", "standards", "standard", "files"]) {
         void qc.invalidateQueries({ queryKey: [key] });
       }
     },

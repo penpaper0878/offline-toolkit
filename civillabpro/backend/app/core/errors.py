@@ -48,6 +48,12 @@ class Locked(AppError):
     status, code = 423, "locked"
 
 
+class Unavailable(AppError):
+    """Something the request needs outside the database (the file store) failed, or gave back what it should not have."""
+
+    status, code = 503, "unavailable"
+
+
 def envelope(code: str, message: str, details: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     return {"error": {"code": code, "message": message, "details": details or []}}
 

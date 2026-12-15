@@ -17,7 +17,7 @@ from tests.conftest import PASSWORD, login
 
 DOC = {"items": [{"id": "a", "description": "Cement concrete M20 in footings", "unit": "cum", "rate": 6544.15, "quantity_mode": "direct",
                   "quantity": 10.0}]}
-SCOPED = {"project_id", "design_id", "estimate_id", "entry_id", "bill_id"}
+SCOPED = {"project_id", "design_id", "estimate_id", "entry_id", "bill_id", "file_id"}
 BODY = {"post", "put", "patch"}
 
 
@@ -56,11 +56,13 @@ def closed(client, team, project):
     b = client.post(f"/api/v1/estimates/{est['id']}/bills", headers=team["engineer"],
                     json={"kind": "running", "upto": date.today().isoformat(), "premium_pct": 0.0, "deductions": [], "notes": ""})
     assert b.status_code == 201, b.text
+    f = client.post(f"/api/v1/projects/{pid}/files", headers=team["engineer"], params={"name": "Soil report.pdf"}, content=b"%PDF-1.7 bore logs")
+    assert f.status_code == 201, f.text
     users = _ids(client, team["owner"])
     r = _access(client, team["admin"], pid, True, [users["engineer"]])
     assert r.status_code == 200, r.text
     return {"project_id": pid, "design_id": d["id"], "estimate_id": est["id"], "entry_id": m.json()["id"], "bill_id": b.json()["id"], "rev": "0",
-            "users": users}
+            "file_id": f.json()["id"], "users": users}
 
 
 def _scoped_routes():
@@ -113,7 +115,7 @@ def test_lists_counts_search_and_the_audit_leave_the_project_out(client, team, c
         assert sum(day["count"] for day in s["design_activity"]) == 0
     log = client.get("/api/v1/users/audit", headers=team["reviewer"]).json()
     assert {"user.created", "organization.created"} <= {e["action"] for e in log}
-    assert not any(e["action"].startswith(("project.", "design.", "estimate.", "mb.", "bill.")) for e in log), [e["action"] for e in log]
+    assert not any(e["action"].startswith(("project.", "design.", "estimate.", "mb.", "bill.", "file.")) for e in log), [e["action"] for e in log]
     # the member and the managers see it all
     for who in ("engineer", "owner", "admin"):
         h = team[who]

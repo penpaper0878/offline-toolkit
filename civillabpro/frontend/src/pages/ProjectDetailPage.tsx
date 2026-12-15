@@ -16,6 +16,7 @@ import { useDesigns, useElements, useEstimates, useInvalidatingMutation, useProj
 import type { Project } from "../api/types";
 import { Card, Empty, PageHeader } from "../components/Card";
 import { EstimateStatus, NewEstimateDialog } from "../components/EstimateCommon";
+import { ProjectFiles } from "../components/ProjectFiles";
 import { ReviewChip, StatusChip, Utilisation } from "../components/Status";
 import { fmt, fmtDate, timeAgo, titleCase } from "../lib/format";
 import { PROJECT_STATUSES, projectPeriod } from "../lib/projects";
@@ -151,6 +152,7 @@ export function ProjectDetailPage() {
           </div>
         )}
       </Card>
+      <ProjectFiles projectId={p.id} />
       <NewEstimateDialog open={newEstimate} onClose={() => setNewEstimate(false)} projectId={p.id} />
     </div>
   );

@@ -28,7 +28,8 @@ PROMETHEUS_TEXT = "text/plain; version=0.0.4; charset=utf-8"
 def health() -> dict[str, Any]:
     with get_engine().connect() as conn:
         conn.execute(text("SELECT 1"))
-    return {"status": "ok", "version": __version__, "database": get_engine().dialect.name, "environment": get_settings().env}
+    settings = get_settings()
+    return {"status": "ok", "version": __version__, "database": get_engine().dialect.name, "storage": settings.storage, "environment": settings.env}
 
 
 @router.get("/metrics", include_in_schema=False)

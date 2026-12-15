@@ -55,6 +55,17 @@ class Settings(BaseSettings):
     public_url: str | None = None
     reset_link_minutes: int = 60
     invitation_days: int = 7
+    # File storage (PLAT-012, app/core/storage.py): a folder on this machine, or an S3-compatible object store. The folder defaults
+    # to one beside a SQLite database file ("civillabpro.db" keeps "civillabpro-files"), else "./files".
+    storage: Literal["local", "s3"] = "local"
+    storage_dir: Path | None = None
+    s3_endpoint: str | None = None  # "https://s3.ap-south-1.amazonaws.com", "http://minio:9000"
+    s3_bucket: str | None = None
+    s3_region: str = "us-east-1"
+    s3_access_key: str | None = None
+    s3_secret_key: str | None = None
+    s3_prefix: str = ""  # keys are stored under it ("civillabpro/<organisation>/<file>")
+    file_max_mb: int = 25  # the largest file one upload may carry
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -70,7 +81,8 @@ class Settings(BaseSettings):
             raise ValueError("CLP_METRICS_TOKEN must be a random value of at least 32 characters.")
         return v
 
-    @field_validator("smtp_host", "smtp_username", "smtp_password", "smtp_from", "public_url", mode="before")
+    @field_validator("smtp_host", "smtp_username", "smtp_password", "smtp_from", "public_url", "s3_endpoint", "s3_bucket", "s3_access_key",
+                     "s3_secret_key", "storage_dir", mode="before")
     @classmethod
     def _blank(cls, v: object) -> object:
         return None if isinstance(v, str) and not v.strip() else v
@@ -94,6 +106,14 @@ class Settings(BaseSettings):
     def _production_is_configured(self) -> Settings:
         if self.smtp_host and not self.smtp_from:
             raise ValueError("CLP_SMTP_FROM must be set with CLP_SMTP_HOST: the address mail is sent from.")
+        if self.storage == "s3":
+            missing = [f"CLP_S3_{n.upper()}" for n in ("endpoint", "bucket", "access_key", "secret_key") if not getattr(self, f"s3_{n}")]
+            if missing:
+                raise ValueError(f"CLP_STORAGE=s3 needs {', '.join(missing)}.")
+            if not (self.s3_endpoint or "").startswith(("http://", "https://")):
+                raise ValueError("CLP_S3_ENDPOINT must start with http:// or https://.")
+        if self.file_max_mb < 1:
+            raise ValueError("CLP_FILE_MAX_MB must be at least 1.")
         if self.env == "production":
             if self.jwt_secret == _DEV_SECRET or len(self.jwt_secret) < 32:
                 raise ValueError("CLP_JWT_SECRET must be set to a random value of at least 32 characters in production.")

@@ -1,5 +1,7 @@
 """Run CivilLabPro OS as one process: bring the database to the latest schema, then serve the API and the built client.
 
+A database restored from a backup carries the contents of its files; they are written back to the file store before serving.
+
 This is what the desktop shell starts (SQLite in the user's data folder, the client bundled beside the server) and what a
 small server can run behind a reverse proxy. Configuration comes from the usual ``CLP_*`` environment variables.
 
@@ -31,6 +33,15 @@ def migrate(url: str) -> None:
     cfg.set_main_option("script_location", str(alembic_dir()))
     cfg.set_main_option("sqlalchemy.url", url.replace("%", "%%"))  # the option is interpolated
     command.upgrade(cfg, "head")
+
+
+def restore_files(settings: Any) -> int:
+    """If the SQLite database is a backup just put in place, write the file contents it carries back to the file store."""
+    from app.core.storage import make_store, sqlite_file
+    from app.modules.files.backup import unpack
+
+    db = sqlite_file(settings.database_url)
+    return unpack(db, make_store(settings)) if db is not None else 0
 
 
 def alive(pid: int) -> bool:
@@ -85,6 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     settings = get_settings()  # validates the configuration before anything is touched
     if not args.no_migrate:
         migrate(settings.database_url)
+    restore_files(settings)
 
     import uvicorn
 

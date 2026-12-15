@@ -120,7 +120,7 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | PLAT-011 | Auto-update of the desktop app | later | installers exist (PLAT-010); needs a release channel |
 | PLAT-022 | Code-signing of the desktop installers | dropped | not required (owner, 9 December 2026); the installers stay unsigned and SmartScreen warns on the first run |
 | PLAT-023 | macOS build of the desktop app | later | the shell is platform-neutral; needs a Mac runner and notarisation |
-| PLAT-012 | File storage port (S3-compatible and local folder), `files` table | ready | |
+| PLAT-012 | File storage port (S3-compatible and local folder), `files` table | done | 0.11.0; a project's files: upload, list, download checked against the digest, rename, delete; in the archive (format 4) and the backup (note 30) |
 | PLAT-013 | Document control register and transmittals | later | after PLAT-012 |
 | PLAT-014 | Job queue (Redis, Celery) and job status API | later | first needed by WAT-030 |
 | PLAT-015 | WebSocket channel for notifications and job progress | later | with PLAT-014 |

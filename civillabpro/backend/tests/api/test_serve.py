@@ -1,5 +1,6 @@
 """The one-process entry point the desktop shell starts: a fresh SQLite file is migrated, then the API and client are served."""
 
+import hashlib
 import json
 import os
 import socket
@@ -81,3 +82,21 @@ def test_server_stops_when_the_process_that_started_it_ends(tmp_path):
         parent.kill()
         if proc.poll() is None:
             proc.kill()
+
+
+def test_a_restored_backup_writes_its_files_back_before_serving(tmp_path):
+    from app.core.config import Settings
+    from app.modules.files.backup import TABLE
+    from app.serve import restore_files
+
+    db = tmp_path / "civillabpro.db"
+    con = sqlite3.connect(db)
+    con.execute(f"create table {TABLE} (storage_key text primary key, sha256 text not null, data blob not null)")
+    con.execute(f"insert into {TABLE} values (?, ?, ?)", ("org/f1", hashlib.sha256(b"%PDF report").hexdigest(), b"%PDF report"))
+    con.commit()
+    con.close()
+    settings = Settings(jwt_secret="x" * 64, database_url=f"sqlite:///{db}")
+    assert restore_files(settings) == 1
+    assert (tmp_path / "civillabpro-files" / "org" / "f1").read_bytes() == b"%PDF report"  # the desktop's folder, beside the database
+    assert restore_files(settings) == 0
+    assert restore_files(Settings(jwt_secret="x" * 64, database_url="postgresql+psycopg://u:p@db/clp")) == 0

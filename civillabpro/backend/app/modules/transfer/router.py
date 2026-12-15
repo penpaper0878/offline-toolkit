@@ -4,7 +4,7 @@ import re
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, BackgroundTasks, Depends, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, status
 from fastapi.responses import FileResponse, Response
 from sqlalchemy.orm import Session
 
@@ -19,10 +19,11 @@ from app.modules.transfer.schemas import ImportResult, ProjectArchive
 router = APIRouter(tags=["transfer"])
 
 
-@router.get("/projects/{project_id}/export", summary="Project archive (JSON): the project, its designs and their revisions",
+@router.get("/projects/{project_id}/export", summary="Project archive (JSON): the project, its designs and their revisions, its estimates and files",
             response_class=Response)
-def export_project(project_id: uuid.UUID, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
-    archive = service.export_project(db, user, project_id)
+def export_project(project_id: uuid.UUID, files: bool = Query(True, description="include the project's files (base64)"),
+                   user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
+    archive = service.export_project(db, user, project_id, with_files=files)
     stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{archive.project.code}_{archive.project.name}").strip("_")[:80]
     return Response(archive.model_dump_json(indent=1), media_type="application/json",
                     headers={"Content-Disposition": f'attachment; filename="{stem}.clp.json"'})
@@ -32,9 +33,9 @@ def export_project(project_id: uuid.UUID, user: User = Depends(require(P.DESIGN_
              summary="Create a project from an archive; designs, revisions and estimates come in as recorded")
 def import_project(archive: ProjectArchive, user: User = Depends(require(P.PROJECT_WRITE)), _: User = Depends(require(P.DESIGN_WRITE)),
                    db: Session = Depends(get_db, scope="function")) -> ImportResult:
-    project, n, n_rev, n_est, changed = service.import_project(db, user, archive)
+    project, n, n_rev, n_est, n_files, changed = service.import_project(db, user, archive)
     note = f"Imported as job number {project.code}" + (f" ({archive.project.code} is already in use)." if changed else ".")
-    return ImportResult(project=_out(db, [project])[0], designs=n, revisions=n_rev, estimates=n_est, code_changed=changed, note=note)
+    return ImportResult(project=_out(db, [project])[0], designs=n, revisions=n_rev, estimates=n_est, files=n_files, code_changed=changed, note=note)
 
 
 @router.get("/admin/backup", summary="A consistent copy of this installation's SQLite database (single organisation)",

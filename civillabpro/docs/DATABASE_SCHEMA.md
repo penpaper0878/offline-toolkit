@@ -15,7 +15,7 @@ PostgreSQL 16 with PostGIS on servers; SQLite for the offline desktop install. O
 | Migrations | one revision per change, reversible, checked against the models in CI on both engines |
 | Types | only types that exist on both engines; spatial columns are added by PostgreSQL-only migrations with a GeoJSON fallback column |
 
-## Part 1: implemented (revisions 0001 to 0010)
+## Part 1: implemented (revisions 0001 to 0011)
 
 ```mermaid
 erDiagram
@@ -43,6 +43,7 @@ erDiagram
     standards ||--o{ standard_notes : "is noted in"
     users ||--o{ standard_bookmarks : bookmarks
     standards ||--o{ standard_bookmarks : "is bookmarked in"
+    projects ||--o{ files : keeps
 ```
 
 ### organizations
@@ -139,6 +140,26 @@ Who opens a restricted project (IDN-010, migration 0009). Kept while the project
 | user_id | uuid FK | indexed; cascade |
 | added_by | uuid FK null | `SET NULL` |
 | created_at | timestamptz | |
+
+### files (0011)
+A project's files (PLAT-012): drawings, reports, letters and photographs. The row is what is known of the file; its contents are in the file store (a folder, or an S3-compatible bucket) under `storage_key`, never in the database. Deleting the row (or its project, by the cascade) removes the contents once the deletion is committed.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid PK | |
+| org_id | uuid FK | indexed; cascade |
+| project_id | uuid FK | indexed; cascade. Every file belongs to a project, and is read with the project's access |
+| storage_key | varchar(200) | unique; `<organisation id>/<file id>`, made by the application, never from the name given |
+| name | varchar(255) | as given, cleaned: the last part of a path, white space collapsed, no control characters or direction overrides |
+| description | text | |
+| media_type | varchar(120) | from the name's extension, not from the client |
+| size | bigint | bytes |
+| sha256 | varchar(64) | hex digest of the contents, checked on every read |
+| uploaded_by | uuid FK null | `SET NULL` |
+| uploaded_by_name | varchar(200) | kept when the user is removed, and from an archive |
+| created_at, updated_at | timestamptz | |
+
+A backup of a single-organisation SQLite database adds a table `clp_backup_files (storage_key, sha256, data)` to the copy, holding the contents; the server writes them back to the store and drops the table when it starts on that file (`app/modules/files/backup.py`). It is never in a live database.
 
 ### structural_designs
 One row per designed member, whatever its type.
@@ -362,7 +383,6 @@ These are the designs the modules will be built against. Each becomes real, and 
 | Table | Key columns | Purpose |
 |---|---|---|
 | roles | org_id null, code, name, permissions json | custom roles per organisation beside the five system roles |
-| files | project_id null, storage_key, name, media_type, size, sha256, uploaded_by | metadata of every stored file |
 | documents | project_id, kind, number, title, revision, status, file_id, issued_at | document control register |
 | notifications | user_id, kind, title, body, link, read_at | in-app notifications |
 | jobs | kind, status, progress, input json, result json, error, started_at, finished_at | long-running work |

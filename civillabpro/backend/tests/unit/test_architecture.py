@@ -51,7 +51,8 @@ def test_domain_code_reaches_only_the_kernel_and_its_own_module():
 SHARED_MODELS = {"app.modules.identity.models"}
 READ_ANY_TABLE = {"dashboard", "transfer"}
 # The project register counts each project's designs; structural depends on projects, so a call the other way would be circular.
-KNOWN_READS = {("projects", "app.modules.structural.models")}
+# Files notices a project being deleted (a session event), so the contents of its files leave the store once that is committed.
+KNOWN_READS = {("projects", "app.modules.structural.models"), ("files", "app.modules.projects.models")}
 
 
 def test_contexts_reach_each_others_tables_only_through_services():

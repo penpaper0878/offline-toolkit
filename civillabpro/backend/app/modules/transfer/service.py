@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
+import hashlib
 import os
 import tempfile
 import uuid
@@ -13,13 +16,17 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import __version__
+from app.core import storage
 from app.core.database import get_engine
-from app.core.errors import Conflict, Invalid
+from app.core.errors import Conflict, Forbidden, Invalid, Unavailable
 from app.modules.estimation.models import Bill, Estimate, EstimateRevision, MbEntry
 from app.modules.estimation.schemas import BillIn, EstimateDoc, Measurement
 from app.modules.estimation.service import bill_out, paise
 from app.modules.estimation.service import compute as compute_estimate
+from app.modules.files import backup as file_backup
+from app.modules.files import service as files
 from app.modules.identity.models import Organization, User
+from app.modules.identity.permissions import P, has_permission
 from app.modules.identity.service import audit
 from app.modules.projects.models import Project
 from app.modules.projects.service import get_project
@@ -32,6 +39,7 @@ from app.modules.transfer.schemas import (
     DesignRecord,
     EstimateRecord,
     EstimateRevisionRecord,
+    FileRecord,
     MbEntryRecord,
     ProjectArchive,
     ProjectRecord,
@@ -41,7 +49,7 @@ from app.modules.transfer.schemas import (
 _PROJECT_FIELDS = ("code", "name", "client", "location", "state", "project_type", "status", "description", "start_date", "end_date")
 
 
-def export_project(db: Session, actor: User, project_id: uuid.UUID) -> ProjectArchive:
+def export_project(db: Session, actor: User, project_id: uuid.UUID, with_files: bool = True) -> ProjectArchive:
     project = get_project(db, actor, project_id)
     designs = list(db.scalars(select(StructuralDesign).where(StructuralDesign.project_id == project.id).order_by(StructuralDesign.created_at)))
     revs: dict[uuid.UUID, list[StructuralDesignRevision]] = {}
@@ -65,10 +73,27 @@ def export_project(db: Session, actor: User, project_id: uuid.UUID) -> ProjectAr
                        for r in revs.get(d.id, [])],
         ) for d in designs],
         estimates=[_estimate_record(db, e) for e in db.scalars(select(Estimate).where(Estimate.project_id == project.id).order_by(Estimate.created_at))],
+        files=[FileRecord(name=f.name, description=f.description, size=f.size, sha256=f.sha256, data=base64.b64encode(files.contents(f)).decode(),
+                          uploaded_by_name=f.uploaded_by_name, created_at=f.created_at)
+               for f in (files.project_files(db, project) if with_files else [])],
     )
     audit(db, actor, "project.exported", "project", project.id,
-          f"Project {project.code} exported with {len(designs)} designs and {len(archive.estimates)} estimates", project_id=project.id)
+          f"Project {project.code} exported with {len(designs)} designs, {len(archive.estimates)} estimates and {len(archive.files)} files",
+          project_id=project.id)
     return archive
+
+
+def _file_contents(f: FileRecord) -> bytes:
+    try:
+        data = base64.b64decode(f.data, validate=True)
+    except (binascii.Error, ValueError) as err:
+        raise Invalid(f"File {f.name}: its contents are not readable; the archive has been altered or damaged.") from err
+    if len(data) != f.size or hashlib.sha256(data).hexdigest() != f.sha256:
+        raise Invalid(f"File {f.name}: its contents do not match its digest; the archive has been altered or damaged.")
+    if len(data) > files.max_bytes():
+        raise Invalid(f"File {f.name} is {len(data) / 1048576:.1f} MB, more than this installation accepts for one file "
+                      f"({files.max_bytes() // 1048576} MB, CLP_FILE_MAX_MB).")
+    return data
 
 
 def _estimate_record(db: Session, e: Estimate) -> EstimateRecord:
@@ -148,9 +173,12 @@ def _free_code(db: Session, org_id: uuid.UUID, code: str) -> str:
     raise Conflict(f"Job number {code} and its numbered variants are all in use.")
 
 
-def import_project(db: Session, actor: User, archive: ProjectArchive) -> tuple[Project, int, int, int, bool]:
-    """A new project in the actor's organisation, with every design, revision and estimate as recorded. Nothing is recalculated; an
-    estimate's links to designs follow the designs to their new identifiers."""
+def import_project(db: Session, actor: User, archive: ProjectArchive) -> tuple[Project, int, int, int, int, bool]:
+    """A new project in the actor's organisation, with every design, revision, estimate and file as recorded. Nothing is recalculated;
+    an estimate's links to designs follow the designs to their new identifiers."""
+    if archive.files and not has_permission(actor.role, P.FILE_WRITE):
+        raise Forbidden(f"This archive holds files, and adding files needs the '{P.FILE_WRITE.value}' permission.")
+    contents = [_file_contents(f) for f in archive.files]
     unknown = sorted({d.element_type for d in archive.designs} - set(ELEMENTS))
     if unknown:
         raise Invalid(f"This installation has no designer for {', '.join(unknown)}: update it before importing this project.")
@@ -231,15 +259,19 @@ def import_project(db: Session, actor: User, archive: ProjectArchive) -> tuple[P
         for bill in bills.values():
             bill.net_paise = paise(Decimal(str(bill_out(db, bill)["net"])))
         est.total_paise = paise(Decimal(str(compute_estimate(db, est)["abstract"]["rounded"])))
+    for f, data in zip(archive.files, contents, strict=True):
+        files.add_recorded(db, actor, project, f.name, f.description, data, f.uploaded_by_name, f.created_at)
     audit(db, actor, "project.imported", "project", project.id,
-          f"Project {project.code} {project.name} imported with {len(archive.designs)} designs and {len(archive.estimates)} estimates",
+          f"Project {project.code} {project.name} imported with {len(archive.designs)} designs, {len(archive.estimates)} estimates "
+          f"and {len(archive.files)} files",
           {"from_organization": archive.organization, "exported_by": archive.exported_by, "exported_at": archive.exported_at.isoformat(),
            "app_version": archive.app_version, "original_code": archive.project.code}, project_id=project.id)
-    return project, len(archive.designs), n_rev, len(archive.estimates), code != archive.project.code.strip()
+    return project, len(archive.designs), n_rev, len(archive.estimates), len(archive.files), code != archive.project.code.strip()
 
 
 def snapshot_database(db: Session, actor: User) -> Path:
-    """A consistent copy of the SQLite database (VACUUM INTO), for an installation that holds only the actor's organisation."""
+    """A consistent copy of the SQLite database (VACUUM INTO), for an installation that holds only the actor's organisation, with
+    the contents of its files embedded (``app/modules/files/backup.py``)."""
     engine = get_engine()
     if engine.dialect.name != "sqlite":
         raise Conflict("This server keeps its data in PostgreSQL: back it up with pg_dump (see the operations guide).")
@@ -254,5 +286,14 @@ def snapshot_database(db: Session, actor: User) -> Path:
         raw.execute("VACUUM INTO ?", (name,))  # type: ignore[attr-defined]
     finally:
         raw.close()
-    audit(db, actor, "data.backup", "organization", actor.org_id, "Database backed up")
+    try:
+        n, lost = file_backup.embed(Path(name), storage.store())
+    except storage.StorageError as e:
+        Path(name).unlink(missing_ok=True)
+        raise Unavailable(f"No backup was made: {e}") from e
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
+    note = f", {lost} of them missing or damaged in the file storage and left out" if lost else ""
+    audit(db, actor, "data.backup", "organization", actor.org_id, f"Database backed up with {n + lost} files{note}", {"files": n, "files_left_out": lost})
     return Path(name)
