@@ -55,9 +55,10 @@ def test_organisations_are_isolated(client, owner, project):
     assert client.get(f"/api/v1/projects/{project['id']}", headers=other).status_code == 404
     assert client.patch(f"/api/v1/projects/{project['id']}", headers=other, json={"name": "Hijacked"}).status_code == 404
     d = client.post(f"/api/v1/projects/{project['id']}/designs", headers=owner, json={"element_type": "beam", "name": "B1", "inputs": {}}).json()
+    assert client.put(f"/api/v1/designs/{d['id']}", headers=owner, json={"inputs": {"depth_mm": 500}}).status_code == 200  # an R1 to compare
     assert client.post(f"/api/v1/projects/{project['id']}/designs", headers=other, json={"element_type": "beam", "name": "X", "inputs": {}}).status_code == 404
     for path in ("", "/report.pdf", "/report.docx", "/bbs.xlsx", "/drawing.dxf", "/revisions", "/history", "/revisions/0", "/revisions/0/report.pdf",
-                 "/revisions/0/report.docx", "/revisions/0/bbs.xlsx", "/revisions/0/drawing.dxf"):
+                 "/revisions/0/report.docx", "/revisions/0/bbs.xlsx", "/revisions/0/drawing.dxf", "/compare?a=0&b=1", "/compare.pdf?a=0&b=1"):
         assert client.get(f"/api/v1/designs/{d['id']}{path}", headers=other).status_code == 404
     assert client.delete(f"/api/v1/designs/{d['id']}", headers=other).status_code == 404
     assert client.get("/api/v1/search", headers=other, params={"q": "ward"}).json() == []

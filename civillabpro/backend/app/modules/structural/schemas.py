@@ -123,3 +123,63 @@ class DesignHistory(BaseModel):
 class DesignRevisionOut(DesignRevisionSummary):
     inputs: dict[str, Any]
     result: dict[str, Any] = Field(description="As worked by the engine version named; not re-run")
+
+
+class InputChangeOut(BaseModel):
+    key: str
+    group: str
+    title: str
+    unit: str
+    a: list[str] = Field(description="The value's lines as the report prints them; 'not used' where the field does not show")
+    b: list[str]
+
+
+class ResultRowOut(BaseModel):
+    label: str
+    unit: str
+    a: str
+    b: str
+    changed: bool
+
+
+class CheckSideOut(BaseModel):
+    ok: bool
+    util: float | None
+    lhs: float
+    rhs: float
+    shown: str = Field(description="The utilisation to two decimals, or the demand against the capacity where there is none")
+
+
+class CheckRowOut(BaseModel):
+    id: str
+    ref: str
+    title: str
+    unit: str
+    state: Literal["changed", "added", "removed", "same"]
+    a: CheckSideOut | None
+    b: CheckSideOut | None
+
+
+class AmountRowOut(BaseModel):
+    label: str
+    unit: str
+    a: float | None
+    b: float | None
+    change: float | None = Field(description="b - a, where both have it")
+    dp: int
+
+
+class DesignComparison(BaseModel):
+    """Two revisions of a design side by side, each as its engine worked it then (STR-027)."""
+
+    design_id: uuid.UUID
+    element_type: str
+    name: str
+    a: DesignRevisionSummary
+    b: DesignRevisionSummary
+    inputs: list[InputChangeOut] = Field(description="The inputs that differ, in the element's order")
+    results: list[ResultRowOut]
+    checks: list[CheckRowOut] = Field(description="Every check of either revision, matched by its identifier")
+    quantities: list[AmountRowOut]
+    steel: list[AmountRowOut] = Field(description="The bar schedule's mass by diameter, then the total")
+    counts: dict[str, int] = Field(description="Checks changed, added, removed, same and worse; inputs that differ")

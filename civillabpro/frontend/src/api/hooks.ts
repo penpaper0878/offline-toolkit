@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, dataUrl } from "./client";
 import type {
-  AuthOptions, Bill, BillSummary, DashboardSummary, Design, DesignHistory, DesignQuantities, DesignRevision, MeasurementBook, DesignResult, DesignSummary, ElementSpec, Estimate, EstimateComparison, EstimateDoc, EstimateHistory, EstimateResult, EstimateSummary, Me, Project,
+  AuthOptions, Bill, BillSummary, DashboardSummary, Design, DesignComparison, DesignHistory, DesignQuantities, DesignRevision, MeasurementBook, DesignResult, DesignSummary, ElementSpec, Estimate, EstimateComparison, EstimateDoc, EstimateHistory, EstimateResult, EstimateSummary, Me, Project,
   ProjectAccess, ProjectPage, RateAnalysis, ResolvedCitation, RoleInfo, SearchHit, SorBook, SorItem, Standard, StandardBookmark, StandardDetail, StandardsSearchHit,
   ClauseDetail, Organization, User,
 } from "./types";
@@ -48,6 +48,10 @@ export const useDesignHistory = (id: string | undefined) =>
 /** One revision with its inputs and result. A superseded revision never changes; the current one is refreshed with the design. */
 export const useDesignRevision = (id: string | undefined, rev: number | undefined) =>
   useQuery({ queryKey: [...keys.design(id ?? ""), "revision", rev], queryFn: () => api<DesignRevision>(`/designs/${id}/revisions/${rev}`), enabled: !!id && rev !== undefined });
+/** Two recorded revisions side by side (STR-027); refreshed with the design, as an approval changes a revision's review. */
+export const useDesignComparison = (id: string | undefined, a: number | undefined, b: number | undefined) =>
+  useQuery({ queryKey: [...keys.design(id ?? ""), "compare", a, b], queryFn: () => api<DesignComparison>(`/designs/${id}/compare?a=${a}&b=${b}`),
+    enabled: !!id && a !== undefined && b !== undefined && a !== b });
 export const useElements = () => useQuery({ queryKey: keys.elements, queryFn: () => api<ElementSpec[]>("/structural/elements"), staleTime: Infinity });
 export const useUsers = (enabled = true) => useQuery({ queryKey: keys.users, queryFn: () => api<User[]>("/users"), enabled });
 export const useRoles = () => useQuery({ queryKey: ["roles"], queryFn: () => api<RoleInfo[]>("/users/roles"), staleTime: Infinity });

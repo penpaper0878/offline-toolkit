@@ -109,6 +109,57 @@ def test_the_history_lists_every_revision_and_reissues_any_of_them(client, team,
     assert "R0 superseded by R1 on " in cells and "Reviewer User" in cells and " R0 " in f" {cells} "
 
 
+def test_two_revisions_are_compared_side_by_side(client, team, design):
+    """STR-027: the inputs that differ, the results, every check matched by its identifier, the quantities and the steel, each
+    revision as worked then; and the same as a PDF."""
+    url = f"/api/v1/designs/{design['id']}"
+    assert client.post(f"{url}/approve", headers=team["reviewer"]).status_code == 200
+    r1 = client.put(url, headers=team["engineer"], json={"inputs": {**design["inputs"], "depth_mm": 500}}).json()
+
+    c = client.get(f"{url}/compare", headers=team["viewer"], params={"a": 0, "b": 1}).json()
+    assert (c["design_id"], c["element_type"], c["name"]) == (design["id"], "beam", "B1")
+    assert (c["a"]["revision"], c["a"]["current"], c["a"]["approved_by_name"], c["b"]["revision"], c["b"]["current"]) == (0, False, "Reviewer User", 1, True)
+    assert "inputs" not in c["a"] and "result" not in c["b"]
+    assert [(d["key"], d["group"], d["title"], d["unit"], d["a"], d["b"]) for d in c["inputs"]] == [
+        ("depth_mm", "Geometry", "Overall depth D", "mm", ["450"], ["500"])]
+    assert c["results"][0] == {"label": "Result", "unit": "", "a": "All checks OK", "b": "All checks OK", "changed": False}
+    util = next(r for r in c["results"] if r["label"] == "Highest utilisation")
+    assert (util["a"], util["b"]) == (f"{design['max_utilisation']:.2f}", f"{r1['max_utilisation']:.2f}")
+
+    def ids(r):
+        return [it["id"] for s in r["result"]["sheet"]["sections"] for it in s["items"] if it["kind"] == "check"]
+
+    gone = [i for i in ids(design) if i not in ids(r1)]  # a deeper beam needs no curtailment checks
+    assert gone == ["curtail_shear", "curtail_third"]
+    assert [x["id"] for x in c["checks"]] == ids(r1) + gone
+    assert [(x["state"], x["b"]) for x in c["checks"][-2:]] == [("removed", None), ("removed", None)]
+    n = c["counts"]
+    assert n["changed"] + n["same"] == len(ids(r1)) and (n["added"], n["removed"], n["inputs"]) == (0, 2, 1) and n["changed"] > 0
+    for x in c["checks"]:
+        if x["state"] == "same":
+            assert (x["a"]["ok"], x["a"]["shown"]) == (x["b"]["ok"], x["b"]["shown"])
+
+    conc = next(q for q in c["quantities"] if q["label"] == "Concrete")
+    qa, qb = design["result"]["quantities"]["concrete_m3"], r1["result"]["quantities"]["concrete_m3"]
+    assert (conc["a"], conc["b"], conc["change"], conc["unit"]) == (qa, qb, round(qb - qa, 3), "m3") and conc["change"] > 0
+    total = c["steel"][-1]
+    assert (total["label"], total["a"], total["b"]) == ("Total", design["result"]["bbs"]["total_weight_kg"], r1["result"]["bbs"]["total_weight_kg"])
+    assert sum(q["a"] for q in c["steel"][:-1]) == pytest.approx(total["a"], abs=0.02)
+
+    back = client.get(f"{url}/compare", headers=team["viewer"], params={"a": 1, "b": 0}).json()
+    assert back["inputs"][0]["a"] == ["500"] and back["inputs"][0]["b"] == ["450"] and back["steel"][-1]["change"] == -total["change"]
+
+    pdf = client.get(f"{url}/compare.pdf", headers=team["viewer"], params={"a": 0, "b": 1})
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF-")
+    assert 'filename="beam_B1_R0_R1_comparison.pdf"' in pdf.headers["content-disposition"]
+
+    same = client.get(f"{url}/compare", headers=team["viewer"], params={"a": 1, "b": 1})
+    assert same.status_code == 422 and same.json()["error"]["message"] == "Choose two different revisions to compare."
+    missing = client.get(f"{url}/compare.pdf", headers=team["viewer"], params={"a": 0, "b": 7})
+    assert missing.status_code == 404 and "R7" in missing.json()["error"]["message"]
+    assert client.get(f"{url}/compare", headers=team["viewer"]).status_code == 422  # both revisions are named
+
+
 def test_approval_needs_a_second_person_and_lapses_on_revision(client, team, design):
     url = f"/api/v1/designs/{design['id']}"
     assert client.post(f"{url}/approve", headers=team["engineer"]).status_code == 403  # no permission

@@ -25,6 +25,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 from reportlab.platypus import BaseDocTemplate, Frame, KeepTogether, PageTemplate, Paragraph, Spacer, Table, TableStyle
 
+from app.modules.structural.domain.compare import fmt, input_rows
 from app.modules.structural.exports.letterhead import LOGO_PAD_MM, LOGO_PANEL_MM, address_line
 
 INK = colors.HexColor("#1b2430")
@@ -106,16 +107,6 @@ def _eq(markup: str, width: float) -> Paragraph:
     p = Paragraph(markup, EQ)
     p.wrap(width, 1e6)
     return Paragraph(markup, EQ_WRAPPED) if len(p.blPara.lines) > 1 else p
-
-
-def fmt(value: Any, dp: int = 2) -> str:
-    if value is None:
-        return "-"
-    if isinstance(value, bool):
-        return "Yes" if value else "No"
-    if isinstance(value, int | float):
-        return f"{value:,.{dp}f}" if dp > 0 else f"{value:,.0f}"
-    return str(value)
 
 
 def _clip(c: canvas.Canvas, text: str, font: str, size: float, width: float) -> str:
@@ -348,30 +339,12 @@ def chart_drawing(chart: dict[str, Any], width: float, height: float) -> Drawing
     return d
 
 
-def _plain(value: Any) -> str:
-    return fmt(value, 3).rstrip("0").rstrip(".") if isinstance(value, float) else fmt(value, 0)
-
-
 def input_groups(schema: dict[str, Any], inputs: dict[str, Any]) -> list[tuple[str, list[tuple[str, list[str], str]]]]:
     """The inputs grouped as the element's own schema groups them, hidden fields left out: per group, rows of
     (title, lines of the value, unit). A table of records is a line per row, each value with its column's title and unit."""
     groups: dict[str, list[tuple[str, list[str], str]]] = {}
-    for key, prop in schema.get("properties", {}).items():
-        show_if = prop.get("show_if")
-        if show_if and any((inputs.get(k) not in v) if isinstance(v, list) else inputs.get(k) != v for k, v in show_if.items()):
-            continue
-        value = inputs.get(key)
-        labels = prop.get("labels") or {}
-        if isinstance(value, list):
-            cols = (prop.get("items") or {}).get("properties", {})
-            lines = [f"{i}. " + ", ".join(f"{c.get('title', k).lower()} {_plain(row.get(k))}{(' ' + c['unit']) if c.get('unit') else ''}"
-                                          for k, c in cols.items()) for i, row in enumerate(value, 1)]
-            groups.setdefault(prop.get("group", "Input"), []).append((prop.get("title", key), lines or ["none"], ""))
-            continue
-        shown = "-" if value is None else labels.get(str(value), _plain(value))
-        if value is None and prop.get("description"):
-            shown = f"- ({prop['description']})"
-        groups.setdefault(prop.get("group", "Input"), []).append((prop.get("title", key), [shown], prop.get("unit", "")))
+    for row in input_rows(schema, inputs):
+        groups.setdefault(row.group, []).append((row.title, row.lines, row.unit))
     return list(groups.items())
 
 
@@ -488,4 +461,98 @@ def build_pdf(meta: dict[str, Any], inputs: dict[str, Any], input_schema: dict[s
             s.append(KeepTogether(([Paragraph("Reinforcement details", H2)] if i == 0 else []) + block))
 
     doc.build(s, canvasmaker=lambda *a, **k: _NumberedCanvas(*a, title_block=meta, **k))
+    return buf.getvalue()
+
+
+def _approval(rev: dict[str, Any]) -> str:
+    if rev["review_status"] != "approved":
+        return "not approved"
+    return f"approved by {rev['approved_by_name']}" if rev["approved_by_name"] else "approved, the checker not recorded"
+
+
+def _signed(change: float | None, dp: int) -> str:
+    if change is None:
+        return "-"
+    return "0" if round(change, dp) == 0 else f"{change:+,.{dp}f}"
+
+
+def _side(side: dict[str, Any] | None) -> Paragraph:
+    if side is None:
+        return Paragraph('<font color="#5b6675">-</font>', RIGHT)
+    colour = "#1a7f4b" if side["ok"] else "#b42318"
+    return Paragraph(f'{html.escape(side["shown"])} <font color="{colour}"><b>{"OK" if side["ok"] else "Not OK"}</b></font>', RIGHT)
+
+
+def build_comparison_pdf(meta: dict[str, Any], cmp: dict[str, Any]) -> bytes:
+    """Two revisions of a design side by side (STR-027): the inputs that differ, the results, the checks that changed, the quantities
+    and the steel by diameter, each revision as its engine worked it then."""
+    buf = io.BytesIO()
+    width = A4[0] - 30 * mm
+    a, b = cmp["a"], cmp["b"]
+    ra, rb = f"R{a['revision']}", f"R{b['revision']}"
+    doc = BaseDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=36 * mm, bottomMargin=16 * mm,
+                          title=f"Comparison of {ra} and {rb}: {meta['calculation']} - {meta['project']}", author=meta["designed"],
+                          subject="Comparison of two revisions of a structural design")
+    doc.addPageTemplates([PageTemplate(id="page", frames=[Frame(doc.leftMargin, doc.bottomMargin, width, A4[1] - 52 * mm, id="body", leftPadding=0,
+                                                                rightPadding=0, topPadding=0, bottomPadding=0)])])
+    c = cmp["counts"]
+    s: list[Any] = [Paragraph(f"<b>Comparison of {ra} and {rb}: {html.escape(meta['calculation'])}</b>", ParagraphStyle("title", parent=BODY, fontSize=13, leading=17))]
+    s.append(Paragraph(f"{ra}, {_approval(a)}, against {rb}, {_approval(b)}. {c['inputs']} input{'s' if c['inputs'] != 1 else ''} differ"
+                       f"{'s' if c['inputs'] == 1 else ''}. Checks: {c['changed']} changed ({c['worse']} worse), {c['added']} added, "
+                       f"{c['removed']} removed, {c['same']} the same.", BODY))
+    if a["engine_version"] != b["engine_version"]:
+        s.append(Paragraph(f"{ra} was worked by engine {html.escape(a['engine_version'])} and {rb} by {html.escape(b['engine_version'])}: each is shown "
+                           "as worked then, not re-run.", BODY))
+    cols = [width * 0.38, width * 0.25, width * 0.25, width * 0.12]
+
+    s.append(Paragraph("Inputs that differ", H2))
+    if cmp["inputs"]:
+        rows: list[list[Any]] = [["Input", ra, rb, "Unit"]]
+        for d in cmp["inputs"]:
+            rows.append([Paragraph(f'<font color="#5b6675">{html.escape(d["group"])}:</font> {fx(d["title"], prose=True)}', BODY),
+                         Paragraph("<br/>".join(html.escape(x) for x in d["a"]), BODY), Paragraph("<b>" + "<br/>".join(html.escape(x) for x in d["b"]) + "</b>", BODY),
+                         Paragraph(fx(d["unit"]), BODY) if d["unit"] else ""])
+        s.append(_table(rows, cols))
+    else:
+        s.append(Paragraph("The inputs are the same.", BODY))
+
+    s.append(Paragraph("Results", H2))
+    rows = [["Result", ra, rb, "Unit"]]
+    for r in cmp["results"]:
+        rows.append([Paragraph(html.escape(r["label"]), BODY), Paragraph(html.escape(r["a"]), BODY),
+                     Paragraph(("<b>{}</b>" if r["changed"] else "{}").format(html.escape(r["b"])), BODY), Paragraph(fx(r["unit"]), BODY) if r["unit"] else ""])
+    s.append(_table(rows, cols))
+
+    s.append(Paragraph("Checks that differ", H2))
+    changed = [x for x in cmp["checks"] if x["state"] != "same"]
+    if changed:
+        rows = [["Clause", "Check", ra, rb]]
+        for x in changed:
+            note = {"added": f" (added in {rb})", "removed": f" (not in {rb})"}.get(x["state"], "")
+            rows.append([Paragraph(html.escape(x["ref"]), SMALL), Paragraph(fx(x["title"], prose=True) + f'<font color="#5b6675">{note}</font>', BODY),
+                         _side(x["a"]), _side(x["b"])])
+        s.append(_table(rows, [width * 0.2, width * 0.46, width * 0.17, width * 0.17], extra=[("ALIGN", (2, 0), (3, 0), "RIGHT")]))
+    else:
+        s.append(Paragraph("Every check is the same in both, as printed.", BODY))
+    if c["same"] and changed:
+        s.append(Paragraph(f"The other {c['same']} check{'s are' if c['same'] != 1 else ' is'} the same in both.", SMALL))
+
+    for title, key in (("Quantities", "quantities"), ("Steel by diameter, from the bar schedules", "steel")):
+        if not cmp[key]:
+            continue
+        rows = [["Item", ra, rb, "Change", "Unit"]]
+        for q in cmp[key]:
+            bold = q["label"] == "Total"
+            cell = "<b>{}</b>" if bold else "{}"
+            rows.append([Paragraph(cell.format(html.escape(q["label"])), BODY), *(Paragraph(cell.format(fmt(v, q["dp"])), RIGHT) for v in (q["a"], q["b"])),
+                         Paragraph(cell.format(_signed(q["change"], q["dp"])), RIGHT), Paragraph(fx(q["unit"]), BODY)])
+        s.append(KeepTogether([Paragraph(title, H2), _table(rows, [width * 0.36, width * 0.17, width * 0.17, width * 0.17, width * 0.13],
+                                                           extra=[("ALIGN", (1, 0), (3, 0), "RIGHT")])]))
+
+    s.append(Spacer(1, 4 * mm))
+    s.append(Paragraph("Each revision is as its engine worked it then; nothing is re-run. Inputs are compared where a field shows for either "
+                       "revision. Checks are matched by their identifier in the calculation; a utilisation is changed when it differs to two "
+                       "decimals, and a check without one when its demand or capacity differs as printed. Steel is the bar schedule's mass.", SMALL))
+    labels = {"calculation": "Calculation", "designed": "Compared by", "checked": "Checked"}
+    doc.build(s, canvasmaker=lambda *a, **k: _NumberedCanvas(*a, title_block=meta, labels=labels, **k))
     return buf.getvalue()

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { DesignHistory, DesignResult, DesignRevision, SchemaProp } from "../api/types";
+import type { DesignComparison, DesignHistory, DesignResult, DesignRevision, SchemaProp } from "../api/types";
 import { inputChanges, loadable, resultChanges, showInput } from "../lib/revisions";
 import { approval, RevisionHistory } from "./Revisions";
 
@@ -67,11 +67,27 @@ const summary = (revision: number, current: boolean) => ({
 });
 const HISTORY: DesignHistory = { design_id: "d1", element_type: "beam", name: "B1", revisions: [summary(1, true), summary(0, false)] };
 const REV0: DesignRevision = { ...summary(0, false), inputs: R0, result: result("not_ok", 1.08, 410) };
+const side = (shown: string, ok: boolean) => ({ ok, util: Number(shown), lhs: 1, rhs: 1, shown });
+const COMPARISON: DesignComparison = {
+  design_id: "d1", element_type: "beam", name: "B1", a: { ...summary(0, false), engine_version: "1.3.0" }, b: summary(1, true),
+  inputs: [{ key: "depth_mm", group: "Geometry", title: "Overall depth D", unit: "mm", a: ["450"], b: ["500"] },
+    { key: "spans", group: "Geometry", title: "Spans", unit: "", a: ["1. length 4", "2. length 5"], b: ["1. length 4", "2. length 5.5"] }],
+  results: [{ label: "Result", unit: "", a: "Checks not met", b: "All checks OK", changed: true }, { label: "Checks met", unit: "", a: "11 of 12", b: "12 of 12", changed: true }],
+  checks: [
+    { id: "moment", ref: "IS 456:2000, Cl. 38.1", title: "Moment of resistance", unit: "", state: "changed", a: side("1.08", false), b: side("0.92", true) },
+    { id: "shear", ref: "Cl. 40.4", title: "Shear", unit: "", state: "same", a: side("0.50", true), b: side("0.50", true) },
+    { id: "curtail", ref: "Cl. 26.2.3", title: "Curtailment", unit: "", state: "removed", a: side("0.40", true), b: null },
+  ],
+  quantities: [{ label: "Concrete", unit: "m3", a: 0.513, b: 0.564, change: 0.051, dp: 3 }],
+  steel: [{ label: "T12", unit: "kg", a: 23.44, b: 7.81, change: -15.63, dp: 2 }, { label: "Total", unit: "kg", a: 30.54, b: 30.08, change: -0.46, dp: 2 }],
+  counts: { changed: 1, added: 0, removed: 1, same: 1, worse: 0, inputs: 2 },
+};
 
 function setup({ designId = "d1", canLoad = true } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData(["design", "d1", "history"], HISTORY);
   qc.setQueryData(["design", "d1", "revision", 0], REV0);
+  qc.setQueryData(["design", "d1", "compare", 0, 1], COMPARISON);
   const onLoad = vi.fn();
   render(
     <QueryClientProvider client={qc}>
@@ -107,6 +123,27 @@ describe("revision history panel", () => {
     expect(screen.getByRole("button", { name: "Report of R0" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Word report of R0" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Bar schedule of R0" })).toBeDisabled(); // R0 stopped before detailing in this made-up result
+  });
+
+  it("compares a revision with another, as the server worked them out", () => {
+    setup();
+    expect(screen.getByRole("table", { name: "Inputs changed" })).toBeInTheDocument(); // with what is on screen, until another revision is chosen
+    fireEvent.change(screen.getByLabelText("Compare with"), { target: { value: "1" } });
+    const cmp = screen.getByRole("group", { name: "R0 compared with R1" });
+    expect(within(cmp).getByText(/2 inputs differ\. Checks: 1 changed \(0 worse\), 0 added, 1 removed, 1 the same\./)).toBeInTheDocument();
+    expect(within(cmp).getByText("R0 was worked by engine 1.3.0 and R1 by 1.4.0; each is shown as worked then.")).toBeInTheDocument();
+    const inputs = within(screen.getByRole("table", { name: "Inputs compared" })).getAllByRole("row").slice(1).map((r) => r.textContent);
+    expect(inputs).toEqual(["Overall depth D mm450500", "Spans1. length 42. length 51. length 42. length 5.5"]);
+    const checks = within(screen.getByRole("table", { name: "Checks that differ" })).getAllByRole("row").slice(1).map((r) => r.textContent);
+    expect(checks).toEqual(["Moment of resistanceIS 456:2000, Cl. 38.11.08 Not OK0.92 OK", "CurtailmentCl. 26.2.3; not in R10.40 OK-"]);
+    expect(within(cmp).getByText("The other 1 check is the same in both.")).toBeInTheDocument();
+    const steel = within(screen.getByRole("table", { name: "Steel by diameter" })).getAllByRole("row").slice(1).map((r) => r.textContent);
+    expect(steel).toEqual(["T12 kg23.447.81-15.63", "Total kg30.5430.08-0.46"]);
+    expect(within(screen.getByRole("table", { name: "Quantities compared" })).getByText("+0.051")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Comparison of R0 and R1" })).toBeEnabled();
+    expect(screen.queryByRole("table", { name: "Inputs changed" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Compare with"), { target: { value: "" } });
+    expect(screen.getByRole("table", { name: "Inputs changed" })).toBeInTheDocument();
   });
 
   it("asks for a first save on a new design", () => {

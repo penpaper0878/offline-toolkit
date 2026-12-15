@@ -19,7 +19,7 @@ Version 0.10.0. Phase 1 is done: beams (rectangular, T and L; simple, cantilever
 | Area | State |
 |---|---|
 | Platform core (identity, roles, audit, projects with a settings page, UI-010; the organisation's letterhead, PLAT-017; projects restricted to their members, IDN-010; the refresh token in an httpOnly cookie, IDN-012; invitations and password resets by one-time link, mailed or handed over, IDN-014) | built, tested on SQLite and PostgreSQL 16 |
-| Shell and client (a revision history panel in the design workspace, UI-011; printing a calculation from the browser, UI-012; ESLint with the React hooks rules in CI, UI-013; the browser walkthrough in CI, UI-014) | built, walked through in a browser in light and dark, by CI on every push; linted with no warnings |
+| Shell and client (a revision history panel in the design workspace, UI-011, comparing any two revisions, STR-027; printing a calculation from the browser, UI-012; ESLint with the React hooks rules in CI, UI-013; the browser walkthrough in CI, UI-014) | built, walked through in a browser in light and dark, by CI on every push; linted with no warnings |
 | Structural: beam engine 1.4.0 (rectangular, T, L; curtailment, stirrup zones, anchorage with bends and U-hooks) | built, independent hand check passing; Fig. 6, Cl. 23.1.2(c), (d) and 26.2.3 not compared with a printed copy (D53) |
 | Structural: continuous beam engine 2.0.0 (Tables 12 and 13, or elastic analysis of any spans, point loads and cantilever ends with redistribution, optional face moments, supports and spans of their own widths and sections; both methods on one per-span pipeline with curtailment, zones, anchorage, U-hooks) | built, independent hand check passing; Table 13 and Cl. 22.2(b), 22.3.1, 22.4.1, 26.2.3 not compared with a printed copy (D53) |
 | Structural: column engine 1.0.0 | built, independent hand check passing; code text not compared (D53; see the code register) |
@@ -63,7 +63,7 @@ Test counts at 0.10.0:
 
 ## NEXT STEPS
 
-1. **0.10.0 is released** (STR-049, punching with the moment's share; see item 4). Next, the items marked ready in BACKLOG.md, in this order: STR-027 two revisions side by side, IDN-016 rate limiting on sign-in, STR-035 the footing's pressure under moments for bending, then STR-028 design groups, PLAT-012 file storage, STR-029 circular columns, STR-034 sloped and stepped footings and STR-033 adjacent slab panels. Phase 2 also still holds document control, custom roles, single sign-on, the job queue, the pile cap, the staircase and the retaining wall. Estimation's later items are EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
+1. **0.10.0 is released** (STR-049, punching with the moment's share; see item 4). STR-027, two revisions side by side, is done for the next release (note 26). Next, the items marked ready in BACKLOG.md, in this order: IDN-016 rate limiting on sign-in, STR-035 the footing's pressure under moments for bending, then STR-028 design groups, PLAT-012 file storage, STR-029 circular columns, STR-034 sloped and stepped footings and STR-033 adjacent slab panels. Phase 2 also still holds document control, custom roles, single sign-on, the job queue, the pile cap, the staircase and the retaining wall. Estimation's later items are EST-009 advances and recoveries in bills, EST-010 estimate items following a repriced analysis, EST-011 the levelling course's sizes and a working space as inputs, EST-012 a reason against each deviation.
 2. **The continuous beam** has no open item: STR-043 put the coefficient method on the per-span pipeline (2.0.0).
 3. **Desktop**: PLAT-011 auto-update, PLAT-023 a macOS build. The installers stay unsigned (D53).
 4. **Footings**: STR-049 is done (note 25, interpretation 133, decision D52). The strap footing takes no column moments, so its pads' punching is unchanged. STR-046 (combined footing 1.3.0) and STR-047 (trapezoidal footing 1.0.0) are done. The trapezoid takes no moments across or horizontal shears; a steep taper that crowds its fanned bars stops (bars parallel to the axis, cut by the sloping sides, would be a later item if wanted).
@@ -164,6 +164,14 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * Library versions at 0.1.0 are recent majors (React 19, MUI 9, Vite 8, Tailwind 4, TypeScript 7, dockview-react 8, recharts 3, FastAPI 0.16x, SQLAlchemy 2.1). Check the installed typings before assuming an older API.
 
 ## Log
+
+### Next release in progress (15 December 2026): STR-027 two revisions side by side
+
+* Built: a design's revisions compared with each other (note 26). The rules are pure, in `structural/domain/compare.py`: the inputs that differ (in the report's words, a field shown for one revision only reading "not used"), the results by label, every check matched by its identifier (changed as printed, to two decimals; worse where it fails or its utilisation rose), the quantities and the steel by diameter with their change. Each revision as worked then; nothing re-run.
+* The report's input rows now come from the same module (`input_rows`), so the comparison and the report print an input alike; `fmt` moved there too, and the report imports it.
+* API: `GET /designs/{id}/compare?a=&b=` and `compare.pdf`, under `design:read`; the same revision twice is refused (422), as the estimate's comparison refuses it. The PDF lists only the checks that differ, with the rest counted, and names who compared and when.
+* Client: **Compare with** in an opened revision: what is on screen (the default, as before) or another revision, whose comparison comes from the server, with the PDF.
+* Tests: 7 unit, 1 API (and the isolation test's two new paths), 1 client; the walkthrough compares B1's R0 with R1 and downloads the PDF.
 
 ### 0.10.0 released (15 December 2026)
 

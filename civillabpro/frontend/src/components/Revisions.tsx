@@ -7,9 +7,9 @@ import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
 import { useState } from "react";
 import { download } from "../api/client";
-import { useDesignHistory, useDesignRevision } from "../api/hooks";
-import type { DesignResult, DesignRevision, DesignRevisionSummary, SchemaProp } from "../api/types";
-import { fmtDate, fmtDateTime } from "../lib/format";
+import { useDesignComparison, useDesignHistory, useDesignRevision } from "../api/hooks";
+import type { CheckSide, ComparedAmount, DesignResult, DesignRevision, DesignRevisionSummary, SchemaProp } from "../api/types";
+import { fmt, fmtDate, fmtDateTime } from "../lib/format";
 import { inputChanges, loadable, resultChanges } from "../lib/revisions";
 import { fxNodes, Unit } from "./Fx";
 import type { Values } from "./PropertyGrid";
@@ -27,7 +27,8 @@ export function approval(r: Pick<DesignRevisionSummary, "review_status" | "appro
 
 /**
  * A saved design's revisions, newest first. Selecting one shows who saved and approved it, its documents as issued, and how its
- * inputs and results differ from what is on screen; a superseded revision's inputs can be loaded into the editor to save again.
+ * inputs and results differ from what is on screen, or from another revision (STR-027); a superseded revision's inputs can be loaded
+ * into the editor to save again.
  */
 export function RevisionHistory({ designId, props, defaults, values, live, canLoad, onLoad, onError }: {
   designId: string | undefined;
@@ -42,6 +43,7 @@ export function RevisionHistory({ designId, props, defaults, values, live, canLo
   const history = useDesignHistory(designId);
   const revs = history.data?.revisions ?? [];
   const [picked, setPicked] = useState<number | null>(null);
+  const [against, setAgainst] = useState<number | null>(null); // null: what is on screen
   // The revision before the current one by default: what changed last.
   const selected = revs.find((r) => r.revision === picked) ?? revs[1] ?? revs[0];
   const detail = useDesignRevision(designId, selected?.revision);
@@ -76,15 +78,17 @@ export function RevisionHistory({ designId, props, defaults, values, live, canLo
       {revs.length === 1 && <p className="px-3 m-0 mt-2 text-[12px] text-[var(--clp-ink-3)]">No earlier revision yet: saving changed inputs supersedes this one and keeps it here.</p>}
       {selected && (
         <RevisionDetail designId={designId} summary={selected} detail={detail.data} loading={detail.isLoading} props={props} defaults={defaults} values={values}
-          live={live} canLoad={canLoad} onLoad={onLoad} onError={onError} />
+          live={live} canLoad={canLoad} onLoad={onLoad} onError={onError} others={revs.map((x) => x.revision).filter((n) => n !== selected.revision)}
+          against={against !== null && against !== selected.revision && revs.some((x) => x.revision === against) ? against : null} onAgainst={setAgainst} />
       )}
     </div>
   );
 }
 
-function RevisionDetail({ designId, summary: r, detail, loading, props, defaults, values, live, canLoad, onLoad, onError }: {
+function RevisionDetail({ designId, summary: r, detail, loading, props, defaults, values, live, canLoad, onLoad, onError, others, against, onAgainst }: {
   designId: string; summary: DesignRevisionSummary; detail: DesignRevision | undefined; loading: boolean; props: Record<string, SchemaProp>;
   defaults: Values; values: Values; live: DesignResult | undefined; canLoad: boolean; onLoad: (inputs: Values, revision: number) => void; onError: (e: unknown) => void;
+  others: number[]; against: number | null; onAgainst: (rev: number | null) => void;
 }) {
   const base = `/designs/${designId}/revisions/${r.revision}`;
   const get = (file: string) => download(`${base}/${file}`, `R${r.revision}_${file}`).catch(onError);
@@ -113,7 +117,17 @@ function RevisionDetail({ designId, summary: r, detail, loading, props, defaults
           <div className="mt-1 text-[11px] text-[var(--clp-ink-3)]">Puts them in the editor; save to issue them as the next revision.</div>
         </div>
       )}
-      {loading || !detail ? <p className="px-3 m-0 text-[var(--clp-ink-3)]">Loading R{r.revision}</p> : (
+      {others.length > 0 && (
+        <div className="px-3 mt-3 flex items-center gap-2 text-[12px]">
+          <label htmlFor="rev-against" className="text-[var(--clp-ink-3)]">Compare with</label>
+          <select id="rev-against" value={against === null ? "" : String(against)} onChange={(e) => onAgainst(e.target.value === "" ? null : Number(e.target.value))}
+            className="h-6 px-1 bg-transparent border border-[var(--clp-border)] rounded text-[12px] text-[var(--clp-ink)] cursor-pointer">
+            <option value="">What is on screen</option>
+            {others.map((n) => <option key={n} value={n}>R{n}</option>)}
+          </select>
+        </div>
+      )}
+      {against !== null ? <RevisionComparison designId={designId} a={r.revision} b={against} onError={onError} /> : loading || !detail ? <p className="px-3 m-0 text-[var(--clp-ink-3)]">Loading R{r.revision}</p> : (
         <>
           <h4 className="px-3 mt-3 mb-1 text-[12px] font-semibold">Inputs against those on screen</h4>
           {inputs.length === 0 ? <p className="px-3 m-0 text-[12px] text-[var(--clp-ink-3)]">The same inputs as on screen.</p> : (
@@ -147,5 +161,104 @@ function RevisionDetail({ designId, summary: r, detail, loading, props, defaults
         </>
       )}
     </section>
+  );
+}
+
+const signed = (q: ComparedAmount) => (q.change === null ? "-" : q.change === 0 ? "0" : `${q.change > 0 ? "+" : ""}${fmt(q.change, q.dp)}`);
+
+function Verdict({ side }: { side: CheckSide | null }) {
+  if (!side) return <span className="text-[var(--clp-ink-3)]">-</span>;
+  return <>{side.shown} <span className={`font-semibold ${side.ok ? "text-[var(--clp-ok)]" : "text-[var(--clp-bad)]"}`}>{side.ok ? "OK" : "Not OK"}</span></>;
+}
+
+/** Two recorded revisions side by side, from the server: the inputs that differ, the results, the checks that changed, the quantities and the steel. */
+function RevisionComparison({ designId, a, b, onError }: { designId: string; a: number; b: number; onError: (e: unknown) => void }) {
+  const cmp = useDesignComparison(designId, a, b);
+  if (cmp.error) return <p className="px-3 m-0 mt-2 text-[12px] text-[var(--clp-bad)]" role="alert">The comparison could not be loaded. {(cmp.error as Error).message}</p>;
+  if (!cmp.data) return <p className="px-3 m-0 mt-2 text-[var(--clp-ink-3)]">Comparing R{a} with R{b}</p>;
+  const c = cmp.data;
+  const n = c.counts;
+  const differ = c.checks.filter((x) => x.state !== "same");
+  const ra = `R${a}`, rb = `R${b}`;
+  const head = (cols: string[]) => (
+    <thead><tr className="text-[11px] text-[var(--clp-ink-3)] border-b border-[var(--clp-border)]">{cols.map((h, i) => <th key={h} className={`${th} ${i ? "text-right" : ""}`}>{h}</th>)}</tr></thead>
+  );
+  const amounts = (rows: ComparedAmount[], label: string) => (
+    <table className="w-full border-collapse" aria-label={label}>
+      {head(["Item", ra, rb, "Change"])}
+      <tbody>
+        {rows.map((q) => (
+          <tr key={q.label} className={`border-b border-[var(--clp-border)] last:border-0 ${q.label === "Total" ? "font-semibold" : ""}`}>
+            <td className={td}>{q.label}{q.unit && <span className="text-[11px] text-[var(--clp-ink-3)]"> <Unit>{q.unit}</Unit></span>}</td>
+            <td className={`${td} num text-right`}>{fmt(q.a, q.dp)}</td><td className={`${td} num text-right`}>{fmt(q.b, q.dp)}</td>
+            <td className={`${td} num text-right ${q.change ? "font-semibold" : "text-[var(--clp-ink-3)]"}`}>{signed(q)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+  return (
+    <div aria-label={`${ra} compared with ${rb}`} role="group">
+      <div className="px-3 mt-2 flex items-start gap-2">
+        <p className="m-0 text-[12px] text-[var(--clp-ink-2)]">
+          {n.inputs === 1 ? "1 input differs" : `${n.inputs} inputs differ`}. Checks: {n.changed} changed ({n.worse} worse), {n.added} added, {n.removed} removed, {n.same} the same.
+        </p>
+        <Tooltip title={`Comparison of ${ra} and ${rb} (PDF)`}>
+          <IconButton size="small" className="!ml-auto" aria-label={`Comparison of ${ra} and ${rb}`}
+            onClick={() => download(`/designs/${designId}/compare.pdf?a=${a}&b=${b}`, `${ra}_${rb}_comparison.pdf`).catch(onError)}>
+            <PictureAsPdfOutlined fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      </div>
+      {c.a.engine_version !== c.b.engine_version && (
+        <p className="px-3 m-0 mt-1 text-[11px] text-[var(--clp-ink-3)]">{ra} was worked by engine {c.a.engine_version} and {rb} by {c.b.engine_version}; each is shown as worked then.</p>
+      )}
+      <h4 className="px-3 mt-3 mb-1 text-[12px] font-semibold">Inputs</h4>
+      {c.inputs.length === 0 ? <p className="px-3 m-0 text-[12px] text-[var(--clp-ink-3)]">The same inputs in both.</p> : (
+        <table className="w-full border-collapse" aria-label="Inputs compared">
+          <thead><tr className="text-[11px] text-[var(--clp-ink-3)] border-b border-[var(--clp-border)]"><th className={th}>Input</th><th className={th}>{ra}</th><th className={th}>{rb}</th></tr></thead>
+          <tbody>
+            {c.inputs.map((d) => (
+              <tr key={d.key} className="border-b border-[var(--clp-border)] last:border-0">
+                <td className={td}>{fxNodes(d.title, true)}{d.unit && <span className="text-[11px] text-[var(--clp-ink-3)]"> <Unit>{d.unit}</Unit></span>}</td>
+                <td className={`${td} num`}>{d.a.map((x, i) => <div key={i}>{x}</div>)}</td>
+                <td className={`${td} num font-semibold`}>{d.b.map((x, i) => <div key={i}>{x}</div>)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <h4 className="px-3 mt-3 mb-1 text-[12px] font-semibold">Results</h4>
+      <table className="w-full border-collapse" aria-label="Results of the two revisions">
+        <thead><tr className="text-[11px] text-[var(--clp-ink-3)] border-b border-[var(--clp-border)]"><th className={th}>Result</th><th className={th}>{ra}</th><th className={th}>{rb}</th></tr></thead>
+        <tbody>
+          {c.results.map((x) => (
+            <tr key={x.label} className="border-b border-[var(--clp-border)] last:border-0">
+              <td className={td}>{x.label}{x.unit && <span className="text-[11px] text-[var(--clp-ink-3)]"> <Unit>{x.unit}</Unit></span>}</td>
+              <td className={`${td} num`}>{x.a}</td><td className={`${td} num ${x.changed ? "font-semibold" : "text-[var(--clp-ink-3)]"}`}>{x.b}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <h4 className="px-3 mt-3 mb-1 text-[12px] font-semibold">Checks that differ</h4>
+      {differ.length === 0 ? <p className="px-3 m-0 text-[12px] text-[var(--clp-ink-3)]">Every check is the same in both.</p> : (
+        <table className="w-full border-collapse" aria-label="Checks that differ">
+          {head(["Check", ra, rb])}
+          <tbody>
+            {differ.map((x, i) => (
+              <tr key={`${x.id}-${i}`} className="border-b border-[var(--clp-border)] last:border-0">
+                <td className={td}>{fxNodes(x.title, true)}
+                  <div className="text-[11px] text-[var(--clp-ink-3)]">{x.ref}{x.state === "added" ? `; added in ${rb}` : x.state === "removed" ? `; not in ${rb}` : ""}</div>
+                </td>
+                <td className={`${td} num text-right whitespace-nowrap`}><Verdict side={x.a} /></td><td className={`${td} num text-right whitespace-nowrap`}><Verdict side={x.b} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {n.same > 0 && differ.length > 0 && <p className="px-3 m-0 mt-1 text-[11px] text-[var(--clp-ink-3)]">The other {n.same} {n.same === 1 ? "check is" : "checks are"} the same in both.</p>}
+      {c.quantities.length > 0 && <><h4 className="px-3 mt-3 mb-1 text-[12px] font-semibold">Quantities</h4>{amounts(c.quantities, "Quantities compared")}</>}
+      {c.steel.length > 0 && <><h4 className="px-3 mt-3 mb-1 text-[12px] font-semibold">Steel by diameter</h4>{amounts(c.steel, "Steel by diameter")}</>}
+    </div>
   );
 }

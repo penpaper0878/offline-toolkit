@@ -1,5 +1,5 @@
 // End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam (revise it and
-// compare the revisions, print it from the browser), a column, a slab,
+// compare the revisions with the screen and with each other, print it from the browser), a column, a slab,
 // isolated, combined, trapezoidal and strap footings, a continuous beam (by coefficients and by elastic analysis), save, import a schedule of rates,
 // write a rate analysis and an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
 // the link, the reviewer sets a password from it) who issues it, measure work and have it checked,
@@ -163,6 +163,22 @@ let browser = null;
     await dl.saveAs(p);
     console.log('download', dl.suggestedFilename(), require('fs').statSync(p).size);
   }
+  // STR-027: R0 against R1 as the server worked them out, and the comparison as a PDF
+  await page.getByLabel('Compare with').selectOption('1');
+  const pair = page.getByRole('group', { name: 'R0 compared with R1' });
+  await pair.getByRole('table', { name: 'Inputs compared' }).getByText('550').waitFor({ timeout: 10000 });
+  await pair.getByRole('table', { name: 'Steel by diameter' }).waitFor();
+  await page.mouse.move(1, 1); // the Word button's tooltip, from the download above, off the shot
+  await page.waitForTimeout(300);
+  await shot('08c-revisions-compared');
+  {
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), pair.getByRole('button', { name: 'Comparison of R0 and R1' }).click()]);
+    if (!dl.suggestedFilename().endsWith('_R0_R1_comparison.pdf')) throw new Error(`the comparison saved as ${dl.suggestedFilename()}`);
+    await dl.saveAs(`${out}/revisions-compared.pdf`);
+    console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/revisions-compared.pdf`).size);
+  }
+  await page.getByLabel('Compare with').selectOption('');
+  await r0.getByRole('table', { name: 'Inputs changed' }).waitFor();
   await r0.getByRole('button', { name: 'Load these inputs' }).click();
   await page.getByText('unsaved changes').waitFor();
   await r0.getByText('The same inputs as on screen.').waitFor();

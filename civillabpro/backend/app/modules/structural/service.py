@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import asdict
 from datetime import datetime
 from typing import Any
 
@@ -12,11 +13,12 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import like_escape, utcnow
-from app.core.errors import Conflict, NotFound, from_pydantic
+from app.core.errors import Conflict, Invalid, NotFound, from_pydantic
 from app.modules.identity.models import User
 from app.modules.identity.service import audit
 from app.modules.projects import access
 from app.modules.projects.service import get_project
+from app.modules.structural.domain.compare import Revision, compare
 from app.modules.structural.domain.registry import ElementSpec, element_title, get_element
 from app.modules.structural.models import StructuralDesign, StructuralDesignRevision
 from app.modules.structural.schemas import DesignSave, DesignUpdate
@@ -177,3 +179,19 @@ def get_revision(db: Session, viewer: User, design_id: uuid.UUID, rev: int) -> d
         if r.revision == rev:
             return _snapshot(design, r, superseded)
     raise NotFound(f"Revision R{rev} of this design is not recorded.")
+
+
+def compare_revisions(db: Session, viewer: User, design_id: uuid.UUID, a: int, b: int) -> dict[str, Any]:
+    """Two revisions side by side, each as worked then (STR-027): the inputs that differ, the results, every check, the quantities
+    and the steel. Another tenant's design, or a revision not recorded, is not found."""
+    if a == b:
+        raise Invalid("Choose two different revisions to compare.")
+    design = get_design(db, viewer, design_id)
+    snap_a, snap_b = get_revision(db, viewer, design_id, a), get_revision(db, viewer, design_id, b)
+    schema = element_or_404(design.element_type).input_schema()
+    cmp = compare(schema, *(Revision(s["revision"], s["engine_version"], s["inputs"] or {}, s["result"]) for s in (snap_a, snap_b)))
+    body = asdict(cmp)
+    for k in ("rev_a", "rev_b", "engine_a", "engine_b"):
+        body.pop(k)
+    summary = {k: v for k, v in snap_a.items() if k not in ("inputs", "result")}, {k: v for k, v in snap_b.items() if k not in ("inputs", "result")}
+    return {"design_id": design.id, "element_type": design.element_type, "name": design.name, "a": summary[0], "b": summary[1], **body}

@@ -4,10 +4,10 @@ import re
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, Response, status
+from fastapi import APIRouter, Body, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
-from app.core.database import get_db
+from app.core.database import get_db, utcnow
 from app.core.deps import require
 from app.core.errors import Conflict
 from app.modules.identity.models import User
@@ -19,9 +19,10 @@ from app.modules.structural.domain.registry import ELEMENTS
 from app.modules.structural.exports.bbs_xlsx import build_bbs_xlsx
 from app.modules.structural.exports.docx_report import build_docx
 from app.modules.structural.exports.dxf import build_dxf
-from app.modules.structural.exports.pdf_report import build_pdf
+from app.modules.structural.exports.pdf_report import build_comparison_pdf, build_pdf
 from app.modules.structural.models import StructuralDesign
 from app.modules.structural.schemas import (
+    DesignComparison,
     DesignHistory,
     DesignOut,
     DesignResult,
@@ -205,3 +206,20 @@ def revision_bbs(design_id: uuid.UUID, rev: int, user: User = Depends(require(P.
 def revision_dxf(design_id: uuid.UUID, rev: int, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
     snap = service.get_revision(db, user, design_id, rev)
     return _dxf(service.get_design(db, user, design_id), snap)
+
+
+@router.get("/designs/{design_id}/compare", response_model=DesignComparison, summary="Two revisions side by side, each as worked then (STR-027)")
+def compare_revisions(design_id: uuid.UUID, a: int = Query(ge=0), b: int = Query(ge=0), user: User = Depends(require(P.DESIGN_READ)),
+                      db: Session = Depends(get_db, scope="function")) -> dict[str, Any]:
+    return service.compare_revisions(db, user, design_id, a, b)
+
+
+@router.get("/designs/{design_id}/compare.pdf", summary="Two revisions side by side (PDF, A4)", response_class=Response)
+def compare_pdf(design_id: uuid.UUID, a: int = Query(ge=0), b: int = Query(ge=0), user: User = Depends(require(P.DESIGN_READ)),
+                db: Session = Depends(get_db, scope="function")) -> Response:
+    cmp = service.compare_revisions(db, user, design_id, a, b)
+    design = service.get_design(db, user, design_id)
+    meta = {**_meta(db, user, design), "revision": f"R{a} and R{b}", "designed": user.full_name, "checked": "-", "date": utcnow().strftime("%d %b %Y"),
+            "footer": f"CivilLabPro OS  |  {design.element_type}  |  design {str(design.id)[:8]}  |  R{a} against R{b}, each as worked then"}
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{design.element_type}_{design.name}_R{a}_R{b}").strip("_")
+    return Response(build_comparison_pdf(meta, cmp), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{stem}_comparison.pdf"'})

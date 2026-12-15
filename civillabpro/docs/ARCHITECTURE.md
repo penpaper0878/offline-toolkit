@@ -80,7 +80,7 @@ Pydantic is allowed in the domain: it is the value-object and validation library
 |---|---|---|
 | identity | organisations, users, sessions, roles, audit trail | built |
 | projects | project register (the aggregate every module references) | built |
-| structural | member designs, revisions, approval, reports | built for beams |
+| structural | member designs, revisions (history, comparison of any two), approval, reports | built: beams, columns, slabs, footings |
 | dashboard | read models and search across contexts (queries only) | built |
 | transfer | project archives (export, import) and the database backup | built |
 | standards | register of standards, clause index (the engines' citations and the organisation's entries), search, notes, bookmarks | built (0.8.0; Ctrl K search, amendments in the import and export, status check reminders at 0.9.0) |

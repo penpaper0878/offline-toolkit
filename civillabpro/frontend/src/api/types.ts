@@ -106,6 +106,20 @@ export interface DesignHistory { design_id: string; element_type: string; name: 
 /** The result as the engine named worked it then: not re-run, so older results may lack fields added since. */
 export interface DesignRevision extends DesignRevisionSummary { inputs: Record<string, unknown>; result: Partial<DesignResult> }
 
+/** Two revisions side by side, each as its engine worked it then (STR-027). */
+export interface InputChange { key: string; group: string; title: string; unit: string; a: string[]; b: string[] }
+export interface ComparedResult { label: string; unit: string; a: string; b: string; changed: boolean }
+export interface CheckSide { ok: boolean; util: number | null; lhs: number; rhs: number; shown: string }
+export interface ComparedCheck {
+  id: string; ref: string; title: string; unit: string; state: "changed" | "added" | "removed" | "same"; a: CheckSide | null; b: CheckSide | null;
+}
+export interface ComparedAmount { label: string; unit: string; a: number | null; b: number | null; change: number | null; dp: number }
+export interface DesignComparison {
+  design_id: string; element_type: string; name: string; a: DesignRevisionSummary; b: DesignRevisionSummary;
+  inputs: InputChange[]; results: ComparedResult[]; checks: ComparedCheck[]; quantities: ComparedAmount[]; steel: ComparedAmount[];
+  counts: { changed: number; added: number; removed: number; same: number; worse: number; inputs: number };
+}
+
 export interface DashboardSummary {
   projects: { total: number; by_status: Record<string, number> };
   designs: { total: number; by_status: Record<string, number>; by_review: Record<string, number>; by_type: Record<string, number>; awaiting_approval: number };

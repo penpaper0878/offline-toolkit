@@ -81,7 +81,7 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | STR-024 | Water tanks to IS 3370: rectangular, circular, GSR, ESR | later | with phase 3 |
 | STR-025 | Box culvert and pipe culvert | later | IRC loading; with phase 4 |
 | STR-026 | Load combinations of IS 875 and IS 1893 | later | needed once frame forces are imported |
-| STR-027 | Compare two revisions of a design side by side | ready | data already stored |
+| STR-027 | Compare two revisions of a design side by side | done | next release: the inputs that differ, the results, every check matched by its identifier, the quantities and the steel by diameter, each revision as worked then; in the Revisions panel and as a PDF (note 26) |
 | STR-028 | Design groups: one design applied to several members, schedule multiplied | ready | |
 | STR-029 | Circular columns, and helical reinforcement (Cl. 39.4) | ready | `rc_section` needs a circular section |
 | STR-030 | Effective length from storey stiffness (Annex E charts) | later | needs beam and column stiffnesses at both ends |
