@@ -346,6 +346,51 @@ The code text was not read for the slab either (same reason as the column). Tabl
 * Annex D-1.4 to D-1.6: the 0.25 l / 0.15 l bottom extents, the 0.15 l / 0.3 l top extents and the 0.1 l at discontinuous edges; whether l is the span in the bars' direction (interpretation 30).
 * Cl. 24.1, note 2: the values 35 and 40 and the factor 0.8 for Fe 415.
 
+### Slab panels engine 1.0.0: clauses taken (STR-033)
+
+A floor of two-way panels on a rectangular grid of beams (`slab_panels`). Each panel takes the clauses of the slab engine above; what is new is Cl. 24.4.1, for adjacent panels whose Table 26 support moments differ. The code text was not read (same reason as the column and the slab). The clause is taken as commonly published: where the support moments on either side of a common support differ, (a) the sum of each span moment and the average of its support moments (signs neglected) is kept; (b) the Table 26 support moments are treated as fixed-end moments; (c) the difference is distributed in proportion to the relative stiffness of the panels; (d) the span moments are adjusted to keep (a); and where the support moment rises above its Table 26 value, (1) to (4): the moment over the span is taken as parabolic, and the top bars run beyond its point of contraflexure.
+
+| Clause | Subject | Where |
+|---|---|---|
+| Cl. 24.4.1 (a), (b), (c) | the sum kept; Table 26 support moments as fixed-end moments; the difference distributed by the relative stiffness | `is456_slabs.panel_stiffness`, `distributed_support_moment`, `slab_panels.trial` |
+| Cl. 24.4.1 (d) | the span moments adjusted to keep the sum | `is456_slabs.adjusted_span_moment`; a stop where a span moment is no longer sagging |
+| Cl. 24.4.1 (1) to (4) | the moment over the span parabolic; the top bars beyond its point of contraflexure, at least d or 12 bar diameters | `is456_slabs.parabolic_span`, `slab_panels.extents` |
+| Cl. 24.5 | the beams carry the load of the panels on either side of them; designed separately | a flag |
+| Annex D-1.1, Table 26 | each panel's moments from its edges, continuous or discontinuous; internal edges are continuous | `slab_panels.grid`, `panel_state` |
+| Annex D-1.5 | top bars over continuous edges, at least 0.3 l into each panel | `slab_panels.extents` |
+| Annex D-1.6 to D-1.11, Cl. 22.2, 22.6.2.1, 23.2.1, 24.1 note 2, 26.3.3(b), 26.5.2.1, 26.5.2.2, 40.2.1.1, 40.2.3.1, Annex G | as in the slab engine, panel by panel | `slab_panels.trial`, `design_slab_panels` |
+
+### Slab panels engine: interpretations
+
+153. **Distribution at each common edge** (Cl. 24.4.1 (b), (c)).
+    * The stiffness of a panel across a common edge is 1/l, l its effective span at right angles to the edge (the span of the top bars over it). It is three-quarters of that where the panel's far edge is discontinuous, as for a member pinned at its far end. The thickness and the concrete are the same throughout the floor, so they drop out.
+    * The difference is distributed once at each edge, with no carry-over to the panels' other edges: M = M_a - k_a/(k_a + k_b) (M_a - M_b), the same moment on both sides. This is the procedure of the clause as commonly worked: one distribution at each support, from the Table 26 values, each edge on its own.
+    * Each edge is distributed from the Table 26 moments, not from moments already changed at another edge of the same panel.
+154. **A discontinuous edge in the sums** (Cl. 24.4.1 (a), (d)). Table 26 gives no negative moment at a discontinuous edge, so it enters the average as 0. The top bars of Annex D-1.6 there are detailing, not a moment. For each panel and each way, M+ = S - (M_1 + M_2)/2 with S = M+_26 + (M_1,26 + M_2,26)/2: the sum is the same before and after.
+155. **Adjusted span moments.**
+    * The bottom steel of each middle strip is for the adjusted span moment. Where distribution leaves a span moment of 0 or less (a small panel between much larger ones), the design stops: the parabola of (1) would then be hogging over the whole span, which Table 26 and Cl. 24.4.1 do not cover. The sheet suggests the larger of the two support moments, or a change of the layout.
+    * The torsion steel of Annex D-1.8 is three-quarters of the steel for the larger of the adjusted and the Table 26 short-span moment, as the corners' twisting does not fall with the span moment.
+    * The top steel at a discontinuous edge (Annex D-1.6) is half the adjusted mid-span steel (not less than half the minimum).
+156. **Top bars beyond the point of contraflexure** (Cl. 24.4.1 (1) to (4), Annex D-1.5).
+    * Where a common edge's distributed moment is larger than a panel's own Table 26 value there, the point of contraflexure in that panel moves further from the edge than Table 26's detailing assumes. The moment over the panel's span at right angles to the edge is taken as a parabola, M(t) = -m_1 (1 - t) - m_2 t + 4 H t (1 - t): m_1 the edge's moment, m_2 the far edge's (after distribution; 0 when discontinuous), and H such that its largest value is the adjusted span moment.
+    * The top bars run beyond the point of contraflexure by the larger of d and 12 bar diameters, and not less than 0.3 l. All the bars go the full length: the half that Annex D-1.5 lets stop at 0.15 l is not used.
+    * Distances are measured from the face of the beam, over the effective span l (as interpretation 30): the point of contraflexure is t l from the face.
+    * Where the moment does not rise, or with the larger moment taken, the bars run 0.3 l (Annex D-1.5).
+157. **The larger of the two moments** (practice). As an option, each common edge takes the larger of the two Table 26 support moments and the spans keep their Table 26 moments. This is a common office practice, on the safe side at the supports, and is offered for comparison. It is not Cl. 24.4.1; the sheet cites it as practice.
+158. **Layers.**
+    * At the bottom, each panel's short-span bars are in the outer layer (d_out = D - c - phi/2); the long-span bars are inside them (d_in = d_out - phi). Panels on the same beam may have their short spans at right angles, so the bottom layers change from panel to panel.
+    * At the top, the bars over the edges continue across the floor, so one direction is outer throughout: the direction of most panels' short spans (x where as many run each way). Its top bars have d_out, the others d_in.
+159. **One bar size and one-way bays.**
+    * The floor takes one bar size: the smallest (not larger than D/8) for which every location's spacing is at least 100 mm, or failing that 75 mm, as the slab engine.
+    * A bay whose effective l_y/l_x is more than 2 spans one way (Annex D-1.11), outside Table 26 and Cl. 24.4.1: the design stops and names the panel.
+    * Every panel carries the same uniform load. Patterned imposed load is not considered; Table 26 assumes it is not significant.
+
+### Slab panels engine: to cross-check against a printed copy
+
+* Cl. 24.4.1: the wording of (a) to (d) and of (1) to (4); whether the stiffness is 1/l of the span at right angles to the edge, and whether the clause asks for three-quarters to a discontinuous far edge (interpretation 153) or for carry-over.
+* Whether the clause asks for the parabola's point of contraflexure from the face or from the centre of the support (interpretation 156).
+* SP 24 on Cl. 24.4.1: a worked example to compare with the engine's.
+
 ### Footing engine 1.0.0: clauses taken
 
 As for the slab, the code text was not read; Cl. 34.1.2, 34.3.1, 34.4 and 26.4.2.2 were corroborated by secondary sources.

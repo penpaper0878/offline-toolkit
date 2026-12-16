@@ -98,3 +98,52 @@ def test_slab_detailing_rules():
     assert sl.max_spacing_distribution(120) == 450 and sl.max_spacing_distribution(80) == 400
     assert sl.two_way_span_depth_note2(415, simply_supported=True) == pytest.approx(28.0)
     assert sl.two_way_span_depth_note2(250, simply_supported=False) == 40.0
+
+
+# ------------------------------------------------------------------ Cl. 24.4.1: adjacent panels
+
+
+def test_a_panel_whose_far_edge_is_discontinuous_is_three_quarters_as_stiff():
+    assert sl.panel_stiffness(4000, True) == pytest.approx(1 / 4000)
+    assert sl.panel_stiffness(4000, False) == pytest.approx(0.75 / 4000)
+
+
+@pytest.mark.parametrize("m_a, k_a, m_b, k_b, want", [
+    (10.0, 1.0, 6.0, 1.0, 8.0),  # equal stiffness: the mean
+    (10.0, 3.0, 6.0, 1.0, 7.0),  # the stiffer panel moves three-quarters of the way
+    (10.0, 1e9, 6.0, 1.0, 6.0),  # a rigid panel: the joint does not turn, the other keeps its fixed-end moment
+    (6.0, 1.0, 6.0, 5.0, 6.0),  # equal moments are left alone
+])
+def test_the_difference_is_distributed_by_stiffness(m_a, k_a, m_b, k_b, want):
+    m = sl.distributed_support_moment(m_a, k_a, m_b, k_b)
+    assert m == pytest.approx(want, rel=1e-6)
+    theta = (m_a - m) / k_a  # the same rotation balances both sides
+    assert m_b + k_b * theta == pytest.approx(m)
+
+
+def test_the_span_moment_keeps_span_plus_average_support():
+    m = sl.adjusted_span_moment(5.0, (8.0, 0.0), (11.0, 0.0))
+    assert m == pytest.approx(3.5) and m + (11.0 + 0.0) / 2 == pytest.approx(5.0 + (8.0 + 0.0) / 2)
+
+
+@pytest.mark.parametrize("m1, m2, ms", [(10.0, 10.0, 10.0), (12.0, 6.0, 8.0), (0.0, 10.0, 8.0), (14.78, 0.0, 2.73), (3.0, 9.0, 0.5)])
+def test_the_parabola_peaks_at_the_span_moment_and_crosses_zero_at_its_points_of_contraflexure(m1, m2, ms):
+    h, t1, t2 = sl.parabolic_span(m1, m2, ms)
+
+    def moment(t):
+        return -m1 * (1 - t) - m2 * t + 4 * h * t * (1 - t)
+
+    assert max(moment(i / 20000) for i in range(20001)) == pytest.approx(ms, rel=1e-6, abs=1e-6)
+    assert moment(t1) == pytest.approx(0.0, abs=1e-9) and moment(1 - t2) == pytest.approx(0.0, abs=1e-9)
+    assert (t1 == 0.0) == (m1 == 0.0) and (t2 == 0.0) == (m2 == 0.0)
+    assert all(moment(t) < 0 for t in (t1 * 0.5, 1 - t2 * 0.5) if t not in (0.0, 1.0) and (m1 if t < 0.5 else m2) > 0)
+
+
+def test_equal_end_moments_give_the_free_moment_and_the_familiar_points_of_contraflexure():
+    h, t1, t2 = sl.parabolic_span(10.0, 10.0, 10.0)
+    assert h == pytest.approx(20.0) and t1 == pytest.approx((1 - 1 / 2**0.5) / 2) and t2 == pytest.approx(t1)
+
+
+def test_a_parabola_needs_a_sagging_span():
+    with pytest.raises(ValueError):
+        sl.parabolic_span(10.0, 10.0, 0.0)

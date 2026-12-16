@@ -10,6 +10,9 @@ Sources and status (see docs/CODE_REGISTER.md):
   as commonly published and were not compared with a printed copy (the comparison was dropped).
 * Tables 12 and 13, the slab shear factor k and the Annex D detailing rules are the values of the
   2000 text as commonly published; the code register records which were corroborated.
+* Cl. 24.4.1 (adjacent panels with unequal support moments) is as commonly published: one
+  distribution by stiffness at each common edge, the spans adjusted, a parabola for the points of
+  contraflexure (interpretations 153 to 156).
 
 Pure Python, no framework imports.
 """
@@ -17,6 +20,7 @@ Pure Python, no framework imports.
 from __future__ import annotations
 
 import bisect
+import math
 from dataclasses import dataclass
 
 # ----------------------------------------------------------------------------------- Tables 12 and 13
@@ -186,3 +190,44 @@ TORSION_FRACTION = 0.75  # D-1.8: each of four layers, three-quarters of the ste
 TOP_EXTENT_FULL = 0.3  # D-1.5: at least half the top steel extends 0.3 l (all of it here)
 DISCONTINUOUS_TOP_FRACTION = 0.5  # D-1.6: half the mid-span steel at a discontinuous edge ...
 DISCONTINUOUS_TOP_EXTENT = 0.1  # ... extending 0.1 l into the span
+
+
+# ---------------------------------------------------------------- Cl. 24.4.1: adjacent panels of unequal support moments
+
+FAR_EDGE_DISCONTINUOUS = 0.75  # the stiffness of a span whose far end is free to rotate, 3EI/l against 4EI/l
+
+
+def panel_stiffness(span: float, far_edge_continuous: bool) -> float:
+    """Relative stiffness of a strip of a panel of one thickness: 1/l, three-quarters of it where the far edge is discontinuous."""
+    return (1.0 if far_edge_continuous else FAR_EDGE_DISCONTINUOUS) / span
+
+
+def distributed_support_moment(m_a: float, k_a: float, m_b: float, k_b: float) -> float:
+    """Cl. 24.4.1 (b), (c): the Table 26 support moments of two panels at their common edge taken as fixed-end moments, the
+    difference distributed by the panels' relative stiffness, once (no carry-over): the moment both sides of the edge then carry."""
+    return m_a - k_a / (k_a + k_b) * (m_a - m_b)
+
+
+def adjusted_span_moment(m_span: float, table_ends: tuple[float, float], new_ends: tuple[float, float]) -> float:
+    """Cl. 24.4.1 (a), (d): the span moment that keeps the span moment plus the average of the support moments (signs neglected,
+    a discontinuous edge 0) as it was with the Table 26 values."""
+    return m_span + (table_ends[0] + table_ends[1]) / 2.0 - (new_ends[0] + new_ends[1]) / 2.0
+
+
+def parabolic_span(m1: float, m2: float, m_span: float) -> tuple[float, float, float]:
+    """Cl. 24.4.1 (1), (2): the moment taken as a parabola between supports of hogging moments m1 and m2, its largest sagging
+    moment m_span (> 0). Returns (H, x1, x2): the parabola's free moment (w l^2 / 8 for its load) and the points of
+    contraflexure as fractions of the span from end 1 and from end 2 (0 at an end of no moment).
+
+    M(t) = -m1 (1 - t) - m2 t + 4 H t (1 - t). Its maximum is m_span when (4 H + m1 - m2)^2 = 16 H (m_span + m1); with
+    S = m_span + (m1 + m2)/2 and D = m1 - m2, H = (S + sqrt(S^2 - D^2 / 4)) / 2, the root that puts the maximum within the span."""
+    if m_span <= 0:
+        raise ValueError("the span moment must be sagging")
+    s = m_span + (m1 + m2) / 2.0
+    dm = m1 - m2
+    h = (s + math.sqrt(max(s * s - dm * dm / 4.0, 0.0))) / 2.0
+    b = 4.0 * h + dm
+    disc = math.sqrt(max(b * b - 16.0 * h * m1, 0.0))
+    t1 = (b - disc) / (8.0 * h)
+    t2 = (b + disc) / (8.0 * h)
+    return h, max(t1, 0.0), max(1.0 - t2, 0.0)

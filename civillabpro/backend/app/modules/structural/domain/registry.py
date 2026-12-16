@@ -23,6 +23,7 @@ from app.modules.structural.domain import (
     footing,
     groups,
     slab,
+    slab_panels,
     strap_footing,
     trapezoidal_footing,
 )
@@ -155,9 +156,28 @@ ELEMENTS: dict[str, ElementSpec] = {
         limitations=(
             "One rectangular panel under uniform load; supports are beams or walls on all four edges.",
             "Continuous one-way panels use Tables 12 and 13, which assume three or more nearly equal spans.",
-            "Unequal support moments of adjacent two-way panels are not redistributed (Annex D).",
+            "Unequal support moments of adjacent two-way panels are not distributed here: design the floor as RCC slab panels (Cl. 24.4.1).",
             "One bar size for the panel; no flat slabs, ribbed slabs, openings or concentrated loads.",
             "Table 26 coefficients are transcribed, not compared with a printed copy of the code (see the code register).",
+        ),
+    ),
+    slab_panels.ELEMENT_TYPE: ElementSpec(
+        type=slab_panels.ELEMENT_TYPE,
+        title="RCC slab panels",
+        description="A floor of two-way panels on a grid of beams: Table 26 moments for each panel, the unequal support moments of adjacent "
+                    "panels distributed by stiffness (Cl. 24.4.1) and the spans adjusted, top bars extended past the points of contraflexure, "
+                    "every panel checked.",
+        engine_version=slab_panels.ENGINE_VERSION,
+        code_basis=slab_panels.CODE_BASIS,
+        input_model=slab_panels.SlabPanelsInput,
+        design=slab_panels.design_slab_panels,
+        limitations=(
+            "A rectangular grid of bays, beams of one width on every grid line, one thickness, the same uniform load on every panel.",
+            "Every panel spans two ways (l_y/l_x not more than 2) with its corners held down (Table 26); one-way bays stop the design.",
+            "The difference of support moments is distributed once at each edge, by 1/l (3/4 of it to a discontinuous far edge), with no "
+            "carry-over (interpretation 153).",
+            "One bar size for the floor; no openings, cantilevers, concentrated or patterned loads.",
+            "Cl. 24.4.1 and Table 26 are as commonly published, not compared with a printed copy of the code (see the code register).",
         ),
     ),
     footing.ELEMENT_TYPE: ElementSpec(

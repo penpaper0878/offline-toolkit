@@ -1,5 +1,5 @@
 // End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam (revise it and
-// compare the revisions with the screen and with each other, print it from the browser), a column, a circular column with a helix, a slab,
+// compare the revisions with the screen and with each other, print it from the browser), a column, a circular column with a helix, a slab, a floor of slab panels,
 // isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a continuous beam (by coefficients and by elastic analysis), save, import a schedule of rates,
 // write a rate analysis and an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
 // the link, the reviewer sets a password from it) who issues it, measure work and have it checked,
@@ -271,7 +271,8 @@ let browser = null;
   // Slab, footings and continuous beam: the drawing tabs follow the element's views.
   for (const el of [
     { name: 'circular-column', link: /New RCC circular column/, key: '14-T16', first: 'Section', second: 'Elevation of one lift' },
-    { name: 'slab', link: /New RCC slab/, key: 'Two-way, Table 26 case 4', first: 'Plan', second: 'Section across the short span' },
+    { name: 'slab', link: /^New RCC slab$/, key: 'Two-way, Table 26 case 4', first: 'Plan', second: 'Section across the short span' },
+    { name: 'slab-panels', link: /New RCC slab panels/, key: '6 (3 x 2)', first: 'Plan', second: 'Section along x, through the first row' },
     { name: 'footing', link: /New RCC isolated footing/, key: '2200 x 2050 x 450', first: 'Plan', second: 'Section along L' },
     { name: 'combined-footing', link: /New RCC combined footing/, key: '6100 x 1950 x 900', first: 'Plan', second: 'Section along the footing' },
     { name: 'trapezoidal-footing', link: /New RCC trapezoidal footing/, key: '4925 x 3300/1500 x 1050', first: 'Plan',
@@ -293,6 +294,14 @@ let browser = null;
       await page.getByText('Excavation', { exact: true }).first().waitFor({ timeout: 10000 });
       await page.getByText(/^9\.253 m3$/).first().waitFor({ timeout: 10000 }); // 2.5 x 2.35 x 1.575
       await shot('footing-1b-earthwork');
+    }
+    if (el.name === 'slab-panels') { // a floor of six panels (STR-033): the support moments made equal (Cl. 24.4.1), or the larger taken
+      await page.getByRole('table', { name: 'Bays along x', exact: true }).waitFor();
+      await page.getByText(/^10\.86\s/).first().waitFor({ timeout: 10000 }); // P1-P2: 11.32 and 10.34 distributed
+      await page.getByLabel('Unequal support moments of adjacent panels').selectOption('larger');
+      await page.getByText(/^11\.32\s/).first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Unequal support moments of adjacent panels').selectOption('distributed');
+      await page.getByText(/^10\.86\s/).first().waitFor({ timeout: 10000 });
     }
     if (el.name === 'strap-footing') { // one design for two members (STR-028): each bar's total number, the quantities for both
       await page.getByLabel('Number of members').fill('2');

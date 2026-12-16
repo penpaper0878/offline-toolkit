@@ -6,10 +6,10 @@ The titles are the engines' own step and check titles, not the code's text. The 
 
 CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
     "IS 2502:1963": {
-        "": (("beam", "continuous_beam", "column", "circular_column", "slab", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), ()),
+        "": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), ()),
     },
     "IS 456:2000": {
-        "": (("beam", "continuous_beam", "column", "circular_column", "slab", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), ()),
+        "": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), ()),
         "Cl. 20.1": (("combined_footing",), (
             "Overturning about ...: the moments taken as imposed (interpretation 132)",
             "Restoring moment of the dead loads and the footing about ...",
@@ -18,7 +18,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Factor of safety against sliding",
             "Resistance to sliding: friction on 0.9 times the dead load (interpretation 131)",
         )),
-        "Cl. 22.2": (("beam", "continuous_beam", "slab"), (
+        "Cl. 22.2": (("beam", "continuous_beam", "slab", "slab_panels"), (
             "Effective length of the cantilever",
             "Effective span: clear span + d, or centre to centre of supports, whichever is less",
             "Effective spans, with the greatest effective depth the bars allow (one layer of T...), on the safe side: both supports narrow l_c + d, not more than centre to centre; wide supports the clear span, or for an end span l_c + min(d/2, w_s/2) with its end support",
@@ -38,9 +38,10 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Cl. 22.6.2": (("continuous_beam",), (
             "Monolithic construction: the support sections are designed for the moment at the faces of the supports, the greater of the two faces (design envelope; elastic envelope in brackets)",
         )),
-        "Cl. 22.6.2.1": (("beam", "continuous_beam", "slab"), (
+        "Cl. 22.6.2.1": (("beam", "continuous_beam", "slab", "slab_panels"), (
             "Factored shear at d from the face of the support",
             "Shear along the spans, for the critical sections and the stirrups: the elastic envelope moved in each half by dV so that at the face it is that of Table 13 (...)",
+            "Shear at d from the face of a long edge, as for a strip spanning the short way",
             "Shear at d from the face of support ..., nominal stress",
             "Span ..., ... end: shear at",
         )),
@@ -53,7 +54,8 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Distance between points of zero moment: the effective span",
             "Not more than the width available",
         )),
-        "Cl. 23.2.1": (("beam", "continuous_beam", "slab"), (
+        "Cl. 23.2.1": (("beam", "continuous_beam", "slab", "slab_panels"), (
+            "Basic ratio (... in the short span)",
             "Basic span to effective depth ratio (... in the short span)",
             "Basic span to effective depth ratio (...)",
             "Reduction factor for flanged beams: 0.8 up to b_w/b_f = 0.3, then linear to 1.0",
@@ -61,7 +63,6 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Span ...: allowable ratio, continuous (f_s = ... N/mm2, p_t = ... % on ... d)",
             "Span ...: span to effective depth ratio",
             "Span to effective depth",
-            "Span to effective depth ratio",
         )),
         "Cl. 23.3": (("beam", "continuous_beam"), (
             "Lateral stability, ...: clear span not above 60 b or 250 b^2/d",
@@ -70,11 +71,23 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         )),
         "Cl. 24.1": (("slab",), (
             "Span to overall depth",
+            "Span to overall depth (short span up to 3.5 m, imposed load up to 3 kN/m2: ......)",
             "Two-way slab, short span up to 3.5 m, imposed load up to 3 kN/m2: span to overall depth ......",
         )),
         "Cl. 24.4": (("slab",), (
             "L_y/l_x not more than 2: the panel spans two ways",
         )),
+        "Cl. 24.4.1": (("slab", "slab_panels"), (
+            "Adjusted mid-span moments, short span and long span",
+            "At each common edge the Table 26 support moments are fixed-end moments, the difference distributed by the panels' stiffness across it, 1/l of the span (three-quarters of it where the far edge is discontinuous)",
+            "Each panel, each way: the span moment plus the average of the support moments (signs neglected; 0 at a discontinuous edge) is kept",
+            "Edge ... (top bars along ...): M_a, M_b; k_a, k_b; distribution factor of ...",
+            "Edge ..., into ...: its support moment ... is above its Table 26 value ...; the point of contraflexure of the parabolic moment, from the support",
+            "Edge ..., into ...: the top bars, all of them, run d or 12 bar diameters beyond it, and not less than 0.3 l",
+            "Edge ...: the support moment both sides",
+            "Short span (across the ... and ... edges), long span",
+        )),
+        "Cl. 24.5": (("slab", "slab_panels"), ()),
         "Cl. 25.1.2": (("column", "circular_column"), (
             "Slenderness about ...: ... (short below 12)",
         )),
@@ -156,13 +169,13 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Span ...: hogging within the resistance of the top bars developed at each section (each set in proportion to its embedment, up to L_d; worst at ... from the left face)",
             "Span ...: the top bars from both supports meet; each runs past mid-span and they lap in tension by at least ... mm",
         )),
-        "Cl. 26.3.2": (("beam", "continuous_beam", "column", "circular_column", "slab", "trapezoidal_footing"), (
+        "Cl. 26.3.2": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "trapezoidal_footing"), (
             "Clear distance between bars",
             "Clear distance between neighbouring bars",
             "Minimum clear distance between tension bars",
             "Minimum clear distance, ... bars",
         )),
-        "Cl. 26.3.3": (("beam", "continuous_beam", "slab", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Cl. 26.3.3": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
             "Across, outside the bands: the minimum steel, T... at ...",
             "Band ...: spacing",
             "Bars along, ...: spacing",
@@ -216,7 +229,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Cl. 26.5.1.7": (("beam",), (
             "Hoop spacing limits with torsion",
         )),
-        "Cl. 26.5.2.1": (("slab", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Cl. 26.5.2.1": (("slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
             "Across, outside the bands: the minimum steel, T... at ...",
             "Band ...: ... T... at ...",
             "Band ...: steel for the moment, not less than the minimum",
@@ -226,7 +239,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Bars along, ...: steel required, not less than ... percent",
             "Minimum steel (... percent of b D)",
         )),
-        "Cl. 26.5.2.2": (("slab",), (
+        "Cl. 26.5.2.2": (("slab", "slab_panels"), (
             "Bar diameter not more than one-eighth of the thickness",
         )),
         "Cl. 26.5.3.1": (("column", "circular_column"), (
@@ -398,21 +411,23 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Axial load at balanced failure, bending about ... (strain compatibility, x_u = x_u,max)",
             "Reduction factor for the additional moment about ...",
         )),
-        "Cl. 40.1": (("beam", "continuous_beam", "slab", "strap_footing"), (
+        "Cl. 40.1": (("beam", "continuous_beam", "slab", "slab_panels", "strap_footing"), (
             "Nominal shear stress",
             "Shear at d from the face of support ..., nominal stress",
             "Span ..., ... end: shear at",
             "Strap ...: design shear",
+            "Tau_v = V_u/(b d); tau_c with the bottom steel of the short span",
         )),
-        "Cl. 40.2.1.1": (("slab",), (
+        "Cl. 40.2.1.1": (("slab", "slab_panels"), (
             "Factor for solid slabs by overall depth",
             "Shear without shear reinforcement",
         )),
         "Cl. 40.2.3": (("strap_footing",), (
             "Strap: shear stress at the face of column 1 within tau_c,max",
         )),
-        "Cl. 40.2.3.1": (("slab",), (
+        "Cl. 40.2.3.1": (("slab", "slab_panels"), (
             "Nominal shear stress in a slab not more than half of Table 20",
+            "Nominal shear stress not more than half of Table 20",
         )),
         "Cl. 40.3": (("beam",), (
             "Tau_v does not exceed tau_c: minimum shear reinforcement governs",
@@ -445,7 +460,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Hoop spacing for the total transverse steel",
             "Hoop spacing for torsion with shear (outer two legs)",
         )),
-        "Table 5": (("beam", "continuous_beam", "column", "circular_column", "slab", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Table 5": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
             "Minimum grade for ... exposure",
         )),
         "Table 12": (("continuous_beam", "slab"), (
@@ -465,7 +480,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Maximum clear distance between tension bars (crack control)",
             "Maximum clear distance, ... bars",
         )),
-        "Table 16": (("beam", "continuous_beam", "column", "circular_column", "slab", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Table 16": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
             "Clear cover",
             "Clear cover: 50 mm for footings, and not less than Table 16",
             "Cover to stirrups",
@@ -474,7 +489,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Nominal cover",
             "Nominal cover to all reinforcement",
         )),
-        "Table 18": (("beam", "continuous_beam", "slab", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Table 18": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
             "Column ...: factored moment across, with its horizontal shear across times D",
             "Design load",
             "Factored column loads",
@@ -484,7 +499,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Factored imposed load (not fixed)",
             "Factored load",
         )),
-        "Table 19": (("beam", "continuous_beam", "slab", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Table 19": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
             "Design shear strength of concrete (interpolated)",
             "One-way shear ..., bars along ...",
             "One-way shear across, band ..., at d from the column face",
@@ -499,12 +514,15 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Span ...: maximum shear stress",
             "Strap: shear stress at the face of column 1 within tau_c,max",
         )),
-        "Table 26": (("slab",), ()),
+        "Table 26": (("slab", "slab_panels"), (
+            "Case ..., ..., l_y/l_x = ...",
+        )),
         "Table 27": (("slab",), ()),
         "Table 28": (("column", "circular_column"), (
             "End restraint about ...: ...",
         )),
-        "Fig. 4": (("beam", "continuous_beam", "slab"), (
+        "Fig. 4": (("beam", "continuous_beam", "slab", "slab_panels"), (
+            "Basic ratio (... in the short span)",
             "Modification factor for tension steel",
             "Span ...: allowable ratio, continuous (f_s = ... N/mm2, p_t = ... % on ... d)",
             "Steel stress at service",
@@ -523,37 +541,48 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "L_y/l_x not more than 2: the panel spans two ways",
         )),
         "Annex D-1": (("slab",), ()),
-        "Annex D-1.1": (("slab",), ()),
-        "Annex D-1.2": (("slab",), (
+        "Annex D-1.1": (("slab", "slab_panels"), (
+            "Case ..., ..., l_y/l_x = ...",
+        )),
+        "Annex D-1.2": (("slab", "slab_panels"), (
+            "Edge strips of one-eighth of each side of a panel take the minimum steel; the moments above apply to the middle strips",
             "Edge strips of one-eighth of each side take the minimum steel; the moments above apply to the middle strips",
         )),
-        "Annex D-1.5": (("slab",), (
+        "Annex D-1.5": (("slab", "slab_panels"), (
+            "Top bars over a common edge extend 0.3 of each panel's span from the face of the beam",
             "Top steel over continuous edges extends 0.3 of the span from the face of the support",
         )),
-        "Annex D-1.6": (("slab",), (
+        "Annex D-1.6": (("slab", "slab_panels"), (
+            "Top bars at discontinuous edges: half the mid-span steel, extending 0.1 of the span",
             "Top steel at discontinuous edges: half the mid-span steel, extending 0.1 of the span",
         )),
-        "Annex D-1.7": (("slab",), (
+        "Annex D-1.7": (("slab", "slab_panels"), (
+            "Edge strips of one-eighth of each side of a panel take the minimum steel; the moments above apply to the middle strips",
             "Edge strips of one-eighth of each side take the minimum steel; the moments above apply to the middle strips",
         )),
-        "Annex D-1.8": (("slab",), (
+        "Annex D-1.8": (("slab", "slab_panels"), (
+            "Torsion steel at corners with a discontinuous edge: in each of four layers, three-quarters of the steel for the panel's short-span mid-span moment (the larger of Table 26's and the adjusted), half where one edge is continuous, over one-fifth of the short span",
             "Torsion steel at corners: in each of four layers, three-quarters of the steel for the maximum mid-span moment (half where only one edge is discontinuous), over one-fifth of the short span",
         )),
-        "Annex D-1.9": (("slab",), (
+        "Annex D-1.9": (("slab", "slab_panels"), (
+            "Torsion steel at corners with a discontinuous edge: in each of four layers, three-quarters of the steel for the panel's short-span mid-span moment (the larger of Table 26's and the adjusted), half where one edge is continuous, over one-fifth of the short span",
             "Torsion steel at corners: in each of four layers, three-quarters of the steel for the maximum mid-span moment (half where only one edge is discontinuous), over one-fifth of the short span",
         )),
-        "Annex D-1.11": (("slab",), (
+        "Annex D-1.10": (("slab", "slab_panels"), (
+            "Torsion steel at corners with a discontinuous edge: in each of four layers, three-quarters of the steel for the panel's short-span mid-span moment (the larger of Table 26's and the adjusted), half where one edge is continuous, over one-fifth of the short span",
+        )),
+        "Annex D-1.11": (("slab", "slab_panels"), (
             "L_y/l_x more than 2: the panel spans one way, across the short span",
         )),
         "Annex D-2": (("slab",), ()),
-        "Annex G": (("beam", "continuous_beam", "slab"), (
+        "Annex G": (("beam", "continuous_beam", "slab", "slab_panels"), (
             "Tension steel provided",
             "Top steel provided",
         )),
         "Annex G-1": (("beam",), (
             "The flange is on the tension face (hogging): the section acts as a rectangle of the web width",
         )),
-        "Annex G-1.1": (("beam", "continuous_beam", "slab", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Annex G-1.1": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
             "Band ...: no compression steel",
             "Band ...: steel for the moment, not less than the minimum",
             "Bars along ...: no compression steel needed",
@@ -588,7 +617,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Annex G-2.2.2": (("beam",), ()),
     },
     "IS 875 (Part 1):1987": {
-        "": (("beam", "continuous_beam", "slab", "combined_footing"), (
+        "": (("beam", "continuous_beam", "slab", "slab_panels", "combined_footing"), (
             "Own weight of the footing, its concrete only (the backfill left out)",
             "Self-weight",
             "Self-weight of each span",

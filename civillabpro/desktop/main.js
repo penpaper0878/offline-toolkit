@@ -90,7 +90,7 @@ async function smoke(health) {
       code: 'SMOKE-' + Date.now() % 100000, name: 'Desktop smoke test', client: 'Self', state: 'Gujarat', project_type: 'building' }) })).json();
     const magic = { 'report.pdf': '%PDF', 'report.docx': 'PK', 'bbs.xlsx': 'PK', 'drawing.dxf': '  0' };
     const designs = {};
-    for (const [type, inputs] of [['beam', {}], ['continuous_beam', {}], ['continuous_beam', { analysis: 'elastic' }], ['column', {}], ['circular_column', {}], ['slab', {}],
+    for (const [type, inputs] of [['beam', {}], ['continuous_beam', {}], ['continuous_beam', { analysis: 'elastic' }], ['column', {}], ['circular_column', {}], ['slab', {}], ['slab_panels', {}],
                                   ['footing', {}], ['combined_footing', {}], ['trapezoidal_footing', {}], ['strap_footing', {}]]) {
       const d = await (await api('/projects/' + project.id + '/designs', { method: 'POST', headers: { ...auth, ...json },
         body: JSON.stringify({ element_type: type, name: type + (inputs.analysis ? '-' + inputs.analysis : ''), inputs }) })).json();

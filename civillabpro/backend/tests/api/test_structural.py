@@ -19,7 +19,7 @@ def design(client, team, project):
 
 def test_elements_registry_describes_the_beam(client, owner):
     elements = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=owner).json()}
-    assert list(elements) == ["beam", "continuous_beam", "column", "circular_column", "slab", "footing", "combined_footing", "trapezoidal_footing",
+    assert list(elements) == ["beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing",
                               "strap_footing"]
     beam = elements["beam"]
     assert beam["type"] == "beam" and beam["code_basis"][0] == "IS 456:2000" and beam["limitations"]
@@ -346,6 +346,32 @@ def test_slab_goes_through_the_same_life_cycle(client, team, project):
     assert revised["result"]["data"]["wu"] > d["result"]["data"]["wu"]
     assert wb["BBS"]["B8"].value.startswith("Short span bottom, middle strip")
     assert {"CLP-REBAR", "CLP-SUPPORT"} <= {layer.dxf.name for layer in doc.layers}
+
+
+def test_slab_panels_go_through_the_same_life_cycle(client, team, project):
+    sp = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=team["viewer"]).json()}["slab_panels"]
+    assert sp["title"] == "RCC slab panels" and [r["clear_span_mm"] for r in sp["defaults"]["bays_x"]] == [3600, 4200, 3600]
+    props = sp["input_schema"]["properties"]
+    assert props["bays_x"]["items"]["properties"]["clear_span_mm"]["unit"] == "mm"
+    assert props["support_moments"]["labels"]["distributed"] == "Distributed by stiffness (Cl. 24.4.1)"
+    assert any("interpretation 153" in x for x in sp["limitations"])
+
+    calc = client.post("/api/v1/structural/slab_panels/calculate", headers=team["viewer"], json={}).json()
+    assert calc["status"] == "ok" and calc["key_results"][0]["value"] == "6 (3 x 2)"
+    edge = calc["data"]["edges"]["P1-P2"]
+    assert edge["m_b"] < edge["moment"] < edge["m_a"]
+    assert [v["id"] for v in calc["drawing"]["views"]] == ["plan", "section_x", "section_y"]
+    larger = client.post("/api/v1/structural/slab_panels/calculate", headers=team["viewer"], json={"support_moments": "larger"}).json()
+    assert larger["data"]["edges"]["P1-P2"]["moment"] == larger["data"]["edges"]["P1-P2"]["m_a"]
+    one = client.post("/api/v1/structural/slab_panels/calculate", headers=team["viewer"],
+                      json={"bays_x": [{"clear_span_mm": 4000}], "bays_y": [{"clear_span_mm": 4000}]})
+    assert one.status_code == 422 and "two bays or more" in one.json()["error"]["message"]
+
+    d, revised, wb, doc = _life_cycle(client, team, project, "slab_panels", "SP2", {"bays_y": [{"clear_span_mm": 4800}]})
+    assert d["result"]["key_results"][0]["value"] == "6 (3 x 2)"
+    assert revised["result"]["key_results"][0]["value"] == "3 (3 x 1)" and revised["result"]["status"] == "ok"
+    assert wb["BBS"]["B8"].value.startswith("P1: short span bottom")
+    assert {"CLP-REBAR", "CLP-STIRRUP"} <= {layer.dxf.name for layer in doc.layers}
 
 
 def test_footing_goes_through_the_same_life_cycle(client, team, project):

@@ -296,8 +296,8 @@ def design_slab(inp: SlabInput) -> dict[str, Any]:
         sheet.flag("info", "Interior span: the support moment and shear are taken at a support next to the end support, the larger values "
                            "of Tables 12 and 13.")
     if not geo["one_way"] and (long_disc < 2 or short_disc < 2):
-        sheet.flag("info", "Where the support moments of adjacent panels differ, Annex D distributes the difference; this panel's moments "
-                           "are used as they are.", f"{REF}, Annex D")
+        sheet.flag("info", "Where the support moments of adjacent panels differ, Cl. 24.4.1 distributes the difference: design the floor as "
+                           "RCC slab panels for it. This panel's moments are used as they are.", f"{REF}, Cl. 24.4.1")
     if geo["table"] == "27":
         sheet.flag("info", "Corners are free to lift: Table 27 moments, no torsion steel. Hold the corners down, or check the edge beams for uplift.",
                    f"{REF}, Annex D-2")
