@@ -19,7 +19,8 @@ def design(client, team, project):
 
 def test_elements_registry_describes_the_beam(client, owner):
     elements = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=owner).json()}
-    assert list(elements) == ["beam", "continuous_beam", "column", "slab", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"]
+    assert list(elements) == ["beam", "continuous_beam", "column", "circular_column", "slab", "footing", "combined_footing", "trapezoidal_footing",
+                              "strap_footing"]
     beam = elements["beam"]
     assert beam["type"] == "beam" and beam["code_basis"][0] == "IS 456:2000" and beam["limitations"]
     assert beam["defaults"]["clear_span_mm"] == 4000
@@ -301,6 +302,29 @@ def _life_cycle(client, team, project, element_type, name, change):
     doc = ezdxf.read(io.StringIO(client.get(f"{url}/drawing.dxf", headers=team["viewer"]).content.decode()))
     assert not doc.audit().errors
     return d, revised, wb, doc
+
+
+def test_circular_column_goes_through_the_same_life_cycle(client, team, project):
+    elements = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=team["viewer"]).json()}
+    cc = elements["circular_column"]
+    assert cc["title"] == "RCC circular column" and cc["defaults"]["diameter_mm"] == 450 and cc["defaults"]["lateral"] == "helix"
+    props = cc["input_schema"]["properties"]
+    assert props["helix_fy"]["show_if"] == {"lateral": "helix"} and props["lateral"]["labels"]["helix"] == "Helix (Cl. 39.4)"
+    assert any("interpretation 142" in x for x in cc["limitations"])
+
+    calc = client.post("/api/v1/structural/circular_column/calculate", headers=team["viewer"], json={}).json()
+    assert calc["status"] == "ok" and calc["reinforcement"]["main"]["label"] == "14-T16"
+    assert [c["id"] for c in calc["charts"]] == ["interaction"] and [v["id"] for v in calc["drawing"]["views"]] == ["section", "elevation"]
+    ties = client.post("/api/v1/structural/circular_column/calculate", headers=team["viewer"], json={"lateral": "ties"}).json()
+    assert ties["reinforcement"]["lateral"]["kind"] == "ties"
+    bad = client.post("/api/v1/structural/circular_column/calculate", headers=team["viewer"], json={"muy_other_knm": 90})
+    assert bad.status_code == 422 and "larger end moment about y" in bad.json()["error"]["message"]
+
+    d, revised, wb, doc = _life_cycle(client, team, project, "circular_column", "C7", {"pu_kn": 1500})
+    assert revised["result"]["data"]["case1_mu"] == d["result"]["data"]["case1_mu"] and revised["result"]["status"] == "ok"
+    assert wb["BBS"]["B8"].value.startswith("Main bars") and wb["BBS"]["B9"].value.startswith("Helix, T8 at 60 pitch")
+    assert {"CLP-REBAR", "CLP-STIRRUP", "CLP-CENTER"} <= {layer.dxf.name for layer in doc.layers}
+    assert any(e.dxftype() == "CIRCLE" for e in doc.modelspace())
 
 
 def test_slab_goes_through_the_same_life_cycle(client, team, project):

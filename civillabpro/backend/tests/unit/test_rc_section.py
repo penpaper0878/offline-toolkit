@@ -102,3 +102,70 @@ def test_interaction_curve_runs_from_pure_bending_to_the_squash_load():
     assert ps[-1] == pytest.approx(rc.squash_load(B, D, SYM, FCK, FY))
     assert abs(curve[-1][0]) < 1e-6  # symmetric bars: no moment at uniform strain
     assert max(m for m, _ in curve) > curve[0][0]  # the familiar nose above pure bending
+
+
+# The circle: rc.Circle against the area and first moment of circular segments, and the rectangle's functions through the shape.
+
+DC = 450.0
+
+
+def _strips(xu: float, n: int = 20000) -> tuple[float, float]:
+    """Force and its depth by strips of exact area: the difference of two circular segments."""
+    r = DC / 2
+
+    def seg(y: float) -> float:
+        y = min(max(y, 0.0), DC)
+        return r * r * math.acos(1 - y / r) - (r - y) * math.sqrt(max(2 * r * y - y * y, 0.0))
+
+    top, kappa = rc.strain_profile(xu, DC)
+    f = m = 0.0
+    for i in range(n):
+        y0, y1 = i * DC / n, (i + 1) * DC / n
+        dfi = rc.concrete_stress(top - kappa * (y0 + y1) / 2, FCK) * (seg(y1) - seg(y0))
+        f += dfi
+        m += dfi * (y0 + y1) / 2
+    return f, m / f
+
+
+@pytest.mark.parametrize("xu", [15.0, 120.0, 225.0, 380.0, DC, 1.3 * DC, 4 * DC])
+def test_circle_concrete_matches_exact_strips(xu):
+    force, yc = rc.Circle(DC).concrete(xu, FCK)
+    f2, y2 = _strips(xu)
+    assert force == pytest.approx(f2, rel=2e-6) and yc == pytest.approx(y2, abs=2e-3)
+
+
+def test_circle_under_uniform_strain_and_with_the_plateau_to_the_axis():
+    fcd = 0.67 * FCK / 1.5
+    force, yc = rc.Circle(DC).concrete(math.inf, FCK)
+    assert force == pytest.approx(fcd * math.pi * DC**2 / 4, rel=1e-12) and yc == DC / 2
+    # a neutral axis at the centre: the plateau reaches 3/7 of the radius, then the parabola. Half the circle at most.
+    half, _ = rc.Circle(DC).concrete(DC / 2, FCK)
+    assert 0.5 * fcd * math.pi * DC**2 / 8 < half < fcd * math.pi * DC**2 / 8
+
+
+def test_circle_is_continuous_at_xu_equal_to_d():
+    below = rc.circle_resultant(DC, DC * (1 - 1e-10), FCK)
+    above = rc.circle_resultant(DC, DC * (1 + 1e-10), FCK)
+    assert below[0] == pytest.approx(above[0], rel=1e-8) and below[1] == pytest.approx(above[1], rel=1e-7)
+
+
+def test_rectangle_through_the_shape_is_the_rectangle():
+    for xu in (40.0, 300.0, 700.0, math.inf):
+        assert rc.section_state(rc.Rectangle(B, D), SYM, FCK, FY, xu) == rc.state(B, D, SYM, FCK, FY, xu)
+    assert rc.Rectangle(B, D).area == B * D and rc.Circle(DC).area == pytest.approx(math.pi * DC**2 / 4)
+
+
+def test_circle_with_symmetric_bars_has_no_moment_at_uniform_strain_and_solves_for_a_load():
+    a1 = math.pi * 16**2 / 4
+    rs = DC / 2 - 56
+    bars = [rc.Layer(DC / 2 - rs * math.cos(2 * math.pi * i / 8), a1) for i in range(8)]
+    shape = rc.Circle(DC)
+    end = rc.section_state(shape, bars, FCK, FY, math.inf)
+    assert end.m == pytest.approx(0.0, abs=1e-3)
+    assert end.p == pytest.approx(rc.section_squash(shape, bars, FCK, FY))
+    for fraction in (0.0, 0.3, 0.7):
+        s = rc.section_at_axial_load(shape, bars, FCK, FY, fraction * end.p)
+        assert s is not None and s.p == pytest.approx(fraction * end.p, abs=1.0) and s.m > 0
+    assert rc.section_at_axial_load(shape, bars, FCK, FY, 1.01 * end.p) is None
+    curve = rc.section_interaction_curve(shape, bars, FCK, FY)
+    assert curve[0][1] == 0.0 and curve[-1][1] == pytest.approx(end.p)

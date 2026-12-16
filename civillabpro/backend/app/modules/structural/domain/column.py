@@ -232,15 +232,13 @@ def min_longitudinal_cover(inp: ColumnInput, dia: float) -> float:
     return max(40.0, dia)
 
 
-def axis_geometry(inp: ColumnInput, axis: str) -> AxisGeometry:
-    b, D = inp.width_mm, inp.depth_mm
-    lx = inp.unsupported_length_mm
-    ly = inp.unsupported_length_y_mm if inp.unsupported_length_y_mm is not None else lx
-    if axis == "x":
-        dim, other, length, end, kc, swc, m2, m1 = D, b, lx, inp.end_x, inp.k_x, inp.sway_x, inp.mux_knm, inp.mux_other_knm
-    else:
-        dim, other, length, end, kc, swc, m2, m1 = b, D, ly, inp.end_y, inp.k_y, inp.sway_y, inp.muy_knm, inp.muy_other_knm
-    k, sway = (kc, swc) if end == "custom" else TABLE_28[end][:2]
+def make_axis(name: str, dim: float, other: float, length: float, end: str, k_custom: float, sway_custom: bool,
+              m2: float, m1: float, pu: float) -> AxisGeometry:
+    """Effective length, slenderness, minimum eccentricity, initial and additional moments about one axis.
+
+    ``dim`` is the section's dimension in the plane of bending (a circle's diameter about either axis).
+    """
+    k, sway = (k_custom, sway_custom) if end == "custom" else TABLE_28[end][:2]
     le = k * length
     ratio = le / dim
     slender = ratio >= 12.0  # Cl. 25.1.2: short only when the ratio is less than 12
@@ -249,17 +247,25 @@ def axis_geometry(inp: ColumnInput, axis: str) -> AxisGeometry:
         m_initial = max(0.4 * m1 + 0.6 * m2, 0.4 * m2)  # Cl. 39.7.1, note 1
     else:
         m_initial = m2
-    ma = inp.pu_kn * (dim / 1000.0) / 2000.0 * ratio * ratio if slender else 0.0  # Cl. 39.7.1
-    return AxisGeometry(axis, dim, other, length, k, sway, end in FREE_END, end, le, ratio, slender, e_min, m2, m1, m_initial, ma)
+    ma = pu * (dim / 1000.0) / 2000.0 * ratio * ratio if slender else 0.0  # Cl. 39.7.1
+    return AxisGeometry(name, dim, other, length, k, sway, end in FREE_END, end, le, ratio, slender, e_min, m2, m1, m_initial, ma)
 
 
-def design_moments(inp: ColumnInput, gx: AxisGeometry, gy: AxisGeometry, k_x: float, k_y: float) -> tuple[LoadCase, LoadCase]:
+def axis_geometry(inp: ColumnInput, axis: str) -> AxisGeometry:
+    b, D = inp.width_mm, inp.depth_mm
+    lx = inp.unsupported_length_mm
+    ly = inp.unsupported_length_y_mm if inp.unsupported_length_y_mm is not None else lx
+    if axis == "x":
+        return make_axis("x", D, b, lx, inp.end_x, inp.k_x, inp.sway_x, inp.mux_knm, inp.mux_other_knm, inp.pu_kn)
+    return make_axis("y", b, D, ly, inp.end_y, inp.k_y, inp.sway_y, inp.muy_knm, inp.muy_other_knm, inp.pu_kn)
+
+
+def combine_moments(pu: float, gx: AxisGeometry, gy: AxisGeometry, k_x: float, k_y: float) -> tuple[LoadCase, LoadCase]:
     """Two load cases: minimum eccentricity about x, then about y (Cl. 25.4, note).
 
     Per axis: the initial moment, raised to Pu e_min on the axis that takes the minimum
     eccentricity, plus the reduced additional moment, and never less than the larger end moment.
     """
-    pu = inp.pu_kn
 
     def total(g: AxisGeometry, k: float, with_emin: bool) -> float:
         initial = max(g.m_initial, pu * g.e_min / 1000.0) if with_emin else g.m_initial
@@ -267,6 +273,11 @@ def design_moments(inp: ColumnInput, gx: AxisGeometry, gy: AxisGeometry, k_x: fl
 
     return (LoadCase("Minimum eccentricity about x", total(gx, k_x, True), total(gy, k_y, False)),
             LoadCase("Minimum eccentricity about y", total(gx, k_x, False), total(gy, k_y, True)))
+
+
+def design_moments(inp: ColumnInput, gx: AxisGeometry, gy: AxisGeometry, k_x: float, k_y: float) -> tuple[LoadCase, LoadCase]:
+    """The two load cases of Cl. 25.4 for this column (``combine_moments``)."""
+    return combine_moments(inp.pu_kn, gx, gy, k_x, k_y)
 
 
 def alpha_n(ratio: float) -> float:

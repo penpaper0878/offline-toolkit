@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from app.modules.structural.domain import (
     beam,
+    circular_column,
     column,
     combined_footing,
     continuous_beam,
@@ -119,11 +120,28 @@ ELEMENTS: dict[str, ElementSpec] = {
         input_model=column.ColumnInput,
         design=column.design_column,
         limitations=(
-            "Rectangular tied columns only: circular and helically reinforced columns are not yet covered.",
+            "Rectangular tied columns; circular columns, tied or helical, are the RCC circular column.",
             "Axial load and end moments come from an external analysis; load combinations are not generated.",
             "Effective length from Table 28 or an entered factor; the frame stability charts of Annex E are not used.",
             "Additional moments are applied about the slender axes only.",
             "One lift per design. Ductile detailing to IS 13920 is not applied.",
+        ),
+    ),
+    circular_column.ELEMENT_TYPE: ElementSpec(
+        type=circular_column.ELEMENT_TYPE,
+        title="RCC circular column",
+        description="Circular column with a helix or circular ties under axial load and bending about two axes: slenderness, minimum "
+                    "eccentricity, additional moments, the resultant moment at the weaker orientation of the bars, the helix of Cl. 39.4.",
+        engine_version=circular_column.ENGINE_VERSION,
+        code_basis=circular_column.CODE_BASIS,
+        input_model=circular_column.CircularColumnInput,
+        design=circular_column.design_circular_column,
+        limitations=(
+            "Bars of one size equally spaced on one circle. The moments about x and y are combined into their resultant (interpretation 142).",
+            "The 1.05 of Cl. 39.4 for a helix is applied to the axial formula of Cl. 39.3 only (interpretation 143).",
+            "Axial load and end moments come from an external analysis; load combinations are not generated.",
+            "Effective length from Table 28 or an entered factor; the frame stability charts of Annex E are not used.",
+            "One lift per design. The helix or ties are not carried through the beam-column joint; ductile detailing to IS 13920 is not applied.",
         ),
     ),
     slab.ELEMENT_TYPE: ElementSpec(

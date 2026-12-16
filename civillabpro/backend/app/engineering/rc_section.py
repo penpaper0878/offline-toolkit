@@ -1,4 +1,4 @@
-"""Rectangular reinforced concrete section under axial load and uniaxial bending (IS 456:2000, Cl. 39.1).
+"""Reinforced concrete section under axial load and uniaxial bending (IS 456:2000, Cl. 39.1): rectangular or circular.
 
 Strain compatibility with the assumptions of Cl. 38.1 (a) to (e) and Cl. 39.1:
 
@@ -12,8 +12,16 @@ Strain compatibility with the assumptions of Cl. 38.1 (a) to (e) and Cl. 39.1:
   at 0.67 fck / 1.5) and carries no tension;
 * steel follows Fig. 23 (``is456.steel_design_stress``), in tension and in compression.
 
-The concrete block is integrated in closed form. A bar in the compressed zone displaces the
-concrete it occupies, so the concrete stress at its strain is deducted from the steel stress.
+The concrete block of a rectangle is integrated in closed form. For a circle of radius r the
+depth below the compression edge is written y = r (1 - cos t), so the width is 2 r sin t and an
+element of area is 2 r^2 sin^2 t dt: the plateau of the stress block (a circular segment at
+constant stress) is then in closed form, and the parabola by Gauss-Legendre quadrature in t,
+whose integrand is a smooth trigonometric polynomial. "Depth" is the section's extent in the
+plane of bending: D for a rectangle, the diameter for a circle; the pivot of Cl. 39.1(b) is at
+3D/7 of it.
+
+A bar in the compressed zone displaces the concrete it occupies, so the concrete stress at its
+strain is deducted from the steel stress.
 
 Units: N, mm. Distances are measured from the compression edge for the direction of bending.
 Pure Python, no framework imports.
@@ -23,6 +31,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import Protocol
 
 from app.engineering import is456
 
@@ -105,15 +114,115 @@ def concrete_resultant(width: float, depth: float, xu: float, fck: float) -> tup
     return force, moment_about_edge / force
 
 
+
+
+def _gauss_legendre(n: int) -> tuple[tuple[float, ...], tuple[float, ...]]:
+    """Nodes and weights on [-1, 1], by Newton's method on the Legendre polynomial."""
+    nodes, weights = [], []
+    for i in range(1, n + 1):
+        x = math.cos(math.pi * (i - 0.25) / (n + 0.5))
+        for _ in range(100):
+            p0, p1 = 1.0, x
+            for k in range(2, n + 1):
+                p0, p1 = p1, ((2 * k - 1) * x * p1 - (k - 1) * p0) / k
+            dp = n * (x * p1 - p0) / (x * x - 1.0)
+            dx = p1 / dp
+            x -= dx
+            if abs(dx) < 1e-16:
+                break
+        nodes.append(x)
+        weights.append(2.0 / ((1.0 - x * x) * dp * dp))
+    return tuple(nodes), tuple(weights)
+
+
+_GL_NODES, _GL_WEIGHTS = _gauss_legendre(24)
+
+
+class Shape(Protocol):
+    """A concrete outline symmetric about the plane of bending."""
+
+    @property
+    def depth(self) -> float: ...  # extent in the plane of bending, mm
+
+    @property
+    def area(self) -> float: ...  # gross area, mm2
+
+    def concrete(self, xu: float, fck: float) -> tuple[float, float]: ...  # force (N) and its depth from the compression edge (mm)
+
+
+@dataclass(frozen=True)
+class Rectangle:
+    width: float  # perpendicular to the plane of bending, mm
+    depth: float  # in the plane of bending, mm
+
+    @property
+    def area(self) -> float:
+        return self.width * self.depth
+
+    def concrete(self, xu: float, fck: float) -> tuple[float, float]:
+        return concrete_resultant(self.width, self.depth, xu, fck)
+
+
+@dataclass(frozen=True)
+class Circle:
+    diameter: float  # mm
+
+    @property
+    def depth(self) -> float:
+        return self.diameter
+
+    @property
+    def area(self) -> float:
+        return math.pi * self.diameter**2 / 4.0
+
+    def concrete(self, xu: float, fck: float) -> tuple[float, float]:
+        return circle_resultant(self.diameter, xu, fck)
+
+
+def _angle(y: float, r: float) -> float:
+    """The angle t with r (1 - cos t) = y, for y clamped to the section."""
+    return math.acos(min(max(1.0 - y / r, -1.0), 1.0))
+
+
+def circle_resultant(diameter: float, xu: float, fck: float) -> tuple[float, float]:
+    """Compressive force in the concrete of a circle (N) and its distance from the compression edge (mm)."""
+    r = diameter / 2.0
+    fcd = FCD_FACTOR * fck
+    top, kappa = strain_profile(xu, diameter)
+    if kappa == 0.0:
+        return fcd * math.pi * r * r, r
+    y_zero = top / kappa  # depth of zero strain
+    y_plateau = (top - EPS_0) / kappa if top > EPS_0 else 0.0  # depth to which the strain is at least 0.002
+    t1 = _angle(min(y_plateau, diameter), r) if y_plateau > 0.0 else 0.0
+    t2 = _angle(min(y_zero, diameter), r)
+    # plateau: the segment of the circle to t1 at fcd. Area r^2 (t - sin t cos t); first moment about the edge
+    # r^3 (t - sin t cos t - 2/3 sin^3 t), from the integrals of 2 sin^2 t and 2 cos t sin^2 t.
+    seg = t1 - math.sin(t1) * math.cos(t1)
+    force = fcd * r * r * seg
+    moment = fcd * r**3 * (seg - 2.0 / 3.0 * math.sin(t1) ** 3)
+    if t2 > t1:  # parabola from t1 to t2
+        half, mid = (t2 - t1) / 2.0, (t2 + t1) / 2.0
+        for x, w in zip(_GL_NODES, _GL_WEIGHTS, strict=True):
+            t = mid + half * x
+            y = r * (1.0 - math.cos(t))
+            da = 2.0 * r * r * math.sin(t) ** 2 * half * w
+            f = concrete_stress(top - kappa * y, fck) * da
+            force += f
+            moment += f * y
+    if force <= 0.0:
+        return 0.0, 0.0
+    return force, moment / force
+
 def bar_stress(strain: float, fck: float, fy: float) -> float:
     """Net stress in a bar, N/mm2, compression positive: steel stress less the concrete it displaces."""
     steel = math.copysign(is456.steel_design_stress(strain, fy), strain)
     return steel - concrete_stress(strain, fck) if strain > 0.0 else steel
 
 
-def state(width: float, depth: float, layers: list[Layer], fck: float, fy: float, xu: float) -> SectionState:
+def section_state(shape: Shape, layers: list[Layer], fck: float, fy: float, xu: float) -> SectionState:
     """Axial force and moment about mid-depth for a neutral-axis depth."""
-    force, yc = concrete_resultant(width, depth, xu, fck)
+    depth = shape.depth
+    force, yc = shape.concrete(xu, fck)
     p = force
     m = force * (depth / 2.0 - yc)
     for layer in layers:
@@ -123,68 +232,97 @@ def state(width: float, depth: float, layers: list[Layer], fck: float, fy: float
     return SectionState(xu, p, m)
 
 
-def squash_load(width: float, depth: float, layers: list[Layer], fck: float, fy: float) -> float:
+def section_squash(shape: Shape, layers: list[Layer], fck: float, fy: float) -> float:
     """Axial capacity by strain compatibility at uniform strain 0.002 (no bending), N."""
-    return state(width, depth, layers, fck, fy, math.inf).p
+    return section_state(shape, layers, fck, fy, math.inf).p
 
 
 _XU_MIN_RATIO = 1e-6
 _XU_MAX_RATIO = 1e4  # beyond this the strain is uniform to within the precision that matters
 
 
-def at_axial_load(width: float, depth: float, layers: list[Layer], fck: float, fy: float, p: float) -> SectionState | None:
+def section_at_axial_load(shape: Shape, layers: list[Layer], fck: float, fy: float, p: float) -> SectionState | None:
     """Moment of resistance at a given axial load (N), found by bisection on the neutral-axis depth.
 
     Returns None when the load exceeds the squash load or lies below the tension capacity.
     """
+    depth = shape.depth
     lo, hi = _XU_MIN_RATIO * depth, depth
-    s_lo = state(width, depth, layers, fck, fy, lo)
+    s_lo = section_state(shape, layers, fck, fy, lo)
     if p < s_lo.p:
         return None
-    s_hi = state(width, depth, layers, fck, fy, hi)
+    s_hi = section_state(shape, layers, fck, fy, hi)
     while s_hi.p < p:
         if hi >= _XU_MAX_RATIO * depth:
-            p0 = squash_load(width, depth, layers, fck, fy)
+            p0 = section_squash(shape, layers, fck, fy)
             if p > p0 * (1.0 + 1e-12):
                 return None
-            return state(width, depth, layers, fck, fy, math.inf)
+            return section_state(shape, layers, fck, fy, math.inf)
         lo, hi = hi, min(hi * 2.0, _XU_MAX_RATIO * depth)
-        s_hi = state(width, depth, layers, fck, fy, hi)
+        s_hi = section_state(shape, layers, fck, fy, hi)
     for _ in range(200):
         mid = 0.5 * (lo + hi)
-        s_mid = state(width, depth, layers, fck, fy, mid)
+        s_mid = section_state(shape, layers, fck, fy, mid)
         if s_mid.p < p:
             lo = mid
         else:
             hi = mid
         if hi - lo <= 1e-10 * depth:
             break
-    return state(width, depth, layers, fck, fy, 0.5 * (lo + hi))
+    return section_state(shape, layers, fck, fy, 0.5 * (lo + hi))
 
 
-def balanced(width: float, depth: float, layers: list[Layer], fck: float, fy: float) -> SectionState:
-    """Balanced failure: concrete at 0.0035 as the extreme tension row reaches the strain of Cl. 38.1(f).
+def section_balanced(shape: Shape, layers: list[Layer], fck: float, fy: float) -> SectionState:
+    """Balanced failure: concrete at 0.0035 as the extreme tension bar reaches the strain of Cl. 38.1(f).
 
     The neutral-axis depth is the limiting value xu,max of Cl. 38.1(f), measured to the extreme
-    tension row. Its axial force is Pb of Cl. 39.7.1.1.
+    tension bar. Its axial force is Pb of Cl. 39.7.1.1.
     """
     d = max(layer.y for layer in layers)
-    return state(width, depth, layers, fck, fy, is456.xu_max_ratio(fy) * d)
+    return section_state(shape, layers, fck, fy, is456.xu_max_ratio(fy) * d)
 
 
-def interaction_curve(width: float, depth: float, layers: list[Layer], fck: float, fy: float, points: int = 36) -> list[tuple[float, float]]:
+def section_interaction_curve(shape: Shape, layers: list[Layer], fck: float, fy: float, points: int = 36) -> list[tuple[float, float]]:
     """(M, P) pairs from pure bending to the squash load, compression only, sorted by P. N mm and N."""
+    depth = shape.depth
     out: list[tuple[float, float]] = []
-    pure = at_axial_load(width, depth, layers, fck, fy, 0.0)
+    pure = section_at_axial_load(shape, layers, fck, fy, 0.0)
     if pure is not None:
         out.append((pure.m, 0.0))
     for i in range(points):
         # neutral-axis depths spread from shallow to deep, then the uniform-strain end
         xu = depth * 0.04 * (400.0 ** (i / (points - 1)))
-        s = state(width, depth, layers, fck, fy, xu)
+        s = section_state(shape, layers, fck, fy, xu)
         if s.p > 0.0:
             out.append((s.m, s.p))
-    end = state(width, depth, layers, fck, fy, math.inf)  # zero moment only when the bars are symmetric
+    end = section_state(shape, layers, fck, fy, math.inf)  # zero moment only when the bars are symmetric
     out.append((end.m, end.p))
     out.sort(key=lambda mp: mp[1])
     return out
+
+
+# The rectangle, by its width and depth: the functions the beam, column and footing engines call.
+
+def state(width: float, depth: float, layers: list[Layer], fck: float, fy: float, xu: float) -> SectionState:
+    """Axial force and moment about mid-depth for a neutral-axis depth."""
+    return section_state(Rectangle(width, depth), layers, fck, fy, xu)
+
+
+def squash_load(width: float, depth: float, layers: list[Layer], fck: float, fy: float) -> float:
+    """Axial capacity by strain compatibility at uniform strain 0.002 (no bending), N."""
+    return section_squash(Rectangle(width, depth), layers, fck, fy)
+
+
+def at_axial_load(width: float, depth: float, layers: list[Layer], fck: float, fy: float, p: float) -> SectionState | None:
+    """Moment of resistance at a given axial load (N); None outside the section's range."""
+    return section_at_axial_load(Rectangle(width, depth), layers, fck, fy, p)
+
+
+def balanced(width: float, depth: float, layers: list[Layer], fck: float, fy: float) -> SectionState:
+    """Balanced failure (Cl. 38.1(f), 39.7.1.1)."""
+    return section_balanced(Rectangle(width, depth), layers, fck, fy)
+
+
+def interaction_curve(width: float, depth: float, layers: list[Layer], fck: float, fy: float, points: int = 36) -> list[tuple[float, float]]:
+    """(M, P) pairs from pure bending to the squash load, compression only, sorted by P. N mm and N."""
+    return section_interaction_curve(Rectangle(width, depth), layers, fck, fy, points)

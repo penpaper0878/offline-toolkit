@@ -6,10 +6,10 @@ The titles are the engines' own step and check titles, not the code's text. The 
 
 CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
     "IS 2502:1963": {
-        "": (("beam", "continuous_beam", "column", "slab", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), ()),
+        "": (("beam", "continuous_beam", "column", "circular_column", "slab", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), ()),
     },
     "IS 456:2000": {
-        "": (("beam", "continuous_beam", "column", "slab", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), ()),
+        "": (("beam", "continuous_beam", "column", "circular_column", "slab", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), ()),
         "Cl. 20.1": (("combined_footing",), (
             "Overturning about ...: the moments taken as imposed (interpretation 132)",
             "Restoring moment of the dead loads and the footing about ...",
@@ -75,20 +75,22 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Cl. 24.4": (("slab",), (
             "L_y/l_x not more than 2: the panel spans two ways",
         )),
-        "Cl. 25.1.2": (("column",), (
+        "Cl. 25.1.2": (("column", "circular_column"), (
             "Slenderness about ...: ... (short below 12)",
         )),
-        "Cl. 25.2": (("column",), (
+        "Cl. 25.2": (("column", "circular_column"), (
             "Effective length about ...",
             "End restraint about ...: ...",
         )),
-        "Cl. 25.3.1": (("column",), (
+        "Cl. 25.3.1": (("column", "circular_column"), (
             "Unsupported length not more than 60 times the least lateral dimension",
+            "Unsupported length not more than 60 times the least lateral dimension (the diameter)",
         )),
-        "Cl. 25.3.2": (("column",), (
+        "Cl. 25.3.2": (("column", "circular_column"), (
             "Column free at one end, bending about ...: l not more than 100 b^2 / D",
+            "Column free at one end, bending about ...: l not more than 100 b^2 / D, which is 100 D for a circle",
         )),
-        "Cl. 25.4": (("column",), (
+        "Cl. 25.4": (("column", "circular_column"), (
             "Case ..., ...: design moments",
             "Minimum eccentricity about ...",
         )),
@@ -149,13 +151,14 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Too few bars to curtail; all run to the point of inflection",
             "Top bars over support ... into span ...: beyond the point of inflection by the greatest of d, 12 phi and l_c/16; not less than L_d from the face",
         )),
-        "Cl. 26.2.5.1": (("continuous_beam", "column"), (
+        "Cl. 26.2.5.1": (("continuous_beam", "column", "circular_column"), (
             "Lap length in compression: development length in compression, not less than 24 d_b",
             "Span ...: hogging within the resistance of the top bars developed at each section (each set in proportion to its embedment, up to L_d; worst at ... from the left face)",
             "Span ...: the top bars from both supports meet; each runs past mid-span and they lap in tension by at least ... mm",
         )),
-        "Cl. 26.3.2": (("beam", "continuous_beam", "column", "slab", "trapezoidal_footing"), (
+        "Cl. 26.3.2": (("beam", "continuous_beam", "column", "circular_column", "slab", "trapezoidal_footing"), (
             "Clear distance between bars",
+            "Clear distance between neighbouring bars",
             "Minimum clear distance between tension bars",
             "Minimum clear distance, ... bars",
         )),
@@ -172,7 +175,8 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Cl. 26.4.1": (("beam", "continuous_beam"), (
             "Cover to main bars not less than the bar diameter",
         )),
-        "Cl. 26.4.2.1": (("column",), (
+        "Cl. 26.4.2.1": (("column", "circular_column"), (
+            "Cover to the ...: Table 16, and 40 mm to the main bars",
             "Cover to the main bars",
             "Cover to ties: Table 16, and 40 mm to the main bars",
         )),
@@ -225,19 +229,25 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Cl. 26.5.2.2": (("slab",), (
             "Bar diameter not more than one-eighth of the thickness",
         )),
-        "Cl. 26.5.3.1": (("column",), (
+        "Cl. 26.5.3.1": (("column", "circular_column"), (
             "Main bar diameter",
             "Maximum longitudinal steel (... % as entered; the code allows 6 %)",
             "Minimum longitudinal steel (0.8 %)",
+            "Number of bars in a circular column",
             "Number of bars in a rectangular column",
+            "Number of bars within the helix",
+            "Radius of the circle of bar centres: inside the ...",
             "Spacing of bars along the periphery",
-            "Steel percentage of the gross section",
         )),
-        "Cl. 26.5.3.2": (("column",), (
+        "Cl. 26.5.3.2": (("column", "circular_column"), (
+            "Anchorage: one and a half extra turns at each end of the helix",
             "Cross-ties so that every corner bar and every intermediate bar more than 75 mm from a tied bar is held by a tie corner",
+            "Helix diameter: a quarter of the largest main bar, and 6 mm",
+            "Helix pitch: not less than 25 mm and three times the helix diameter",
+            "Helix pitch: not more than 75 mm and a sixth of the core diameter",
+            "Pitch: not more than p_1, 75 mm or a sixth of the core diameter",
             "Tie diameter: a quarter of the largest main bar, and 6 mm",
             "Tie pitch provided",
-            "Tie pitch: least of the least lateral dimension, 16 times the main bar, 300 mm",
         )),
         "Cl. 31.3.3": (("footing", "combined_footing", "trapezoidal_footing"), (
             "Column moment in the plane of ..., M_u = ... kN m: the share carried by shear on the perimeter, a_1 = ... = ... in the plane, a_2 = ... = ... across",
@@ -336,27 +346,42 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Support ... needs these bars as compression steel; ... alone would not do: no curtailment",
             "Under-reinforced as detailed",
         )),
-        "Cl. 39.1": (("column",), (
+        "Cl. 39.1": (("column", "circular_column"), (
             "Moment capacity about x at P_u (strain compatibility, x_u = ... mm)",
             "Moment capacity about y at P_u (strain compatibility, x_u = ... mm)",
+            "Moment capacity at P_u (strain compatibility on the circle, x_u = ... mm), the least of ... orientations of the bars (here a bar at ... deg from the plane of bending)",
         )),
-        "Cl. 39.3": (("column",), (
+        "Cl. 39.3": (("column", "circular_column"), (
             "Axial load",
+            "Short column, no end moments, minimum eccentricity not more than 0.05 D: axial design formula",
+            "Short column, no end moments, minimum eccentricity not more than 0.05 D: axial design formula, times 1.05 for a helix that meets Cl. 39.4.1",
             "Short column, no end moments, minimum eccentricity not more than 0.05 times each dimension: axial design formula",
         )),
-        "Cl. 39.6": (("column",), (
+        "Cl. 39.4": (("circular_column",), (
+            "Short column, no end moments, minimum eccentricity not more than 0.05 D: axial design formula, times 1.05 for a helix that meets Cl. 39.4.1",
+        )),
+        "Cl. 39.4.1": (("circular_column",), (
+            "Area of the core",
+            "Diameter of the core, to the outside of the helix",
+            "Largest pitch that gives it, a turn taken as pi times the helix's centre-line diameter",
+            "Least volume of helix over volume of core",
+            "Strength of the helix, not more than 415",
+            "Volume of helix over volume of core",
+        )),
+        "Cl. 39.6": (("column", "circular_column"), (
             "Axial capacity without bending",
             "Axial load below the axial capacity",
             "Biaxial bending, case ... (...)",
             "Exponent of the interaction formula",
             "Interaction formula for biaxial bending",
         )),
-        "Cl. 39.7.1": (("column",), (
+        "Cl. 39.7.1": (("column", "circular_column"), (
             "Additional moment about ..., before reduction",
             "Case ..., ...: design moments",
             "Initial moment of a braced slender column about ...",
         )),
-        "Cl. 39.7.1.1": (("column",), (
+        "Cl. 39.7.1.1": (("column", "circular_column"), (
+            "Axial load at balanced failure (strain compatibility, x_u = x_u,max; the largest over the orientations of the bars)",
             "Axial load at balanced failure, bending about ... (strain compatibility, x_u = x_u,max)",
             "Reduction factor for the additional moment about ...",
         )),
@@ -407,7 +432,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Hoop spacing for the total transverse steel",
             "Hoop spacing for torsion with shear (outer two legs)",
         )),
-        "Table 5": (("beam", "continuous_beam", "column", "slab", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Table 5": (("beam", "continuous_beam", "column", "circular_column", "slab", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
             "Minimum grade for ... exposure",
         )),
         "Table 12": (("continuous_beam", "slab"), (
@@ -427,10 +452,11 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Maximum clear distance between tension bars (crack control)",
             "Maximum clear distance, ... bars",
         )),
-        "Table 16": (("beam", "continuous_beam", "column", "slab", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Table 16": (("beam", "continuous_beam", "column", "circular_column", "slab", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
             "Clear cover",
             "Clear cover: 50 mm for footings, and not less than Table 16",
             "Cover to stirrups",
+            "Cover to the ...: Table 16, and 40 mm to the main bars",
             "Cover to ties: Table 16, and 40 mm to the main bars",
             "Nominal cover",
             "Nominal cover to all reinforcement",
@@ -462,7 +488,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         )),
         "Table 26": (("slab",), ()),
         "Table 27": (("slab",), ()),
-        "Table 28": (("column",), (
+        "Table 28": (("column", "circular_column"), (
             "End restraint about ...: ...",
         )),
         "Fig. 4": (("beam", "continuous_beam", "slab"), (
@@ -557,7 +583,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         )),
     },
     "SP 16:1980": {
-        "": (("beam", "continuous_beam", "column"), ()),
+        "": (("beam", "continuous_beam", "column", "circular_column"), ()),
         "Cl. 2.3.2": (("beam",), (
             "Compression steel required (concrete displaced deducted, f_cc = 0.446 f_ck)",
         )),

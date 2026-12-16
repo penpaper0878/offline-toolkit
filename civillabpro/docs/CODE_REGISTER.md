@@ -290,7 +290,7 @@ The two methods share one pipeline (`continuous_elastic.design`). The coefficien
 20. **Cover.** With no entry, cover to the ties is the larger of Table 16 and 40 mm less the tie diameter, so the main bars get the 40 mm of Cl. 26.4.2.1.
 21. **Two values of the axial capacity.** P_uz of Cl. 39.6 (0.45 and 0.75) is used for alpha_n, for k and for the check P_u <= P_uz. The uniaxial capacities and the interaction diagrams use strain compatibility, whose squash load (0.4467 fck and the steel stress at 0.002) differs slightly.
 22. **Bar selection** minimises the mass of main bars, ties and cross-ties per metre of height among symmetric arrangements that meet the detailing rules and pass every strength check. Main steel alone favours many small bars, which tighten the tie pitch and add cross-ties.
-23. **Scope**: rectangular tied columns; forces from an external analysis; one lift. Circular and helically reinforced columns (Cl. 39.4), Annex E stiffness-based effective lengths and IS 13920 detailing are not covered.
+23. **Scope**: rectangular tied columns; forces from an external analysis; one lift. Circular columns, tied or helical, are the circular column engine (STR-029, interpretations 142 to 147). Annex E stiffness-based effective lengths and IS 13920 detailing are not covered.
 
 ### Column engine: to cross-check against a printed copy
 
@@ -594,6 +594,56 @@ IS 456 has no clause for trapezoidal footings. The plan follows from statics (th
 * Cl. 26.3.2(a): the clear spacing taken square to converging bars.
 * Cl. 26.2.1: sigma_s "at the section considered", as used for each bar of a band at the stress of its own strip.
 * Cl. 31.3.3 and 31.6.2.2 (trapezoidal footing 1.1.0, interpretation 133): as for the combined footing.
+
+### Circular column engine 1.0.0: clauses taken (STR-029)
+
+The circular column reuses the rectangular column's effective length, slenderness, minimum eccentricity and moments (`column.make_axis`, `column.combine_moments`) with the diameter as the dimension in the plane of bending, and the strain-compatibility kernel with a circular outline (`rc_section.Circle`). The clauses below are those it adds or reads differently. As with the column engine, the text of IS 456 could not be read while it was built; the clauses are implemented from the code as commonly quoted and are listed for cross-checking below.
+
+| Clause | Subject | Where |
+|---|---|---|
+| Cl. 25.1.2, 25.2, Table 28, 25.4, 39.7.1, 39.7.1.1 | as in the column engine, with D the diameter about both axes | `circular_column.axes` |
+| Cl. 25.3.1 | unsupported length not more than 60 times the diameter | check `l_max` |
+| Cl. 25.3.2 | one end unrestrained: 100 b^2/D, which is 100 D for a circle | check `l_cantilever_*` |
+| Cl. 26.3.2(a) | clear distance between neighbouring bars, on the chord | `circular_column.candidates`, check `s_min` |
+| Cl. 26.4.2.1 | 40 mm to the main bars, not less than the bar; 25 mm where D is 200 mm or less with bars of 12 mm or less | `circular_column.min_longitudinal_cover` |
+| Cl. 26.5.3.1 (a), (c), (d), (e), (f), (g) | 0.8 to 6 percent; at least six bars in a circular column, and six within a helix; at least 12 mm; bars in contact with the helix and equidistant round it; at most 300 mm along the periphery | `circular_column.candidates`, `Ring`, checks |
+| Cl. 26.5.3.2(c) | circular ties: pitch not more than the diameter, 16 bar diameters or 300 mm; tie diameter a quarter of the bar, at least 6 mm | `circular_column.tie_spacing`, check `tie_dia` |
+| Cl. 26.5.3.2(d)(1) | helix: regular turns; one and a half extra turns at each end; pitch not more than 75 mm or a sixth of the core diameter, not less than 25 mm or three helix diameters | `circular_column.lateral_design`, checks `helix_pitch_*`, `circular_column_detailing.helix_length` |
+| Cl. 26.5.3.2(d)(2) | helix diameter as (c)(2) | check `helix_dia` |
+| Cl. 39.1 | strain compatibility on a circle, the pivot at 3D/7 with D the diameter | `rc_section.circle_resultant` |
+| Cl. 39.3, 39.4 | the axial formula, times 1.05 with a helix that meets Cl. 39.4.1 | `circular_column.evaluate` |
+| Cl. 39.4.1 | volume of helix over volume of core at least 0.36 (A_g/A_k - 1) f_ck/f_y, A_k to the outside of the helix, f_y of the helix not more than 415 | `circular_column.lateral_design`, check `helix_volume` |
+| Cl. 39.6 | P_uz = 0.45 f_ck A_c + 0.75 f_y A_sc, for k and the check P_u <= P_uz | `circular_column.evaluate` |
+
+### Circular column engine: interpretations
+
+142. **Bending about two axes.**
+    * The moments about x and y of each load case (Cl. 25.4, note, as in the column engine) are combined into their resultant, sqrt(M_ux^2 + M_uy^2), and checked against the uniaxial capacity at P_u. The interaction formula of Cl. 39.6 is not used: a circle with its bars equally spaced has nearly the same strength about any axis, so the resultant is the closer reading. With alpha_n = 2 the two agree; with alpha_n below 2, Cl. 39.6 would be more conservative.
+    * The capacity is taken at the least favourable orientation of the bars, since the cage can be fixed at any rotation on site: five orientations from a bar in the plane of bending to the plane midway between two bars, the least moment of resistance at P_u. In the hand check's cases the spread between orientations is 0.01 to 1.3 percent, and the least has always been at one end of the range; the hand check scans 17 orientations.
+    * P_b of Cl. 39.7.1.1 is the largest of the five, which gives the largest k (the conservative side). It is computed at the limiting neutral-axis depth of Cl. 38.1(f) measured to the extreme tension bar, as in the column engine (interpretation 14).
+143. **The 1.05 of Cl. 39.4.** It is applied to the axial formula of Cl. 39.3 only, for a short column with no end moments whose minimum eccentricity is not more than 0.05 D. Under bending, the capacity is that of the section by strain compatibility, without the enhancement. The sheet says so whenever the lateral reinforcement is a helix and the column is checked in bending.
+144. **The helix.**
+    * Chosen with "helix", the engine designs it to count as helical reinforcement: the pitch is the least of the pitch that gives the volume ratio of Cl. 39.4.1, 75 mm and a sixth of the core diameter, rounded down to 5 mm, and must not be less than 25 mm or three helix diameters. Where it would be, the design is reported Not OK with the advice to use a larger helix bar or circular ties, and the 1.05 is not applied.
+    * The volume of the helix per turn is its bar area times pi times its centre-line diameter (D_k less the helix diameter), the slope of the turn neglected (the conservative side). The core diameter D_k is to the outside of the helix, D - 2c.
+    * The helix's characteristic strength in Cl. 39.4.1 is the grade entered, taken as not more than 415 N/mm2.
+    * Chosen with "ties", the lateral reinforcement is circular ties to Cl. 26.5.3.2(c), and there is no enhancement.
+145. **Bars on a circle.**
+    * One size of bar, equally spaced on the circle that touches the inside of the helix or ties: radius D/2 - c - d_h - d_b/2 (Cl. 26.5.3.1(f)). Odd numbers of bars are allowed.
+    * The spacing along the periphery of Cl. 26.5.3.1(g) is measured on the circle of bar centres, 2 pi r_s / n; the clear distance of Cl. 26.3.2 on the chord between neighbouring bars, 2 r_s sin(pi/n) - d_b.
+    * Six bars at least (Cl. 26.5.3.1(c) and (e)). The selection minimises the mass of main bars and helix or ties per metre of height among the rings that pass every check.
+146. **The least lateral dimension of a circle** is its diameter: in Cl. 25.3.1 (60 D), in the tie pitch of Cl. 26.5.3.2(c)(1), and in Cl. 25.3.2, where 100 b^2/D becomes 100 D.
+147. **Schedule of a helix.**
+    * The helix rises over the clear height at its pitch and ends in one and a half flat turns at the floor and at the beam soffit. Its developed length is turns x sqrt((pi D_c)^2 + p^2) plus 2 x 1.5 x pi D_c, with D_c the centre-line diameter and turns the clear height over the pitch. It is listed as one length, formed from coil; a splice is not included.
+    * Circular ties are closed round a main bar with 135 degree hooks: pi D_c + 2 hooks - 2 x 3d, the hook 10d and at least 75 mm, as for the rectangular column's cross-ties.
+    * Neither the helix nor the ties are carried through the beam-column joint (IS 13920 is not applied), as in the rectangular column.
+
+### Circular column engine: to cross-check against a printed copy
+
+* Cl. 39.4 and 39.4.1: the wording of the 1.05 enhancement, whether it is meant for the axial formula only (interpretation 143), the expression 0.36 (A_g/A_k - 1) f_ck/f_y and the 415 N/mm2 limit on the helix.
+* Cl. 26.5.3.2(d)(1): the limits on the pitch (75 mm, a sixth of the core, 25 mm, three helix diameters), whether they apply only where the enhanced load is used, and "one and a half extra turns" at each end.
+* Cl. 26.5.3.1(c), (e) and (f): six bars in a circular column and within a helix; bars in contact with the helix and equidistant.
+* Cl. 26.5.3.1(g): whether the spacing "along the periphery" is meant on the bars' circle or the column's face (interpretation 145).
+* Whether the code or SP 16 states the resultant-moment treatment of circular columns (interpretation 142); SP 16 gives interaction charts for circular sections.
 
 ## SP 16:1980, Design aids for reinforced concrete to IS 456:1978
 

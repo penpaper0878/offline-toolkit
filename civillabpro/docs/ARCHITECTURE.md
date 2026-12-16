@@ -129,7 +129,7 @@ Design groups (STR-028) went the other way: a feature for every element, made on
 
 **Continuous beam analysis** (`continuous.py`). The three-moment equation for a beam on knife-edge supports, the arrangements of imposed load of Cl. 22.4.1, points of inflection and the moment envelope. The continuous beam uses it to place the ends of its top bars; its design moments stay those of Table 12.
 
-**Section analysis** (`rc_section.py`). A rectangular section under axial load and bending by strain compatibility (Cl. 39.1): the Fig. 21 block integrated in closed form for any neutral-axis depth, bars on the Fig. 23 curves, the capacity at an axial load, the balanced state and the interaction curve. Used by the column; footings, walls and pile caps will use it.
+**Section analysis** (`rc_section.py`). A section under axial load and bending by strain compatibility (Cl. 39.1), its outline a `Shape`: a rectangle, the Fig. 21 block integrated in closed form for any neutral-axis depth, or a circle, the plateau in closed form and the parabola by Gauss-Legendre quadrature. Bars on the Fig. 23 curves, the capacity at an axial load, the balanced state and the interaction curve. Used by the rectangular and circular columns; footings, walls and pile caps will use it.
 
 Rules for every engine:
 
@@ -283,7 +283,7 @@ civillabpro/
         identity/                models, schemas, permissions, service, router, logo (the letterhead's logo, checked and normalised)
         projects/                models, schemas, service, router, access (who opens a project: the one place that decides)
         structural/
-          domain/                beam, continuous_beam, column, slab, footing and their detailing, registry   (pure)
+          domain/                beam, continuous_beam, column, circular_column, slab, footings and their detailing, registry   (pure)
           exports/               pdf_report, docx_report, raster (its pictures), bbs_xlsx, dxf, letterhead (shared with estimation)
           models, schemas, service, router
         dashboard/               router (read models, search)

@@ -83,7 +83,7 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | STR-026 | Load combinations of IS 875 and IS 1893 | later | needed once frame forces are imported |
 | STR-027 | Compare two revisions of a design side by side | done | next release: the inputs that differ, the results, every check matched by its identifier, the quantities and the steel by diameter, each revision as worked then; in the Revisions panel and as a PDF (note 26) |
 | STR-028 | Design groups: one design applied to several members, schedule multiplied | done | next release: every element takes a number of members and their marks; the calculation is one member's, the schedule (number each and total number), the quantities and the steel and concrete in the key results are the group's, one member's beside them; the estimate takes the group's quantities (note 29) |
-| STR-029 | Circular columns, and helical reinforcement (Cl. 39.4) | ready | `rc_section` needs a circular section |
+| STR-029 | Circular columns, and helical reinforcement (Cl. 39.4) | done | next release: a new element, `circular_column` (engine 1.0.0): a circle in `rc_section`; the resultant moment at the weaker of five orientations of the bars; a helix to Cl. 39.4.1 and 26.5.3.2(d) or circular ties; the 1.05 on the axial formula; schedule with the helix's developed length, drawing, hand check (note 31) |
 | STR-030 | Effective length from storey stiffness (Annex E charts) | later | needs beam and column stiffnesses at both ends |
 | STR-031 | Column stack: several lifts, lap positions, bar changes between storeys | later | |
 | STR-032 | Column forces imported from an analysis file (STAAD, ETABS exports) | later | with STR-026 |

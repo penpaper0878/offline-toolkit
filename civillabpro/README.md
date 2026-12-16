@@ -18,6 +18,7 @@ The remaining modules are designed and scheduled; see the roadmap.
 | Structural design: RCC beam (rectangular, T, L) to IS 456:2000 | built (engine 1.4.0) |
 | Structural design: RCC continuous beam (Tables 12 and 13, or elastic analysis of any spans, point loads and cantilever ends with redistribution, supports of their own widths and spans of their own sections) | built (engine 2.0.0) |
 | Structural design: RCC column to IS 456:2000 | built (engine 1.0.0); clauses not compared with a printed copy of the code |
+| Structural design: RCC circular column with a helix or circular ties to IS 456:2000 | built (engine 1.0.0); clauses not compared with a printed copy of the code |
 | Structural design: RCC slab (one-way, two-way) to IS 456:2000 | built (engine 1.0.0); Table 26 rows not all compared with a printed copy of the code |
 | Structural design: RCC isolated footing to IS 456:2000 | built (engine 1.4.0) |
 | Structural design: RCC combined footing under two columns (moments both ways, horizontal shears) | built (engine 1.4.0) |
@@ -154,7 +155,7 @@ npm ci
 npm run dev                              # http://127.0.0.1:5173
 ```
 
-Create an organisation on the sign-in screen, add a project, then choose **New RCC beam**, **New RCC continuous beam**, **New RCC column**, **New RCC slab**, **New RCC isolated footing**, **New RCC combined footing**, **New RCC trapezoidal footing** or **New RCC strap footing**. **Project settings** on the project page edits its details or deletes it. A saved design's **Revisions** tab lists its revisions, reissues any of them and compares them with the screen or with each other. **Print** (Ctrl P) prints the calculation on screen from the browser, a trial marked as such. **Quantity estimation** (Alt 4) imports a schedule of rates and prices estimates; **Standards library** (Alt 5) loads the built-in register.
+Create an organisation on the sign-in screen, add a project, then choose **New RCC beam**, **New RCC continuous beam**, **New RCC column**, **New RCC circular column**, **New RCC slab**, **New RCC isolated footing**, **New RCC combined footing**, **New RCC trapezoidal footing** or **New RCC strap footing**. **Project settings** on the project page edits its details or deletes it. A saved design's **Revisions** tab lists its revisions, reissues any of them and compares them with the screen or with each other. **Print** (Ctrl P) prints the calculation on screen from the browser, a trial marked as such. **Quantity estimation** (Alt 4) imports a schedule of rates and prices estimates; **Standards library** (Alt 5) loads the built-in register.
 
 **Desktop:** `desktop/` holds the Electron app (Windows and Linux installers, the data in a SQLite file in the user's folder); see [desktop/README.md](desktop/README.md). SQLite is the default database and needs nothing installed. For PostgreSQL set `CLP_DATABASE_URL` (see `backend/.env.example`). To run the API and the built client as one process: `npm run build` in `frontend`, then start the API with `CLP_STATIC_DIR=../frontend/dist`. Containers: see `deploy/docker-compose.yml`.
 
@@ -207,6 +208,7 @@ node e2e/walkthrough.js <folder for screenshots>      # both servers running; CI
 | [docs/modules/28-footing-pressure-under-moments.md](docs/modules/28-footing-pressure-under-moments.md) | next release: the isolated footing's bending and shear from the linear pressure under moments, footing 1.4.0 (STR-035) |
 | [docs/modules/29-design-groups.md](docs/modules/29-design-groups.md) | next release: one design for several members, the schedule and quantities for all of them (STR-028) |
 | [docs/modules/30-project-files.md](docs/modules/30-project-files.md) | next release: a project's files in a folder or an S3-compatible bucket, in the archive and the backup (PLAT-012) |
+| [docs/modules/31-circular-columns.md](docs/modules/31-circular-columns.md) | next release: circular columns with a helix or circular ties (STR-029) |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Backup, restore and moving projects between installations; logs, metrics, mail and sign-in limits |
 
 ## A note on engineering use
