@@ -376,9 +376,9 @@ As for the slab, the code text was not read; Cl. 34.1.2, 34.3.1, 34.4 and 26.4.2
     * **Contact lost.** Where contact is lost (check `contact` fails), the pressure is not linear. A warning says that the bending and shear hold only once the plan is enlarged.
     * **Why.** Cl. 34.2.3.1 asks for the moment of the forces acting over the area on one side of the section, and under moments those forces vary. The uniform maximum overstated the bending: the worked example with a 300 kN m moment needs 650 mm under it, 550 mm under the linear pressure. The combined and trapezoidal footings already take the linear pressure.
 36. **Plan size** with equal projections from the column faces, in 25 mm steps of projection and 50 mm steps of plan, smallest that keeps the service pressure within the safe bearing pressure and the least pressure not negative. The own weight is an entered percentage of the column load.
-37. **Development length.** Straight bars at any depth are preferred; bars with a 90 degree bend at each end (anchorage value 8 diameters, leg 12 diameters) are used only when no straight bar develops within the projection at any depth. With a bend, the straight part runs from the column face to where the bend starts, r + phi inside the bar's outer face (IS 2502 radius r): L_d <= a - c - (r + phi) + 8 phi. *Corrected in footing 1.1.0, as interpretation 73: 1.0.0 added the 8 phi to the full a - c.* When even 10 mm bars with bends cannot develop, an automatically sized plan grows in 50 mm steps until they can (a flag gives the bearing size and the larger one); an entered plan stops with that remedy.
+37. **Development length.** Straight bars at any depth are preferred; bars with a 90 degree bend at each end (anchorage value 8 diameters, leg 12 diameters) are used only when no straight bar develops within the projection at any depth. With a bend, the straight part runs from the column face to where the bend starts, r + phi inside the bar's outer face (IS 2502 radius r): L_d <= a - c - (r + phi) + 8 phi. *Corrected in footing 1.1.0, as interpretation 73: 1.0.0 added the 8 phi to the full a - c.* From footing 1.5.0 the bends' legs must also stand within the edge depth (interpretation 152). When even 10 mm bars with bends cannot develop, an automatically sized plan grows in 50 mm steps until they can (a flag gives the bearing size and the larger one); an entered plan stops with that remedy.
 38. **One-way shear** uses tau_c of Table 19 without the slab factor k of Cl. 40.2.1.1, on the safe side.
-39. **Bearing area A_1.** The lower base of the largest frustum similar to the column, wholly within the footing, sides 1 vertical to 2 horizontal: each side grows by at most 2 D. sqrt(A_1/A_2) is then min(L/D_c, B/b_c, 1 + 4 D / max(b_c, D_c), 2).
+39. **Bearing area A_1.** The lower base of the largest frustum similar to the column, wholly within the footing, sides 1 vertical to 2 horizontal: each side grows by at most 2 D. sqrt(A_1/A_2) is then min(L/D_c, B/b_c, 1 + 4 D / max(b_c, D_c), 2). Under a sloped or stepped top (footing 1.5.0), the frustum is also kept under the top (interpretation 152).
 40. **Central band.** When the band spacing already covers the whole length (nearly square footings), the bars are spread uniformly; otherwise band and outer parts have their own spacings.
 41. **Cover** at least 50 mm whatever Table 16 gives for the exposure (larger values from Table 16 govern, 75 mm for extreme).
 
@@ -389,6 +389,53 @@ As for the slab, the code text was not read; Cl. 34.1.2, 34.3.1, 34.4 and 26.4.2
 * Cl. 31.6.3.1: k_s and 0.25 sqrt(f_ck).
 * Cl. 31.3.3 and 31.6.2.2 (footing 1.3.0, interpretation 133): the expression for alpha, what a_1 and a_2 measure, and the linear variation; and whether the clauses are meant for a footing's punching perimeter.
 * Whether Amendments 1 to 6 change any of the clauses above.
+
+### Footing engine 1.5.0: sloped and stepped tops (STR-034)
+
+The isolated footing may have a sloped top (four planes from a level top round the column down to the edges, meeting along the hips) or a stepped one (one upper step, with equal offsets beyond the column faces, on a lower step). The flat footing is unchanged. The geometry is `footing_outline.Outline`; the section across the footing at any vertical plane is an outline widening downward from its top (`rc_section.Tiered`). As for the other clauses of the footing, the code text was not read; Cl. 34.1.1 is quoted in secondary sources ("in sloped or stepped footings the effective cross-section in compression shall be limited by the area above the neutral plane, and the angle of slope or depth and location of steps shall be such that the design requirements are satisfied at every section; sloped and stepped footings designed as a unit shall be constructed to assure action as a unit").
+
+| Clause | Subject | Where |
+|---|---|---|
+| Cl. 34.1.1 | the concrete in compression is the section's own area above the neutral axis; the requirements met at every section; the footing cast as a unit | `rc_section.Tiered`, `rc_section.flexure_tension_steel`, `footing.bending_offsets`, `shear_offsets`, checks `mulim_slope_*`, `mulim_step_*`, `shear_slope_*`, `shear_step_*`, `punching_slope`, `punching_step`; a flag and a drawing note |
+| Cl. 38.1 (c), (f) | the stress block on the section's width at each depth; x_u not more than x_u,max | `rc_section.flexure_tension_steel`, `flexure_limiting_moment` |
+| Cl. 34.1.2 | 150 mm at the edge: on the edge depth D_e (the lower step's depth for a stepped top) | check `edge` |
+| Cl. 34.2.4.3 | development length also at the other vertical planes where the section changes abruptly: the face of the step | checks `anchorage_step_L`, `anchorage_step_B` |
+| Cl. 34.4, note | A_1 for sloped or stepped footings: the lower base of the largest frustum, at 1 vertical in 2 horizontal, contained wholly within the footing | `Outline.frustum_reach`, check `bearing` |
+
+### Footing engine 1.5.0: interpretations
+
+148. **Compression on the section's own width** (Cl. 34.1.1).
+    * At any vertical section, the concrete in compression is the section's width at each depth above the neutral axis. It is integrated with the stress block of Cl. 38.1 (Fig. 21) and the strain of 0.0035 at the top: `rc_section.Tiered`, a width that is the level top's (or the upper step's) at the top and grows to the full width where the slope (or the step) ends. Annex G's closed forms are for rectangles and are not used for these sections; for a flat footing they still are. The exact block differs from Annex G's 0.36 and 0.42 by a fraction of a percent.
+    * The steel for a moment follows from the neutral-axis depth at which the concrete's moment about the bars equals it. The bars carry 0.87 f_y, since the neutral axis is not deeper than x_u,max of Cl. 38.1(f). Beyond x_u,max the section would need compression steel, and the depth fails.
+    * The minimum steel of Cl. 26.5.2.1 is taken on the gross area of the section at the column face, the largest the bars cross. The spacing of Cl. 26.3.3(b) is on the effective depth at the column face, where the bars carry their stress; near the edge, where the depth is least, they carry little.
+149. **Every section** (Cl. 34.1.1).
+    * **Bending** is checked at the column face; for a stepped top, also at the face of the step; for a sloped top, also at 19 sections at equal steps from where the slope begins to the edge. **One-way shear** is checked at d from the column face (d at the column); for a sloped top, at 19 sections from there to the edge; for a stepped top, also at the lower step's effective depth from the face of the step. **Punching** is checked at d/2 from the column; for a sloped top, on 19 perimeters from there out to the shorter projection; for a stepped top, round the upper step (interpretation 151).
+    * The bars run the full length, so they are what the most demanding section needs; the sheet shows the face and the most demanding section beyond it. The hand check confirms that its own sections, set apart from the engine's, also pass.
+    * **The depths.** Where both are blank, the engine looks for the least concrete. The depth at the column rises in 50 mm steps. At each depth, the least edge depth (from 150 mm, in 50 mm steps, below the depth at the column) that passes everything is found. The search stops once the edge is at 150 mm, or after three steps without saving concrete. Where the deepest edge passes nothing at a depth, the shallower ones are not tried there, since a deeper edge only adds concrete.
+    * With the depth at the column entered, the least edge depth that passes. With the edge entered, the least depth at the column.
+    * With both entered, they are checked as they are: the smallest bar that passes everything, or else the first that fails only in shear, or else the largest bar. *Footing 1.5.0 applies this also to a flat footing's entered depth. Before, the smallest bar that passed bending, spacing and anchorage was reported even when a larger bar's steel would have lifted tau_c enough for shear.*
+    * The level top's margin round the column is entered (75 mm by default, for the column's formwork). The upper step's offset is entered, or half the shorter projection rounded down to 50 mm.
+150. **One-way shear across a sloped or stepped section.** The section above the bars, its width times the mean effective depth, carries tau_v = V / A_v. tau_c is that of Table 19 for p = 100 A_s / A_v. Each strip of the section's width has its own depth, so the section's capacity is the sum of tau_c times the strips' depths. This is that sum, with p averaged.
+151. **Punching on a shaped top.**
+    * A perimeter's effective depth is the least along it: the depth of the top at its corners, less the cover and a bar (the mean of the two layers).
+    * The perimeter at d/2 from the column is placed with d at the column, as for a flat footing.
+    * Round the upper step of a stepped top, the step is the loaded area. The perimeter is at half the lower step's effective depth from the step's faces. k_s uses the step's sides. The column's moments are shared between flexure and shear as for a column of the step's size (interpretation 133).
+    * Across a slope, the perimeters further out take the same moments' shares, for their own sizes, while they lie within the footing.
+152. **Development, bearing and the edge, under a shaped top.**
+    * **Beyond the face of a step**, an abrupt change of section (Cl. 34.2.4.3), the bars develop the stress they carry there: L_d times the steel the moment at the step needs, over the steel provided (Cl. 26.2.1). That length must fit in the projection beyond the step, less the cover, or with end bends as at the column face (interpretation 37). End bends are used where either the column face or the step needs them.
+    * **The frustum of Cl. 34.4.** A side of the frustum g beyond the column's face lies g/2 below the column's base. It must not rise above the top there.
+      * Under a slope s (rise over run) steeper than 1 in 2 that begins m beyond the column, the frustum may reach s m / (s - 1/2).
+      * Beside a step of rise h with a tread of m beyond the column: unlimited where m/2 >= h, otherwise m.
+      * sqrt(A_1/A_2) is limited by 1 + 2 g/D_c and 1 + 2 g/b_c, besides the limits of interpretation 39.
+    * **End bends**, where used, must stand within the edge depth: twice the cover plus the 12-diameter leg, not more than D_e (D for a flat footing). Otherwise the trial fails anchorage and the engine tries another bar, depth or plan. *This applies to flat footings from 1.5.0 too.*
+    * **Take-off.** The concrete is the prismatoid h/6 (A_1 + A_2 + 4 A_m) over the box under D_e for a sloped top, or the two steps' prisms. The formwork is to the vertical sides of the base, and of the upper step. Sloped faces steeper than 1 vertical in 2 horizontal are measured too, as they are cast against top formwork; shallower ones are finished without (practice).
+
+### Footing engine 1.5.0: to cross-check against a printed copy
+
+* Cl. 34.1.1: the wording on the effective cross-section in compression, on every section, and on action as a unit.
+* Cl. 34.2.4.3: "development length shall be checked at all other vertical planes where abrupt changes of section occur".
+* Cl. 34.4, note: the frustum "contained wholly within the footing" for sloped or stepped footings, at one vertical to two horizontal.
+* Whether the code or SP 24 says where one-way shear and punching are checked in a sloped footing, or what depth they use (interpretations 150 and 151).
 
 ### Combined footing engine 1.0.0: clauses taken (STR-020)
 

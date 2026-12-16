@@ -1,4 +1,4 @@
-"""Isolated rectangular footing of uniform depth under a rectangular column, to IS 456:2000.
+"""Isolated rectangular footing under a rectangular column, of uniform depth or with a sloped or stepped top, to IS 456:2000.
 
 Size from the service loads and the safe bearing pressure, with moments in both planes and no
 loss of contact; depth from flexure without compression steel, one-way shear at d from the column
@@ -7,6 +7,13 @@ eccentric shear on the perimeter (Cl. 31.3.3, 31.6.2.2; interpretation 133); ste
 the column faces (Cl. 34.2.3), the short-direction steel split by the central band rule
 (Cl. 34.3.1(b)); development length within the projection (Cl. 34.2.4.3); bearing at the base
 of the column (Cl. 34.4); edge thickness (Cl. 34.1.2); cover for footings (Cl. 26.4.2.2).
+
+A sloped or stepped top (Cl. 34.1.1; interpretations 148 to 152): the concrete in compression is the section's own width above
+the neutral axis (``rc_section.Tiered``, the stress block of Cl. 38.1), and bending, one-way shear and punching are checked at
+every section: at the faces and the critical sections above, then across the slope or at the step, where the lower step is
+checked as a footing under the upper one; development beyond the step (Cl. 34.2.4.3); one-way shear on the section's area above
+the bars, punching on the least depth of each perimeter; the frustum of Cl. 34.4 kept under the top; the edge thickness on the
+edge depth.
 
 Under moments the factored pressure varies linearly, as under a rigid footing in full contact, and bending and shear take
 the forces on one side of each section (Cl. 34.2.3.1; interpretation 35); the largest pressure over the whole footing may be
@@ -23,18 +30,20 @@ tests/handcheck/check_footing.py reproduces the results independently.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.engineering import is456, punching
 from app.engineering import is456_slabs as sl
+from app.engineering import rc_section as rc
 from app.engineering.rebar import bar_area, bend_radius
 from app.engineering.trace import CalcSheet
+from app.modules.structural.domain.footing_outline import STEEP_SLOPE, Outline
 
 ELEMENT_TYPE = "footing"
-ENGINE_VERSION = "1.4.0"
+ENGINE_VERSION = "1.5.0"
 CODE_BASIS = ("IS 456:2000", "IS 2502:1963")
 REF = is456.CODE
 
@@ -45,6 +54,8 @@ STEP = 50.0  # plan dimensions and depth are set out in 50 mm steps
 MAX_PROJECTION = 3000.0  # mm, the largest projection tried when the plan grows to anchor the bars
 PRACTICAL_MIN_SPACING = 100.0
 BEND_90_VALUE = 8.0  # Cl. 26.2.2.1(b): anchorage value of a bend, 4 diameters per 45 degrees
+BEND_LEG_DIAMETERS = 12.0  # leg of an end bend: 90 degree bend plus a straight extension (IS 2502 practice)
+SLOPE_SECTIONS = 20  # sections across a slope, at equal steps from where it begins (or from d) to the edge (interpretation 149)
 
 
 def bent_value(straight: float, dia: float, fy: float) -> float:
@@ -90,7 +101,16 @@ class FootingInput(BaseModel):
 
     length_mm: float | None = _f(None, "Length L", "Size", "mm", ge=500, le=20000, description="Blank: sized by the engine, equal projections")
     width_mm: float | None = _f(None, "Width B", "Size", "mm", ge=500, le=20000, description="Blank: sized by the engine, equal projections")
-    depth_mm: float | None = _f(None, "Depth D", "Size", "mm", ge=200, le=3000, description="Blank: the least depth that passes")
+    depth_mm: float | None = _f(None, "Depth D", "Size", "mm", ge=200, le=3000, description="At the column. Blank: the least depth that passes")
+    top: Literal["flat", "sloped", "stepped"] = _f(
+        "flat", "Top of the footing", "Size", labels={"flat": "Flat, uniform depth", "sloped": "Sloped", "stepped": "Stepped"},
+        description="Sloped or stepped: thinner towards the edges, checked at every section (Cl. 34.1.1)")
+    edge_depth_mm: float | None = _f(None, "Depth at the edge D_e", "Size", "mm", show_if={"top": ["sloped", "stepped"]}, ge=100, le=2950,
+                                     description="Sloped: at the edges; stepped: the lower step. Blank: the least that passes")
+    top_margin_mm: float = _f(75, "Level top beyond the column", "Size", "mm", show_if={"top": "sloped"}, ge=0, le=1000,
+                              description="The flat margin round the column before the slope begins, for the column's formwork")
+    step_offset_mm: float | None = _f(None, "Upper step beyond the column", "Size", "mm", show_if={"top": "stepped"}, ge=50, le=5000,
+                                      description="On each side. Blank: half the shorter projection, in 50 mm steps")
 
     fck: Literal[20, 25, 30, 35, 40] = _f(25, "Concrete grade", "Materials", "N/mm2", labels={str(g): f"M{g}" for g in (20, 25, 30, 35, 40)})
     fy: Literal[250, 415, 500, 550] = _f(415, "Steel", "Materials", "N/mm2", labels={str(g): f"Fe {g}" for g in is456.STEEL_GRADES})
@@ -107,6 +127,8 @@ class FootingInput(BaseModel):
         if self.length_mm is not None and self.width_mm is not None:
             if self.length_mm <= self.column_depth_mm or self.width_mm <= self.column_width_mm:
                 raise ValueError("The footing must be larger than the column in both directions.")
+        if self.top != "flat" and self.depth_mm is not None and self.edge_depth_mm is not None and self.edge_depth_mm >= self.depth_mm:
+            raise ValueError("The depth at the edge must be less than the depth at the column.")
         return self
 
 
@@ -194,50 +216,6 @@ def size_plan(inp: FootingInput) -> tuple[float, float]:
     return math.inf, math.inf
 
 
-@dataclass(frozen=True)
-class Trial:
-    """Everything that depends on the depth and the bar size."""
-
-    D: float
-    dia: int
-    d_l: float  # bars along L, outer layer
-    d_b: float  # bars along B, inner layer
-    m_l: float  # kN m, at the face, over the width B
-    m_b: float  # kN m, over the length L
-    as_l: float  # mm2 required (flexure or minimum), over B
-    as_b: float  # mm2 required, over L
-    as_flex_l: float
-    as_flex_b: float
-    s_l: float  # spacing of bars along L
-    n_l: int
-    n_b_band: int
-    n_b_outer: int  # in each outer portion
-    s_b_band: float
-    s_b_outer: float
-    as_prov_l: float
-    as_prov_b: float
-    v1_l: float  # kN, one-way shear across the width at d from the face
-    v1_b: float
-    tau1_l: float
-    tau1_b: float
-    tc_l: float
-    tc_b: float
-    vp: float  # kN, punching
-    b0: float
-    tau_p: float
-    tau_p_allow: float
-    ks: float
-    ok_flexure: bool
-    ok_shear: bool
-    ok_spacing: bool
-    ok_anchorage: bool
-    bent_ends: bool  # bars need a 90 degree bend at each end to develop their stress
-    tau_p_direct: float = math.nan  # N/mm2, V_p / (b_0 d)
-    inside: bool = True  # the perimeter at d/2 lies within the footing, so the moments' shear share is added
-    tr_l: punching.Transfer | None = None  # the moment in the plane of L carried by eccentric shear
-    tr_b: punching.Transfer | None = None
-
-
 def bars_across(as_req: float, width: float, dia: int, s_max: float, cover: float) -> tuple[float, int, float]:
     """(spacing, count, area provided) for an area spread over a width, spacing in 10 mm steps."""
     a1 = bar_area(dia)
@@ -282,88 +260,339 @@ def bars_short_direction(as_b: float, L: float, B: float, dia: int, s_max: float
     return n_band, s_band, n_out, s_out, (n_band + 2 * n_out) * a1
 
 
-def trial(inp: FootingInput, L: float, B: float, D: float, dia: int, cover: float, p: FactoredPressure) -> Trial:
+@dataclass(frozen=True)
+class Bending:
+    """Bending at a vertical section s beyond the column face, square to the bars along L or B (Cl. 34.2.3, 34.1.1)."""
+
+    s: float  # mm beyond the column face
+    h: float  # depth of the footing at the section, mm
+    top_width: float  # width of the section at its top, mm
+    d: float  # effective depth, mm
+    m: float  # kN m
+    mu_lim: float  # kN m
+    as_flex: float  # mm2; inf where the section would need compression steel
+    xu: float  # neutral-axis depth, mm
+
+
+@dataclass(frozen=True)
+class OneWay:
+    """One-way shear at a vertical section s beyond the column face (Cl. 34.2.4.1(a); interpretation 150)."""
+
+    s: float  # mm
+    v: float  # kN
+    area: float  # mm2: the section above the bars, its width times the mean effective depth
+    tau: float
+    tc: float
+
+
+@dataclass(frozen=True)
+class Punch:
+    """Punching on a perimeter t beyond the faces of the column or of the upper step (Cl. 31.6; interpretation 151)."""
+
+    around: str  # "column" or "step"
+    t: float  # mm
+    a1: float  # side along L, mm
+    a2: float  # side along B
+    d: float  # effective depth: the least on the perimeter
+    b0: float
+    vp: float  # kN
+    tau_direct: float
+    tau: float
+    allow: float
+    ks: float
+    inside: bool
+    tr_l: punching.Transfer | None
+    tr_b: punching.Transfer | None
+
+
+@dataclass(frozen=True)
+class Trial:
+    """Everything that depends on the depths and the bar size. The face, d and d/2 values come first in ``bending``,
+    ``shear`` and ``punches``; the sections beyond them follow for a sloped or stepped top."""
+
+    D: float
+    De: float
+    dia: int
+    outline: Outline
+    d_l: float  # bars along L, outer layer, at the column
+    d_b: float  # bars along B, inner layer
+    m_l: float  # kN m, at the face, over the width B
+    m_b: float  # kN m, over the length L
+    as_l: float  # mm2 required (flexure at every section, or the minimum), over B
+    as_b: float  # mm2 required, over L
+    as_flex_l: float  # at the face
+    as_flex_b: float
+    s_l: float  # spacing of bars along L
+    n_l: int
+    n_b_band: int
+    n_b_outer: int  # in each outer portion
+    s_b_band: float
+    s_b_outer: float
+    as_prov_l: float
+    as_prov_b: float
+    v1_l: float  # kN, one-way shear across the width at d from the face
+    v1_b: float
+    tau1_l: float
+    tau1_b: float
+    tc_l: float
+    tc_b: float
+    vp: float  # kN, punching at d/2 from the column
+    b0: float
+    tau_p: float
+    tau_p_allow: float
+    ks: float
+    ok_flexure: bool
+    ok_shear: bool
+    ok_spacing: bool
+    ok_anchorage: bool
+    bent_ends: bool  # bars need a 90 degree bend at each end to develop their stress
+    tau_p_direct: float = math.nan  # N/mm2, V_p / (b_0 d)
+    inside: bool = True  # the perimeter at d/2 lies within the footing, so the moments' shear share is added
+    tr_l: punching.Transfer | None = None  # the moment in the plane of L carried by eccentric shear
+    tr_b: punching.Transfer | None = None
+    bending: dict[str, tuple[Bending, ...]] = field(default_factory=dict)
+    shear: dict[str, tuple[OneWay, ...]] = field(default_factory=dict)
+    punches: tuple[Punch, ...] = ()
+    step_anchorage: dict[str, tuple[float, float]] = field(default_factory=dict)  # (needed, available) beyond the step, mm
+    bend_room: bool = True  # end bends, where used, fit within the edge depth
+    gross_l: float = math.nan  # mm2, the section at the column face that bars along L cross
+    gross_b: float = math.nan
+
+
+def step_offset(inp: FootingInput, L: float, B: float) -> float:
+    """The upper step's projection beyond the column faces: as entered, or half the shorter projection, down to 50 mm steps."""
+    if inp.step_offset_mm is not None:
+        return float(inp.step_offset_mm)
+    a = min(L - inp.column_depth_mm, B - inp.column_width_mm) / 2.0
+    return max(math.floor(a / 2.0 / STEP + 1e-9) * STEP, STEP)
+
+
+def outline_for(inp: FootingInput, L: float, B: float, D: float, De: float) -> Outline | None:
+    """The footing's outline; None where the level top or the upper step does not fit within the plan."""
+    if inp.top == "flat":
+        return Outline("flat", L, B, D, D, L, B)
+    margin = inp.top_margin_mm if inp.top == "sloped" else step_offset(inp, L, B)
+    Lt, Bt = inp.column_depth_mm + 2.0 * margin, inp.column_width_mm + 2.0 * margin
+    if Lt >= L - 1e-9 or Bt >= B - 1e-9 or De >= D:
+        return None
+    return Outline(inp.top, L, B, D, De, Lt, Bt)
+
+
+def _start(out: Outline, along: str, c: float) -> float:
+    """Where the slope or the step begins, beyond the column face."""
+    return (out.Lt if along == "L" else out.Bt) / 2.0 - c
+
+
+def bending_offsets(out: Outline, along: str, c: float, a: float) -> list[float]:
+    """Sections for bending, beyond the column face: the face (Cl. 34.2.3.2); the step's face; across a slope, at equal steps
+    from where it begins to the edge (Cl. 34.1.1, interpretation 149)."""
+    if out.top == "flat":
+        return [0.0]
+    start = _start(out, along, c)
+    if out.top == "stepped":
+        return [0.0, start]
+    return [0.0] + [start + (a - start) * i / SLOPE_SECTIONS for i in range(1, SLOPE_SECTIONS)]
+
+
+def shear_offsets(out: Outline, along: str, c: float, a: float, d: float, d_low: float) -> list[float]:
+    """Sections for one-way shear: d from the column face (Cl. 34.2.4.1(a)); the lower step's d from the step's face; across a
+    slope, at equal steps from d to the edge (Cl. 34.1.1)."""
+    if out.top == "flat" or a <= d:
+        return [d]
+    if out.top == "stepped":
+        far = _start(out, along, c) + d_low
+        return [d] + ([far] if far < a else [])
+    return [d] + [d + (a - d) * i / SLOPE_SECTIONS for i in range(1, SLOPE_SECTIONS)]
+
+
+def trial(inp: FootingInput, L: float, B: float, D: float, dia: int, cover: float, p: FactoredPressure, De: float | None = None) -> Trial | None:
+    out = outline_for(inp, L, B, D, D if De is None else De)
+    if out is None:
+        return None
     fck, fy = float(inp.fck), float(inp.fy)
     bc, dc = inp.column_width_mm, inp.column_depth_mm
+    flat = out.top == "flat"
     d_l = D - cover - dia / 2.0
     d_b = D - cover - 1.5 * dia
     a_l, a_b = (L - dc) / 2.0, (B - bc) / 2.0  # projections, mm
-    # N mm, Cl. 34.2.3.1 and 34.2.3.2: at the face of the column, on the side of the larger pressure
-    m_l = face_moment(p.q0, p.k_l, dc / 2.0, a_l, B)
-    m_b = face_moment(p.q0, p.k_b, bc / 2.0, a_b, L)
-    ok_flexure = m_l <= is456.limiting_moment(fck, fy, B, d_l) and m_b <= is456.limiting_moment(fck, fy, L, d_b)
-    as_flex_l = is456.design_rectangular(m_l, fck, fy, B, d_l, 0).ast_req if ok_flexure else math.inf
-    as_flex_b = is456.design_rectangular(m_b, fck, fy, L, d_b, 0).ast_req if ok_flexure else math.inf
-    as_l = max(as_flex_l, sl.min_steel(B, D, fy))
-    as_b = max(as_flex_b, sl.min_steel(L, D, fy))
-    s_max_l, s_max_b = sl.max_spacing_main(d_l), sl.max_spacing_main(d_b)
+    # per direction of the bars: the pressure's slope, the column's half size, the projection, the width across, the height of
+    # the bars' centre above the cover
+    side = {"L": (p.k_l, dc / 2.0, a_l, B, dia / 2.0), "B": (p.k_b, bc / 2.0, a_b, L, 1.5 * dia)}
+
+    def bending(along: str, s: float) -> Bending:
+        k, c, a, width, lay = side[along]
+        shape = out.across(along, c + s)
+        d = shape.depth - cover - lay
+        # N mm, Cl. 34.2.3.1 and 34.2.3.2: the pressure beyond the section, on the side of the larger pressure
+        m = face_moment(p.q0, k, c + s, a - s, width)
+        if flat:
+            mu_lim = is456.limiting_moment(fck, fy, width, d)
+            fd = is456.design_rectangular(m, fck, fy, width, d, 0) if m <= mu_lim else None
+            as_flex, xu = (fd.ast_req, fd.xu) if fd else (math.inf, math.nan)
+        else:  # Cl. 34.1.1: the concrete in compression is the section's own width above the neutral axis
+            mu_lim = rc.flexure_limiting_moment(shape, d, fck, fy)
+            r = rc.flexure_tension_steel(shape, d, m, fck, fy)
+            as_flex, xu = r if r else (math.inf, math.nan)
+        return Bending(s, shape.depth, shape.top, d, m / 1e6, mu_lim / 1e6, as_flex, xu)
+
+    face = {a: bending(a, 0.0) for a in side}
+    if not all(math.isfinite(b.as_flex) for b in face.values()):
+        nan = math.nan
+        return Trial(D, out.De, dia, out, d_l, d_b, face["L"].m, face["B"].m, nan, nan, face["L"].as_flex, face["B"].as_flex, nan, 0, 0, 0, nan, nan,
+                     0, 0, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, False, False, False, False, False)
+    bend = {a: (face[a], *(bending(a, s) for s in bending_offsets(out, a, side[a][1], side[a][2])[1:])) for a in side}
+    ok_flexure = all(math.isfinite(b.as_flex) for cuts in bend.values() for b in cuts)
+    gross = {a: out.across(a, side[a][1]).area for a in side}  # the section at the column face
+    # Cl. 26.5.2.1: not less than the minimum of the gross section at the face; the bars run the full length, so they are what
+    # the most demanding section needs
+    as_req = {a: max(max(b.as_flex for b in bend[a]), sl.min_steel(gross[a], 1.0, fy)) for a in side}
     if not ok_flexure:
         nan = math.nan
-        return Trial(D, dia, d_l, d_b, m_l / 1e6, m_b / 1e6, as_l, as_b, as_flex_l, as_flex_b, nan, 0, 0, 0, nan, nan, 0, 0, nan, nan, nan, nan,
-                     nan, nan, nan, nan, nan, nan, nan, False, False, False, False, False)
-    s_l, n_l, ap_l = bars_across(as_l, B, dia, s_max_l, cover)
+        return Trial(D, out.De, dia, out, d_l, d_b, face["L"].m, face["B"].m, as_req["L"], as_req["B"], face["L"].as_flex, face["B"].as_flex, nan, 0,
+                     0, 0, nan, nan, 0, 0, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, False, False, False, False, False, bending=bend)
+    # Cl. 26.3.3(b): the spacing on the effective depth at the column face, where the bars carry their stress
+    s_max_l, s_max_b = sl.max_spacing_main(d_l), sl.max_spacing_main(d_b)
+    s_l, n_l, ap_l = bars_across(as_req["L"], B, dia, s_max_l, cover)
     # Cl. 34.3.1(b): in the short direction, 2/(beta + 1) of the steel in a central band of width B
-    n_band, s_band, n_out, s_out, ap_b = bars_short_direction(as_b, L, B, dia, s_max_b, cover)
+    n_band, s_band, n_out, s_out, ap_b = bars_short_direction(as_req["B"], L, B, dia, s_max_b, cover)
+    ap = {"L": ap_l, "B": ap_b}
     ok_spacing = min(s_l, s_band, s_out if n_out else s_band) >= PRACTICAL_MIN_SPACING - 1e-9 and min(s_l, s_band, s_out if n_out else s_band) - dia >= \
         is456.min_clear_bar_spacing_horizontal(dia, inp.max_aggregate_mm) - 1e-9
-    # one-way shear at d from the column faces, Cl. 34.2.4.1(a), on the side of the larger pressure
-    v1_l = face_shear(p.q0, p.k_l, dc / 2.0, a_l, d_l, B)
-    v1_b = face_shear(p.q0, p.k_b, bc / 2.0, a_b, d_b, L)
-    tau1_l, tau1_b = v1_l / (B * d_l), v1_b / (L * d_b)
-    tc_l = is456.tau_c(fck, 100.0 * ap_l / (B * d_l))
-    tc_b = is456.tau_c(fck, 100.0 * ap_b / (L * d_b))
-    # punching at d/2 from the faces, Cl. 31.6.1 with the average effective depth
-    d_avg = (d_l + d_b) / 2.0
-    b0 = 2.0 * ((bc + d_avg) + (dc + d_avg))
-    # the load outside the perimeter: the pressure within, over the part of the area within the footing, which is centred on it, so
-    # the linear part of the pressure sums to nothing there
-    vp = p.q0 * (L * B - min(bc + d_avg, B) * min(dc + d_avg, L))
-    tau_p_direct = vp / (b0 * d_avg)
-    # Cl. 31.3.3 and 31.6.2.2 (interpretation 133): the share 1 - alpha of each factored column moment is carried by shear varying
-    # linearly about the perimeter's centroid; x along L (the moment in the plane of L), y along B. The pressure within the
-    # perimeter is taken at its mean, which acts at the centroid, so it adds no moment about it.
-    inside = dc + d_avg < L - 1e-9 and bc + d_avg < B - 1e-9
-    perimeter = punching.Section(punching.rectangle(-(dc + d_avg) / 2, (dc + d_avg) / 2, -(bc + d_avg) / 2, (bc + d_avg) / 2), d_avg)
-    m_ul = inp.load_factor * inp.m_l_service_knm * 1e6 if inside else 0.0
-    m_ub = inp.load_factor * inp.m_b_service_knm * 1e6 if inside else 0.0
-    _, tr_l, tr_b = punching.stress(perimeter, vp, m_ul, m_ub)
-    tau_p = tau_p_direct + tr_l.tau + tr_b.tau
-    ks = min(0.5 + min(bc, dc) / max(bc, dc), 1.0)
-    tau_p_allow = ks * 0.25 * math.sqrt(fck)
-    ok_shear = tau1_l <= tc_l + 1e-12 and tau1_b <= tc_b + 1e-12 and tau_p <= tau_p_allow + 1e-12
+
+    def one_way(along: str, s: float) -> OneWay:
+        k, c, a, width, lay = side[along]
+        area = out.across(along, c + s).area - width * (cover + lay)  # the section above the bars: width x mean effective depth
+        v = face_shear(p.q0, k, c, a, s, width)
+        return OneWay(s, v / 1e3, area, v / area, is456.tau_c(fck, 100.0 * ap[along] / area))
+
+    # one-way shear at d from the column faces, Cl. 34.2.4.1(a), on the side of the larger pressure, and beyond
+    d_at = {"L": d_l, "B": d_b}
+    shear = {a: tuple(one_way(a, s) for s in shear_offsets(out, a, side[a][1], side[a][2], d_at[a], out.De - cover - side[a][4])) for a in side}
+
+    def punch(around: str, cx: float, cy: float, t: float, ks: float) -> Punch:
+        # the perimeter t beyond the faces of a loaded area cx x cy, on the least depth along it; the load outside it is the
+        # pressure over the footing less that within it, which is centred, so the linear part of the pressure sums to nothing
+        a1, a2 = cx + 2.0 * t, cy + 2.0 * t
+        d = out.least_height(a1 / 2.0, a2 / 2.0) - cover - dia  # the mean of the two layers
+        b0 = 2.0 * (a1 + a2)
+        vp = p.q0 * (L * B - min(a1, L) * min(a2, B))
+        inside = a1 < L - 1e-9 and a2 < B - 1e-9
+        # Cl. 31.3.3 and 31.6.2.2 (interpretation 133): the share 1 - alpha of each factored column moment is carried by shear
+        # varying linearly about the perimeter's centroid; x along L (the moment in the plane of L), y along B
+        section = punching.Section(punching.rectangle(-a1 / 2.0, a1 / 2.0, -a2 / 2.0, a2 / 2.0), d)
+        m_ul = inp.load_factor * inp.m_l_service_knm * 1e6 if inside else 0.0
+        m_ub = inp.load_factor * inp.m_b_service_knm * 1e6 if inside else 0.0
+        _, tr_l, tr_b = punching.stress(section, vp, m_ul, m_ub)
+        direct = vp / (b0 * d)
+        return Punch(around, t, a1, a2, d, b0, vp / 1e3, direct, direct + tr_l.tau + tr_b.tau, ks * 0.25 * math.sqrt(fck), ks, inside, tr_l, tr_b)
+
+    # punching at d/2 from the column faces, Cl. 31.6.1 with the average effective depth; across a slope, perimeters further out;
+    # round the upper step at half the lower step's depth from its faces
+    ks_col = min(0.5 + min(bc, dc) / max(bc, dc), 1.0)
+    t0 = (d_l + d_b) / 2.0 / 2.0
+    punches = [punch("column", dc, bc, t0, ks_col)]
+    a_min = min(a_l, a_b)
+    if out.top == "sloped" and a_min > t0:
+        punches += [punch("column", dc, bc, t0 + (a_min - t0) * i / SLOPE_SECTIONS, ks_col) for i in range(1, SLOPE_SECTIONS)]
+    if out.top == "stepped":
+        punches.append(punch("step", out.Lt, out.Bt, (out.De - cover - dia) / 2.0, min(0.5 + min(out.Lt, out.Bt) / max(out.Lt, out.Bt), 1.0)))
+    ok_shear = all(o.tau <= o.tc + 1e-12 for cuts in shear.values() for o in cuts) and all(pn.tau <= pn.allow + 1e-12 for pn in punches)
     # Cl. 34.2.4.3: the bars develop their stress within the shorter projection beyond the column face,
     # straight or, where that is too short, with a 90 degree bend at the end worth 8 diameters (Cl. 26.2.2.1(b)); the straight
-    # length then runs to where the bend starts, r + phi inside the bar's outer face (IS 2502 radius r)
+    # length then runs to where the bend starts, r + phi inside the bar's outer face (IS 2502 radius r). Beyond a step, an
+    # abrupt change of section, they develop the stress they carry there (Cl. 26.2.1; interpretation 152)
     ld = is456.development_length(dia, fck, fy)
     straight = min(a_l, a_b) - cover
-    ok_anchorage = ld <= bent_value(straight, dia, fy) + 1e-9
-    bent_ends = ld > straight + 1e-9
-    return Trial(D, dia, d_l, d_b, m_l / 1e6, m_b / 1e6, as_l, as_b, as_flex_l, as_flex_b, s_l, n_l, n_band, n_out, s_band, s_out, ap_l, ap_b,
-                 v1_l / 1e3, v1_b / 1e3, tau1_l, tau1_b, tc_l, tc_b, vp / 1e3, b0, tau_p, tau_p_allow, ks, ok_flexure, ok_shear, ok_spacing, ok_anchorage,
-                 bent_ends, tau_p_direct, inside, tr_l, tr_b)
+    beyond = {a: (ld * bend[a][1].as_flex / ap[a], side[a][2] - bend[a][1].s - cover) for a in side} if out.top == "stepped" else {}
+    bent_ends = ld > straight + 1e-9 or any(need > avail + 1e-9 for need, avail in beyond.values())
+    step_anchorage = {a: (need, bent_value(avail, dia, fy) if bent_ends else avail) for a, (need, avail) in beyond.items()}
+    # the end bend's leg stands within the edge depth, with the cover above and below it
+    bend_room = not bent_ends or 2.0 * cover + BEND_LEG_DIAMETERS * dia <= out.De + 1e-9
+    ok_anchorage = ld <= bent_value(straight, dia, fy) + 1e-9 and all(need <= avail + 1e-9 for need, avail in step_anchorage.values()) and bend_room
+    at_d, p0 = {a: shear[a][0] for a in side}, punches[0]
+    return Trial(D, out.De, dia, out, d_l, d_b, face["L"].m, face["B"].m, as_req["L"], as_req["B"], face["L"].as_flex, face["B"].as_flex, s_l, n_l,
+                 n_band, n_out, s_band, s_out, ap_l, ap_b, at_d["L"].v, at_d["B"].v, at_d["L"].tau, at_d["B"].tau, at_d["L"].tc, at_d["B"].tc,
+                 p0.vp, p0.b0, p0.tau, p0.allow, ks_col, ok_flexure, ok_shear, ok_spacing, ok_anchorage, bent_ends, p0.tau_direct, p0.inside,
+                 p0.tr_l, p0.tr_b, bend, shear, tuple(punches), step_anchorage, bend_room, gross["L"], gross["B"])
+
+
+def edge_depths(inp: FootingInput, D: float) -> list[float]:
+    """Edge depths to try with the depth D at the column: D itself for a flat top; as entered; or from 150 mm, in 50 mm steps,
+    to 50 mm less than D."""
+    if inp.top == "flat":
+        return [D]
+    if inp.edge_depth_mm is not None:
+        return [float(inp.edge_depth_mm)] if inp.edge_depth_mm < D else []
+    return [float(e) for e in range(int(EDGE_MIN), int(math.ceil(D)), int(STEP)) if e < D]
+
+
+def _at_depth(inp: FootingInput, L: float, B: float, D: float, cover: float, p: FactoredPressure, dias: list[int], allow_bent: bool,
+              fixed: bool) -> tuple[Trial | None, Trial | None, bool]:
+    """At the depth D: the first trial that passes (the least edge depth, then the smallest bar); for entered depths where none
+    does, the trial to report; and whether development length alone blocked a design. A deeper edge only adds concrete, so
+    where the deepest edge passes nothing, the shallower ones are not tried."""
+    edges = edge_depths(inp, D)
+    blocked = False
+    if len(edges) > 1:
+        probes = [trial(inp, L, B, D, dia, cover, p, edges[-1]) for dia in dias]
+        if not any(t is not None and t.ok_flexure and t.ok_spacing and t.ok_shear and t.ok_anchorage and (allow_bent or not t.bent_ends)
+                   for t in probes):
+            edges = edges[-1:]
+    unsheared: Trial | None = None  # entered depths: the first bar that passes all but shear, if no bar passes everything
+    for De in edges:
+        for dia in dias:
+            t = trial(inp, L, B, D, dia, cover, p, De)
+            if t is None:
+                continue
+            anchored = t.ok_anchorage and (allow_bent or not t.bent_ends)
+            if t.ok_flexure and t.ok_spacing and anchored:
+                if t.ok_shear:
+                    return t, None, blocked
+                if fixed and unsheared is None:
+                    unsheared = t
+            if t.ok_flexure and t.ok_spacing and t.ok_shear and not t.ok_anchorage:
+                blocked = True
+            if inp.depth_mm and allow_bent and t.ok_flexure and dia == dias[-1] and De == edges[-1] and unsheared is None:
+                return None, t, blocked
+    return unsheared, None, blocked
 
 
 def select_section(inp: FootingInput, L: float, B: float, cover: float, p: FactoredPressure) -> tuple[Trial | None, bool]:
-    """The least depth, then the smallest bar, that passes; and whether development length alone blocked a design.
+    """The section that passes, and whether development length alone blocked a design.
 
+    A flat top: the least depth, then the smallest bar. A sloped or stepped top with both depths blank: the least concrete,
+    the depth at the column rising in 50 mm steps with the least edge depth that passes at each, until the edge is at its
+    150 mm least or three steps bring no saving (interpretation 149); with one depth entered, the least of the other.
     Straight bars at any depth come first; bent ends only where no straight bar can develop within the projection.
-    An entered depth is checked as it is: the trial with the largest bar is returned whatever its result, unless
-    the section needs compression steel.
+    Entered depths are checked as they are: the smallest bar that passes everything, or else the first that fails only in
+    shear, or else the trial with the largest bar whatever its result, unless the section needs compression steel; with the depth at the column entered and the edge depth blank, the least edge
+    depth that passes is found, or the deepest is reported.
     """
     dias = [inp.bar_dia_mm] if inp.bar_dia_mm else list(FOOTING_BAR_DIAMETERS)
     depths = [float(inp.depth_mm)] if inp.depth_mm else [float(d) for d in range(300, 3001, int(STEP))]
+    fixed = bool(inp.depth_mm) and (inp.top == "flat" or inp.edge_depth_mm is not None)
+    least_concrete = inp.top != "flat" and not inp.depth_mm and inp.edge_depth_mm is None
     anchorage_blocked = False
     for allow_bent in (False, True):
+        best: Trial | None = None
+        no_saving = 0
         for D in depths:
-            for dia in dias:
-                t = trial(inp, L, B, D, dia, cover, p)
-                anchored = t.ok_anchorage and (allow_bent or not t.bent_ends)
-                if t.ok_flexure and t.ok_spacing and anchored and (t.ok_shear or inp.depth_mm):
-                    return t, anchorage_blocked
-                if t.ok_flexure and t.ok_spacing and t.ok_shear and not t.ok_anchorage:
-                    anchorage_blocked = True
-                if inp.depth_mm and allow_bent and t.ok_flexure and dia == dias[-1]:
-                    return t, anchorage_blocked
+            t, report, blocked = _at_depth(inp, L, B, D, cover, p, dias, allow_bent, fixed)
+            anchorage_blocked = anchorage_blocked or blocked
+            if report is not None:
+                return report, anchorage_blocked
+            if t is None:
+                continue
+            if not least_concrete:
+                return t, anchorage_blocked
+            if best is None or t.outline.volume() < best.outline.volume() * (1.0 - 1e-9):
+                best, no_saving = t, 0
+            else:
+                no_saving += 1
+            if t.De <= EDGE_MIN + 1e-9 or no_saving >= 3:
+                break
+        if best is not None:
+            return best, anchorage_blocked
     return None, anchorage_blocked
 
 
@@ -417,6 +646,10 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
     else:
         L, B = float(inp.length_mm), float(inp.width_mm or 0)
         sheet.step("Input", "Plan size", "L x B", "", f"{_n(L, 0)} x {_n(B, 0)}", "mm")
+    if inp.top != "flat" and outline_for(inp, L, B, 3000.0, EDGE_MIN) is None:
+        what = (f"The level top, the column and {_n(inp.top_margin_mm, 0)} mm round it," if inp.top == "sloped" else
+                f"The upper step, {_n(step_offset(inp, L, B), 0)} mm beyond the column faces,")
+        return _stopped(sheet, f"{what} does not fit within the plan {_n(L, 0)} x {_n(B, 0)} mm: make it smaller or the plan larger.")
     chosen, anchorage_blocked = select_section(inp, L, B, cover, factored_pressure(inp, L, B))
     if chosen is None and anchorage_blocked and inp.length_mm is None:
         # A small footing on strong soil: the bars cannot develop their stress within the projections even with
@@ -455,7 +688,9 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
 
     # ------------------------------------------------------------------ depth and bars
     if chosen is None:
-        if inp.depth_mm:
+        if inp.depth_mm and inp.top != "flat":
+            message = "The depths entered need compression steel at the column face or at a section beyond it: increase them or leave them blank."
+        elif inp.depth_mm:
             message = "The depth entered needs compression steel at the column face: increase it or leave it blank."
         elif anchorage_blocked:
             message = ("The projections beyond the column are too short to develop even 10 mm bars with end bends (Cl. 34.2.4.3): "
@@ -467,10 +702,34 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
     D = t.D
     a_l, a_b = (L - dc) / 2.0, (B - bc) / 2.0
 
-    sheet.section("3. Bending at the column faces")
+    out = t.outline
+    flat, sloped = out.top == "flat", out.top == "sloped"
+    where = "across the slope" if sloped else "at the step"
+    sheet.section("3. Bending at the column faces" if flat else f"3. Bending at the column faces and {where}")
     sheet.step("Selected" if not inp.depth_mm else "Input",
-               "Depth: the least in 50 mm steps that needs no compression steel and no shear steel" if not inp.depth_mm else "Depth", "D", "", D, "mm", 0)
-    sheet.check("edge", f"{REF}, Cl. 34.1.2", "Thickness at the edge of a footing on soil", "D", D, ">=", "D_edge,min", EDGE_MIN, "mm", 0, ratio=False)
+               "Depth: the least in 50 mm steps that needs no compression steel and no shear steel" if not inp.depth_mm else "Depth",
+               "D", "" if flat else "at the column", D, "mm", 0)
+    if not flat:
+        sheet.step("Selected" if inp.edge_depth_mm is None else "Input",
+                   ("Depth at the edges" if sloped else "Depth of the lower step") + (
+                       ": with the depth at the column, the pair in 50 mm steps that passes with the least concrete" if inp.edge_depth_mm is None and
+                       not inp.depth_mm else ": the least in 50 mm steps from 150 mm that passes" if inp.edge_depth_mm is None else ""),
+                   "D_e", "", out.De, "mm", 0)
+        if sloped:
+            m_top = inp.top_margin_mm
+            sheet.step("Input", f"Level top round the column, {_n(m_top, 0)} mm beyond its faces for the column's formwork, sloping from it to the edges",
+                       "L_t x B_t", f"D_c + 2 x {_n(m_top, 0)}, b_c + 2 x {_n(m_top, 0)}", f"{_n(out.Lt, 0)} x {_n(out.Bt, 0)}", "mm")
+            sheet.step("Geometry", "Slope of the top, rise over run, moving along L and along B", "(D - D_e) / ((L - L_t)/2), (D - D_e) / ((B - B_t)/2)",
+                       f"{_n(out.rise, 0)} / {_n(out.run('L'), 0)}, {_n(out.rise, 0)} / {_n(out.run('B'), 0)}",
+                       f"{_n(out.slope('L'), 3)}, {_n(out.slope('B'), 3)}", "")
+        else:
+            o = (out.Lt - dc) / 2.0
+            sheet.step("Input" if inp.step_offset_mm is not None else "Selected",
+                       f"Upper step, {_n(o, 0)} mm beyond the column faces" + ("" if inp.step_offset_mm is not None else
+                                                                                ": half the shorter projection, down to 50 mm steps"),
+                       "L_t x B_t", f"D_c + 2 x {_n(o, 0)}, b_c + 2 x {_n(o, 0)}", f"{_n(out.Lt, 0)} x {_n(out.Bt, 0)}", "mm")
+    sheet.check("edge", f"{REF}, Cl. 34.1.2", "Thickness at the edge of a footing on soil", "D" if flat else "D_e", out.De, ">=", "D_edge,min", EDGE_MIN,
+                "mm", 0, ratio=False)
     sheet.step("Geometry", f"Effective depths with T{t.dia}: bars along L (outer), bars along B (inner)", "d_L, d_B",
                f"{_n(D, 0)} - {_n(cover, 0)} - {t.dia}/2; d_L - {t.dia}", f"{_n(t.d_l, 1)}, {_n(t.d_b, 1)}", "mm")
     sides = (("L", "B", "x", "D_c", fp.k_l, dc / 2.0, a_l, B, t.m_l, t.d_l), ("B", "L", "y", "b_c", fp.k_b, bc / 2.0, a_b, L, t.m_b, t.d_b))
@@ -493,12 +752,37 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
         least = min(light, key=lambda n: light[n])
         sheet.check("sagging", f"{REF}, Cl. 34.2.3.1", f"Bending at the column face on the side of the lesser pressure is sagging, as the bottom bars "
                     f"take it (least: bars along {least})", f"M_{least},light", light[least], ">=", "0", 0.0, "kN m", 2, ratio=False)
-    for name, m, b_w, d, asf, asr in (("L", t.m_l, B, t.d_l, t.as_flex_l, t.as_l), ("B", t.m_b, L, t.d_b, t.as_flex_b, t.as_b)):
-        mu_lim = is456.limiting_moment(fck, fy, b_w, d) / 1e6
-        sheet.check(f"mulim_{name}", f"{REF}, Annex G-1.1(c)", f"Bars along {name}: no compression steel needed", "M", m, "<=", "M_u,lim", mu_lim, "kN m", 2)
-        sheet.step(f"{REF}, Annex G-1.1(b)", f"Bars along {name}: steel for the moment, width {_n(b_w, 0)}", "A_s", f"d = {_n(d, 1)}", asf, "mm2", 0)
-        sheet.step(f"{REF}, Cl. 26.5.2.1", f"Bars along {name}: steel required, not less than {'0.15' if fy <= 250 else '0.12'} percent", "A_s,req", "",
-                   asr, "mm2", 0)
+    pct = "0.15" if fy <= 250 else "0.12"
+    for name, b_w, asr, gross in (("L", B, t.as_l, t.gross_l), ("B", L, t.as_b, t.gross_b)):
+        face = t.bending[name][0]
+        if flat:
+            sheet.check(f"mulim_{name}", f"{REF}, Annex G-1.1(c)", f"Bars along {name}: no compression steel needed", "M", face.m, "<=", "M_u,lim", face.mu_lim,
+                        "kN m", 2)
+            sheet.step(f"{REF}, Annex G-1.1(b)", f"Bars along {name}: steel for the moment, width {_n(b_w, 0)}", "A_s", f"d = {_n(face.d, 1)}", face.as_flex,
+                       "mm2", 0)
+            sheet.step(f"{REF}, Cl. 26.5.2.1", f"Bars along {name}: steel required, not less than {pct} percent", "A_s,req", "", asr, "mm2", 0)
+            continue
+        sheet.step(f"{REF}, Cl. 34.1.1", f"Bars along {name}: the section at the column face, {_n(face.top_width, 0)} wide at its top and {_n(b_w, 0)} "
+                   f"from {_n(out.rise, 0)} below it", "b_t", "", face.top_width, "mm", 0)
+        sheet.check(f"mulim_{name}", f"{REF}, Cl. 38.1(f), 34.1.1", f"Bars along {name}: no compression steel needed, x_u,max on the section's own width",
+                    "M", face.m, "<=", "M_u,lim", face.mu_lim, "kN m", 2)
+        sheet.step(f"{REF}, Cl. 38.1, 34.1.1", f"Bars along {name}: steel for the moment, the stress block on the section's own width above the "
+                   "neutral axis (interpretation 148)", "A_s = C / (0.87 f_y), C (d - y_c) = M", f"d = {_n(face.d, 1)}, x_u = {_n(face.xu, 1)}",
+                   face.as_flex, "mm2", 0)
+        beyond = t.bending[name][1:]
+        g = max(beyond, key=lambda b: b.as_flex)
+        worst = max(beyond, key=lambda b: b.m / b.mu_lim)
+        sheet.step(f"{REF}, Cl. 34.2.3.1, 34.1.1", f"Bars along {name}: moment {where}" + (
+            f", the most demanding of {len(beyond)} sections at equal steps from where the slope begins to the edge (interpretation 149)"
+            if sloped else ", at the face of the upper step") + f": s = {_n(g.s, 0)} beyond the column face, where the footing is {_n(g.h, 0)} deep",
+            "M(s)", f"b_t = {_n(g.top_width, 0)}", g.m, "kN m", 2)
+        sheet.step(f"{REF}, Cl. 38.1, 34.1.1", f"Bars along {name}: steel for that moment", "A_s(s)", f"d = {_n(g.d, 1)}, x_u = {_n(g.xu, 1)}", g.as_flex,
+                   "mm2", 0)
+        sheet.check(f"mulim_{'slope' if sloped else 'step'}_{name}", f"{REF}, Cl. 38.1(f), 34.1.1",
+                    f"Bars along {name}: no compression steel needed {where} (s = {_n(worst.s, 0)})", "M(s)", worst.m, "<=", "M_u,lim(s)", worst.mu_lim,
+                    "kN m", 2)
+        sheet.step(f"{REF}, Cl. 26.5.2.1", f"Bars along {name}: steel required at the most demanding section, not less than {pct} percent of the "
+                   f"section at the column face, {_n(gross / 1e3, 1)} x 10^3 mm2", "A_s,req", "", asr, "mm2", 0)
     sheet.section("4. Reinforcement")
     beta = L / B
     sheet.step("Selected", f"Bars along L, spread uniformly across the width: {t.n_l} T{t.dia} at {t.s_l:.0f}", "A_s,prov", "", t.as_prov_l, "mm2", 0)
@@ -511,8 +795,11 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
     band_req = t.as_b * 2 / (beta + 1)
     sheet.check("band", f"{REF}, Cl. 34.3.1(b)", "Bars along B: steel in the central band", "A_s,band,req", band_req, "<=", "A_s,band",
                 t.n_b_band * bar_area(t.dia), "mm2", 0)
-    s_max = sl.max_spacing_main(t.d_b)
-    sheet.check("spacing", f"{REF}, Cl. 26.3.3(b)", "Spacing of bars", "s", max(t.s_l, t.s_b_band, t.s_b_outer), "<=", "s_max", s_max, "mm", 0)
+    # Cl. 26.3.3(b), for each direction on its effective depth at the column face; the larger ratio reported
+    s_max_l, s_max_b = sl.max_spacing_main(t.d_l), sl.max_spacing_main(t.d_b)
+    spacings = [(t.s_l, s_max_l), (t.s_b_band, s_max_b)] + ([(t.s_b_outer, s_max_b)] if t.n_b_outer else [])
+    s_worst, s_max = max(spacings, key=lambda sm: sm[0] / sm[1])
+    sheet.check("spacing", f"{REF}, Cl. 26.3.3(b)", "Spacing of bars", "s", s_worst, "<=", "s_max", s_max, "mm", 0)
     ld = is456.development_length(t.dia, fck, fy)
     avail = min(a_l, a_b) - cover
     sheet.step(f"{REF}, Cl. 26.2.1", f"Development length of T{t.dia}", "L_d", "", ld, "mm", 0)
@@ -526,6 +813,13 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
     else:
         sheet.check("anchorage", f"{REF}, Cl. 34.2.4.3", "Bars developed beyond the face of the column (shorter projection, less cover)",
                     "L_d", ld, "<=", "a - c", avail, "mm", 0)
+    for name, (need, room) in t.step_anchorage.items():
+        sheet.check(f"anchorage_step_{name}", f"{REF}, Cl. 34.2.4.3, 26.2.1", f"Bars along {name} developed beyond the face of the step, an abrupt change "
+                    "of section, for the stress they carry there (interpretation 152)", "L_d A_s(s) / A_s,prov", need, "<=",
+                    "a - o - c" + (", with end bends" if t.bent_ends else ""), room, "mm", 0)
+    if t.bent_ends:
+        sheet.check("bend_room", f"{REF}, Cl. 26.4.2.2; IS 2502", "End bends stand within the edge depth, with the cover above and below them",
+                    f"2 c + {BEND_LEG_DIAMETERS:g} phi", 2 * cover + BEND_LEG_DIAMETERS * t.dia, "<=", "D" if flat else "D_e", out.De, "mm", 0)
 
     sheet.section("5. Shear")
     for (name, across, x, col, k, c, a, width, _m, d), v, tau, tc in zip(sides, (t.v1_l, t.v1_b), (t.tau1_l, t.tau1_b), (t.tc_l, t.tc_b), strict=True):
@@ -537,16 +831,31 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
         else:
             sheet.step(f"{REF}, Cl. 34.2.4.1(a)", f"One-way shear for bars along {name}, at d from the face", f"V_{name} = {q_sym} x {_n(width / 1000, 3)} x (a - d)",
                        f"{_n(q0 if linear else qu, 1)} x {_n(width / 1000, 3)} x ({_n(a / 1000, 3)} - {_n(d / 1000, 3)})", v, "kN", 1)
+        if not flat:
+            sheet.step("Interpretation 150", f"Section above the bars at d from the face, bars along {name}: its width times the mean effective depth",
+                       "A_v", "", t.shear[name][0].area, "mm2", 0)
         sheet.check(f"shear_{name}", f"{REF}, Cl. 34.2.4.1(a), Table 19", f"One-way shear, bars along {name}", "tau_v", tau, "<=", "tau_c", tc, "N/mm2", 3)
+        if beyond := t.shear[name][1:]:
+            g1 = max(beyond, key=lambda o: o.tau / o.tc)
+            sheet.step(f"{REF}, Cl. 34.2.4.1(a), 34.1.1", f"One-way shear for bars along {name} " + (
+                f"across the slope, the most demanding of {len(beyond)} sections at equal steps from d to the edge" if sloped else
+                "at the lower step's effective depth from the face of the step") + f": s = {_n(g1.s, 0)} beyond the column face",
+                "V(s), A_v(s)", "", f"{_n(g1.v, 1)} kN, {_n(g1.area, 0)} mm2", "")
+            sheet.check(f"shear_{'slope' if sloped else 'step'}_{name}", f"{REF}, Cl. 34.2.4.1(a), Table 19", f"One-way shear {where}, bars along {name}",
+                        "tau_v", g1.tau, "<=", "tau_c", g1.tc, "N/mm2", 3)
     sheet.step(f"{REF}, Cl. 31.6.1", "Punching: perimeter at d/2 from the column faces", "b_0 = 2 [(b_c + d) + (D_c + d)]",
                f"d = {_n((t.d_l + t.d_b) / 2, 1)}", t.b0, "mm", 0)
+    p0 = t.punches[0]
+    if not flat:
+        sheet.step("Interpretation 151", "Effective depth on the perimeter: the least along it, at its corners", "d_p", f"D there {_n(p0.d + cover + t.dia, 0)}",
+                   p0.d, "mm", 1)
     sheet.step(f"{REF}, Cl. 31.6.1", "Punching shear: the load outside the perimeter" + (", the linear part of the pressure summing to nothing over the "
                "area within, which is centred on the footing" if linear else "") + ("" if t.inside else "; the area within taken within the footing"),
                f"V_p = {q_sym} [L B - (b_c + d)(D_c + d)]", "", t.vp, "kN", 1)
     moments = [(name, tr) for name, tr in (("L", t.tr_l), ("B", t.tr_b)) if tr is not None and tr.m]
     if moments:
         sheet.step(f"{REF}, Cl. 31.6.2.2", "Punching stress of the load", "tau_V = V_p / (b_0 d)", "", t.tau_p_direct, "N/mm2", 3)
-        da = (t.d_l + t.d_b) / 2
+        da = p0.d
         for name, tr in moments:
             a1, a2 = ("D_c + d", "b_c + d") if name == "L" else ("b_c + d", "D_c + d")
             sheet.step(f"{REF}, Cl. 31.3.3", f"Column moment in the plane of {name}, M_u = {_n(abs(tr.m) / 1e6, 1)} kN m: the share carried by shear "
@@ -566,18 +875,34 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
                     "tau_v = tau_V + " + " + ".join(f"tau_M,{name}" for name, _ in moments), t.tau_p, "<=", "k_s tau_c", t.tau_p_allow, "N/mm2", 3)
     else:
         sheet.check("punching", f"{REF}, Cl. 31.6.3", "Punching shear", "tau_v", t.tau_p, "<=", "k_s tau_c", t.tau_p_allow, "N/mm2", 3)
+    if beyond_p := t.punches[1:]:
+        g2 = max(beyond_p, key=lambda pn: pn.tau / pn.allow)
+        shares = f" + {_n(g2.tau - g2.tau_direct, 3)} of the moments" if g2.tau > g2.tau_direct + 1e-12 else ""
+        if g2.around == "step":
+            title = (f"Punching round the upper step, at half the lower step's effective depth from its faces: perimeter {_n(g2.a1, 0)} x "
+                     f"{_n(g2.a2, 0)}, d = {_n(g2.d, 1)}, k_s = {_n(g2.ks, 3)} for the step's sides")
+        else:
+            title = (f"Punching across the slope, the most demanding of {len(beyond_p)} perimeters beyond d/2: {_n(g2.t, 0)} from the column faces, "
+                     f"d = {_n(g2.d, 1)} (the least on it)")
+        sheet.step(f"{REF}, Cl. 31.6.1, 34.1.1", title, "tau_v = V_p / (b_0 d) + tau_M", f"V_p = {_n(g2.vp, 1)} kN, b_0 = {_n(g2.b0, 0)}{shares}", g2.tau,
+                   "N/mm2", 3)
+        sheet.check(f"punching_{'step' if g2.around == 'step' else 'slope'}", f"{REF}, Cl. 31.6.2.2, 31.6.3", f"Punching shear {where}", "tau_v", g2.tau,
+                    "<=", "k_s tau_c", g2.allow, "N/mm2", 3)
 
     sheet.section("6. Transfer of load at the base of the column")
     # A_1: the lower base of the largest frustum, similar to the column and wholly within the footing, sides 1 vertical
     # to 2 horizontal, so each side grows by at most 2 D; sqrt(A_1/A_2) is then the scale factor of that base.
     ratio = min(L / dc, B / bc, 1.0 + 4.0 * D / max(bc, dc), 2.0)
+    reach = {"L": out.frustum_reach("L", dc), "B": out.frustum_reach("B", bc)}  # under a sloped or stepped top (interpretation 152)
+    ratio = min(ratio, 1.0 + 2.0 * reach["L"] / dc, 1.0 + 2.0 * reach["B"] / bc)
     bearing_allow = 0.45 * fck * ratio
     sigma = pu * 1e3 / (bc * dc)
     sheet.step(f"{REF}, Cl. 34.4", "Bearing stress on the footing under the column", "sigma = P_u / (b_c D_c)",
                f"{_n(pu, 1)} x 10^3 / ({_n(bc, 0)} x {_n(dc, 0)})", sigma, "N/mm2", 2)
     sheet.step(f"{REF}, Cl. 34.4", "Allowable bearing stress; A_1 within the footing at a slope of 1 in 2, sqrt(A_1/A_2) not more than 2",
-               "0.45 f_ck sqrt(A_1/A_2)", f"sqrt(A_1/A_2) = min(L/D_c, B/b_c, 1 + 4 D/max(b_c, D_c), 2) = {_n(ratio, 3)}",
-               bearing_allow, "N/mm2", 2)
+               "0.45 f_ck sqrt(A_1/A_2)", f"sqrt(A_1/A_2) = min(L/D_c, B/b_c, 1 + 4 D/max(b_c, D_c), 2) = {_n(ratio, 3)}" if flat else
+               f"sqrt(A_1/A_2) = min(L/D_c, B/b_c, 1 + 4 D/max(b_c, D_c), 2, 1 + 2 g_L/D_c, 1 + 2 g_B/b_c) = {_n(ratio, 3)}, the frustum reaching "
+               f"g = {_reach(reach['L'])}, {_reach(reach['B'])} beyond the column under the top", bearing_allow, "N/mm2", 2)
     sheet.check("bearing", f"{REF}, Cl. 34.4", "Bearing at the base of the column", "sigma", sigma, "<=", "sigma_allow", bearing_allow, "N/mm2", 2)
     if sigma > bearing_allow:
         excess = (sigma - bearing_allow) * bc * dc / 1e3
@@ -602,10 +927,17 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
             sheet.flag("info", "The punching perimeter at d/2 reaches the footing's edge, so no moment is carried across it by eccentric shear; "
                                "one-way shear governs such a footing.")
     sheet.flag("info", "One-way shear uses tau_c of Table 19 without the enhancement for slabs, which is on the safe side.")
+    if not flat:
+        sheet.flag("info", f"{'Sloped' if sloped else 'Stepped'} top: cast as one unit with the base (Cl. 34.1.1). Bending, one-way shear and punching "
+                           f"are checked at the faces and at every section {where}, the concrete in compression the section's own width above the "
+                           "neutral axis (interpretations 148 to 152).", f"{REF}, Cl. 34.1.1")
+    if sloped and max(out.slope("L"), out.slope("B")) > STEEP_SLOPE + 1e-12:
+        sheet.flag("info", "The top slopes more steeply than 1 vertical in 2 horizontal, so its sloped faces are cast against top formwork, "
+                           "which the take-off measures.")
     if inp.depth_mm and not t.ok_shear:
         sheet.flag("warning", "The depth entered fails a shear check: increase it, or leave it blank for the engine to choose.")
     reinforcement = {
-        "dia": t.dia, "cover": cover, "L": L, "B": B, "D": D, "bent_ends": t.bent_ends,
+        "dia": t.dia, "cover": cover, "L": L, "B": B, "D": D, "bent_ends": t.bent_ends, "top": out.top, "De": out.De, "Lt": out.Lt, "Bt": out.Bt,
         "along_l": {"count": t.n_l, "spacing": t.s_l, "area": round(t.as_prov_l, 1), "label": f"{t.n_l}-T{t.dia} @ {t.s_l:.0f}"},
         "along_b": {"band_count": t.n_b_band, "band_spacing": t.s_b_band, "outer_count": t.n_b_outer, "outer_spacing": t.s_b_outer,
                     "area": round(t.as_prov_b, 1), "label": f"{t.n_b_band + 2 * t.n_b_outer}-T{t.dia}" + ("" if t.n_b_outer else f" @ {t.s_b_band:.0f}")},
@@ -624,6 +956,7 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
     ok = sheet.all_ok() and not any(f.level == "error" for f in sheet.flags)
     key_results = [
         {"label": "Size L x B x D", "sym": "", "value": f"{L:.0f} x {B:.0f} x {D:.0f}", "unit": "mm", "dp": 0},
+        *([] if flat else [{"label": "Depth at the edge" if sloped else "Depth of the lower step", "sym": "D_e", "value": out.De, "unit": "mm", "dp": 0}]),
         {"label": "Largest pressure", "sym": "q_max", "value": round(pr.q_max, 1), "unit": "kN/m2", "dp": 1},
         {"label": "Bars along L", "sym": "", "value": reinforcement["along_l"]["label"], "unit": "", "dp": 0},
         {"label": "Bars along B", "sym": "", "value": (f"{t.n_b_band} @ {t.s_b_band:.0f} in band + {2 * t.n_b_outer} @ {t.s_b_outer:.0f} outside"
@@ -652,9 +985,24 @@ def design_footing(inp: FootingInput) -> dict[str, Any]:
                                         "j": round(tr.j, 1), "c": round(tr.c, 3), "tau": round(tr.tau, 6)}
                                  for name, tr in (("L", t.tr_l), ("B", t.tr_b)) if tr is not None and tr.m}, "ld": round(ld, 3), "bearing": round(sigma, 6),
             "bearing_allow": round(bearing_allow, 6), "dowels_min": round(dowels, 3), "bent_ends": t.bent_ends,
+            "top": out.top, "D_edge": out.De, "Lt": out.Lt, "Bt": out.Bt, "bearing_ratio": round(ratio, 6), "gross_l": round(t.gross_l, 3),
+            "gross_b": round(t.gross_b, 3), "bend_room": t.bend_room,
+            "bending": {name: [{"s": round(b.s, 4), "h": round(b.h, 4), "top_width": round(b.top_width, 4), "d": round(b.d, 4), "m": round(b.m, 6),
+                                "mu_lim": round(b.mu_lim, 6), "as_flex": round(b.as_flex, 4), "xu": round(b.xu, 4)} for b in cuts]
+                        for name, cuts in t.bending.items()},
+            "shear": {name: [{"s": round(o.s, 4), "v": round(o.v, 6), "area": round(o.area, 3), "tau": round(o.tau, 6), "tc": round(o.tc, 6)} for o in cuts]
+                      for name, cuts in t.shear.items()},
+            "punches": [{"around": pn.around, "t": round(pn.t, 4), "a1": round(pn.a1, 4), "a2": round(pn.a2, 4), "d": round(pn.d, 4), "b0": round(pn.b0, 4),
+                         "vp": round(pn.vp, 6), "tau_direct": round(pn.tau_direct, 6), "tau": round(pn.tau, 6), "allow": round(pn.allow, 6),
+                         "inside": pn.inside} for pn in t.punches],
+            "step_anchorage": {name: [round(need, 3), round(room, 3)] for name, (need, room) in t.step_anchorage.items()},
         },
         "reinforcement": reinforcement, "sheet": sheet.to_dict(), "bbs": bbs, "quantities": quantities, "drawing": drawing, "charts": [],
     }
+
+
+def _reach(g: float) -> str:
+    return "unlimited" if math.isinf(g) else f"{g:.0f}"
 
 
 def _stopped(sheet: CalcSheet, message: str) -> dict[str, Any]:

@@ -163,13 +163,15 @@ ELEMENTS: dict[str, ElementSpec] = {
     footing.ELEMENT_TYPE: ElementSpec(
         type=footing.ELEMENT_TYPE,
         title="RCC isolated footing",
-        description="Rectangular pad of uniform depth under one column: size from the bearing pressure, depth from bending and shear, central band steel.",
+        description="Rectangular pad under one column, flat, sloped or stepped: size from the bearing pressure, depths from bending and shear at every "
+                    "section, central band steel.",
         engine_version=footing.ENGINE_VERSION,
         code_basis=footing.CODE_BASIS,
         input_model=footing.FootingInput,
         design=footing.design_footing,
         limitations=(
-            "Uniform depth; sloped and stepped footings are not covered.",
+            "A sloped top is four planes from a level top round the column to the edges; a stepped top is one upper step with equal offsets "
+            "beyond the column faces. Across a slope, sections are checked at twentieths of its run (interpretations 148 to 152).",
             "Service loads and moments from the column, with an allowance for own weight; one load case.",
             "Rigid footing in full contact: the pressure varies linearly under the moments, or its largest value is taken over the whole footing "
             "where chosen.",

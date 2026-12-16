@@ -1,6 +1,6 @@
 // End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam (revise it and
 // compare the revisions with the screen and with each other, print it from the browser), a column, a circular column with a helix, a slab,
-// isolated, combined, trapezoidal and strap footings (the strap footing for two members), a continuous beam (by coefficients and by elastic analysis), save, import a schedule of rates,
+// isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a continuous beam (by coefficients and by elastic analysis), save, import a schedule of rates,
 // write a rate analysis and an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
 // the link, the reviewer sets a password from it) who issues it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
@@ -319,6 +319,25 @@ let browser = null;
     await page.waitForTimeout(500);
     await shot(`${el.name}-2-section-bbs`);
   }
+
+  step('isolated footing with a sloped top, then a stepped one (STR-034)');
+  await page.locator('[data-ribbon="project"]').click();
+  await page.getByRole('link', { name: /New RCC isolated footing/ }).click();
+  await page.getByLabel('Top of the footing').waitFor({ timeout: 15000 });
+  if (await page.getByLabel('Depth at the edge D_e').count()) throw new Error('the edge depth shows for a flat top');
+  await page.getByLabel('Top of the footing').selectOption('sloped');
+  await page.getByLabel('Level top beyond the column').waitFor();
+  await page.getByText('2200 x 2050 x 550').first().waitFor({ timeout: 15000 }); // the least concrete: D 550, D_e 150
+  await page.getByText('Depth at the edge', { exact: true }).first().waitFor();
+  await page.getByText('Section along L', { exact: true }).first().click();
+  await page.waitForTimeout(500);
+  await shot('footing-3-sloped');
+  await page.getByLabel('Top of the footing').selectOption('stepped');
+  await page.getByLabel('Upper step beyond the column').waitFor();
+  await page.getByText('2200 x 2050 x 650').first().waitFor({ timeout: 15000 });
+  await page.getByText('Depth of the lower step', { exact: true }).first().waitFor();
+  await page.waitForTimeout(500);
+  await shot('footing-4-stepped');
 
   step('continuous beam by elastic analysis');
   await page.locator('[data-ribbon="project"]').click();

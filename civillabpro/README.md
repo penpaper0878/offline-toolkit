@@ -20,7 +20,7 @@ The remaining modules are designed and scheduled; see the roadmap.
 | Structural design: RCC column to IS 456:2000 | built (engine 1.0.0); clauses not compared with a printed copy of the code |
 | Structural design: RCC circular column with a helix or circular ties to IS 456:2000 | built (engine 1.0.0); clauses not compared with a printed copy of the code |
 | Structural design: RCC slab (one-way, two-way) to IS 456:2000 | built (engine 1.0.0); Table 26 rows not all compared with a printed copy of the code |
-| Structural design: RCC isolated footing to IS 456:2000 | built (engine 1.4.0) |
+| Structural design: RCC isolated footing to IS 456:2000 (flat, sloped or stepped top) | built (engine 1.5.0) |
 | Structural design: RCC combined footing under two columns (moments both ways, horizontal shears) | built (engine 1.4.0) |
 | Structural design: RCC trapezoidal footing (two columns, the heavier at a property line) | built (engine 1.1.0) |
 | Structural design: RCC strap footing (a column at a property line) | built (engine 1.1.0) |
@@ -37,7 +37,7 @@ The remaining modules are designed and scheduled; see the roadmap.
 * Continuous beam design: equal spans by Tables 12 and 13, or any spans, point loads and cantilever ends by elastic analysis with redistribution, the supports at their centre lines or (monolithic) at their faces; spans of their own sections, a deeper span's stiffness entering the analysis; both methods on one pipeline of bars, cut-offs, anchorage and stirrup bands; one schedule and an elevation of every span.
 * Column design: effective length, slenderness, minimum eccentricity, additional moments, biaxial bending by strain compatibility, ties and cross-ties, with interaction diagrams.
 * Slab design: one panel by its spans and the condition of its four edges; one-way strips (simply supported or Tables 12 and 13) or two-way panels (Table 26 held down, Table 27 free), flexure, shear, deflection, corner torsion steel, top and bottom steel with Annex D extents.
-* Isolated footing design: plan size from the bearing pressure with moments both ways, depth from bending, one-way and punching shear (with the share of the column's moments carried by eccentric shear on the perimeter), bending and shear from the pressure as it varies under the moments (or its largest value, as chosen), central band steel, development length (with end bends where needed), bearing at the column base.
+* Isolated footing design: plan size from the bearing pressure with moments both ways, depth from bending, one-way and punching shear (with the share of the column's moments carried by eccentric shear on the perimeter), bending and shear from the pressure as it varies under the moments (or its largest value, as chosen), central band steel, development length (with end bends where needed), bearing at the column base. A sloped or stepped top: the compression zone on the section's own width (Cl. 34.1.1), bending, shear and punching at every section, development beyond the step, the least concrete found when the depths are left blank.
 * Combined footing design: two columns on one footing, centred on their loads and moments or set from a property line; bending and shear along and across, bands of steel under the columns, punching round each (with the moment about the perimeter's centroid carried by eccentric shear), development at the stress of each section, bearing under both columns; moments across and horizontal shears, with sliding and overturning.
 * Trapezoidal footing design: two columns with the heavier at a property line, on a trapezoid whose centroid sits on their resultant; bars along fanned to the taper, bands across under each column, punching round each (with the moment about the perimeter's centroid), bearing.
 * Strap footing design: a column at a property line on an eccentric pad, tied by a strap beam to an interior column; reactions by statics, the strap's bending and shear with stirrups, both pads, bearing.
@@ -209,6 +209,7 @@ node e2e/walkthrough.js <folder for screenshots>      # both servers running; CI
 | [docs/modules/29-design-groups.md](docs/modules/29-design-groups.md) | next release: one design for several members, the schedule and quantities for all of them (STR-028) |
 | [docs/modules/30-project-files.md](docs/modules/30-project-files.md) | next release: a project's files in a folder or an S3-compatible bucket, in the archive and the backup (PLAT-012) |
 | [docs/modules/31-circular-columns.md](docs/modules/31-circular-columns.md) | next release: circular columns with a helix or circular ties (STR-029) |
+| [docs/modules/32-sloped-stepped-footings.md](docs/modules/32-sloped-stepped-footings.md) | next release: sloped and stepped isolated footings, every section checked (STR-034) |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Backup, restore and moving projects between installations; logs, metrics, mail and sign-in limits |
 
 ## A note on engineering use

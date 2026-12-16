@@ -297,3 +297,158 @@ def test_a_perimeter_beyond_the_footing_carries_no_load():
     r = design_footing(FootingInput(column_width_mm=600, column_depth_mm=600, p_service_kn=300, sbc_kn_m2=300, length_mm=1400, width_mm=1400,
                                     depth_mm=1000, fck=40, bar_dia_mm=10))
     assert r["data"]["vp"] == 0.0 and r["data"]["tau_p"] == 0.0
+
+
+# ----------------------------------------------------------------------------- sloped and stepped tops (STR-034)
+
+from app.modules.structural.domain.footing_outline import Outline  # noqa: E402
+
+
+def failing(res):
+    return {k for k, c in checks(res).items() if not c["ok"]}
+
+
+def test_outline_geometry():
+    sl_ = Outline("sloped", 2200, 2000, 600, 200, 600, 400)
+    # the prismatoid: the box under D_e, the prism on the level top, the wedges and the four corner pyramids
+    rl, rb, h = 800, 800, 400
+    assert sl_.volume() == pytest.approx(2200 * 2000 * 200 + 600 * 400 * h + rl * h * 400 + rb * h * 600 + 4 * rl * rb * h / 3)
+    assert sl_.height(0, 0) == 600 and sl_.height(1100, 0) == 200 and sl_.height(700, 0) == pytest.approx(200 + 400 * 400 / 800)
+    face = sl_.across("L", 300)  # within the level top: the level top's width, widening to B at D_e
+    assert (face.top, face.base, face.depth, face.rise) == (400, 2000, 600, 400)
+    mid = sl_.across("L", 700)  # halfway down the slope
+    assert mid.depth == pytest.approx(400) and mid.top == pytest.approx(2000 - 2 * 800 * 0.5) and mid.rise == pytest.approx(200)
+    assert mid.area == pytest.approx(sum(sl_.height(700, -1000 + (i + 0.5) * 0.5) * 0.5 for i in range(4000)), rel=1e-6)
+    assert sl_.least_height(500, 300) == pytest.approx(200 + 400 * min((1100 - 500) / 800, (1000 - 300) / 800))
+    # rise 400 over a run of 800: 1 in 2 exactly, so the frustum is not limited and the faces need no top formwork
+    assert math.isinf(sl_.frustum_reach("L", 450)) and sl_.formwork() == pytest.approx(2 * (2200 + 2000) * 200)
+    steep = Outline("sloped", 1400, 1400, 600, 150, 600, 600)
+    s = 450 / 400
+    assert steep.frustum_reach("L", 450) == pytest.approx(s * 75 / (s - 0.5))
+    assert steep.formwork() > 2 * 2800 * 150
+    st = Outline("stepped", 2200, 2000, 700, 300, 1200, 1000)
+    assert st.volume() == pytest.approx(2200 * 2000 * 300 + 1200 * 1000 * 400)
+    assert st.across("L", 500).stepped and st.across("L", 650).depth == 300
+    assert st.frustum_reach("L", 450) == pytest.approx(375)  # a tread of 375 against a rise of 400: the frustum stops at the step
+
+
+def test_flat_footing_is_unchanged_by_the_new_options():
+    r = design_footing(FootingInput())
+    assert r["engine_version"] == "1.5.0" and r["data"]["top"] == "flat" and r["data"]["D_edge"] == r["data"]["D"] == 450.0
+    assert not any(k.endswith(("_step", "_slope")) or "_step_" in k or "_slope_" in k for k in checks(r))
+    assert r["checks_total"] == 16 and r["quantities"]["concrete_m3"] == pytest.approx(2.2 * 2.05 * 0.45, abs=1e-3)
+
+
+@pytest.mark.parametrize("top", ["sloped", "stepped"])
+def test_a_shaped_top_saves_concrete_and_passes_at_every_section(top):
+    flat, r = design_footing(FootingInput()), design_footing(FootingInput(top=top))
+    d = r["data"]
+    assert r["status"] == "ok" and r["checks_passed"] == r["checks_total"]
+    assert 150 <= d["D_edge"] < d["D"] and r["quantities"]["concrete_m3"] < 0.9 * flat["quantities"]["concrete_m3"]
+    assert (d["L"], d["B"]) == (flat["data"]["L"], flat["data"]["B"])  # the plan is from the bearing pressure alone
+    c = checks(r)
+    if top == "sloped":
+        assert {"mulim_slope_L", "mulim_slope_B", "shear_slope_L", "shear_slope_B", "punching_slope"} <= set(c)
+        assert len(d["bending"]["L"]) == ft.SLOPE_SECTIONS and len(d["punches"]) == ft.SLOPE_SECTIONS
+        assert (d["Lt"], d["Bt"]) == (450 + 150, 300 + 150)
+    else:
+        assert {"mulim_step_L", "shear_step_L", "punching_step", "anchorage_step_L", "anchorage_step_B"} <= set(c)
+        assert [p["around"] for p in d["punches"]] == ["column", "step"]
+        o = (d["Lt"] - 450) / 2
+        assert o == math.floor(min(2200 - 450, 2050 - 300) / 4 / 50) * 50  # half the shorter projection, down to 50 mm
+    # every section beyond the face needs no more steel than is provided
+    for along, prov in (("L", d["as_prov_l"]), ("B", d["as_prov_b"])):
+        assert max(b["as_flex"] for b in d["bending"][along]) <= d["as_l" if along == "L" else "as_b"] <= prov
+    assert all(o["tau"] <= o["tc"] for cuts in d["shear"].values() for o in cuts)
+    assert all(p["tau"] <= p["allow"] for p in d["punches"])
+    assert c["edge"]["lhs"] == d["D_edge"]
+
+
+def test_the_least_concrete_is_found_with_both_depths_blank():
+    r = design_footing(FootingInput(top="sloped"))
+    d, v = r["data"], r["quantities"]["concrete_m3"]
+    thinner = design_footing(FootingInput(top="sloped", depth_mm=d["D"], edge_depth_mm=d["D_edge"] - 50)) if d["D_edge"] > 150 else None
+    assert thinner is None or thinner["status"] != "ok"
+    for other in (d["D"] - 50, d["D"] + 50):
+        alt = design_footing(FootingInput(top="sloped", depth_mm=other))
+        assert alt["status"] != "ok" or alt["quantities"]["concrete_m3"] >= v
+    # with the depth at the column entered, the least edge that passes there
+    r6 = design_footing(FootingInput(top="sloped", depth_mm=700))
+    assert r6["status"] == "ok" and r6["data"]["D"] == 700 and r6["data"]["D_edge"] == 150
+
+
+def test_compression_is_taken_on_the_sections_own_width():
+    r = design_footing(FootingInput(top="sloped", depth_mm=600, edge_depth_mm=200))
+    face = r["data"]["bending"]["L"][0]
+    assert face["top_width"] == 300 + 150
+    flat = design_footing(FootingInput(depth_mm=600))
+    # the same moment and depth: a narrower compression zone needs a deeper neutral axis and more steel
+    assert face["m"] == pytest.approx(flat["data"]["m_l"]) and face["as_flex"] > flat["data"]["as_flex_l"]
+
+
+def test_entered_depths_report_what_fails_beyond_the_faces():
+    heavy = dict(column_width_mm=400, column_depth_mm=400, p_service_kn=1800, sbc_kn_m2=250)
+    r = design_footing(FootingInput(top="stepped", depth_mm=1000, edge_depth_mm=400, step_offset_mm=300, **heavy))
+    assert r["status"] == "not_ok" and failing(r) == {"shear_step_L", "shear_step_B"}
+    r = design_footing(FootingInput(top="sloped", depth_mm=600, edge_depth_mm=200, **heavy))
+    assert r["status"] == "not_ok" and {"shear_slope_L", "punching_slope"} <= failing(r)
+    # a lower step too thin to bend without compression steel at the step's face
+    r = design_footing(FootingInput(top="stepped", depth_mm=650, edge_depth_mm=200, step_offset_mm=300, **heavy))
+    assert r["status"] == "stopped" and r["stop_message"].startswith("The depths entered need compression steel")
+
+
+@pytest.mark.parametrize("kw", [dict(depth_mm=500, p_service_kn=1200, sbc_kn_m2=150),
+                                dict(top="sloped", depth_mm=500, edge_depth_mm=250, sbc_kn_m2=150)])
+def test_an_entered_depth_takes_a_bar_that_passes_shear_where_one_does(kw):
+    # T10 or T16 would do for bending, spacing and anchorage, but only a larger bar's steel lifts tau_c enough for shear
+    inp = FootingInput(**kw)
+    r = design_footing(inp)
+    d = r["data"]
+    assert r["status"] == "ok"
+    pr = ft.factored_pressure(inp, d["L"], d["B"])
+    smaller = [ft.trial(inp, d["L"], d["B"], d["D"], dia, 50.0, pr, d["D_edge"]) for dia in ft.FOOTING_BAR_DIAMETERS if dia < d["dia"]]
+    assert any(t.ok_flexure and t.ok_spacing and t.ok_anchorage for t in smaller) and not any(t.ok_shear for t in smaller if t.ok_flexure)
+
+
+def test_shaped_top_validation_and_stops():
+    with pytest.raises(ValidationError, match="depth at the edge"):
+        FootingInput(top="sloped", depth_mm=500, edge_depth_mm=500)
+    FootingInput(top="flat", depth_mm=500, edge_depth_mm=500)  # ignored for a flat top
+    r = design_footing(FootingInput(top="sloped", length_mm=1200, width_mm=1100, top_margin_mm=400))
+    assert r["status"] == "stopped" and r["stop_message"].startswith("The level top")
+    r = design_footing(FootingInput(top="stepped", length_mm=1200, width_mm=1100, step_offset_mm=400))
+    assert r["status"] == "stopped" and r["stop_message"].startswith("The upper step")
+
+
+def test_a_steep_slope_limits_the_frustum_and_needs_top_formwork():
+    r = design_footing(FootingInput(top="sloped", sbc_kn_m2=450))
+    d = r["data"]
+    out = Outline("sloped", d["L"], d["B"], d["D"], d["D_edge"], d["Lt"], d["Bt"])
+    assert max(out.slope("L"), out.slope("B")) > 0.5
+    assert d["bearing_ratio"] < 2.0 and d["bearing_ratio"] == pytest.approx(min(1 + 2 * out.frustum_reach("L", 450) / 450,
+                                                                                1 + 2 * out.frustum_reach("B", 300) / 300, 2.0), abs=1e-6)
+    assert r["quantities"]["formwork_m2"] > 2 * (d["L"] + d["B"]) * d["D_edge"] / 1e6
+    assert any("top formwork" in f["message"] for f in r["sheet"]["flags"])
+    assert "prismatoid" in r["quantities"]["basis"][0]
+
+
+def test_end_bends_stand_within_the_edge():
+    r = design_footing(FootingInput(top="stepped", column_width_mm=230, column_depth_mm=230, p_service_kn=300, sbc_kn_m2=400, fck=20, exposure="mild"))
+    d, c = r["data"], checks(r)
+    assert r["status"] == "ok" and d["bent_ends"] and c["bend_room"]["lhs"] == 2 * 50 + 12 * d["dia"] <= d["D_edge"]
+    assert r["bbs"]["items"][0]["dims"]["B"] == 12 * d["dia"]
+
+
+def test_shaped_drawing_schedule_and_json():
+    for top in ("sloped", "stepped"):
+        r = design_footing(FootingInput(top=top, m_l_service_knm=80))
+        json.dumps(r, allow_nan=False)
+        plan, sec = r["drawing"]["views"]
+        outlines = [i for i in sec["items"] if i["t"] == "polyline" and i["closed"] and i["layer"] == "concrete"]
+        assert len(outlines) == 1 and len(outlines[0]["points"]) == (6 if top == "sloped" else 8)
+        assert any("D_e" in (i.get("text") or "") for i in sec["items"])
+        assert any(("level top" if top == "sloped" else "upper step") in (i.get("text") or "") for i in plan["items"])
+        assert any("Cl. 34.1.1" in n for n in r["drawing"]["notes"])
+        for s in r["sheet"]["sections"]:
+            for i in s["items"]:
+                assert i["ref"], i

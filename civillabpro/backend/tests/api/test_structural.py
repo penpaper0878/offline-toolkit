@@ -367,6 +367,21 @@ def test_footing_goes_through_the_same_life_cycle(client, team, project):
     assert s["designs"]["by_type"] == {"footing": 1}
 
 
+def test_a_sloped_or_stepped_footing_is_the_same_element(client, team, project):
+    ft = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=team["viewer"]).json()}["footing"]
+    props = ft["input_schema"]["properties"]
+    assert ft["defaults"]["top"] == "flat" and props["top"]["labels"]["sloped"] == "Sloped"
+    assert props["edge_depth_mm"]["show_if"] == {"top": ["sloped", "stepped"]} and props["step_offset_mm"]["show_if"] == {"top": "stepped"}
+    sloped = client.post("/api/v1/structural/footing/calculate", headers=team["viewer"], json={"top": "sloped"}).json()
+    assert sloped["status"] == "ok" and sloped["data"]["D_edge"] < sloped["data"]["D"]
+    assert any(k["sym"] == "D_e" for k in sloped["key_results"])
+    r = client.post("/api/v1/structural/footing/calculate", headers=team["viewer"], json={"top": "stepped", "depth_mm": 500, "edge_depth_mm": 600})
+    assert r.status_code == 422 and "edge" in r.json()["error"]["message"]
+    d, revised, wb, doc = _life_cycle(client, team, project, "footing", "F2", {"top": "stepped"})
+    assert revised["result"]["data"]["top"] == "stepped" and revised["result"]["quantities"]["concrete_m3"] < d["result"]["quantities"]["concrete_m3"]
+    assert "CLP-CONCRETE" in {layer.dxf.name for layer in doc.layers}
+
+
 def test_combined_footing_goes_through_the_same_life_cycle(client, team, project):
     cf = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=team["viewer"]).json()}["combined_footing"]
     assert cf["title"] == "RCC combined footing" and cf["defaults"]["p2_service_kn"] == 1200 and cf["defaults"]["left_end_mm"] is None

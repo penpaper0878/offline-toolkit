@@ -34,7 +34,8 @@ from app.modules.structural.domain.footing import FootingInput, design_footing  
 BASE = dict(
     mark="F1", column_width_mm=300, column_depth_mm=450, p_service_kn=800, m_l_service_knm=0, m_b_service_knm=0, load_factor=1.5,
     self_weight_pct=10, sbc_kn_m2=200, founding_depth_mm=None, length_mm=None, width_mm=None, depth_mm=None, fck=25, fy=415, exposure="moderate",
-    clear_cover_mm=None, max_aggregate_mm=20, bar_dia_mm=None, pressure_for_design="linear",
+    clear_cover_mm=None, max_aggregate_mm=20, bar_dia_mm=None, pressure_for_design="linear", top="flat", edge_depth_mm=None, top_margin_mm=75,
+    step_offset_mm=None,
 )
 
 # By hand: A = 880 / 200 = 4.40 m2; (0.45 + 2a)(0.30 + 2a) = 4.40 gives a = 0.862 m, so L = 2.174 m and

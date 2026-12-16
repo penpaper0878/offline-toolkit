@@ -1,4 +1,4 @@
-"""Footing detailing: bar bending schedule, quantities, plan and section."""
+"""Footing detailing: bar bending schedule, quantities, plan and section, for a flat, sloped or stepped top."""
 
 from __future__ import annotations
 
@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING, Any
 from app.engineering.drawing import DrawingModel
 from app.engineering.rebar import bar_unit_weight
 from app.modules.structural.domain.earthwork import PCC_THICKNESS_MM, basis, earthwork
+from app.modules.structural.domain.footing import BEND_LEG_DIAMETERS
+from app.modules.structural.domain.footing_outline import STEEP_SLOPE, Outline
 
 if TYPE_CHECKING:
     from app.modules.structural.domain.footing import FootingInput
-
-BEND_LEG_DIAMETERS = 12.0  # leg of an end bend: 90 degree bend plus a straight extension (IS 2502 practice)
 
 
 def _ceil5(x: float) -> float:
@@ -56,20 +56,35 @@ def bar_schedule(inp: FootingInput, reinf: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def outline(reinf: dict[str, Any]) -> Outline:
+    L, B, D = reinf["L"], reinf["B"], reinf["D"]
+    return Outline(reinf.get("top", "flat"), L, B, D, reinf.get("De", D), reinf.get("Lt", L), reinf.get("Bt", B))
+
+
 def quantities(inp: FootingInput, reinf: dict[str, Any], bbs: dict[str, Any], founding_mm: float | None = None) -> dict[str, Any]:
     """The take-off; with a founding depth (one the engine has found no shallower than the footing), its earthwork too."""
-    L, B, D = reinf["L"], reinf["B"], reinf["D"]
-    concrete = L * B * D * 1e-9
+    out = outline(reinf)
+    L, B, D = out.L, out.B, out.D
+    concrete = out.volume() * 1e-9
     steel = bbs["total_weight_kg"]
     ew = earthwork([(L, B)], [], concrete, [(inp.column_width_mm, inp.column_depth_mm, D)], founding_mm)
+    if out.top == "flat":
+        line = "Reinforced concrete of the footing; formwork to its four sides."
+    elif out.top == "stepped":
+        line = "Reinforced concrete of the footing, both steps; formwork to the sides of each step."
+    else:
+        steep = [a for a in ("L", "B") if out.slope(a) > STEEP_SLOPE + 1e-12]
+        line = ("Reinforced concrete of the footing, the sloped top measured as a prismatoid, h/6 (A1 + A2 + 4 Am); formwork to its four sides"
+                + (", and to the sloped faces, steeper than 1 vertical in 2 horizontal." if steep else
+                   "; the sloped faces, no steeper than 1 in 2, are finished without formwork."))
     return {
         "length_m": round(L / 1000.0, 3),
         "concrete_m3": round(concrete, 3),
-        "formwork_m2": round(2 * (L + B) * D * 1e-6, 3),
+        "formwork_m2": round(out.formwork() * 1e-6, 3),
         "steel_kg": round(steel, 1),
         "steel_kg_per_m3": round(steel / concrete, 1) if concrete > 0 else None,
         **ew.quantities(),
-        "basis": ["Reinforced concrete of the footing; formwork to its four sides.", *basis(ew, founding_mm)],
+        "basis": [line, *basis(ew, founding_mm)],
     }
 
 
@@ -82,7 +97,16 @@ def drawing(inp: FootingInput, reinf: dict[str, Any]) -> dict[str, Any]:
     # ------------------------------------------------------------------ plan: L along x, B along y
     plan = model.view("plan", "Plan", "to scale")
     th = max(L, B) / 28.0
+    out = outline(reinf)
     plan.rect(0, 0, L, B, "concrete")
+    if out.top != "flat":  # the level top or the upper step, and the hips of a sloped top
+        x0, y0 = (L - out.Lt) / 2, (B - out.Bt) / 2
+        plan.rect(x0, y0, out.Lt, out.Bt, "concrete")
+        if out.top == "sloped":
+            for (xa, ya), (xb, yb) in zip(((0, 0), (L, 0), (L, B), (0, B)), ((x0, y0), (x0 + out.Lt, y0), (x0 + out.Lt, y0 + out.Bt), (x0, y0 + out.Bt)),
+                                          strict=True):
+                plan.line(xa, ya, xb, yb, "concrete")
+        plan.leader(x0 + 0.1 * out.Lt, y0, 0.12 * L, -0.9 * th, f"{'level top' if out.top == 'sloped' else 'upper step'} {out.Lt:.0f} x {out.Bt:.0f}", th)
     plan.rect((L - dc) / 2, (B - bc) / 2, dc, bc, "support")
     uniform = not ab["outer_count"]  # nearly square: the band spacing suits the whole length
     if L > B and not uniform:  # central band boundaries
@@ -105,7 +129,12 @@ def drawing(inp: FootingInput, reinf: dict[str, Any]) -> dict[str, Any]:
     ts = max(L / 32.0, 0.12 * D)
     pcc = PCC_THICKNESS_MM
     sec.rect(-150, -pcc, L + 300, pcc, "support")  # levelling course
-    sec.rect(0, 0, L, D, "concrete")
+    if out.top == "flat":
+        sec.rect(0, 0, L, D, "concrete")
+    else:
+        De, x0, x1 = out.De, (L - out.Lt) / 2, (L + out.Lt) / 2
+        sec.polyline([(0, 0), (L, 0), (L, De), (x1, D), (x0, D), (0, De)] if out.top == "sloped" else
+                     [(0, 0), (L, 0), (L, De), (x1, De), (x1, D), (x0, D), (x0, De), (0, De)], closed=True, layer="concrete")
     stub = max(1.2 * D, 600.0)
     sec.polyline([((L - dc) / 2, D), ((L - dc) / 2, D + stub), ((L + dc) / 2, D + stub), ((L + dc) / 2, D)], closed=False, layer="concrete")
     yl = c + dia / 2
@@ -116,13 +145,18 @@ def drawing(inp: FootingInput, reinf: dict[str, Any]) -> dict[str, Any]:
     for x in ((L - dc) / 2 + 50, (L + dc) / 2 - 50):  # column bars into the footing
         sec.polyline([(x, D + stub), (x, yl + 2 * dia), (x + (-1 if x < L / 2 else 1) * 300, yl + 2 * dia)], closed=False, layer="stirrup")
     sec.dim(0, -pcc, L, -pcc, -1.6 * ts, f"{L:.0f}", ts)
-    sec.dim(L, 0, L, D, 1.6 * ts, f"D = {D:.0f}", ts)
+    if out.top == "flat":
+        sec.dim(L, 0, L, D, 1.6 * ts, f"D = {D:.0f}", ts)
+    else:
+        sec.dim(L, 0, L, out.De, 1.6 * ts, f"D_e = {out.De:.0f}", ts)
+        sec.dim(0, 0, 0, D, -1.6 * ts, f"D = {D:.0f}", ts)
     sec.text(L / 2, -pcc - 3.6 * ts, f"{pcc:.0f} mm levelling course", 0.8 * ts, "middle")
     sec.leader((L + dc) / 2 - 50, D + 0.6 * stub, (L + dc) / 2 + 0.15 * L, D + 0.75 * stub, "column bars (with the column)", ts)
 
     model.notes = [
         f"Concrete M{inp.fck}; bars Fe {inp.fy}. Cover {c:.0f} mm.",
         "Bars along L in the bottom layer; bars along B above them.",
+        *([] if out.top == "flat" else [f"Cast the {'sloped top' if out.top == 'sloped' else 'upper step'} with the base, as one unit (IS 456 Cl. 34.1.1)."]),
         "All dimensions in millimetres. Do not scale from the drawing.",
     ]
     return model.to_dict()

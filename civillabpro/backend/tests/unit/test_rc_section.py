@@ -169,3 +169,54 @@ def test_circle_with_symmetric_bars_has_no_moment_at_uniform_strain_and_solves_f
     assert rc.section_at_axial_load(shape, bars, FCK, FY, 1.01 * end.p) is None
     curve = rc.section_interaction_curve(shape, bars, FCK, FY)
     assert curve[0][1] == 0.0 and curve[-1][1] == pytest.approx(end.p)
+
+
+# ----------------------------------------------------------------------------- an outline widening below its compression edge
+
+def _layers(shape: rc.Tiered, xu: float, fck: float, n: int = 20000) -> tuple[float, float]:
+    """Brute force: thin horizontal layers, each at the Fig. 21 stress of its strain, above and below the depth ``rise``."""
+    force = moment = 0.0
+    for lo, hi in ((0.0, min(shape.rise, xu)), (min(shape.rise, xu), min(xu, shape.depth))):
+        h = (hi - lo) / n
+        for i in range(n):
+            y = lo + (i + 0.5) * h
+            f = rc.concrete_stress(rc.EPS_CU * (1 - y / xu), fck) * shape.width(y) * h
+            force += f
+            moment += f * y
+    return force, moment / force
+
+
+@pytest.mark.parametrize("xu", [30.0, 120.0, 260.0, 400.0])
+@pytest.mark.parametrize("stepped", [False, True])
+def test_tiered_outline_integrates_its_pieces_exactly(xu, stepped):
+    shape = rc.Tiered(450.0, 2000.0, 600.0, 250.0, stepped)
+    force, yc = shape.concrete(xu, FCK)
+    f2, y2 = _layers(shape, xu, FCK)
+    assert force == pytest.approx(f2, rel=1e-6) and yc == pytest.approx(y2, rel=1e-6)
+    assert shape.area == pytest.approx(450 * 250 + 2000 * 350 if stepped else (450 + 2000) / 2 * 250 + 2000 * 350)
+
+
+def test_a_tiered_rectangle_is_the_rectangle():
+    for xu in (10.0, 200.0, 449.0, 900.0):
+        assert rc.Tiered(B, B, D, 0.0).concrete(xu, FCK) == pytest.approx(rc.concrete_resultant(B, D, xu, FCK), rel=1e-12)
+
+
+def test_flexure_steel_of_a_rectangle_is_annex_g_with_the_exact_block():
+    # Annex G rounds the block to 0.36 fck and 0.42 xu: the exact block differs by a fraction of a percent
+    shape, d = rc.Tiered(1000.0, 1000.0, 500.0, 0.0), 442.0
+    for mu in (20e6, 200e6, 600e6):
+        ast, xu = rc.flexure_tension_steel(shape, d, mu, FCK, 415.0)
+        force, yc = shape.concrete(xu, FCK)
+        assert force * (d - yc) == pytest.approx(mu, rel=1e-9) and ast == pytest.approx(force / (0.87 * 415), rel=1e-12)
+        assert ast == pytest.approx(is456.design_rectangular(mu, FCK, 415.0, 1000, d, 0).ast_req, rel=3e-3)
+    assert rc.flexure_limiting_moment(shape, d, FCK, 415.0) == pytest.approx(is456.limiting_moment(FCK, 415.0, 1000, d), rel=1e-2)
+    assert rc.flexure_tension_steel(shape, d, 1.01 * rc.flexure_limiting_moment(shape, d, FCK, 415.0), FCK, 415.0) is None
+    assert rc.flexure_tension_steel(shape, d, 0.0, FCK, 415.0) == (0.0, 0.0)
+
+
+def test_a_narrow_top_needs_more_steel_and_a_deeper_neutral_axis():
+    wide, narrow, d = rc.Tiered(2000.0, 2000.0, 600.0, 0.0), rc.Tiered(450.0, 2000.0, 600.0, 400.0), 540.0
+    a1, x1 = rc.flexure_tension_steel(wide, d, 400e6, FCK, 415.0)
+    a2, x2 = rc.flexure_tension_steel(narrow, d, 400e6, FCK, 415.0)
+    assert a2 > a1 and x2 > x1
+    assert rc.flexure_limiting_moment(narrow, d, FCK, 415.0) < rc.flexure_limiting_moment(wide, d, FCK, 415.0)

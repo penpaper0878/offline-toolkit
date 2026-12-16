@@ -1,4 +1,5 @@
-"""Reinforced concrete section under axial load and uniaxial bending (IS 456:2000, Cl. 39.1): rectangular or circular.
+"""Reinforced concrete section under axial load and uniaxial bending (IS 456:2000, Cl. 39.1): rectangular or circular; and the
+flexure of an outline that widens below its compression edge (the section across a sloped or stepped footing).
 
 Strain compatibility with the assumptions of Cl. 38.1 (a) to (e) and Cl. 39.1:
 
@@ -18,7 +19,8 @@ element of area is 2 r^2 sin^2 t dt: the plateau of the stress block (a circular
 constant stress) is then in closed form, and the parabola by Gauss-Legendre quadrature in t,
 whose integrand is a smooth trigonometric polynomial. "Depth" is the section's extent in the
 plane of bending: D for a rectangle, the diameter for a circle; the pivot of Cl. 39.1(b) is at
-3D/7 of it.
+3D/7 of it. A tiered outline (``Tiered``) is integrated piece by piece by three-point Gauss-Legendre, exact for its
+polynomial pieces; ``flexure_tension_steel`` finds the tension steel for a moment by regula falsi on the neutral-axis depth.
 
 A bar in the compressed zone displaces the concrete it occupies, so the concrete stress at its
 strain is deducted from the steel stress.
@@ -177,6 +179,102 @@ class Circle:
 
     def concrete(self, xu: float, fck: float) -> tuple[float, float]:
         return circle_resultant(self.diameter, xu, fck)
+
+
+_GL3 = ((-math.sqrt(0.6), 5.0 / 9.0), (0.0, 8.0 / 9.0), (math.sqrt(0.6), 5.0 / 9.0))  # three points: exact to the fifth degree
+
+
+@dataclass(frozen=True)
+class Tiered:
+    """An outline that widens away from its compression edge: ``top`` wide at the edge, ``base`` wide from the depth ``rise`` to
+    the full depth, the width between changing linearly (a sloped top) or at once at ``rise`` (``stepped``, a step).
+
+    The section across a sloped or stepped footing, whose top is in compression. A rectangle is ``Tiered(b, b, D, 0)``. On each
+    piece between the depths where the width or the stress law changes, the force is a cubic and its moment a quartic in the
+    depth, so three-point Gauss-Legendre integrates them exactly.
+    """
+
+    top: float  # width at the compression edge, mm
+    base: float  # width from ``rise`` down, mm
+    depth: float  # mm
+    rise: float  # depth over which the width is ``top`` or changes to ``base``, mm
+    stepped: bool = False
+
+    def width(self, y: float) -> float:
+        if y >= self.rise:
+            return self.base
+        return self.top if self.stepped else self.top + (self.base - self.top) * y / self.rise
+
+    @property
+    def area(self) -> float:
+        upper = self.top * self.rise if self.stepped else (self.top + self.base) / 2.0 * self.rise
+        return upper + self.base * (self.depth - self.rise)
+
+    def concrete(self, xu: float, fck: float) -> tuple[float, float]:
+        fcd = FCD_FACTOR * fck
+        top, kappa = strain_profile(xu, self.depth)
+        if kappa == 0.0:
+            cuts = sorted({0.0, min(self.rise, self.depth), self.depth})
+            stress = lambda y: fcd  # noqa: E731
+        else:
+            y_zero = min(top / kappa, self.depth)
+            y_plateau = min(max((top - EPS_0) / kappa, 0.0), y_zero)
+            cuts = sorted({0.0, y_plateau, y_zero} | ({self.rise} if 0.0 < self.rise < y_zero else set()))
+            stress = lambda y: concrete_stress(top - kappa * y, fck)  # noqa: E731
+        force = moment = 0.0
+        for y0, y1 in zip(cuts, cuts[1:], strict=False):
+            half, mid = (y1 - y0) / 2.0, (y1 + y0) / 2.0
+            for x, w in _GL3:
+                y = mid + half * x
+                f = stress(y) * self.width(y) * half * w
+                force += f
+                moment += f * y
+        if force <= 0.0:
+            return 0.0, 0.0
+        return force, moment / force
+
+
+def flexure_tension_steel(shape: Shape, d: float, mu: float, fck: float, fy: float) -> tuple[float, float] | None:
+    """Tension steel at the depth ``d`` for the moment ``mu`` (N mm) without compression steel: (area mm2, neutral-axis depth mm).
+
+    The concrete above the neutral axis takes the stress block of Cl. 38.1(c), whatever the outline's width there; the neutral
+    axis is no deeper than xu,max of Cl. 38.1(f), so the steel has yielded and carries 0.87 fy. None where the moment exceeds
+    the limiting moment.
+    """
+    if mu <= 0.0:
+        return 0.0, 0.0
+    xu_max = is456.xu_max_ratio(fy) * d
+
+    def moment(xu: float) -> tuple[float, float]:
+        force, yc = shape.concrete(xu, fck)
+        return force * (d - yc), force
+
+    m_hi = moment(xu_max)[0]
+    if m_hi < mu:
+        return None
+    # the moment rises steadily with xu: regula falsi (the Illinois form, which halves the weight of an end that stays put)
+    lo, hi, f_lo, f_hi, side = 0.0, xu_max, -mu, m_hi - mu, 0
+    xu = hi
+    for _ in range(200):
+        xu = (lo * f_hi - hi * f_lo) / (f_hi - f_lo)
+        f = moment(xu)[0] - mu
+        if abs(f) <= 1e-12 * mu or hi - lo <= 1e-12 * d:
+            break
+        if f < 0.0:
+            lo, f_lo = xu, f
+            f_hi = f_hi / 2.0 if side == -1 else f_hi
+            side = -1
+        else:
+            hi, f_hi = xu, f
+            f_lo = f_lo / 2.0 if side == 1 else f_lo
+            side = 1
+    return moment(xu)[1] / (0.87 * fy), xu
+
+
+def flexure_limiting_moment(shape: Shape, d: float, fck: float, fy: float) -> float:
+    """The moment at the limiting neutral-axis depth of Cl. 38.1(f), taken by the concrete above it, N mm."""
+    force, yc = shape.concrete(is456.xu_max_ratio(fy) * d, fck)
+    return force * (d - yc)
 
 
 def _angle(y: float, r: float) -> float:
