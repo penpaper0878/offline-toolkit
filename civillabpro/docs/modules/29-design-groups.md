@@ -1,6 +1,6 @@
 # Module note: design groups (STR-028)
 
-Built 15 December 2026, for the next release. A building has many members of one size and reinforcement: twelve footings F1 under twelve columns of one load, six beams B2 on one grid line. Until now a design was one member. The schedule and the quantities were for that one member, and an estimate had to multiply them by hand. Now any design can be for several members. The calculation is done once, for each of them; the bar schedule and the quantities are written for all of them.
+Built 15 December 2026; released in 0.11.0 on 16 December 2026. A building has many members of one size and reinforcement: twelve footings F1 under twelve columns of one load, six beams B2 on one grid line. Until now a design was one member. The schedule and the quantities were for that one member, and an estimate had to multiply them by hand. Now any design can be for several members. The calculation is done once, for each of them; the bar schedule and the quantities are written for all of them.
 
 | Item | State |
 |---|---|

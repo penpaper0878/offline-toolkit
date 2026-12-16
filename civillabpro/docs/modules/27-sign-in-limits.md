@@ -1,6 +1,6 @@
 # Module note: per-address limits on sign-in (IDN-016)
 
-Built 15 December 2026, for the next release. Before this, the only guard on sign-in was the account lockout: five failed sign-ins lock that account for 15 minutes. The lockout stops anyone guessing one account's password, but not one address guessing across many accounts. That one address can also lock accounts out one after another, flood people with reset mail, or register organisations in bulk. The server now also counts what each address does at the sign-in endpoints, and holds it back when it does too much.
+Built 15 December 2026; released in 0.11.0 on 16 December 2026. Before this, the only guard on sign-in was the account lockout: five failed sign-ins lock that account for 15 minutes. The lockout stops anyone guessing one account's password, but not one address guessing across many accounts. That one address can also lock accounts out one after another, flood people with reset mail, or register organisations in bulk. The server now also counts what each address does at the sign-in endpoints, and holds it back when it does too much.
 
 | Item | State |
 |---|---|

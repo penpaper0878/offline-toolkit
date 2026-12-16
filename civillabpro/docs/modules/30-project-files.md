@@ -1,6 +1,6 @@
 # Module note: project files (PLAT-012)
 
-Built 15 December 2026, for the next release. A project gathers papers that are not calculations: the architect's drawings, the soil investigation report, the client's letters, photographs of the site. Until now they lived in a shared folder beside the application, out of its access rules, its backup and its archive. Now each project keeps its files, behind one storage port that is a folder on the desktop and a small server, and an S3-compatible bucket on a larger one.
+Built 15 December 2026; released in 0.11.0 on 16 December 2026. A project gathers papers that are not calculations: the architect's drawings, the soil investigation report, the client's letters, photographs of the site. Until now they lived in a shared folder beside the application, out of its access rules, its backup and its archive. Now each project keeps its files, behind one storage port that is a folder on the desktop and a small server, and an S3-compatible bucket on a larger one.
 
 | Item | State |
 |---|---|

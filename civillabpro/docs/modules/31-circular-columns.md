@@ -1,6 +1,6 @@
 # Module note: circular columns and helical reinforcement (STR-029)
 
-Built 16 December 2026, for the next release. A circular column is a new element, `circular_column` (engine 1.0.0): **New RCC circular column** in a project. It carries an axial load and end moments about two axes at right angles, as the rectangular column does, and is reinforced with bars equally spaced round a helix or circular ties. The helix is designed to IS 456:2000 Cl. 39.4.1 and 26.5.3.2(d), and gives the 1.05 of Cl. 39.4 where the axial formula applies.
+Built 16 December 2026; released in 0.11.0 on 16 December 2026. A circular column is a new element, `circular_column` (engine 1.0.0): **New RCC circular column** in a project. It carries an axial load and end moments about two axes at right angles, as the rectangular column does, and is reinforced with bars equally spaced round a helix or circular ties. The helix is designed to IS 456:2000 Cl. 39.4.1 and 26.5.3.2(d), and gives the 1.05 of Cl. 39.4 where the axial formula applies.
 
 | Item | State |
 |---|---|

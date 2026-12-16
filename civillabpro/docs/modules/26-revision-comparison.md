@@ -1,6 +1,6 @@
 # Module note: two revisions of a design side by side (STR-027)
 
-Built 15 December 2026 for the next release. The Revisions panel (UI-011) compared a revision only with what is on screen. A checker reviewing R3 wants to know what changed since R1 was approved, and an estimator what it did to the steel. A design's revisions can now be compared with each other: the inputs that differ, the results, every check, the quantities and the steel by diameter. The comparison is also a PDF for the file.
+Built 15 December 2026; released in 0.11.0 on 16 December 2026. The Revisions panel (UI-011) compared a revision only with what is on screen. A checker reviewing R3 wants to know what changed since R1 was approved, and an estimator what it did to the steel. A design's revisions can now be compared with each other: the inputs that differ, the results, every check, the quantities and the steel by diameter. The comparison is also a PDF for the file.
 
 | Item | State |
 |---|---|

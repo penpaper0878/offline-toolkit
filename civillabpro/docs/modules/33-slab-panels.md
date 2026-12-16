@@ -1,6 +1,6 @@
 # Module note: RCC slab panels (STR-033)
 
-Built 16 December 2026, for the next release. A new structural element, **RCC slab panels** (`slab_panels`, engine 1.0.0): a floor of two-way panels on a rectangular grid of beams. Each panel takes its Table 26 moments from its edges, as the slab element does. Where two panels share a beam and their support moments there differ, the difference is distributed by the panels' stiffness and their span moments are adjusted (IS 456:2000 Cl. 24.4.1). Where a support moment rises, the top bars are run past the point of contraflexure. The slab element (one panel) is unchanged; its flag on unequal support moments now points to this element.
+Built 16 December 2026; released in 0.11.0 on 16 December 2026. A new structural element, **RCC slab panels** (`slab_panels`, engine 1.0.0): a floor of two-way panels on a rectangular grid of beams. Each panel takes its Table 26 moments from its edges, as the slab element does. Where two panels share a beam and their support moments there differ, the difference is distributed by the panels' stiffness and their span moments are adjusted (IS 456:2000 Cl. 24.4.1). Where a support moment rises, the top bars are run past the point of contraflexure. The slab element (one panel) is unchanged; its flag on unequal support moments now points to this element.
 
 | Item | State |
 |---|---|

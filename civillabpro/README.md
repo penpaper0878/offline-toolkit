@@ -2,11 +2,18 @@
 
 An Indian civil engineering operating system: design to Indian Standards, estimation, laboratory, GIS and project control in one application, for the web, as a PWA and as a desktop install for Windows and Linux.
 
-**Version 0.10.0.** Phase 1 is complete: the platform core and the structural engines (beam, continuous beam, column, slab, isolated, combined, trapezoidal and strap footing) are built and tested. Release 0.8.0 opened phase 2 with quantity estimation (schedules of rates, rate analysis, estimates priced with quantities from the designs, the measurement book, running account and final bills, and a history of revisions compared item by item) and the standards library (the register of standards, the clauses the engines cite, notes and bookmarks, every reference in a calculation opening its clause). Release 0.9.0 added the trapezoidal footing, reports in Word with the organisation's letterhead, a revision history in the workspace, projects restricted to their members, invitations and password resets by link, and the standards library's search, amendments and reminders.
+**Version 0.11.0.** Phase 1 is complete: the platform core and the structural engines (beam, continuous beam, column, slab, isolated, combined, trapezoidal and strap footing) are built and tested. Release 0.8.0 opened phase 2 with quantity estimation (schedules of rates, rate analysis, estimates priced with quantities from the designs, the measurement book, running account and final bills, and a history of revisions compared item by item) and the standards library (the register of standards, the clauses the engines cite, notes and bookmarks, every reference in a calculation opening its clause). Release 0.9.0 added the trapezoidal footing, reports in Word with the organisation's letterhead, a revision history in the workspace, projects restricted to their members, invitations and password resets by link, and the standards library's search, amendments and reminders. Release 0.10.0 added punching with the share of a column's moment carried by shear on the perimeter, for the isolated, combined and trapezoidal footings.
 
-Release 0.10.0 adds:
+Release 0.11.0 adds:
 
-* **Punching with a column's moment.** The isolated, combined and trapezoidal footings check punching shear with the share of the moment that the perimeter carries by shear (IS 456 Cl. 31.3.3 and 31.6.2.2, read for a footing). A perimeter cut by an end of the footing, as at a property line, carries the offset of its column's load even without a moment. Some footings come out deeper than before; the trapezoidal footing TF1 keeps its size, its punching utilisation rising from 0.35 to 0.65.
+* **RCC slab panels.** A floor of two-way panels on a grid of beams, entered as the bays each way. Each panel takes its Table 26 moments; where two panels' support moments differ at a common beam, the difference is distributed by their stiffness and the spans adjusted (IS 456 Cl. 24.4.1), or the larger is taken. Top bars run past the point of contraflexure where a support moment rises. One calculation, bar schedule, take-off and plan for the floor.
+* **Circular columns** with a helix (Cl. 39.4.1, with the 1.05 of Cl. 39.4) or circular ties, the resultant moment checked at the weakest of five orientations of the bars.
+* **Sloped and stepped isolated footings.** Bending, one-way shear and punching checked at every section, with the concrete in compression on the section's own width (Cl. 34.1.1); with both depths blank, the least concrete is found. The default footing sloped uses 28 percent less concrete than flat.
+* **The isolated footing's pressure under moments.** Bending and shear from the factored pressure as it varies under the moments, instead of its largest value over the whole footing (still a choice). Footings under large moments come out shallower.
+* **One design for several members.** Any design can be for several members of one size, with their marks: the calculation once, the bar schedule and quantities for all of them. The strap footing sample SF1 is two members, S1 and S2.
+* **Two revisions side by side.** A design's revisions compared with each other: the inputs that differ, the results, every check, the quantities and the steel by diameter, on screen and as a PDF.
+* **A project's files.** Drawings, reports, letters and photographs kept with the project, in a folder or an S3-compatible bucket, read with the project's access, and carried in its archive and the backup.
+* **Limits on sign-in per address**, beside the account lockout: failed sign-ins, password-reset requests and registrations.
 
 The remaining modules are designed and scheduled; see the roadmap.
 
@@ -71,6 +78,18 @@ Column workspace with its interaction diagrams:
 |---|---|
 | ![Slab plan](docs/screenshots/slab-plan.png) | ![Footing plan](docs/screenshots/footing-plan.png) |
 
+A floor of slab panels: six panels on a grid of beams, the support moments of adjacent panels made equal (Cl. 24.4.1), top bars over every beam with their extents, and one schedule for the floor:
+
+| Plan and summary | Section along x, and the schedule lettered by panel |
+|---|---|
+| ![Slab panels](docs/screenshots/slab-panels.png) | ![Slab panels section](docs/screenshots/slab-panels-section.png) |
+
+Circular column with a helix, and isolated footings with a sloped and a stepped top, each section checked:
+
+| Circular column | Sloped footing | Stepped footing |
+|---|---|---|
+| ![Circular column](docs/screenshots/circular-column.png) | ![Sloped footing](docs/screenshots/footing-sloped.png) | ![Stepped footing](docs/screenshots/footing-stepped.png) |
+
 Continuous beam: the whole beam in one design, with long and short top bars over the supports and curtailed bottom bars:
 
 ![Continuous beam](docs/screenshots/continuous-beam-sections.png)
@@ -87,9 +106,9 @@ Combined footing: two columns on one footing, with its bending and shear along, 
 |---|---|
 | ![Combined footing](docs/screenshots/combined-footing.png) | ![Combined footing section](docs/screenshots/combined-footing-section.png) |
 
-Strap footing: a column at a property line on an eccentric pad, tied by a strap beam to an interior column:
+Strap footing: a column at a property line on an eccentric pad, tied by a strap beam to an interior column; here one design for two members, S1 and S2, the schedule giving each bar's number per member and in all:
 
-| Plan and summary | Section along the strap, and the schedule |
+| Plan and summary | Section along the strap, and the schedule for both members |
 |---|---|
 | ![Strap footing](docs/screenshots/strap-footing.png) | ![Strap footing section](docs/screenshots/strap-footing-section.png) |
 
@@ -99,9 +118,15 @@ Trapezoidal footing: two columns with the heavier at a property line, the bars a
 |---|---|
 | ![Trapezoidal footing](docs/screenshots/trapezoidal-footing.png) | ![Trapezoidal footing section](docs/screenshots/trapezoidal-footing-section.png) |
 
-Revision history: every revision of a design beside its inputs, one loaded back or compared with the screen:
+Revision history: every revision of a design beside its inputs, one loaded back, compared with the screen or with another revision (the inputs that differ, the results, every check, the steel):
 
-![Revision history](docs/screenshots/revision-history.png)
+| Revisions | Two revisions compared |
+|---|---|
+| ![Revision history](docs/screenshots/revision-history.png) | ![Revisions compared](docs/screenshots/revision-comparison.png) |
+
+A project's files, kept with it: a soil report and a drawing on the project page, to add by choosing or dropping them, download, describe or delete:
+
+![Project files](docs/screenshots/project-files.png)
 
 Backup and moving projects: a project exported from one installation and imported into another as calculated, and the backup page:
 
@@ -131,11 +156,13 @@ Sample output of the worked examples, produced by the running application:
 | Continuous beam CB1 | [PDF](docs/samples/continuous_beam_CB1_R0_report.pdf) | [Word](docs/samples/continuous_beam_CB1_R0_report.docx) | [Excel](docs/samples/continuous_beam_CB1_R0_bbs.xlsx) | [DXF](docs/samples/continuous_beam_CB1_R0.dxf) |
 | Continuous beam CB2 (elastic, four unequal spans, a point load, span 2 deeper) | [PDF](docs/samples/continuous_beam_CB2_R0_report.pdf) | [Word](docs/samples/continuous_beam_CB2_R0_report.docx) | [Excel](docs/samples/continuous_beam_CB2_R0_bbs.xlsx) | [DXF](docs/samples/continuous_beam_CB2_R0.dxf) |
 | Column C1 | [PDF](docs/samples/column_C1_R0_report.pdf) | [Word](docs/samples/column_C1_R0_report.docx) | [Excel](docs/samples/column_C1_R0_bbs.xlsx) | [DXF](docs/samples/column_C1_R0.dxf) |
+| Circular column C1 (a helix) | [PDF](docs/samples/circular_column_C1_R0_report.pdf) | [Word](docs/samples/circular_column_C1_R0_report.docx) | [Excel](docs/samples/circular_column_C1_R0_bbs.xlsx) | [DXF](docs/samples/circular_column_C1_R0.dxf) |
 | Slab S1 | [PDF](docs/samples/slab_S1_R0_report.pdf) | [Word](docs/samples/slab_S1_R0_report.docx) | [Excel](docs/samples/slab_S1_R0_bbs.xlsx) | [DXF](docs/samples/slab_S1_R0.dxf) |
+| Slab panels SP1 (six panels) | [PDF](docs/samples/slab_panels_SP1_R0_report.pdf) | [Word](docs/samples/slab_panels_SP1_R0_report.docx) | [Excel](docs/samples/slab_panels_SP1_R0_bbs.xlsx) | [DXF](docs/samples/slab_panels_SP1_R0.dxf) |
 | Footing F1 | [PDF](docs/samples/footing_F1_R0_report.pdf) | [Word](docs/samples/footing_F1_R0_report.docx) | [Excel](docs/samples/footing_F1_R0_bbs.xlsx) | [DXF](docs/samples/footing_F1_R0.dxf) |
 | Combined footing CF1 | [PDF](docs/samples/combined_footing_CF1_R0_report.pdf) | [Word](docs/samples/combined_footing_CF1_R0_report.docx) | [Excel](docs/samples/combined_footing_CF1_R0_bbs.xlsx) | [DXF](docs/samples/combined_footing_CF1_R0.dxf) |
 | Trapezoidal footing TF1 | [PDF](docs/samples/trapezoidal_footing_TF1_R0_report.pdf) | [Word](docs/samples/trapezoidal_footing_TF1_R0_report.docx) | [Excel](docs/samples/trapezoidal_footing_TF1_R0_bbs.xlsx) | [DXF](docs/samples/trapezoidal_footing_TF1_R0.dxf) |
-| Strap footing SF1 | [PDF](docs/samples/strap_footing_SF1_R0_report.pdf) | [Word](docs/samples/strap_footing_SF1_R0_report.docx) | [Excel](docs/samples/strap_footing_SF1_R0_bbs.xlsx) | [DXF](docs/samples/strap_footing_SF1_R0.dxf) |
+| Strap footing SF1 (two members, S1 and S2) | [PDF](docs/samples/strap_footing_SF1_R0_report.pdf) | [Word](docs/samples/strap_footing_SF1_R0_report.docx) | [Excel](docs/samples/strap_footing_SF1_R0_bbs.xlsx) | [DXF](docs/samples/strap_footing_SF1_R0.dxf) |
 
 Estimation, from the walkthrough's made-up schedule of rates ([CSV](docs/samples/illustrative_schedule_of_rates.csv), the import's format; not an official schedule): the estimate as first saved ([PDF](docs/samples/estimate_Foundations_R0.pdf), [Excel](docs/samples/estimate_Foundations_R0.xlsx)), its [measurement book](docs/samples/measurement_book_Foundations.pdf), the [first running account bill](docs/samples/RA_bill_1_Foundations.pdf), and the [comparative statement of R0 and R1](docs/samples/comparison_Foundations_R0_R1.pdf).
 
@@ -205,14 +232,14 @@ node e2e/walkthrough.js <folder for screenshots>      # both servers running; CI
 | [docs/modules/23-session-cookie.md](docs/modules/23-session-cookie.md) | 0.9.0: the refresh token in an httpOnly cookie (IDN-012) |
 | [docs/modules/24-invitations.md](docs/modules/24-invitations.md) | 0.9.0: invitations and password resets by link (IDN-014) |
 | [docs/modules/25-punching-with-moments.md](docs/modules/25-punching-with-moments.md) | 0.10.0: punching with the moment carried by eccentric shear on the perimeter: isolated footing 1.3.0, combined footing 1.4.0, trapezoidal footing 1.1.0 (STR-049) |
-| [docs/modules/26-revision-comparison.md](docs/modules/26-revision-comparison.md) | next release: two revisions of a design side by side, in the panel and as a PDF (STR-027) |
-| [docs/modules/27-sign-in-limits.md](docs/modules/27-sign-in-limits.md) | next release: limits per address on failed sign-ins, reset requests and registrations (IDN-016) |
-| [docs/modules/28-footing-pressure-under-moments.md](docs/modules/28-footing-pressure-under-moments.md) | next release: the isolated footing's bending and shear from the linear pressure under moments, footing 1.4.0 (STR-035) |
-| [docs/modules/29-design-groups.md](docs/modules/29-design-groups.md) | next release: one design for several members, the schedule and quantities for all of them (STR-028) |
-| [docs/modules/30-project-files.md](docs/modules/30-project-files.md) | next release: a project's files in a folder or an S3-compatible bucket, in the archive and the backup (PLAT-012) |
-| [docs/modules/31-circular-columns.md](docs/modules/31-circular-columns.md) | next release: circular columns with a helix or circular ties (STR-029) |
-| [docs/modules/32-sloped-stepped-footings.md](docs/modules/32-sloped-stepped-footings.md) | next release: sloped and stepped isolated footings, every section checked (STR-034) |
-| [docs/modules/33-slab-panels.md](docs/modules/33-slab-panels.md) | next release: a floor of slab panels, the support moments of adjacent panels made equal (STR-033) |
+| [docs/modules/26-revision-comparison.md](docs/modules/26-revision-comparison.md) | 0.11.0: two revisions of a design side by side, in the panel and as a PDF (STR-027) |
+| [docs/modules/27-sign-in-limits.md](docs/modules/27-sign-in-limits.md) | 0.11.0: limits per address on failed sign-ins, reset requests and registrations (IDN-016) |
+| [docs/modules/28-footing-pressure-under-moments.md](docs/modules/28-footing-pressure-under-moments.md) | 0.11.0: the isolated footing's bending and shear from the linear pressure under moments, footing 1.4.0 (STR-035) |
+| [docs/modules/29-design-groups.md](docs/modules/29-design-groups.md) | 0.11.0: one design for several members, the schedule and quantities for all of them (STR-028) |
+| [docs/modules/30-project-files.md](docs/modules/30-project-files.md) | 0.11.0: a project's files in a folder or an S3-compatible bucket, in the archive and the backup (PLAT-012) |
+| [docs/modules/31-circular-columns.md](docs/modules/31-circular-columns.md) | 0.11.0: circular columns with a helix or circular ties (STR-029) |
+| [docs/modules/32-sloped-stepped-footings.md](docs/modules/32-sloped-stepped-footings.md) | 0.11.0: sloped and stepped isolated footings, every section checked (STR-034) |
+| [docs/modules/33-slab-panels.md](docs/modules/33-slab-panels.md) | 0.11.0: a floor of slab panels, the support moments of adjacent panels made equal (STR-033) |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Backup, restore and moving projects between installations; logs, metrics, mail and sign-in limits |
 
 ## A note on engineering use

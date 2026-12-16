@@ -1,6 +1,6 @@
 # Module note: the isolated footing's pressure under moments (STR-035)
 
-Built 15 December 2026, for the next release: isolated footing 1.4.0. Before this, the isolated footing took the largest factored pressure, at the most loaded corner, and applied it over the whole footing for bending, one-way shear and punching. That is on the safe side, but under a large moment it overstates every one of them, and the footing comes out deeper than it needs to be. The combined and trapezoidal footings already took the pressure as it varies. Now the isolated footing does too.
+Built 15 December 2026; released in 0.11.0 on 16 December 2026: isolated footing 1.4.0. Before this, the isolated footing took the largest factored pressure, at the most loaded corner, and applied it over the whole footing for bending, one-way shear and punching. That is on the safe side, but under a large moment it overstates every one of them, and the footing comes out deeper than it needs to be. The combined and trapezoidal footings already took the pressure as it varies. Now the isolated footing does too.
 
 | Item | State |
 |---|---|

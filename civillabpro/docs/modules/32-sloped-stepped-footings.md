@@ -1,6 +1,6 @@
 # Module note: sloped and stepped isolated footings (STR-034)
 
-Built 16 December 2026, for the next release. The isolated footing (engine 1.5.0) takes a new input, **Top**: flat (as before), sloped or stepped. It is the same element, `footing`, with the same plan sizing, pressures and outputs. The sections it designs follow IS 456:2000 Cl. 34.1.1: the concrete in compression is the section's own area above the neutral axis, and the design requirements are met at every section.
+Built 16 December 2026; released in 0.11.0 on 16 December 2026. The isolated footing (engine 1.5.0) takes a new input, **Top**: flat (as before), sloped or stepped. It is the same element, `footing`, with the same plan sizing, pressures and outputs. The sections it designs follow IS 456:2000 Cl. 34.1.1: the concrete in compression is the section's own area above the neutral axis, and the design requirements are met at every section.
 
 | Item | State |
 |---|---|
