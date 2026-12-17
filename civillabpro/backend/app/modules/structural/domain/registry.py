@@ -22,6 +22,7 @@ from app.modules.structural.domain import (
     continuous_beam,
     footing,
     groups,
+    pile_cap,
     slab,
     slab_panels,
     strap_footing,
@@ -251,6 +252,27 @@ ELEMENTS: dict[str, ElementSpec] = {
             "The strap is rigid and kept off the soil between the pads; its own weight is within the sizing allowance and left out of its design.",
             "Pad 1 is no wider than twice its length unless entered; pad 2 is an isolated footing with equal projections.",
             "The strap is a rectangular beam of one section with one layer of top bars; uniform depth pads, no shear reinforcement in them.",
+        ),
+    ),
+    pile_cap.ELEMENT_TYPE: ElementSpec(
+        type=pile_cap.ELEMENT_TYPE,
+        title="RCC pile cap",
+        description="Rectangular cap on 2 to 16 piles under one column: the fewest piles that carry the load, the least depth, bending at the column "
+                    "faces and, on two and four piles, the truss's ties; one-way shear with the piles shared by Cl. 34.2.4.2, punching round the "
+                    "column and the most loaded pile, and the column's and piles' bars anchored in the cap.",
+        engine_version=pile_cap.ENGINE_VERSION,
+        code_basis=pile_cap.CODE_BASIS,
+        input_model=pile_cap.PileCapInput,
+        design=pile_cap.design_pile_cap,
+        limitations=(
+            "One rectangular column at the centre of a rectangular cap of uniform depth; layouts of 2 or 3 piles in a row, 2 x 2, five, "
+            "3 x 2, 3 x 3, 4 x 3 and 4 x 4 at one spacing. Three piles in a triangle are not covered.",
+            "Rigid cap: each pile takes P/n and its share of the moments. Service axial load and moments, one load case; lateral loads, "
+            "negative skin friction and the group's settlement are not covered.",
+            "Bottom bars only, uniform across the cap and bent up at the ends: a pile in tension that bends the cap upward fails the check "
+            "for top bars to be designed by hand. No side-face bars.",
+            "The safe load on a pile is entered from its design or load test; the piles themselves are not designed.",
+            "IS 2911 (Part 1/Sec 2) is cited as commonly published, not compared with a printed copy (see the code register).",
         ),
     ),
 }

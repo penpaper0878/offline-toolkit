@@ -20,7 +20,7 @@ def design(client, team, project):
 def test_elements_registry_describes_the_beam(client, owner):
     elements = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=owner).json()}
     assert list(elements) == ["beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing",
-                              "strap_footing"]
+                              "strap_footing", "pile_cap"]
     beam = elements["beam"]
     assert beam["type"] == "beam" and beam["code_basis"][0] == "IS 456:2000" and beam["limitations"]
     assert beam["defaults"]["clear_span_mm"] == 4000
@@ -469,6 +469,28 @@ def test_strap_footing_goes_through_the_same_life_cycle(client, team, project):
     assert revised["result"]["data"]["R1"] > d["result"]["data"]["R1"]
     assert wb["BBS"]["B8"].value.startswith("Strap, top bars")
     assert {"CLP-REBAR", "CLP-STIRRUP", "CLP-CONCRETE"} <= {layer.dxf.name for layer in doc.layers}
+
+
+def test_pile_cap_goes_through_the_same_life_cycle(client, team, project):
+    pc = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=team["viewer"]).json()}["pile_cap"]
+    assert pc["title"] == "RCC pile cap" and pc["defaults"]["layout"] == "auto" and pc["defaults"]["pile_spacing_mm"] is None
+    assert "IS 2911 (Part 1/Sec 2):2010" in pc["code_basis"] and any("triangle" in x for x in pc["limitations"])
+    props = pc["input_schema"]["properties"]
+    assert props["layout"]["group"] == "Piles" and props["layout"]["labels"]["five"] == "5 piles, 2 x 2 and one at the centre"
+
+    calc = client.post("/api/v1/structural/pile_cap/calculate", headers=team["viewer"], json={}).json()
+    assert calc["status"] == "ok" and calc["key_results"][0]["value"] == "4 (2 x 2) at 1500" and calc["key_results"][1]["value"] == "2300 x 2300 x 800"
+    assert [v["id"] for v in calc["drawing"]["views"]] == ["plan", "section_l", "section_b"]
+    two = client.post("/api/v1/structural/pile_cap/calculate", headers=team["viewer"], json={"p_service_kn": 1200}).json()
+    assert two["data"]["layout"] == "2x1" and two["status"] == "ok"
+    r = client.post("/api/v1/structural/pile_cap/calculate", headers=team["viewer"], json={"pile_spacing_mm": 600, "pile_dia_mm": 600})
+    assert r.status_code == 422 and "more than the pile diameter" in r.json()["error"]["message"]
+
+    d, revised, wb, doc = _life_cycle(client, team, project, "pile_cap", "PC1", {"p_service_kn": 3600})
+    assert revised["result"]["data"]["r_max"] > d["result"]["data"]["r_max"]
+    assert wb["BBS"]["B8"].value.startswith("Bars along L, bottom layer, T20")
+    assert {"CLP-REBAR", "CLP-SUPPORT", "CLP-CONCRETE"} <= {layer.dxf.name for layer in doc.layers}
+    assert any(e.dxftype() == "CIRCLE" for e in doc.modelspace())
 
 
 def test_flanged_beam_through_the_same_endpoint(client, owner):

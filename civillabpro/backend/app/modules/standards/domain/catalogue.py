@@ -65,7 +65,7 @@ BUILT_IN: tuple[BuiltIn, ...] = (
         notes="A fifth revision (\"Structural concrete\") has been in draft; secondary sources report it circulated for comment in 2025 "
               "and still in process in early 2026. IS 456:2000 remains the enforceable standard: review this entry when the revision "
               "is published. Amendments 1 to 5 are not detailed here.",
-        used_for="The design of every concrete element: beams, continuous beams, columns, slabs, isolated, combined and strap footings.",
+        used_for="The design of every concrete element: beams, continuous beams, columns, slabs, isolated, combined and strap footings, pile caps.",
     ),
     BuiltIn(
         "SP 16", 1980, "Design aids for reinforced concrete to IS 456:1978", "handbook", "not_checked",
@@ -80,6 +80,14 @@ BUILT_IN: tuple[BuiltIn, ...] = (
     BuiltIn(
         "IS 2502", 1963, "Code of practice for bending and fixing of bars for concrete reinforcement", "code_of_practice", "not_checked",
         used_for="Bar bending schedules: outside dimensions, bend deductions, bend and hook radii, the standard U-hook.",
+    ),
+    BuiltIn(
+        "IS 2911 (Part 1/Sec 2)", 2010, "Design and construction of pile foundations: code of practice, Part 1 Concrete piles, Section 2 Bored "
+        "cast in-situ concrete piles", "code_of_practice", "not_checked",
+        notes="Cited as a whole: its clause numbers were not compared with a printed copy (see the code register). The other sections of Part 1 "
+              "are commonly published with the same provisions for pile caps.",
+        used_for="The pile cap: the least spacing of piles, the overhang beyond the outer piles, the cover to the cap's bars, the piles' "
+                 "embedment in the cap, the levelling course, and a depth that anchors the column's and the piles' bars.",
     ),
     BuiltIn(
         "IS 1786", 2008, "High strength deformed steel bars and wires for concrete reinforcement", "specification", "not_checked",

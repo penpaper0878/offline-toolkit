@@ -283,7 +283,7 @@ civillabpro/
         identity/                models, schemas, permissions, service, router, logo (the letterhead's logo, checked and normalised)
         projects/                models, schemas, service, router, access (who opens a project: the one place that decides)
         structural/
-          domain/                beam, continuous_beam, column, circular_column, slab, slab_panels, footings and their detailing, registry   (pure)
+          domain/                beam, continuous_beam, column, circular_column, slab, slab_panels, footings, pile_cap and their detailing, registry   (pure)
           exports/               pdf_report, docx_report, raster (its pictures), bbs_xlsx, dxf, letterhead (shared with estimation)
           models, schemas, service, router
         dashboard/               router (read models, search)

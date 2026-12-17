@@ -737,6 +737,59 @@ The circular column reuses the rectangular column's effective length, slendernes
 * Cl. 26.5.3.1(g): whether the spacing "along the periphery" is meant on the bars' circle or the column's face (interpretation 145).
 * Whether the code or SP 16 states the resultant-moment treatment of circular columns (interpretation 142); SP 16 gives interaction charts for circular sections.
 
+### Pile cap engine 1.0.0: clauses taken (STR-021)
+
+A rectangular cap on 2 to 16 piles under one column (`pile_cap`). IS 2911 refers the design of the cap to IS 456, which treats a pile cap as a footing on piles (Section 34). The code text was not read (D53); the clauses are taken as commonly published. The provisions of IS 2911 itself are under that standard below.
+
+| Clause | Subject | Where |
+|---|---|---|
+| Cl. 34.1.2 | thickness above the tops of the piles at least 300 mm | `least_depth`, check `edge` |
+| Cl. 34.2.3.1, 34.2.3.2(a) | bending at the column faces: the moment of the piles' reactions beyond the face, at their centres | `trial`, checks `mulim_L`, `mulim_B`; check `sagging` under moments |
+| Cl. 34.2.4.1(a), Table 19 | one-way shear at d from the column faces | `trial`, checks `shear_L`, `shear_B` |
+| Cl. 34.2.4.2 | the part of a pile's reaction that shears a section: all of it from D_p/2 beyond, none from D_p/2 within, straight-line between | `share`; one-way shear, the shear at the faces, the punching load |
+| Cl. 40.2.3, Table 20 | the shear at the column faces within tau_c,max (interpretation 162) | checks `shear_face_L`, `shear_face_B` |
+| Cl. 31.6.1, 31.6.3.1 | punching at d/2 from the column faces, k_s tau_c; round the most heavily stressed pile with k_s = 1 (interpretation 163) | checks `punching`, `punching_pile` |
+| Cl. 31.3.3, 31.6.2.2 | the share of the column's moments carried by shear on a closed perimeter (interpretation 133) | `trial` with `app/engineering/punching.py` |
+| Cl. 34.3.1(a), 26.5.2.1, 26.3.3(b) | the steel uniform across the cap, not less than the minimum for slabs, spacing | `trial`, checks `as_l`, `as_b`, `spacing` |
+| Cl. 26.2.1, 26.2.1.1, 26.2.2.1(b) | development of the bottom bars with their bends and legs; the column's bars in compression; the piles' in tension (interpretation 164) | checks `anchorage_L`, `anchorage_B`, `anchorage_tie_*`, `anchorage_column`, `anchorage_pile` |
+| Cl. 26.4.2.2, Table 16 | cover in a footing | check `cover` |
+| Cl. 34.4, 34.4.3 | bearing at the base of the column; dowels at least 0.5 percent | check `bearing`, step |
+| Table 18 | the factored reactions | `design_pile_cap` |
+
+### Pile cap engine: interpretations
+
+160. **Layouts, plan and reactions.**
+    * The piles stand in rows and columns at one spacing (2 or 3 in a row along L, 2 x 2, 3 x 2, 3 x 3, 4 x 3, 4 x 4), or five: a square's corners and its centre, the square's side rounded up to 50 mm so that every corner is at least the spacing from the centre. The column stands at the centre; x runs along L, in the plane of the column depth.
+    * The plan is the piles' extent, one pile diameter and twice the overhang each way, and not less than the column with 100 mm beyond each face (practice: the column's formwork stands on the cap).
+    * The cap is rigid, so a pile's reaction is P/n + M_L x_i / sum x^2 + M_B y_i / sum y^2. The service reactions include the cap's own weight (an input unit weight, IS 875 (Part 1)); backfill on the cap is not added. The factored reactions are those of the column's load and moments only, the cap's weight bearing on the piles directly, as the isolated footing leaves out its own weight (interpretation 35).
+    * "Fewest piles" tries 2, 4, 5, 6, 9, 12 and 16 piles in turn and takes the first layout whose cap passes at its least depth and whose piles carry the service loads, the safe load and any uplift. A row along L cannot take a moment across it and is skipped, or stops the design where chosen. Three in a row is offered only when chosen.
+    * In bending, each pile's reaction acts at its centre. A pile straddling a column face adds nothing to the moment there unless its centre is beyond the face.
+161. **The truss method on two and four piles** (practice; IS 456 has no clause for it).
+    * A strut runs from a quarter of the column's dimension from its centre (the centroid of half the column) at the top to each pile's centre, at a lever arm d. A tie of bottom bars joins the piles of each row: T = R_u (|x| - a/4) / d, the largest of the row's piles where they differ under moments.
+    * The bars within 1.5 pile diameters of a row's centre line make up its tie, each bar counted once, for the row nearest it. Where the spacing is more than three diameters the bars midway are not counted, and the engine adds bars until each tie is carried.
+    * The steel is the larger of bending at the column faces and the ties. Each tie is developed beyond the centre of its outer pile, for its stress, with the bend and leg (interpretation 164). The stresses at the struts' ends are not checked: the punching and face-shear checks cover the concrete there.
+    * The method follows the handbooks' strut and tie for two- and four-pile caps; five or more piles are designed by bending alone.
+162. **Shear.**
+    * One-way shear at d from the column faces (Cl. 34.2.4.1(a)) takes the piles' reactions shared by Cl. 34.2.4.2. tau_c is that of Table 19 without the factor for slabs (Cl. 40.2.1.1) or the enhancement near supports (Cl. 40.5), on the safe side.
+    * In a deep cap the piles may lie within d of the column face, so the section at d carries little or nothing. The shear at the face itself, shared the same way, is therefore held within tau_c,max of Table 20 (Cl. 40.2.3), the most any section may carry. The full value is used, not the half of Cl. 40.2.3.1 for solid slabs: the cap is a deep member carrying the load by struts to the piles. This is a judgement, recorded here.
+163. **Punching.**
+    * Round the column at d/2 from its faces (Cl. 31.6.1), d the mean of the two layers. A pile's reaction counts by Cl. 34.2.4.2 on its centre's distance beyond the perimeter: the shortest distance to the rectangle, and beyond a corner the distance to the corner. Negative within.
+    * Where the perimeter reaches beyond the cap's edges, its sides there are dropped and the rest is cut at the edges. The column's moments then add no share (as interpretation 35); one-way shear governs such a cap.
+    * Round each pile, a circle at d/2 from its face, the arc within the cap, carries the pile's factored reaction, with k_s = 1 for a round pile; the most heavily stressed pile is reported. The perimeters of adjacent piles are not combined where they overlap.
+164. **Development and depth.**
+    * The bottom bars are bent up at both ends to the top cover, the bars along L in the lower layer. A bar's development is the straight run to where its bend starts (r + phi inside its outer face), the bend's 8 diameters (Cl. 26.2.2.1(b)), and the leg's straight length beyond the bend.
+    * Beyond the column face each bar develops the stress it carries there, L_d A_s / A_s,prov (Cl. 26.2.1), not the full L_d the isolated footing asks for. A tie develops T / (0.87 f_y n A_phi) of L_d beyond its outer pile's centre.
+    * The column's bars stand on the bottom mats and are developed straight in compression within D - c - 2 phi, with the bond 25 percent higher (Cl. 26.2.1.1); their bends count nothing in compression. The piles' bars are developed straight in tension from the pile heads to the top cover, D - e_p - c. Both are what IS 2911 asks of the cap's depth, and the column's and the piles' grade of steel is the cap's.
+    * The depth is the least in 50 mm steps from 300 mm above the pile tops (Cl. 34.1.2) that passes every check, then the smallest bar of 12 to 32 mm. An entered depth is checked as it is, with the smallest bar that passes or else the first whose bars fit.
+    * Under the factored loads a pile in tension can bend the cap upward at a face (check `sagging`). Top bars are not designed: a warning says so.
+165. **IS 2911 and the cover.** IS 2911 (Part 1/Sec 2) is cited to the standard as a whole, because its clause numbers were not compared with a printed copy. Its provisions for the cap are taken as commonly published (see that standard below). The clear cover is, unless entered, the greatest of the pile heads' embedment (so that the bottom bars pass over them), 60 mm (IS 2911), 50 mm (Cl. 26.4.2.2) and Table 16. A cover less than the embedment fails check `cover_piles`.
+
+### Pile cap engine: to cross-check against a printed copy
+
+* Cl. 34.2.4.2: the wording of the straight-line interpolation, and whether it is meant for punching perimeters as well as straight sections (interpretation 163).
+* Cl. 34.1.2: 300 mm above the tops of the piles.
+* Whether IS 456 or SP 24 says more on pile caps, the truss method or the shear at the column face (interpretations 161, 162).
+
 ## SP 16:1980, Design aids for reinforced concrete to IS 456:1978
 
 Handbook, not a code; still the standard reference for IS 456:2000 flexure and shear aids. Used for: Table A (steel stress at strain, in both hand checks), Table E (limiting moment factors, in tests), Table F (compression steel stress, in tests), Cl. 2.3.2 (doubly reinforced sections), Cl. 4.1 (closed form behind Table 19, in tests and the hand check).
@@ -759,7 +812,27 @@ Used for nominal bar sizes and unit mass (7850 kg/m3).
 
 ## IS 875 (Part 1):1987, Dead loads
 
-Used for the default unit weight of reinforced concrete, 25 kN/m3 (an input in the beams and slabs; a constant for the combined footing's own weight in sliding and overturning).
+Used for the default unit weight of reinforced concrete, 25 kN/m3 (an input in the beams, slabs and the pile cap's own weight on the piles; a constant for the combined footing's own weight in sliding and overturning).
+
+## IS 2911 (Part 1/Sec 2):2010, Design and construction of pile foundations, Part 1 Concrete piles, Section 2 Bored cast in-situ concrete piles
+
+| | |
+|---|---|
+| Publisher | Bureau of Indian Standards |
+| Status | not checked with the Bureau's catalogue |
+| Used by | pile cap engine (`app/modules/structural/domain/pile_cap.py`), cited to the standard as a whole (interpretation 165) |
+
+The provisions for the pile cap, as commonly published; the other sections of Part 1 are published with the same provisions:
+
+* The least spacing of piles: 3 shaft diameters for piles mainly in friction, 2.5 for piles mainly in end bearing on a hard stratum. Check `spacing_piles`, on the least centre-to-centre distance.
+* The cap may be designed by dispersing the column's load and the piles' reactions at 45 degrees to its mid-depth, the method of analysis and the stresses to IS 456. The engine takes the critical sections of IS 456 Section 34 at the column faces, which the clause allows.
+* The cap deep enough to anchor the column's and the piles' bars (interpretation 164).
+* The cap rigid (interpretation 160).
+* The clear overhang beyond the outer piles normally 100 to 150 mm, depending on the pile's size. Check `overhang`: at least 100 mm.
+* The cap cast on a 75 mm levelling course (the take-off's levelling course, interpretation 121); clear cover to the cap's main bars at least 60 mm. Check `cover_piles`.
+* The pile projecting 50 mm into the cap. Check `embedment`: at least 50 mm.
+
+To cross-check against a printed copy: the clause numbers of each of the above (commonly given in the clause on the design of the pile cap and the one on spacing); whether the 2010 revision keeps 2.5 and 3 diameters; whether the projection is "50 mm" or "not less than 50 mm"; the cover of 60 mm.
 
 ## IS 1200, Method of measurement of building and civil engineering works; CPWD analysis of rates (estimation, EST-001 to EST-003)
 

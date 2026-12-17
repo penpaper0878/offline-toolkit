@@ -1,6 +1,6 @@
 // End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam (revise it and
 // compare the revisions with the screen and with each other, print it from the browser), a column, a circular column with a helix, a slab, a floor of slab panels,
-// isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a continuous beam (by coefficients and by elastic analysis), save, import a schedule of rates,
+// isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a pile cap, a continuous beam (by coefficients and by elastic analysis), save, import a schedule of rates,
 // write a rate analysis and an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
 // the link, the reviewer sets a password from it) who issues it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
@@ -278,6 +278,7 @@ let browser = null;
     { name: 'trapezoidal-footing', link: /New RCC trapezoidal footing/, key: '4925 x 3300/1500 x 1050', first: 'Plan',
       second: 'Section along the footing' },
     { name: 'strap-footing', link: /New RCC strap footing/, key: '1600 x 3200 x 700', first: 'Plan', second: 'Section along the strap' },
+    { name: 'pile-cap', link: /New RCC pile cap/, key: '4 (2 x 2) at 1500', first: 'Plan', second: 'Section along L' },
     { name: 'continuous', link: /New RCC continuous beam/, key: '10-T12 (6+4)', first: 'Span 1: support 1 to support 2',
       second: 'Sections A-A and B-B' },
   ]) {
@@ -302,6 +303,12 @@ let browser = null;
       await page.getByText(/^11\.32\s/).first().waitFor({ timeout: 10000 });
       await page.getByLabel('Unequal support moments of adjacent panels').selectOption('distributed');
       await page.getByText(/^10\.86\s/).first().waitFor({ timeout: 10000 });
+    }
+    if (el.name === 'pile-cap') { // the fewest piles that carry the load (STR-021): two for a lighter column, four again for the default
+      await page.getByLabel('Service axial load').fill('1200');
+      await page.getByText('2 (2 x 1) at 1500').first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Service axial load').fill('3000');
+      await page.getByText(el.key).first().waitFor({ timeout: 10000 });
     }
     if (el.name === 'strap-footing') { // one design for two members (STR-028): each bar's total number, the quantities for both
       await page.getByLabel('Number of members').fill('2');

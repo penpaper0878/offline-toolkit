@@ -75,7 +75,9 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | STR-018 | Beam: calculated deflection and crack width | later | Annex C, Annex F |
 | STR-019 | Ductile detailing | later | IS 13920:2016; needs frame context |
 | STR-049 | Footings: the moment a column transfers by eccentric shear on the punching perimeter | done | isolated footing 1.3.0, combined footing 1.4.0, trapezoidal footing 1.1.0: the flat slab clauses (Cl. 31.3.3, 31.6.2.2) on each perimeter, the moment about its centroid (cut by an end, merged round two columns); clause text to confirm (interpretation 133, note 25) |
-| STR-021 | Pile cap | later | truss and bending methods |
+| STR-021 | Pile cap | done | pile cap 1.0.0 (`pile_cap`), interpretations 160 to 165: a rectangular cap on 2 to 16 piles under one column (rows and columns at one spacing, or five); the fewest piles that carry the load; rigid-cap reactions with moments both ways against the safe load and uplift; bending at the column faces and, on two and four piles, the ties of a truss; one-way shear by Cl. 34.2.4.2, the shear at the faces within tau_c,max, punching round the column and each pile; development of the cap's bars with their legs, the column's and the piles' bars; IS 2911 (Part 1/Sec 2) cited as a whole and added to the catalogue |
+| STR-050 | Pile cap: three piles in a triangle, and caps for two or more columns | later | the triangle needs bending on its own axes and a truss of three ties |
+| STR-051 | Pile cap: top bars where piles in tension bend the cap upward, and side-face bars in deep caps | later | the engine warns now (check `sagging`) |
 | STR-022 | Staircase | later | |
 | STR-023 | Retaining wall (cantilever, counterfort) | later | stability and structural design |
 | STR-024 | Water tanks to IS 3370: rectangular, circular, GSR, ESR | later | with phase 3 |

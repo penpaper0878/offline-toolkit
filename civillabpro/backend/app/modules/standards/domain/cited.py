@@ -6,10 +6,24 @@ The titles are the engines' own step and check titles, not the code's text. The 
 
 CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
     "IS 2502:1963": {
-        "": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), ()),
+        "": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap"), (
+            "Bend radius of T..., and the straight leg beyond the bend of the bars along L, up to the top cover",
+        )),
+    },
+    "IS 2911 (Part 1/Sec 2):2010": {
+        "": (("pile_cap",), (
+            "Clear cover to the cap's bars: the pile heads' embedment, so that the bottom bars pass above them, and not less than 60 mm, 50 mm for footings or Table 16 (interpretation 165)",
+            "Clear cover to the cap's main bars, not less than 60 mm, and the bottom bars above the pile heads",
+            "Largest load on a pile within its safe load",
+            "Least load on a pile: any tension within its safe uplift",
+            "Least spacing of the piles, centre to centre, for piles in ...",
+            "No pile in tension",
+            "Overhang of the cap beyond the outer piles' faces, normally 100 to 150 mm",
+            "Pile heads embedded in the cap",
+        )),
     },
     "IS 456:2000": {
-        "": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), ()),
+        "": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap"), ()),
         "Cl. 20.1": (("combined_footing",), (
             "Overturning about ...: the moments taken as imposed (interpretation 132)",
             "Restoring moment of the dead loads and the footing about ...",
@@ -107,25 +121,28 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Case ..., ...: design moments",
             "Minimum eccentricity about ...",
         )),
-        "Cl. 26.2.1": (("beam", "continuous_beam", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Cl. 26.2.1": (("beam", "continuous_beam", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap"), (
             "Band ...: bars developed beyond the column face, at the stress there",
             "Band ...: bars developed beyond the column face, with end bends (straight part to the start of the bend, r = ...)",
             "Bars along ... developed beyond the face of the step, an abrupt change of section, for the stress they carry there (interpretation 152)",
+            "Bars along ...: the tie developed beyond the centre of its outer pile (interpretation 161)",
             "Bottom bars along developed beyond the face at x = ..., at the stress there",
+            "Column bars developed straight within the cap, standing on the bottom mats",
             "Curtailed bars run beyond it by the greater of d and 12 phi, and at least L_d from the face",
             "Curtailed bars stop the greater of d and 12 phi short of it towards the support, and run at least L_d each side of mid-span; set out in 50 mm steps",
-            "Development length of T...",
-            "Development length of T... in tension",
         )),
-        "Cl. 26.2.2.1": (("beam", "continuous_beam", "footing", "combined_footing", "strap_footing"), (
+        "Cl. 26.2.1.1": (("pile_cap",), (
+            "Development length of the column's T... in compression",
+        )),
+        "Cl. 26.2.2.1": (("beam", "continuous_beam", "footing", "combined_footing", "strap_footing", "pile_cap"), (
             "A ... does not meet Cl. 26.2.3.3(c)",
             "Band ...: bars developed beyond the column face, with end bends (straight part to the start of the bend, r = ...)",
+            "Bars along ... developed beyond the column face for the stress they carry there: the straight run, the bend's 8 diameters and the leg beyond it (interpretation 164)",
+            "Bars along ...: the tie developed beyond the centre of its outer pile (interpretation 161)",
             "Bars developed beyond the face of the column, with end bends",
             "Pad 1: bars across developed beyond the strap face, with end bends",
             "Straight length too short: bars bent up 90 degrees at the ends, the straight part running to the start of the bend (radius r, IS 2502) and the bend worth 8 diameters",
             "Support ...: a ... does not meet Cl. 26.2.3.3(c)",
-            "The ...: every top bar runs to the tip and is bent down there; length to develop it beyond the face: straight to the start of the bend, plus 8 phi",
-            "Top bars developed toward the property line, at the stress there, bent down 90 degrees at the end (r = ...)",
         )),
         "Cl. 26.2.3.1": (("beam", "continuous_beam", "strap_footing"), (
             "A cut-off would fall within d of a support: no curtailment",
@@ -175,7 +192,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Minimum clear distance between tension bars",
             "Minimum clear distance, ... bars",
         )),
-        "Cl. 26.3.3": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Cl. 26.3.3": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap"), (
             "Across, outside the bands: the minimum steel, T... at ...",
             "Band ...: spacing",
             "Bars along, ...: spacing",
@@ -193,9 +210,10 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Cover to the main bars",
             "Cover to ties: Table 16, and 40 mm to the main bars",
         )),
-        "Cl. 26.4.2.2": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Cl. 26.4.2.2": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap"), (
             "Clear cover: 50 mm for footings, and not less than Table 16",
             "Cover in a footing",
+            "Cover in a footing, and not less than Table 16",
         )),
         "Cl. 26.5.1.1": (("beam", "continuous_beam", "strap_footing"), (
             "Maximum tension steel (0.04 ... D)",
@@ -229,15 +247,15 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Cl. 26.5.1.7": (("beam",), (
             "Hoop spacing limits with torsion",
         )),
-        "Cl. 26.5.2.1": (("slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Cl. 26.5.2.1": (("slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap"), (
             "Across, outside the bands: the minimum steel, T... at ...",
             "Band ...: ... T... at ...",
             "Band ...: steel for the moment, not less than the minimum",
             "Bars along ...: steel required at the most demanding section, not less than ... percent of the section at the column face, ... x 10^3 mm2",
             "Bars along ...: steel required, not less than ... percent",
+            "Bars along ...: steel required, the larger of bending... and ... percent of ... x ...",
             "Bars along, ...: steel provided",
             "Bars along, ...: steel required, not less than ... percent",
-            "Minimum steel (... percent of b D)",
         )),
         "Cl. 26.5.2.2": (("slab", "slab_panels"), (
             "Bar diameter not more than one-eighth of the thickness",
@@ -262,33 +280,40 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Tie diameter: a quarter of the largest main bar, and 6 mm",
             "Tie pitch provided",
         )),
-        "Cl. 31.3.3": (("footing", "combined_footing", "trapezoidal_footing"), (
+        "Cl. 31.3.3": (("footing", "combined_footing", "trapezoidal_footing", "pile_cap"), (
             "Column moment in the plane of ..., M_u = ... kN m: the share carried by shear on the perimeter, a_1 = ... = ... in the plane, a_2 = ... = ... across",
+            "Column moment in the plane of ...: the share carried by shear on the perimeter, varying linearly (interpretation 133)",
             "The share of the moment ... carried by shear on the perimeter, a_1 = ... mm in its plane, a_2 = ... mm across",
         )),
-        "Cl. 31.6.1": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Cl. 31.6.1": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap"), (
             "Punching around ...: perimeter at d/2 from the faces, ..., d = ... mm",
+            "Punching load: the reactions of the piles beyond the perimeter, shared on their distance beyond it (interpretation 163)",
+            "Punching round pile P... at (..., ...), the most heavily stressed: the circle at d/2 from its face, the arc within the cap (interpretation 163)",
             "Punching shear around ...: the load less the pressure within the perimeter",
             "Punching shear: the load outside the perimeter",
             "Punching: perimeter at d/2 from the column faces",
         )),
-        "Cl. 31.6.2.2": (("footing", "combined_footing", "trapezoidal_footing"), (
+        "Cl. 31.6.2.2": (("footing", "combined_footing", "trapezoidal_footing", "pile_cap"), (
+            "Column moment in the plane of ...: the share carried by shear on the perimeter, varying linearly (interpretation 133)",
             "Punching shear ...",
             "Punching shear around ..., with the moments' share",
+            "Punching shear round the column",
             "Punching shear with the moments' share, at the corner of the perimeter",
             "Punching stress of the load",
             "Shear stress of that share at the perimeter's side, varying linearly",
             "Shear stress of that share, varying linearly, at the side it loads, c = ... mm from the centroid",
         )),
-        "Cl. 31.6.3": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Cl. 31.6.3": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap"), (
             "Punching shear",
             "Punching shear ...",
             "Punching shear around ...",
             "Punching shear around ..., with the moments' share",
+            "Punching shear round the column",
             "Punching shear with the moments' share, at the corner of the perimeter",
         )),
-        "Cl. 31.6.3.1": (("footing", "strap_footing"), (
+        "Cl. 31.6.3.1": (("footing", "strap_footing", "pile_cap"), (
             "Allowable punching stress",
+            "Punching shear round pile P..., k_s = 1 for a round pile",
         )),
         "Cl. 34.1.1": (("footing",), (
             "Bars along ...: moment ...",
@@ -299,16 +324,20 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Bars along ...: the section at the column face, ... wide at its top and ... from ... below it",
             "One-way shear for bars along ...",
         )),
-        "Cl. 34.1.2": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Cl. 34.1.2": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap"), (
+            "Thickness above the tops of the piles",
             "Thickness at the edge of a footing on soil",
             "Thickness at the edge of pad 1",
         )),
-        "Cl. 34.2.3.1": (("footing",), (
+        "Cl. 34.2.3.1": (("footing", "pile_cap"), (
             "Bars along ...: moment ...",
+            "Bars along ...: moment at the column face, of the reactions of the piles beyond it, at their centres, on the more heavily loaded side",
+            "Bending at the column face on the lighter side is sagging, as the bottom bars take it (least: bars along ...)",
             "Bending at the column face on the side of the lesser pressure is sagging, as the bottom bars take it (least: bars along ...)",
             "Moment at the face of the column, bars along ... (projection a_..., ...): the trapezoid of pressure beyond the face",
         )),
-        "Cl. 34.2.3.2": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Cl. 34.2.3.2": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap"), (
+            "Bars along ...: moment at the column face, of the reactions of the piles beyond it, at their centres, on the more heavily loaded side",
             "Bending across at the face of the strap, over the length of the pad",
             "Column ...: moment at its face on the heavier side, the ...",
             "Column ...: moment at its face, its load spread across the width",
@@ -316,18 +345,24 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Moment at the face of the column, bars along ... (projection a_..., ...): the trapezoid of pressure beyond the face",
             "Moments at the column faces (sagging positive, tension at the bottom)",
         )),
-        "Cl. 34.2.4.1": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Cl. 34.2.4.1": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap"), (
             "One-way shear ..., bars along ...",
             "One-way shear across, band ..., at d from the column face",
             "One-way shear along, at d from the face, ..., x = ... (... bars in tension)",
             "One-way shear for bars along ...",
+            "One-way shear for bars along ..., at d from the column face: the piles' reactions, all of a pile whose centre is D_p/2 or more beyond the section and none of one D_p/2 or more within, straight-line between",
             "One-way shear for bars along ..., at d from the face",
             "One-way shear for bars along ..., at d from the face, on the side of the larger pressure (q_d at ... = .../2 + d)",
             "One-way shear, ...",
-            "One-way shear, bars along ...",
         )),
-        "Cl. 34.2.4.3": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Cl. 34.2.4.2": (("pile_cap",), (
+            "One-way shear for bars along ..., at d from the column face: the piles' reactions, all of a pile whose centre is D_p/2 or more beyond the section and none of one D_p/2 or more within, straight-line between",
+            "Punching load: the reactions of the piles beyond the perimeter, shared on their distance beyond it (interpretation 163)",
+            "Shear at the column face for bars along ..., the piles shared the same way",
+        )),
+        "Cl. 34.2.4.3": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap"), (
             "Band ...: bars developed beyond the column face, at the stress there",
+            "Bars along ... developed beyond the column face for the stress they carry there: the straight run, the bend's 8 diameters and the leg beyond it (interpretation 164)",
             "Bars along ... developed beyond the face of the step, an abrupt change of section, for the stress they carry there (interpretation 152)",
             "Bars developed beyond the face of the column (shorter projection, less cover)",
             "Bars developed beyond the face of the column, with end bends",
@@ -335,23 +370,26 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Pad 1: bars across developed beyond the strap face, at the stress there",
             "Widened in 50 mm steps until the bars across can be developed beyond the column faces",
         )),
-        "Cl. 34.3.1": (("footing", "strap_footing"), (
+        "Cl. 34.3.1": (("footing", "strap_footing", "pile_cap"), (
+            "Bars along ...: steel provided",
             "Bars along B: share in the central band of width B",
             "Bars along B: steel in the central band",
             "Bars along B: steel provided",
             "Bars along L: steel provided",
         )),
-        "Cl. 34.4": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Cl. 34.4": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap"), (
+            "Allowable bearing stress; A_1 within the cap at a slope of 1 in 2, sqrt(A_1/A_2) not more than 2",
             "Allowable bearing stress; A_1 within the footing at a slope of 1 in 2, sqrt(A_1/A_2) not more than 2",
             "Bearing at the base of column ...",
             "Bearing at the base of column ..., its whole load",
             "Bearing at the base of the column",
+            "Bearing stress on the cap under the column",
             "Bearing stress on the footing under the column",
             "Column ... on ...: allowable bearing, A_1 within the support at 1 in 2, sqrt(A_1/A_2) not more than 2",
-            "Column ...: allowable bearing, A_1 within the footing at 1 in 2, sqrt(A_1/A_2) not more than 2",
         )),
-        "Cl. 34.4.3": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Cl. 34.4.3": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap"), (
             "Column ...: bars or dowels continued into the footing, at least 0.5 percent of the column",
+            "Column bars or dowels continued into the cap, at least 0.5 percent of the column",
             "Column bars or dowels continued into the footing, at least 0.5 percent of the column",
         )),
         "Cl. 37.1.1": (("continuous_beam",), (
@@ -422,7 +460,8 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Factor for solid slabs by overall depth",
             "Shear without shear reinforcement",
         )),
-        "Cl. 40.2.3": (("strap_footing",), (
+        "Cl. 40.2.3": (("strap_footing", "pile_cap"), (
+            "Shear at the column face within the most any section may carry (interpretation 162), bars along ...",
             "Strap: shear stress at the face of column 1 within tau_c,max",
         )),
         "Cl. 40.2.3.1": (("slab", "slab_panels"), (
@@ -460,7 +499,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Hoop spacing for the total transverse steel",
             "Hoop spacing for torsion with shear (outer two legs)",
         )),
-        "Table 5": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Table 5": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap"), (
             "Minimum grade for ... exposure",
         )),
         "Table 12": (("continuous_beam", "slab"), (
@@ -489,7 +528,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Nominal cover",
             "Nominal cover to all reinforcement",
         )),
-        "Table 18": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Table 18": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap"), (
             "Column ...: factored moment across, with its horizontal shear across times D",
             "Design load",
             "Factored column loads",
@@ -499,7 +538,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Factored imposed load (not fixed)",
             "Factored load",
         )),
-        "Table 19": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Table 19": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap"), (
             "Design shear strength of concrete (interpolated)",
             "One-way shear ..., bars along ...",
             "One-way shear across, band ..., at d from the column face",
@@ -509,8 +548,9 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Shear strength of concrete with the bottom steel that runs into the support",
             "Span ..., ... end: tension steel (...) and tau_c",
         )),
-        "Table 20": (("beam", "continuous_beam", "strap_footing"), (
+        "Table 20": (("beam", "continuous_beam", "strap_footing", "pile_cap"), (
             "Maximum shear stress",
+            "Shear at the column face within the most any section may carry (interpretation 162), bars along ...",
             "Span ...: maximum shear stress",
             "Strap: shear stress at the face of column 1 within tau_c,max",
         )),
@@ -582,7 +622,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Annex G-1": (("beam",), (
             "The flange is on the tension face (hogging): the section acts as a rectangle of the web width",
         )),
-        "Annex G-1.1": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing"), (
+        "Annex G-1.1": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap"), (
             "Band ...: no compression steel",
             "Band ...: steel for the moment, not less than the minimum",
             "Bars along ...: no compression steel needed",
@@ -617,7 +657,8 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Annex G-2.2.2": (("beam",), ()),
     },
     "IS 875 (Part 1):1987": {
-        "": (("beam", "continuous_beam", "slab", "slab_panels", "combined_footing"), (
+        "": (("beam", "continuous_beam", "slab", "slab_panels", "combined_footing", "pile_cap"), (
+            "Own weight of the cap",
             "Own weight of the footing, its concrete only (the backfill left out)",
             "Self-weight",
             "Self-weight of each span",

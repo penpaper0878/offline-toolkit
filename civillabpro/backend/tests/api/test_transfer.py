@@ -82,9 +82,9 @@ def test_import_refuses_what_it_cannot_trust(client, team, project):
     bad["format_version"] = 5
     assert client.post("/api/v1/projects/import", headers=team["owner"], json=bad).status_code == 422
     bad = json.loads(json.dumps(archive))
-    bad["designs"][0]["element_type"] = "pile_cap"
+    bad["designs"][0]["element_type"] = "raft"
     r = client.post("/api/v1/projects/import", headers=team["owner"], json=bad)
-    assert r.status_code == 422 and "no designer for pile_cap" in r.json()["error"]["message"]
+    assert r.status_code == 422 and "no designer for raft" in r.json()["error"]["message"]
     bad = json.loads(json.dumps(archive))
     bad["designs"][0]["result"]["status"] = "ok" if bad["designs"][0]["status"] != "ok" else "not_ok"
     assert "altered or damaged" in client.post("/api/v1/projects/import", headers=team["owner"], json=bad).json()["error"]["message"]

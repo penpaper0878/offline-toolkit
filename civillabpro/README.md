@@ -32,6 +32,7 @@ The remaining modules are designed and scheduled; see the roadmap.
 | Structural design: RCC combined footing under two columns (moments both ways, horizontal shears) | built (engine 1.4.0) |
 | Structural design: RCC trapezoidal footing (two columns, the heavier at a property line) | built (engine 1.1.0) |
 | Structural design: RCC strap footing (a column at a property line) | built (engine 1.1.0) |
+| Structural design: RCC pile cap on 2 to 16 piles under one column (bending and, on two and four piles, the truss) | built (engine 1.0.0); IS 2911 and the pile-cap clauses of IS 456 as commonly published |
 | Structural design: staircase, retaining wall and others | phase 2 |
 | Quantity estimation: schedules of rates, rate analysis, estimates with quantities from the designs, measurement book, running account and final bills | built |
 | Standards library: register, clause index, the designs citing a clause, notes and bookmarks, Ctrl K search | built (no code text shipped) |
@@ -50,6 +51,7 @@ The remaining modules are designed and scheduled; see the roadmap.
 * Combined footing design: two columns on one footing, centred on their loads and moments or set from a property line; bending and shear along and across, bands of steel under the columns, punching round each (with the moment about the perimeter's centroid carried by eccentric shear), development at the stress of each section, bearing under both columns; moments across and horizontal shears, with sliding and overturning.
 * Trapezoidal footing design: two columns with the heavier at a property line, on a trapezoid whose centroid sits on their resultant; bars along fanned to the taper, bands across under each column, punching round each (with the moment about the perimeter's centroid), bearing.
 * Strap footing design: a column at a property line on an eccentric pad, tied by a strap beam to an interior column; reactions by statics, the strap's bending and shear with stirrups, both pads, bearing.
+* Pile cap design: a rectangular cap on 2 to 16 piles under one column, the fewest piles that carry the load or a chosen layout; the piles' reactions under a rigid cap with moments both ways, checked against their safe load and uplift; bending at the column faces and, on two and four piles, the ties of a truss; one-way shear, the shear at the faces, punching round the column and round each pile; the cap's, the column's and the piles' bars developed in its depth; the least depth and bar found.
 * Bar bending schedule, quantities and a to-scale drawing from the same calculation.
 * Calculation report (PDF, and Word to edit or annotate), bar schedule (Excel), drawing (DXF). Reports and schedules carry the organisation's letterhead: its logo in the title block, its address and contact details.
 * A design for several members of one size: the number of members and their marks, the calculation for each, the bar schedule (the number in one member and in all), the quantities and the estimate for all of them.
@@ -184,7 +186,7 @@ npm ci
 npm run dev                              # http://127.0.0.1:5173
 ```
 
-Create an organisation on the sign-in screen, add a project, then choose **New RCC beam**, **New RCC continuous beam**, **New RCC column**, **New RCC circular column**, **New RCC slab**, **New RCC slab panels**, **New RCC isolated footing**, **New RCC combined footing**, **New RCC trapezoidal footing** or **New RCC strap footing**. **Project settings** on the project page edits its details or deletes it. A saved design's **Revisions** tab lists its revisions, reissues any of them and compares them with the screen or with each other. **Print** (Ctrl P) prints the calculation on screen from the browser, a trial marked as such. **Quantity estimation** (Alt 4) imports a schedule of rates and prices estimates; **Standards library** (Alt 5) loads the built-in register.
+Create an organisation on the sign-in screen, add a project, then choose **New RCC beam**, **New RCC continuous beam**, **New RCC column**, **New RCC circular column**, **New RCC slab**, **New RCC slab panels**, **New RCC isolated footing**, **New RCC combined footing**, **New RCC trapezoidal footing**, **New RCC strap footing** or **New RCC pile cap**. **Project settings** on the project page edits its details or deletes it. A saved design's **Revisions** tab lists its revisions, reissues any of them and compares them with the screen or with each other. **Print** (Ctrl P) prints the calculation on screen from the browser, a trial marked as such. **Quantity estimation** (Alt 4) imports a schedule of rates and prices estimates; **Standards library** (Alt 5) loads the built-in register.
 
 **Desktop:** `desktop/` holds the Electron app (Windows and Linux installers, the data in a SQLite file in the user's folder); see [desktop/README.md](desktop/README.md). SQLite is the default database and needs nothing installed. For PostgreSQL set `CLP_DATABASE_URL` (see `backend/.env.example`). To run the API and the built client as one process: `npm run build` in `frontend`, then start the API with `CLP_STATIC_DIR=../frontend/dist`. Containers: see `deploy/docker-compose.yml`.
 
@@ -240,6 +242,7 @@ node e2e/walkthrough.js <folder for screenshots>      # both servers running; CI
 | [docs/modules/31-circular-columns.md](docs/modules/31-circular-columns.md) | 0.11.0: circular columns with a helix or circular ties (STR-029) |
 | [docs/modules/32-sloped-stepped-footings.md](docs/modules/32-sloped-stepped-footings.md) | 0.11.0: sloped and stepped isolated footings, every section checked (STR-034) |
 | [docs/modules/33-slab-panels.md](docs/modules/33-slab-panels.md) | 0.11.0: a floor of slab panels, the support moments of adjacent panels made equal (STR-033) |
+| [docs/modules/34-pile-cap.md](docs/modules/34-pile-cap.md) | next release: a pile cap on 2 to 16 piles, by bending and the truss (STR-021) |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Backup, restore and moving projects between installations; logs, metrics, mail and sign-in limits |
 
 ## A note on engineering use

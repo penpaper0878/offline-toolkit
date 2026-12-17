@@ -32,7 +32,7 @@ MAX_USES = 8
 
 # file name prefix -> element; the longest prefix wins
 _FILES = {"beam": "beam", "continuous_": "continuous_beam", "column": "column", "circular_column": "circular_column", "slab": "slab", "footing": "footing",
-          "combined_footing": "combined_footing", "strap_footing": "strap_footing"}
+          "combined_footing": "combined_footing", "strap_footing": "strap_footing", "pile_cap": "pile_cap"}
 
 
 def element_of(path: pathlib.Path) -> str | None:
@@ -107,6 +107,9 @@ def scan_source(bare_files: set[str] | None = None) -> dict[tuple[str, str], tup
             continue
         tree = ast.parse(path.read_text())
         docs = _docstrings(tree)
+        # module constants that name a standard (PILES = "IS 2911 (Part 1/Sec 2):2010"), read where the engine passes them by name
+        named = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant)
+                 and isinstance(n.value.value, str) and n.value.value.startswith(("IS ", "SP ")) for t in n.targets if isinstance(t, ast.Name)}
         titled: dict[int, str] = {}
         for node in ast.walk(tree):  # the titles beside the references of steps and checks
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("step", "check"):
@@ -116,6 +119,9 @@ def scan_source(bare_files: set[str] | None = None) -> dict[tuple[str, str], tup
                     for part in ast.walk(node.args[i]):  # the reference may be chosen: "a if c else b"
                         titled[id(part)] = title
         for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and node.id in named:
+                add(named[node.id], element, titled.get(id(node)))
+                continue
             if id(node) in docs or not isinstance(node, (ast.Constant, ast.JoinedStr)):
                 continue
             text = _render(node)
