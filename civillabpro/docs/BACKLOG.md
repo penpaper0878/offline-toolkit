@@ -82,7 +82,10 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | STR-052 | Retaining wall: the counterfort wall | later | the stem and the heel as slabs spanning between counterforts (two-way near the base), the counterfort as a T-beam |
 | STR-053 | Retaining wall: a shear key and the passive pressure of the soil in front | later | sliding by friction alone now (interpretation 168) |
 | STR-054 | Retaining wall: water pressure behind the wall, the earthquake's pressure (IS 1893 (Part 3)) and layered or cohesive soils | later | a drained, cohesionless backfill of one soil now (interpretation 167) |
-| STR-022 | Staircase | later | |
+| STR-022 | Staircase | done | staircase 1.0.0 (`staircase`), interpretations 173 to 179: one straight flight of a waist-slab stair spanning along its length, simply supported on beams at its risers, on landings spanning across it, or with its landings as one slab (Cl. 33.1(a), (b), (c)); the loads per square metre of plan, sides built into walls and the open well's landings (Cl. 33.2); the waist normal to the soffit (Cl. 33.3); flexure, the least steel, bar size and spacing, shear at d from the faces with k, deflection on the horizontal span; top bars at the supports by Annex D-1.6 as practice; the bars beyond the supports and crossing below the top landing, each L_d past the kink; the least waist that passes with the bars the area needs |
+| STR-055 | Staircase: stairs spanning across, between stringer beams or walls, and cantilevered treads | later | the flight spans along its length now |
+| STR-056 | Staircase: the landings that span across the flight (Cl. 33.1(b)), designed as slabs carrying its reactions | later | the sheet gives the reactions now; the landing is a one-way slab with a line load |
+| STR-057 | Staircase: a dog-legged or open-well stair as one design, both flights and the landings between them | later | one flight at a time now, with the open well's half load on its landings |
 | STR-024 | Water tanks to IS 3370: rectangular, circular, GSR, ESR | later | with phase 3 |
 | STR-025 | Box culvert and pipe culvert | later | IRC loading; with phase 4 |
 | STR-026 | Load combinations of IS 875 and IS 1893 | later | needed once frame forces are imported |

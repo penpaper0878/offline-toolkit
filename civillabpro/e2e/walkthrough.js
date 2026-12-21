@@ -281,6 +281,7 @@ let browser = null;
     { name: 'pile-cap', link: /New RCC pile cap/, key: '4 (2 x 2) at 1500', first: 'Plan', second: 'Section along L' },
     { name: 'retaining-wall', link: /New RCC retaining wall/, key: '3500 x 350', first: 'Section through the wall',
       second: 'Elevation of the earth face' },
+    { name: 'staircase', link: /New RCC staircase/, key: 'T12 @ 120', first: 'Section along the flight', second: 'Section across the waist' },
     { name: 'continuous', link: /New RCC continuous beam/, key: '10-T12 (6+4)', first: 'Span 1: support 1 to support 2',
       second: 'Sections A-A and B-B' },
   ]) {
@@ -316,6 +317,12 @@ let browser = null;
       await page.getByLabel('Slope of the backfill beta').fill('15');
       await page.getByText('4300 x 450').first().waitFor({ timeout: 10000 });
       await page.getByLabel('Slope of the backfill beta').fill('0');
+      await page.getByText(el.key).first().waitFor({ timeout: 10000 });
+    }
+    if (el.name === 'staircase') { // the flight on beams at its risers (STR-022): a shorter span, a thinner waist, then on its landings again
+      await page.getByLabel('Support of the flight').selectOption('beams');
+      await page.getByText('T8 @ 120').first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Support of the flight').selectOption('landings_along');
       await page.getByText(el.key).first().waitFor({ timeout: 10000 });
     }
     if (el.name === 'strap-footing') { // one design for two members (STR-028): each bar's total number, the quantities for both

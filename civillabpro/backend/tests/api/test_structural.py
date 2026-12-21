@@ -20,7 +20,7 @@ def design(client, team, project):
 def test_elements_registry_describes_the_beam(client, owner):
     elements = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=owner).json()}
     assert list(elements) == ["beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing",
-                              "strap_footing", "pile_cap", "retaining_wall"]
+                              "strap_footing", "pile_cap", "retaining_wall", "staircase"]
     beam = elements["beam"]
     assert beam["type"] == "beam" and beam["code_basis"][0] == "IS 456:2000" and beam["limitations"]
     assert beam["defaults"]["clear_span_mm"] == 4000
@@ -509,6 +509,26 @@ def test_retaining_wall_goes_through_the_same_life_cycle(client, team, project):
     d, revised, wb, doc = _life_cycle(client, team, project, "retaining_wall", "RW1", {"retained_height_mm": 5000})
     assert revised["result"]["data"]["B"] > d["result"]["data"]["B"]
     assert wb["BBS"]["B8"].value == "Stem, earth face, T25 at 240, to the top"  # the revision: 5 m retained
+    assert {"CLP-REBAR", "CLP-CONCRETE", "CLP-SUPPORT"} <= {layer.dxf.name for layer in doc.layers}
+
+
+def test_staircase_goes_through_the_same_life_cycle(client, team, project):
+    sc = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=team["viewer"]).json()}["staircase"]
+    assert sc["title"] == "RCC staircase" and sc["defaults"]["risers"] == 10 and sc["defaults"]["waist_mm"] is None
+    assert "IS 456:2000" in sc["code_basis"] and any("Cl. 33" in x for x in sc["limitations"])
+    props = sc["input_schema"]["properties"]
+    assert props["support"]["group"] == "Supports" and props["support"]["labels"]["beams"] == "Beams at the bottom and top risers (Cl. 33.1(a))"
+    assert props["landing_top_mm"]["show_if"] == {"support": ["landings_across", "landings_along"]}
+
+    calc = client.post("/api/v1/structural/staircase/calculate", headers=team["viewer"], json={}).json()
+    assert calc["status"] == "ok" and calc["key_results"][0]["value"] == 250 and calc["key_results"][3]["value"] == "T12 @ 120"
+    assert [v["id"] for v in calc["drawing"]["views"]] == ["section", "across"]
+    r = client.post("/api/v1/structural/staircase/calculate", headers=team["viewer"], json={"support": "landings_across", "landing_top_mm": 0})
+    assert r.status_code == 422 and "a landing of at least 600 mm at each end" in r.json()["error"]["message"]
+
+    d, revised, wb, doc = _life_cycle(client, team, project, "staircase", "ST1", {"risers": 12})
+    assert revised["result"]["data"]["t"] > d["result"]["data"]["t"] and revised["result"]["data"]["span"] == 5930
+    assert wb["BBS"]["B8"].value == "Main bars, bottom, T12 at 100: bottom landing and flight, L_d past the kink into the top landing"
     assert {"CLP-REBAR", "CLP-CONCRETE", "CLP-SUPPORT"} <= {layer.dxf.name for layer in doc.layers}
 
 

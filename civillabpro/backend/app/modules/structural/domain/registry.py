@@ -26,6 +26,7 @@ from app.modules.structural.domain import (
     retaining_wall,
     slab,
     slab_panels,
+    staircase,
     strap_footing,
     trapezoidal_footing,
 )
@@ -294,6 +295,24 @@ ELEMENTS: dict[str, ElementSpec] = {
             "Sliding is resisted by friction on the base alone: a shear key and the passive pressure of the soil in front are not counted.",
             "One surcharge, uniform over the backfill; line and strip loads near the wall are not covered.",
             "Per metre run of a straight wall; the ends of a panel, the contraction joints and the crack widths of Cl. 35.3.2 are not designed.",
+        ),
+    ),
+    staircase.ELEMENT_TYPE: ElementSpec(
+        type=staircase.ELEMENT_TYPE,
+        title="RCC staircase",
+        description="One flight of a waist-slab stair spanning along its length: on beams at its risers, on landings spanning across it, "
+                    "or with its landings as one slab (Cl. 33.1), sides built into walls and open wells (Cl. 33.2); bending, shear and "
+                    "deflection, the bars crossing below the top landing, and the least waist that passes.",
+        engine_version=staircase.ENGINE_VERSION,
+        code_basis=staircase.CODE_BASIS,
+        input_model=staircase.StaircaseInput,
+        design=staircase.design_staircase,
+        limitations=(
+            "One straight flight spanning along its length, simply supported; stairs spanning across between stringer beams or walls, "
+            "cantilevered treads, folded-plate and helical stairs are not covered.",
+            "The landings that span across the flight (Cl. 33.1(b)) are designed separately, as slabs carrying the flight's reactions.",
+            "The steps are unreinforced and the landings as thick as the waist; the flight's load is uniform over the going.",
+            "Uniform imposed load on plan; a concentrated load on a tread, vibration and earthquake forces are not covered.",
         ),
     ),
 }

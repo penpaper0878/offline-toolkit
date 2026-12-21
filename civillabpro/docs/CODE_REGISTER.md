@@ -859,6 +859,62 @@ A cantilever retaining wall (`retaining_wall`): a stem on a base with a toe and 
 * Cl. 34.2.4.1(a) for the toe, and whether a code or handbook places the heel's critical section for shear at the stem's face (interpretation 171).
 * Whether IS 456 or SP 34 states the cover of a retaining wall (interpretation 166) or the bars on the front face (interpretation 170).
 
+### Staircase engine 1.0.0: clauses taken (STR-022)
+
+One flight of a waist-slab stair spanning along its length (`staircase`), with its landings where they span with it. The clauses are those of Cl. 33, Stairs, with the rules for slabs for its bending, shear, deflection and bars. The code text was not read (D53); the clauses are taken as commonly published.
+
+| Clause | Subject | Where |
+|---|---|---|
+| Cl. 33.1(a), (b), (c) | the effective span: between the beams' centres; the going plus half of each landing, or 1 m, where the landings span across; between the supports' centres where they span with the flight (interpretation 173) | `geometry`, the sheet's section 2 |
+| Cl. 33.2 | the loads on the flight per square metre of plan; sides built in by at least 110 mm: a 150 mm strip off the loaded width and 75 mm on the breadth; the landings of an open well, half each way (interpretation 174) | `evaluate`, section 3; the flag on the embedment |
+| Cl. 33.3 | the waist, the least thickness perpendicular to the soffit; the depth of the section normal to it (interpretation 173) | `geometry`, the effective depth |
+| Table 5, Table 16, Table 18 | the least grade; the cover; the factored loads | checks `grade`, `cover`; section 3 |
+| Annex G-1.1(b), (c) | steel for the moment; no compression steel | checks `flexure`, `as_main` |
+| Cl. 26.5.2.1, 26.5.2.2 | the least steel; bars not more than an eighth of the waist | checks `as_dist`, `dia_max` |
+| Cl. 26.3.3(b), 26.3.2(a) | spacing of the main bars (3d, 300 mm) and the distribution bars (5d, 450 mm); clear spacing | checks `s_main`, `s_dist`, `s_top`, `s_min` |
+| Cl. 22.6.2.1, Cl. 40.1, 40.2.1.1, 40.2.3.1, Tables 19, 20 | shear at d from the face of a support, without shear reinforcement, with the factor k for slabs; not more than half of Table 20 (interpretation 175) | checks `shear`, `shear_max` |
+| Cl. 23.2.1, Fig. 4 | span to effective depth, 20 for a simple span, on the horizontal span (interpretation 175) | check `deflection` |
+| Annex D-1.6, applied as practice | top bars at a beam or wall: half the mid-span steel, 0.1 of the span from the face (interpretation 176) | checks `as_top`, `s_top` |
+| Cl. 26.2.1, 26.2.1.1 | development length; the bars crossing below the top landing (interpretation 177) | checks `kink_flight`, `kink_landing` |
+| Cl. 26.2.3.3(a), 26.2.2.1(b) | the bottom bars a third of L_d beyond the face of a simple support, with a bend's 8 diameters where bent (interpretation 178) | checks `anchor_bottom`, `anchor_top` |
+
+### Staircase engine: interpretations
+
+173. **The flight's geometry and its span.**
+    * The flight has n risers and n - 1 treads; its going is G = (n - 1) T and its rise H = n R. The top face is stepped; the waist's top line runs through the steps' internal corners, at theta = atan(R / T). The soffit lies t / cos theta below that line, parallel to it. The waist t is the least thickness perpendicular to the soffit (Cl. 33.3), and the effective depth is measured the same way.
+    * The landings are as thick as the waist. Their soffits are level, t below their tops. The soffit kinks where the waist's soffit meets a landing's: t tan(theta / 2) beyond the first riser at the bottom (a convex kink), and beyond the last riser's tread at the top (a re-entrant kink).
+    * On beams at the bottom and top risers (Cl. 33.1(a)), the span is G plus the width of one beam, centre to centre, and the whole span carries the flight's load. Landings spanning with the flight (Cl. 33.1(c)) make one slab with it, the span between the centres of the walls or beams at its ends. Where the landings span across the flight (Cl. 33.1(b)), the span is the going plus, at each end, half the landing's length or 1 m, whichever is less.
+    * A landing is at least 600 mm long, or none. Where the landings span across, both must be.
+174. **The loads, the built-in sides and the open well.**
+    * The loads are per square metre of plan. The waist weighs gamma t / cos theta; the steps, triangles R high on the waist's line, gamma_s R / 2; the finishes and the imposed load as entered. A landing weighs gamma t plus the finishes. Each is factored by the load factor (Table 18).
+    * The flight's load acts over the going, and over the whole span on beams; a landing's over its part of the span. The statics are those of a simply supported beam under piecewise uniform loads, closed form: the reactions, the point of zero shear and the moment there.
+    * Cl. 33.2: where a side is built into a wall by at least 110 mm, 150 mm of the width carries no load and the breadth resisting is 75 mm wider. The engine carries the load per metre of the effective breadth, so each load is multiplied by rho = (W - 150 n_s) / (W + 75 n_s). The schedule's bars across run into the walls by 110 mm.
+    * An open-well stair's landings, common to two flights at right angles, carry half their load in each direction (Cl. 33.2). The flight's load is not shared.
+175. **Shear and deflection.**
+    * On beams or walls, the shear is taken at d from each face (Cl. 22.6.2.1), the supports being in compression. On landings spanning across, the flight bears on a slab, not a support in compression, so the shear is the larger reaction itself.
+    * tau_c is that of Table 19 for the main bars' p_t, with the factor k for a solid slab of the waist's thickness (Cl. 40.2.1.1). No shear reinforcement is provided; tau_v must also be within half of Table 20's maximum (Cl. 40.2.3.1).
+    * Deflection is checked by Cl. 23.2.1 on the horizontal span, with a basic ratio of 20 for a simple span, reduced by 10 / L above 10 m, and the tension steel's factor of Fig. 4, from the expression in SP 24 at f_s = 0.58 f_y A_s,req / A_s,prov. Many designers take the sloping span; the horizontal is the code's span and the usual practice.
+176. **Top bars at the supports.** IS 456 has no rule for the top of a stair at a beam or wall it is cast into. The rule of Annex D-1.6 for the discontinuous edge of a slab is applied as practice: half the mid-span steel, over 0.1 of the span from the face, as L-bars with a leg down into the support. Where the landings span across, the flight's ends lie on them with no top bars.
+177. **The bars at the soffit's kinks.**
+    * At the convex kink below the first riser, the bottom bars run on round it, bent to follow the soffit. The bend's pull is towards the concrete, so it needs no more.
+    * At the re-entrant kink below the top landing, a bar bent to follow the soffit would pull out through the cover. So the flight's bars and the top landing's cross: the flight's run on straight up to the landing's top cover, then level along it; the landing's run on level to the waist's top cover, then down along it. Each must reach L_d past the point where they cross, a cover above the two soffits, c tan(theta / 2) before the soffit's kink.
+    * The room for each is measured within the slab: the straight run of (t - 2c) / sin theta, then along the other face to the slab's end or the first riser. A landing too short for L_d fails the check; the engine does not hook the bars.
+178. **Anchorage at the ends.**
+    * On beams or walls, the bottom bars run into the support to its far face less the cover. Cl. 26.2.3.3(a) asks a third of L_d beyond the face of a simple support. Where the straight run is short of it, the bars are bent down with a 90 degree bend, counting the bend's 8 diameters (Cl. 26.2.2.1(b)): (w - c) - (r + phi) + 8 phi, with r = 2 phi for mild steel and 4 phi for deformed bars.
+    * Where the landings span across, the span ends within them: the bars must run a third of L_d beyond the span's end, to the landing's far edge less the cover.
+179. **The bars and the waist.**
+    * The main bars are 8, 10, 12 or 16 mm, not more than an eighth of the waist, at the spacing the area needs in 10 mm steps within 3d and 300 mm. The distribution bars are 8 mm, or 10 mm where 8 mm would be closer than 100 mm, at the least steel within 5d and 450 mm; they lie on the main bars, so their d is less by half of each bar.
+    * With the waist blank, it is the least, from 100 mm in 10 mm steps, at which the smallest bar 100 mm apart or more, at the spacing its area needs, passes every check. That keeps the steel at what the moment needs rather than closing it up to meet the deflection on a thinner waist.
+    * With the waist entered, or where no waist passes so, the bars are closed up in 10 mm steps from the area's spacing until the deflection passes, first not below 100 mm, then not below 75 mm; the least waist and the smallest bar that pass are taken.
+    * Where nothing passes, the sheet shows the design with the fewest failing checks, the thinnest first, and says so. Where no bar carries the moment without compression steel at 75 mm or more, the design stops.
+
+### Staircase engine: to cross-check against a printed copy
+
+* Cl. 33.1(b): the half of the landing or 1 m, and whether it applies to each end separately (interpretation 173).
+* Cl. 33.2: the embedment of 110 mm, the strip of 150 mm and the added 75 mm; and the open well's half load, and whether it applies to the flight as well (interpretation 174).
+* Cl. 33.3: the depth of the section, normal to the soffit, and whether the landings may be designed thinner (interpretation 173).
+* Whether IS 456, SP 34 or a handbook states the shear section and the span for the deflection of a stair (interpretation 175), or the detailing at the soffit's kinks (interpretation 177).
+
 ## SP 16:1980, Design aids for reinforced concrete to IS 456:1978
 
 Handbook, not a code; still the standard reference for IS 456:2000 flexure and shear aids. Used for: Table A (steel stress at strain, in both hand checks), Table E (limiting moment factors, in tests), Table F (compression steel stress, in tests), Cl. 2.3.2 (doubly reinforced sections), Cl. 4.1 (closed form behind Table 19, in tests and the hand check).
@@ -881,7 +937,7 @@ Used for nominal bar sizes and unit mass (7850 kg/m3).
 
 ## IS 875 (Part 1):1987, Dead loads
 
-Used for the default unit weight of reinforced concrete, 25 kN/m3 (an input in the beams, slabs, the pile cap's own weight on the piles and the retaining wall's weight; a constant for the combined footing's own weight in sliding and overturning).
+Used for the default unit weight of reinforced concrete, 25 kN/m3 (an input in the beams, slabs, the pile cap's own weight on the piles, the retaining wall's weight and the staircase's waist and landings; a constant for the combined footing's own weight in sliding and overturning), and for the staircase's steps, 25 kN/m3 of concrete or about 20 of brickwork (an input).
 
 ## IS 2911 (Part 1/Sec 2):2010, Design and construction of pile foundations, Part 1 Concrete piles, Section 2 Bored cast in-situ concrete piles
 
