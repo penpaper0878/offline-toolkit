@@ -1,6 +1,6 @@
 # Module note: RCC pile cap (STR-021)
 
-Built 17 December 2026. A new structural element, the **RCC pile cap** (`pile_cap`, engine 1.0.0). It designs a rectangular cap on 2 to 16 piles under one column: the layout, the plan and the depth; the piles' reactions under a rigid cap; bending at the column faces and, on two and four piles, the ties of a truss; one-way shear, the shear at the faces, and punching round the column and round each pile; and the development of the cap's, the column's and the piles' bars. The cap is designed to IS 456:2000 (Section 34, footings on piles). The provisions of IS 2911 (Part 1/Sec 2):2010 for the cap are cited to that standard as a whole (interpretation 165).
+Built 17 December 2026; released in 0.12.0 on 21 December 2026. A new structural element, the **RCC pile cap** (`pile_cap`, engine 1.0.0). It designs a rectangular cap on 2 to 16 piles under one column: the layout, the plan and the depth; the piles' reactions under a rigid cap; bending at the column faces and, on two and four piles, the ties of a truss; one-way shear, the shear at the faces, and punching round the column and round each pile; and the development of the cap's, the column's and the piles' bars. The cap is designed to IS 456:2000 (Section 34, footings on piles). The provisions of IS 2911 (Part 1/Sec 2):2010 for the cap are cited to that standard as a whole (interpretation 165).
 
 | Item | State |
 |---|---|

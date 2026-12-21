@@ -1,6 +1,6 @@
 # Module note: RCC retaining wall (STR-023)
 
-Built 21 December 2026. A new structural element, the **RCC retaining wall** (`retaining_wall`, engine 1.0.0). It designs a cantilever wall, a stem on a base with a toe and a heel, for one metre of its length:
+Built 21 December 2026; released in 0.12.0 on 21 December 2026. A new structural element, the **RCC retaining wall** (`retaining_wall`, engine 1.0.0). It designs a cantilever wall, a stem on a base with a toe and a heel, for one metre of its length:
 
 * the earth pressure, level or sloping backfill with a surcharge;
 * overturning, sliding and the pressure under the base;

@@ -2,18 +2,13 @@
 
 An Indian civil engineering operating system: design to Indian Standards, estimation, laboratory, GIS and project control in one application, for the web, as a PWA and as a desktop install for Windows and Linux.
 
-**Version 0.11.0.** Phase 1 is complete: the platform core and the structural engines (beam, continuous beam, column, slab, isolated, combined, trapezoidal and strap footing) are built and tested. Release 0.8.0 opened phase 2 with quantity estimation (schedules of rates, rate analysis, estimates priced with quantities from the designs, the measurement book, running account and final bills, and a history of revisions compared item by item) and the standards library (the register of standards, the clauses the engines cite, notes and bookmarks, every reference in a calculation opening its clause). Release 0.9.0 added the trapezoidal footing, reports in Word with the organisation's letterhead, a revision history in the workspace, projects restricted to their members, invitations and password resets by link, and the standards library's search, amendments and reminders. Release 0.10.0 added punching with the share of a column's moment carried by shear on the perimeter, for the isolated, combined and trapezoidal footings.
+**Version 0.12.0.** Phase 1 is complete: the platform core and the structural engines (beam, continuous beam, column, slab, isolated, combined, trapezoidal and strap footing) are built and tested. Release 0.8.0 opened phase 2 with quantity estimation (schedules of rates, rate analysis, estimates priced with quantities from the designs, the measurement book, running account and final bills, and a history of revisions compared item by item) and the standards library (the register of standards, the clauses the engines cite, notes and bookmarks, every reference in a calculation opening its clause). Release 0.9.0 added the trapezoidal footing, reports in Word with the organisation's letterhead, a revision history in the workspace, projects restricted to their members, invitations and password resets by link, and the standards library's search, amendments and reminders. Release 0.10.0 added punching with the share of a column's moment carried by shear on the perimeter, for the isolated, combined and trapezoidal footings. Release 0.11.0 added RCC slab panels with the support moments of adjacent panels made equal, circular columns with a helix or ties, sloped and stepped isolated footings, the isolated footing's pressure under moments, one design for several members, two revisions of a design compared, a project's files, and limits on sign-in per address.
 
-Release 0.11.0 adds:
+Release 0.12.0 adds the last three structural members of the roadmap, each with an independent hand check:
 
-* **RCC slab panels.** A floor of two-way panels on a grid of beams, entered as the bays each way. Each panel takes its Table 26 moments; where two panels' support moments differ at a common beam, the difference is distributed by their stiffness and the spans adjusted (IS 456 Cl. 24.4.1), or the larger is taken. Top bars run past the point of contraflexure where a support moment rises. One calculation, bar schedule, take-off and plan for the floor.
-* **Circular columns** with a helix (Cl. 39.4.1, with the 1.05 of Cl. 39.4) or circular ties, the resultant moment checked at the weakest of five orientations of the bars.
-* **Sloped and stepped isolated footings.** Bending, one-way shear and punching checked at every section, with the concrete in compression on the section's own width (Cl. 34.1.1); with both depths blank, the least concrete is found. The default footing sloped uses 28 percent less concrete than flat.
-* **The isolated footing's pressure under moments.** Bending and shear from the factored pressure as it varies under the moments, instead of its largest value over the whole footing (still a choice). Footings under large moments come out shallower.
-* **One design for several members.** Any design can be for several members of one size, with their marks: the calculation once, the bar schedule and quantities for all of them. The strap footing sample SF1 is two members, S1 and S2.
-* **Two revisions side by side.** A design's revisions compared with each other: the inputs that differ, the results, every check, the quantities and the steel by diameter, on screen and as a PDF.
-* **A project's files.** Drawings, reports, letters and photographs kept with the project, in a folder or an S3-compatible bucket, read with the project's access, and carried in its archive and the backup.
-* **Limits on sign-in per address**, beside the account lockout: failed sign-ins, password-reset requests and registrations.
+* **RCC pile caps** on 2 to 16 piles under one column: the fewest piles that carry the load, or a chosen layout; the piles' reactions under a rigid cap with moments both ways, against their safe load and uplift; bending at the column's faces and, on two and four piles, the truss; one-way shear, and punching round the column and each pile; the bars of the cap and the column developed. The default column of 3000 kN takes four piles at 1500 mm under a cap 2300 x 2300 x 800.
+* **Cantilever retaining walls**, per metre run: Rankine's pressure for a level or sloping backfill with a surcharge; overturning and sliding (Cl. 20); the pressure under the base within the middle third and the safe bearing pressure; the stem with every other bar stopped where the rest suffice, the heel and the toe; the least base, stem, width and toe that pass. A wall retaining 4 m stands on a base 3500 x 350 with its stem bars T20 @ 110.
+* **RCC staircases**: one flight of a waist-slab stair spanning along its length, on beams at its risers, on landings spanning across it, or with its landings as one slab (Cl. 33.1); sides built into walls and an open well's landings (Cl. 33.2); bending, shear and deflection; the bars into the supports and crossing below the top landing, each developed past the kink; the least waist that passes. A flight of 10 risers with 1200 mm landings has a waist of 250 with T12 @ 120.
 
 The remaining modules are designed and scheduled; see the roadmap.
 
@@ -124,6 +119,24 @@ Trapezoidal footing: two columns with the heavier at a property line, the bars a
 |---|---|
 | ![Trapezoidal footing](docs/screenshots/trapezoidal-footing.png) | ![Trapezoidal footing section](docs/screenshots/trapezoidal-footing-section.png) |
 
+Pile cap: the fewest piles that carry a column of 3000 kN, four at 1500 mm, with the bars both ways bent up at the ends:
+
+| Plan and summary | Section along L, and the schedule |
+|---|---|
+| ![Pile cap](docs/screenshots/pile-cap.png) | ![Pile cap section](docs/screenshots/pile-cap-section.png) |
+
+Cantilever retaining wall: 4 m of level backfill with a surcharge, every other bar of the stem stopped 1350 above the base:
+
+| Section through the wall and summary | Elevation of the earth face, and the schedule |
+|---|---|
+| ![Retaining wall](docs/screenshots/retaining-wall.png) | ![Retaining wall elevation](docs/screenshots/retaining-wall-section.png) |
+
+Staircase: a flight with its landings spanning as one slab between walls, the bars crossing below the top landing:
+
+| Section along the flight and summary | Section across the waist, and the schedule |
+|---|---|
+| ![Staircase](docs/screenshots/staircase.png) | ![Staircase section](docs/screenshots/staircase-section.png) |
+
 Revision history: every revision of a design beside its inputs, one loaded back, compared with the screen or with another revision (the inputs that differ, the results, every check, the steel):
 
 | Revisions | Two revisions compared |
@@ -169,6 +182,9 @@ Sample output of the worked examples, produced by the running application:
 | Combined footing CF1 | [PDF](docs/samples/combined_footing_CF1_R0_report.pdf) | [Word](docs/samples/combined_footing_CF1_R0_report.docx) | [Excel](docs/samples/combined_footing_CF1_R0_bbs.xlsx) | [DXF](docs/samples/combined_footing_CF1_R0.dxf) |
 | Trapezoidal footing TF1 | [PDF](docs/samples/trapezoidal_footing_TF1_R0_report.pdf) | [Word](docs/samples/trapezoidal_footing_TF1_R0_report.docx) | [Excel](docs/samples/trapezoidal_footing_TF1_R0_bbs.xlsx) | [DXF](docs/samples/trapezoidal_footing_TF1_R0.dxf) |
 | Strap footing SF1 (two members, S1 and S2) | [PDF](docs/samples/strap_footing_SF1_R0_report.pdf) | [Word](docs/samples/strap_footing_SF1_R0_report.docx) | [Excel](docs/samples/strap_footing_SF1_R0_bbs.xlsx) | [DXF](docs/samples/strap_footing_SF1_R0.dxf) |
+| Pile cap PC1 (four piles) | [PDF](docs/samples/pile_cap_PC1_R0_report.pdf) | [Word](docs/samples/pile_cap_PC1_R0_report.docx) | [Excel](docs/samples/pile_cap_PC1_R0_bbs.xlsx) | [DXF](docs/samples/pile_cap_PC1_R0.dxf) |
+| Retaining wall RW1 (4 m retained, a 10 m panel) | [PDF](docs/samples/retaining_wall_RW1_R0_report.pdf) | [Word](docs/samples/retaining_wall_RW1_R0_report.docx) | [Excel](docs/samples/retaining_wall_RW1_R0_bbs.xlsx) | [DXF](docs/samples/retaining_wall_RW1_R0.dxf) |
+| Staircase ST1 (landings spanning with the flight) | [PDF](docs/samples/staircase_ST1_R0_report.pdf) | [Word](docs/samples/staircase_ST1_R0_report.docx) | [Excel](docs/samples/staircase_ST1_R0_bbs.xlsx) | [DXF](docs/samples/staircase_ST1_R0.dxf) |
 
 Estimation, from the walkthrough's made-up schedule of rates ([CSV](docs/samples/illustrative_schedule_of_rates.csv), the import's format; not an official schedule): the estimate as first saved ([PDF](docs/samples/estimate_Foundations_R0.pdf), [Excel](docs/samples/estimate_Foundations_R0.xlsx)), its [measurement book](docs/samples/measurement_book_Foundations.pdf), the [first running account bill](docs/samples/RA_bill_1_Foundations.pdf), and the [comparative statement of R0 and R1](docs/samples/comparison_Foundations_R0_R1.pdf).
 
@@ -246,9 +262,9 @@ node e2e/walkthrough.js <folder for screenshots>      # both servers running; CI
 | [docs/modules/31-circular-columns.md](docs/modules/31-circular-columns.md) | 0.11.0: circular columns with a helix or circular ties (STR-029) |
 | [docs/modules/32-sloped-stepped-footings.md](docs/modules/32-sloped-stepped-footings.md) | 0.11.0: sloped and stepped isolated footings, every section checked (STR-034) |
 | [docs/modules/33-slab-panels.md](docs/modules/33-slab-panels.md) | 0.11.0: a floor of slab panels, the support moments of adjacent panels made equal (STR-033) |
-| [docs/modules/34-pile-cap.md](docs/modules/34-pile-cap.md) | next release: a pile cap on 2 to 16 piles, by bending and the truss (STR-021) |
-| [docs/modules/35-retaining-wall.md](docs/modules/35-retaining-wall.md) | next release: a cantilever retaining wall (STR-023) |
-| [docs/modules/36-staircase.md](docs/modules/36-staircase.md) | next release: one flight of a waist-slab staircase (STR-022) |
+| [docs/modules/34-pile-cap.md](docs/modules/34-pile-cap.md) | 0.12.0: a pile cap on 2 to 16 piles, by bending and the truss (STR-021) |
+| [docs/modules/35-retaining-wall.md](docs/modules/35-retaining-wall.md) | 0.12.0: a cantilever retaining wall (STR-023) |
+| [docs/modules/36-staircase.md](docs/modules/36-staircase.md) | 0.12.0: one flight of a waist-slab staircase (STR-022) |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Backup, restore and moving projects between installations; logs, metrics, mail and sign-in limits |
 
 ## A note on engineering use

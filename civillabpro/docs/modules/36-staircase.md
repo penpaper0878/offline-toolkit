@@ -1,6 +1,6 @@
 # Module note: RCC staircase (STR-022)
 
-Built 21 December 2026. A new structural element, the **RCC staircase** (`staircase`, engine 1.0.0). It designs one straight flight of a waist-slab stair, spanning along its length, for one metre of its breadth:
+Built 21 December 2026; released in 0.12.0 on 21 December 2026. A new structural element, the **RCC staircase** (`staircase`, engine 1.0.0). It designs one straight flight of a waist-slab stair, spanning along its length, for one metre of its breadth:
 
 * the geometry and effective span for each of the three supports of Cl. 33.1;
 * the loads on plan, with the sides built into walls and the open well of Cl. 33.2;
