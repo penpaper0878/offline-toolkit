@@ -279,6 +279,8 @@ let browser = null;
       second: 'Section along the footing' },
     { name: 'strap-footing', link: /New RCC strap footing/, key: '1600 x 3200 x 700', first: 'Plan', second: 'Section along the strap' },
     { name: 'pile-cap', link: /New RCC pile cap/, key: '4 (2 x 2) at 1500', first: 'Plan', second: 'Section along L' },
+    { name: 'retaining-wall', link: /New RCC retaining wall/, key: '3500 x 350', first: 'Section through the wall',
+      second: 'Elevation of the earth face' },
     { name: 'continuous', link: /New RCC continuous beam/, key: '10-T12 (6+4)', first: 'Span 1: support 1 to support 2',
       second: 'Sections A-A and B-B' },
   ]) {
@@ -308,6 +310,12 @@ let browser = null;
       await page.getByLabel('Service axial load').fill('1200');
       await page.getByText('2 (2 x 1) at 1500').first().waitFor({ timeout: 10000 });
       await page.getByLabel('Service axial load').fill('3000');
+      await page.getByText(el.key).first().waitFor({ timeout: 10000 });
+    }
+    if (el.name === 'retaining-wall') { // a backfill sloping at 15 degrees (STR-023): a wider, thicker base, then level again
+      await page.getByLabel('Slope of the backfill beta').fill('15');
+      await page.getByText('4300 x 450').first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Slope of the backfill beta').fill('0');
       await page.getByText(el.key).first().waitFor({ timeout: 10000 });
     }
     if (el.name === 'strap-footing') { // one design for two members (STR-028): each bar's total number, the quantities for both

@@ -20,7 +20,7 @@ def design(client, team, project):
 def test_elements_registry_describes_the_beam(client, owner):
     elements = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=owner).json()}
     assert list(elements) == ["beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing",
-                              "strap_footing", "pile_cap"]
+                              "strap_footing", "pile_cap", "retaining_wall"]
     beam = elements["beam"]
     assert beam["type"] == "beam" and beam["code_basis"][0] == "IS 456:2000" and beam["limitations"]
     assert beam["defaults"]["clear_span_mm"] == 4000
@@ -491,6 +491,25 @@ def test_pile_cap_goes_through_the_same_life_cycle(client, team, project):
     assert wb["BBS"]["B8"].value.startswith("Bars along L, bottom layer, T20")
     assert {"CLP-REBAR", "CLP-SUPPORT", "CLP-CONCRETE"} <= {layer.dxf.name for layer in doc.layers}
     assert any(e.dxftype() == "CIRCLE" for e in doc.modelspace())
+
+
+def test_retaining_wall_goes_through_the_same_life_cycle(client, team, project):
+    rw = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=team["viewer"]).json()}["retaining_wall"]
+    assert rw["title"] == "RCC retaining wall" and rw["defaults"]["retained_height_mm"] == 4000 and rw["defaults"]["base_thickness_mm"] is None
+    assert "IS 456:2000" in rw["code_basis"] and any("shear key" in x for x in rw["limitations"])
+    props = rw["input_schema"]["properties"]
+    assert props["phi_deg"]["group"] == "Earth" and props["exposure"]["labels"]["very_severe"] == "Very severe"
+
+    calc = client.post("/api/v1/structural/retaining_wall/calculate", headers=team["viewer"], json={}).json()
+    assert calc["status"] == "ok" and calc["key_results"][0]["value"] == "3500 x 350" and calc["key_results"][1]["value"] == "300 / 350 / 2850"
+    assert [v["id"] for v in calc["drawing"]["views"]] == ["section", "elevation"] and [c["id"] for c in calc["charts"]] == ["stem", "pressure"]
+    r = client.post("/api/v1/structural/retaining_wall/calculate", headers=team["viewer"], json={"backfill_slope_deg": 35, "phi_deg": 30})
+    assert r.status_code == 422 and "less than its angle of internal friction" in r.json()["error"]["message"]
+
+    d, revised, wb, doc = _life_cycle(client, team, project, "retaining_wall", "RW1", {"retained_height_mm": 5000})
+    assert revised["result"]["data"]["B"] > d["result"]["data"]["B"]
+    assert wb["BBS"]["B8"].value == "Stem, earth face, T25 at 240, to the top"  # the revision: 5 m retained
+    assert {"CLP-REBAR", "CLP-CONCRETE", "CLP-SUPPORT"} <= {layer.dxf.name for layer in doc.layers}
 
 
 def test_flanged_beam_through_the_same_endpoint(client, owner):

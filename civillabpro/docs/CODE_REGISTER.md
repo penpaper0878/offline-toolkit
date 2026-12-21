@@ -790,6 +790,75 @@ A rectangular cap on 2 to 16 piles under one column (`pile_cap`). IS 2911 refers
 * Cl. 34.1.2: 300 mm above the tops of the piles.
 * Whether IS 456 or SP 24 says more on pile caps, the truss method or the shear at the column face (interpretations 161, 162).
 
+### Retaining wall engine 1.0.0: clauses taken (STR-023)
+
+A cantilever retaining wall (`retaining_wall`): a stem on a base with a toe and a heel. IS 456 has no section on retaining walls. The wall is designed from its general clauses: the stability of Cl. 20, the rules for slabs for the stem and the base, and those for footings for the base's shear and cover. The earth pressure is Rankine's, as in the textbooks. The code text was not read (D53); the clauses are taken as commonly published.
+
+| Clause | Subject | Where |
+|---|---|---|
+| Rankine's theory | K_a for a level or sloping backfill; the least depth of a foundation | `ka_rankine`, `rankine_depth`, check `founding` |
+| Cl. 20.1 | overturning: 0.9 times the dead loads' restoring moment, at least 1.2 times the earth's and 1.4 times the surcharge's overturning moment (interpretation 168) | `stability`, check `overturning` |
+| Cl. 20.2 | sliding: a factor of 1.4, on 0.9 times the dead loads (interpretation 168) | check `sliding` |
+| Table 5, Cl. 26.4.2.2, Table 16 | the least grade; the cover in contact with the earth (interpretation 166) | checks `grade`, `cover` |
+| Table 18 | the factored loads, 1.5 times the earth's pressure and the surcharge's | `stem_trial`, `heel_toe` |
+| Annex G-1.1(b), (c) | steel for the moment; no compression steel | checks `mulim_stem`, `mulim_heel`, `mulim_toe` |
+| Cl. 26.5.2.1, 26.5.2.2 | the least steel; bars not more than an eighth of the thickness | checks `as_stem`, `as_top`, `as_bottom`, `cutoff_steel`, `bar_size_stem`, `bar_size_base` |
+| Cl. 26.3.3(b), 26.3.2(a) | spacing of the main bars (3d, 300 mm) and the distribution bars (5d, 450 mm); clear spacing | checks `spacing_stem`, `spacing_base`, `mesh_stem`, `mesh_base`; the bars' selection |
+| Cl. 40.2.1.1, Table 19 | the stem's shear at its base, tau_c with the factor k for slabs | check `shear_stem` |
+| Table 19, Cl. 34.2.4.1(a) | the heel's shear at the stem's face; the toe's one-way shear at d from it (interpretation 171) | checks `shear_heel`, `shear_toe` |
+| Cl. 26.2.3.1 | every other bar of the stem stopped: the extension of d or 12 phi, the shear at the cut within two-thirds (interpretation 170) | `curtail`, checks `cutoff_shear`, `cutoff_steel` |
+| Cl. 26.2.1, 26.2.1.1, 26.2.2.1(b) | development of the stem's bars into the base and of the base's bars beyond the stem's faces, with their bends (interpretation 172) | checks `anchorage_stem`, `anchorage_heel`, `anchorage_toe` |
+| Cl. 34.2.3.1 | the heel or the toe bending the other way in one case | warnings |
+
+### Retaining wall engine: interpretations
+
+166. **One metre of wall; the cover.**
+    * The wall is designed for one metre of its length: the stem as a slab spanning up from the base, the heel and the toe as slabs spanning out from the stem's faces. The panel's length, between contraction joints, sets only the schedule and the take-off.
+    * The clear cover, unless entered, is the greater of 50 mm and Table 16 on every face. Cl. 26.4.2.2 asks 50 mm of a footing; the stem's earth face and the base are in contact with the earth, and one cover keeps the front face's bars in line with the base's.
+167. **Earth pressure.**
+    * Rankine's active pressure acts on a vertical plane, parallel to the backfill's surface: K_a = cos beta (cos beta - sqrt(cos^2 beta - cos^2 phi)) / (cos beta + sqrt(cos^2 beta - cos^2 phi)), which for a level backfill is (1 - sin phi) / (1 + sin phi). The slope must be less than phi.
+    * A uniform surcharge q on the backfill is an equivalent height of soil q / gamma. Its pressure K_a q is uniform with depth and, on a slope, parallel to it as well; q is per square metre on plan.
+    * The stem takes the horizontal part of the pressure on its own back face, from its top, where the backfill meets it, down to the top of the base.
+    * The stability takes the thrust on the vertical plane through the heel's end, H_v = H + heel tan beta high, from the backfill's surface to the underside of the base. The soil over the heel moves with the wall and adds to its weight. The thrusts' vertical parts, P sin beta, act down at the heel's end.
+    * Rankine's theory counts no friction on the wall. The backfill is drained, with no water pressure, and the soil is cohesionless, of one unit weight above and below the ground in front.
+168. **Overturning and sliding.**
+    * Cl. 20.1 asks that 0.9 times the restoring moment of the dead loads be at least 1.2 times the overturning moment from the dead loads and 1.4 times that from the imposed loads. The earth's pressure is taken as from a dead load and the surcharge's as from an imposed load. The dead loads restoring are the concrete, the soil over the heel and the vertical part of the soil's thrust.
+    * The surcharge's weight on the heel, and the vertical part of its thrust, are left out of the restoring moment and of the friction: the surcharge may lie beyond the heel while its pressure still reaches the wall.
+    * Cl. 20.2 asks a factor of 1.4 against sliding, with only 0.9 times the dead loads. The resistance is the friction mu on 0.9 times the dead vertical loads; the thrust is the horizontal part of the soil's and the surcharge's.
+    * The passive pressure of the soil in front of the toe is not counted, since that soil may be dug away, and no shear key is designed (backlog STR-053).
+169. **The pressure under the base.**
+    * The base is rigid and in full contact, the pressure V/B (1 +/- 6e/B). The resultant must lie within the middle third (no tension) and the largest pressure within the safe bearing pressure.
+    * Two cases: with the surcharge's weight on the heel (the most load), and without it (the most eccentricity). The surcharge's pressure on the wall acts in both.
+    * The soil over the toe is left out of the loads. That is on the safe side for overturning, sliding and the toe's bending. For the bearing pressure it is small, the safe bearing pressure being taken as net of the soil above the founding level.
+    * The base's width is the least in 50 mm steps, toe and heel each at least 300 mm, that passes overturning, sliding and the pressure. At that width the toe is the one, among those that pass, with the least of the larger pressure. An entered toe and heel are checked as they are.
+    * The founding depth, unless entered, is Rankine's least depth (q / gamma)((1 - sin phi) / (1 + sin phi))^2, rounded up to 50 mm, and not less than the base's thickness. An entered depth less than Rankine's fails check `founding`.
+170. **The stem.**
+    * A cantilever slab from the base, its earth face vertical and its front face battered. The factored moment and shear at its base are 1.5 times those of the pressure on its back. It is designed in bending by Annex G-1.1 and in shear with the factor k for slabs (Cl. 40.2.1.1) on its thickness at the base.
+    * The thickness at the base is the least, in 50 mm steps from the top's, that passes at the base with one of the bars from 10 to 25 mm, the smallest that passes. The bars may not exceed an eighth of the thickness at the top (Cl. 26.5.2.2).
+    * Every other bar on the earth face stops where the other half suffice. On the battered stem, with d varying, that point is found by bisection. The bars run beyond it by the larger of d and 12 phi (Cl. 26.2.3.1), and at least L_d A_s,req / A_s,prov from the base, rounded up to 50 mm.
+    * The cut is raised in 50 mm steps until the shear there is within two-thirds of what the section carries with half the bars (Cl. 26.2.3.1(a)), and the half meets the least steel there. No bar stops when twice the spacing would exceed the largest spacing at the top, or when the cut would come within 300 mm of the top.
+    * The horizontal bars are 0.12 percent of the mean thickness (0.15 for mild steel), half on each face, spaced within 5d or 450 mm on the thinnest section (Cl. 26.3.3(b)(2)).
+    * The front face's vertical bars are half the least steel. IS 456 has no rule for them; they hold the horizontal bars and limit the cracking of the exposed face (practice).
+    * The span-to-depth rules of Cl. 23.2.1 are not applied. The active pressure itself assumes the wall yields a little, and a cantilever stem's deflection is governed by its thickness for strength.
+171. **The heel and the toe.**
+    * The heel, at the stem's back face, carries down the soil over it with the slope's wedge, the surcharge in the first case, its own weight and the thrusts' vertical parts at its end. The pressure under it acts up. The net moment hogs and takes the top bars.
+    * The toe, at the stem's front face, carries the pressure up and its own weight down, the soil over it left out. Its moment sags and takes the bottom bars.
+    * Each is factored by 1.5 from the service loads and pressures of both cases, the larger taken. Where one case bends the heel or the toe the other way, the other face's bars, which run across the whole base, are designed for it as well and a warning says so.
+    * The heel's load hangs from the stem, its support not in compression, so its shear is taken at the stem's face. The toe's one-way shear is at d from the face (Cl. 34.2.4.1(a)), as for a footing. tau_c is that of Table 19 without k; the base is at least 300 mm thick unless entered.
+    * The base's thickness is the least in 50 mm steps from 300 mm at which the stem, the least base, its bars and the stem's anchorage all pass. Overturning, sliding and the pressure do not make it thicker; they make it wider.
+172. **Development.**
+    * The stem's bars stand in the base with a 90 degree bend at its bottom and a leg along it towards the toe. They are developed by the straight run down to the bend, D_b - c - (r + phi), the bend's 8 diameters (Cl. 26.2.2.1(b)) and the leg.
+    * The leg is what remains of L_d A_s,req / A_s,prov, and at least 12 phi, in 50 mm steps. It is no longer than the toe and the stem allow, toe + t_b - 2c - (r + phi). The stopped bars have the same leg.
+    * The base's top and bottom bars run from end to end, bent at both ends to the other face. Each develops its stress beyond the stem's face, into the heel (top) or the toe (bottom), by the straight run to its bend, the bend's 8 diameters and the leg D_b - 2c - (r + phi).
+    * The bars along the wall are distribution bars and stop at the contraction joints.
+
+### Retaining wall engine: to cross-check against a printed copy
+
+* Cl. 20.1 and 20.2: the wording, and whether the earth's pressure counts as from a dead load (1.2) and the surcharge's as from an imposed load (1.4) (interpretation 168).
+* Cl. 26.2.3.1: the extension of d or 12 phi, and the conditions at a cut in a member in flexure (interpretation 170).
+* Cl. 34.2.4.1(a) for the toe, and whether a code or handbook places the heel's critical section for shear at the stem's face (interpretation 171).
+* Whether IS 456 or SP 34 states the cover of a retaining wall (interpretation 166) or the bars on the front face (interpretation 170).
+
 ## SP 16:1980, Design aids for reinforced concrete to IS 456:1978
 
 Handbook, not a code; still the standard reference for IS 456:2000 flexure and shear aids. Used for: Table A (steel stress at strain, in both hand checks), Table E (limiting moment factors, in tests), Table F (compression steel stress, in tests), Cl. 2.3.2 (doubly reinforced sections), Cl. 4.1 (closed form behind Table 19, in tests and the hand check).
@@ -812,7 +881,7 @@ Used for nominal bar sizes and unit mass (7850 kg/m3).
 
 ## IS 875 (Part 1):1987, Dead loads
 
-Used for the default unit weight of reinforced concrete, 25 kN/m3 (an input in the beams, slabs and the pile cap's own weight on the piles; a constant for the combined footing's own weight in sliding and overturning).
+Used for the default unit weight of reinforced concrete, 25 kN/m3 (an input in the beams, slabs, the pile cap's own weight on the piles and the retaining wall's weight; a constant for the combined footing's own weight in sliding and overturning).
 
 ## IS 2911 (Part 1/Sec 2):2010, Design and construction of pile foundations, Part 1 Concrete piles, Section 2 Bored cast in-situ concrete piles
 

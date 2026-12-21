@@ -1,0 +1,231 @@
+"""Cantilever retaining wall engine (STR-023): Rankine's pressure, stability, the pressure under the base, the stem and its
+curtailment, the heel and the toe, development, the search for the sizes, entered sizes, stops and the outputs."""
+
+import itertools
+import json
+import math
+
+import pytest
+from pydantic import ValidationError
+
+from app.modules.structural.domain import retaining_wall as rw
+from app.modules.structural.domain.retaining_wall import RetainingWallInput, design_retaining_wall
+
+
+def _failed(r):
+    return [i["id"] for s in r["sheet"]["sections"] for i in s["items"] if i["kind"] == "check" and not i["ok"]]
+
+
+def _geo(r):
+    d = r["data"]
+    return rw.Geometry(d["H"] - d["df"], d["df"], d["db"], d["tt"], d["tb"], d["toe"], d["heel"], 0.0)
+
+
+def test_worked_example():
+    r = design_retaining_wall(RetainingWallInput())
+    d = r["data"]
+    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 27
+    assert d["ka"] == pytest.approx(1 / 3) and d["df_min"] == pytest.approx(200 / 18 / 9 * 1000) and d["df"] == 1250
+    assert (d["H"], d["h"], d["db"], d["tb"], d["toe"], d["heel"], d["B"]) == (5250, 4900, 350, 350, 300, 2850, 3500)
+    # the stem: M_u = 1.5 (1/3)(18 x 4.9^3/6 + 10 x 4.9^2/2)
+    assert d["stem"]["mu"] == pytest.approx(1.5 / 3 * (18 * 4.9 ** 3 / 6 + 10 * 4.9 ** 2 / 2))
+    assert d["stem"]["vu"] == pytest.approx(1.5 / 3 * (18 * 4.9 ** 2 / 2 + 10 * 4.9))
+    assert (d["stem"]["dia"], d["stem"]["s"], d["stem"]["cut"]["height"]) == (20, 110, 1350)
+    # stability: the thrusts on the plane through the heel's end, 5.25 m high
+    assert d["p_s"] == pytest.approx(18 * 5.25 ** 2 / 6) and d["p_q"] == pytest.approx(10 * 5.25 / 3)
+    assert d["overturning"] == pytest.approx(1.2 * d["p_s"] * 5.25 / 3 + 1.4 * d["p_q"] * 5.25 / 2)
+    assert d["fs"] == pytest.approx(0.5 * 0.9 * d["w_d"] / (d["p_s"] + d["p_q"])) and d["fs"] >= 1.4
+    assert (d["top"]["dia"], d["top"]["s"], d["bottom"]["dia"], d["bottom"]["s"]) == (20, 110, 10, 180)
+    assert d["anchorage_stem"] == {"need": pytest.approx(752.586, abs=1e-3), "down": 360.0, "leg": 400.0, "leg_max": 450.0}
+    kr = {k["label"]: k["value"] for k in r["key_results"]}
+    assert kr["Base B x D_b"] == "3500 x 350" and kr["Toe / stem / heel"] == "300 / 350 / 2850"
+    assert kr["Stem bars"] == "T20 @ 110, alternate bars to 1350" and kr["Sliding factor"] == 1.42
+
+
+def test_rankine_coefficient_and_least_depth():
+    assert rw.ka_rankine(30, 0) == pytest.approx(1 / 3)
+    # Coulomb with a vertical back and the wall's friction equal to the slope gives Rankine's
+    phi, beta = math.radians(30), math.radians(20)
+    coulomb = math.cos(phi) ** 2 / (math.cos(beta) * (1 + math.sqrt(math.sin(phi + beta) * math.sin(phi - beta)) / math.cos(beta)) ** 2)
+    assert rw.ka_rankine(30, 20) == pytest.approx(coulomb) == pytest.approx(0.4142, abs=1e-4)
+    assert rw.ka_rankine(30, 30) == pytest.approx(math.cos(phi))  # at the angle of repose
+    assert rw.rankine_depth(200, 18, 30) == pytest.approx(200 / 18 * math.tan(math.radians(30)) ** 4 * 1000)
+    assert rw.ceil_step(1234.6) == 1250 and rw.ceil_step(1250) == 1250
+
+
+def test_pressure_under_the_base_in_and_beyond_the_middle_third():
+    full = rw.Pressure("x", 300, 300 * 1.4, 3.0)  # e = 0.1 m
+    assert full.full and full.q_toe == pytest.approx(100 * (1 + 0.2)) and full.q_heel == pytest.approx(100 * (1 - 0.2))
+    q0, k = full.line()
+    f0, f1 = rw.integrate(q0, k, 0, 3)
+    assert f0 == pytest.approx(300) and f1 == pytest.approx(300 * 1.4)
+    part = rw.Pressure("x", 300, 300 * 0.8, 3.0)  # the resultant 0.8 m from the toe: a triangle 2.4 m long
+    assert not part.full and part.q_max == pytest.approx(2 * 300 / 2.4)
+    q0, k = part.line()
+    f0, f1 = rw.integrate(q0, k, 0, 3)
+    assert f0 == pytest.approx(300) and f1 == pytest.approx(300 * 0.8)
+    heel_side = rw.Pressure("x", 300, 300 * 2.2, 3.0)  # 0.8 m from the heel's end
+    q0, k = heel_side.line()
+    assert rw.integrate(q0, k, 0, 3) == pytest.approx((300, 300 * 2.2)) and heel_side.q_max == pytest.approx(250)
+
+
+def test_stability_cases_and_the_surcharge():
+    inp = RetainingWallInput()
+    r = design_retaining_wall(inp)
+    geo = _geo(r)
+    st = rw.stability(inp, geo, 1 / 3)
+    with_q, without = st.cases(geo.B / 1000)
+    assert with_q.v - without.v == pytest.approx(10 * 2.85)  # the surcharge's weight over the heel
+    assert st.overturning == pytest.approx(1.2 * st.mo_d + 1.4 * st.mo_q) and st.restoring == pytest.approx(0.9 * st.mr_d)
+    assert st.resistance == pytest.approx(0.5 * 0.9 * st.w_d) and st.w_d == pytest.approx(sum(ld.w for ld in st.loads if ld.dead))
+    assert {ld.key for ld in st.loads} == {"stem", "stem_taper", "base", "soil", "surcharge"}
+    assert r["data"]["cases"][0]["q_max"] == pytest.approx(max(with_q.q_toe, with_q.q_heel))
+
+
+def test_sloping_backfill_adds_its_wedge_and_the_thrusts_vertical_part():
+    r = design_retaining_wall(RetainingWallInput(retained_height_mm=3000, backfill_slope_deg=20, surcharge_kn_m2=0))
+    d = r["data"]
+    assert r["status"] == "ok" and d["ka"] == pytest.approx(rw.ka_rankine(30, 20))
+    assert d["hv"] == pytest.approx(d["H"] + d["heel"] * math.tan(math.radians(20)))
+    loads = {ld["key"]: ld for ld in d["loads"]}
+    assert loads["pv"]["w"] == pytest.approx(d["p_s"] * math.sin(math.radians(20))) and loads["pv"]["x"] == pytest.approx(d["B"] / 1000)
+    assert loads["slope"]["w"] == pytest.approx(18 * d["heel"] / 1000 * d["heel"] / 1000 * math.tan(math.radians(20)) / 2)
+    assert d["ph"] == pytest.approx(d["p_s"] * math.cos(math.radians(20)))
+    with pytest.raises(ValidationError, match="less than its angle of internal friction"):
+        RetainingWallInput(backfill_slope_deg=30)
+
+
+def test_base_is_the_least_that_passes_with_the_most_even_pressure():
+    inp = RetainingWallInput()
+    r = design_retaining_wall(inp)
+    geo = _geo(r)
+    for toe in range(300, int(geo.B - 50 - geo.tb - 300) + 1, 50):
+        g = rw._with(geo, toe=float(toe), heel=geo.B - 50 - geo.tb - toe)
+        assert not rw.stable(inp, rw.stability(inp, g, 1 / 3), g.B / 1000)
+    here = max(c.q_max for c in rw.stability(inp, geo, 1 / 3).cases(geo.B / 1000))
+    for toe in range(300, int(geo.B - geo.tb - 300) + 1, 50):
+        g = rw._with(geo, toe=float(toe), heel=geo.B - geo.tb - toe)
+        st = rw.stability(inp, g, 1 / 3)
+        assert not rw.stable(inp, st, g.B / 1000) or max(c.q_max for c in st.cases(g.B / 1000)) >= here - 1e-9
+    thinner = design_retaining_wall(RetainingWallInput(base_thickness_mm=300))
+    assert thinner["status"] != "ok"  # a 300 base fails, so the engine took 350
+    for toe in range(300, 1000, 50):  # the search's quick verdict is stable() and the largest pressure
+        g = rw._with(geo, toe=float(toe), heel=geo.B - geo.tb - toe)
+        st = rw.stability(inp, g, 1 / 3)
+        q = rw.quick(inp, g, 1 / 3)
+        assert (q is not None) == rw.stable(inp, st, g.B / 1000)
+        assert q is None or q == pytest.approx(max(c.q_max for c in st.cases(g.B / 1000)))
+
+
+def test_curtailment_of_the_stems_bars():
+    inp = RetainingWallInput()
+    r = design_retaining_wall(inp)
+    cut, st = r["data"]["stem"]["cut"], r["data"]["stem"]
+    geo = _geo(r)
+    y = cut["theory"]
+    d_y = geo.t(geo.h - y) - 50 - 10
+    assert 1.5 * rw.stem_moment(inp, 1 / 3, geo.h - y) == pytest.approx(rw.resistance(st["area"] / 2, d_y, 25, 415))
+    assert cut["ext"] == pytest.approx(max(d_y, 12 * 20), abs=1e-3) and cut["height"] == rw.ceil_step(max(y + cut["ext"], cut["need"]))
+    assert cut["v"] <= 2 / 3 * cut["vc"] and st["area"] / 2 >= cut["as_min"]
+    # a heavy surcharge: the cut is raised until the shear there is two-thirds of what the section carries
+    heavy = design_retaining_wall(RetainingWallInput(surcharge_kn_m2=50))["data"]["stem"]["cut"]
+    assert heavy["height"] > rw.ceil_step(heavy["theory"] + heavy["ext"]) and heavy["v"] == pytest.approx(2 / 3 * heavy["vc"], rel=0.01)
+    # a low wall: twice the spacing would exceed the largest spacing, so every bar runs to the top
+    low = design_retaining_wall(RetainingWallInput(retained_height_mm=1000))
+    assert low["data"]["stem"]["cut"] is None and "cutoff_shear" not in [i.get("id") for s in low["sheet"]["sections"] for i in s["items"]]
+    assert any("twice the spacing" in i["title"] for s in low["sheet"]["sections"] for i in s["items"])
+    assert low["reinforcement"]["stem"]["label"] == f"T{low['data']['stem']['dia']} @ {low['data']['stem']['s']:.0f}"
+
+
+def test_heel_and_toe_actions_balance():
+    inp = RetainingWallInput()
+    r = design_retaining_wall(inp)
+    geo = _geo(r)
+    st = rw.stability(inp, geo, 1 / 3)
+    act = rw.heel_toe(inp, geo, st)
+    # with the surcharge's weight, the heel's and the toe's moments about the stem plus the stem's own balance the whole base
+    assert act.heel_hog > 0 and act.toe_sag > 0 and act.heel_sag == 0 and act.toe_hog == 0
+    case = st.cases(geo.B / 1000)[0]
+    q0, k = case.line()
+    toe_by_hand = 1.5 * (q0 * 0.3 ** 2 / 2 + k * 0.3 ** 3 / 6 - 25 * 0.35 * 0.3 ** 2 / 2)
+    assert act.toe_by_case[0] == pytest.approx(toe_by_hand)
+    assert rw.toe_shear(inp, geo, st, 400) == 0  # d reaches beyond the toe's end
+    toe_v = 1.5 * (q0 * 0.005 + k * 0.005 ** 2 / 2 - 25 * 0.35 * 0.005)  # d = 295: 5 mm of the toe beyond it
+    assert r["data"]["toe_actions"]["v"] == pytest.approx(toe_v, abs=1e-6) and r["data"]["heel_actions"]["v"] == pytest.approx(act.heel_v)
+
+
+def test_entered_sizes_are_checked_as_they_are():
+    stem = design_retaining_wall(RetainingWallInput(stem_base_mm=450))
+    assert stem["status"] == "ok" and stem["data"]["tb"] == 450
+    base = design_retaining_wall(RetainingWallInput(base_thickness_mm=500))
+    assert base["status"] == "ok" and base["data"]["db"] == 500 and base["data"]["df"] == 1250
+    narrow = design_retaining_wall(RetainingWallInput(toe_mm=300, heel_mm=1500))
+    assert narrow["status"] == "not_ok" and {"overturning", "sliding", "middle_third", "bearing"} <= set(_failed(narrow))
+    assert any("dimensions entered fail" in f["message"] for f in narrow["sheet"]["flags"])
+    assert narrow["data"]["cases"][0]["q_max"] > narrow["data"]["cases"][0]["q_toe"]  # beyond the middle third: the triangle's peak
+    fixed = design_retaining_wall(RetainingWallInput(stem_bar_dia_mm=16, base_bar_dia_mm=12))
+    assert fixed["data"]["stem"]["dia"] == 16 and fixed["data"]["top"]["dia"] == fixed["data"]["bottom"]["dia"] == 12
+    shallow = design_retaining_wall(RetainingWallInput(retained_height_mm=1000, founding_depth_mm=600))
+    assert _failed(shallow) == ["founding"]
+
+
+def test_validation_and_stops():
+    with pytest.raises(ValidationError, match="at least as thick at its base"):
+        RetainingWallInput(stem_top_mm=300, stem_base_mm=250)
+    with pytest.raises(ValidationError, match="Enter both the toe and the heel"):
+        RetainingWallInput(toe_mm=500)
+    with pytest.raises(ValidationError, match="not less than its thickness"):
+        RetainingWallInput(founding_depth_mm=400, base_thickness_mm=500)
+    thin = design_retaining_wall(RetainingWallInput(retained_height_mm=6000, stem_base_mm=200))
+    assert thin["status"] == "stopped" and thin["stop_message"].startswith("The stem's thickness entered needs compression steel")
+    base = design_retaining_wall(RetainingWallInput(base_thickness_mm=200, toe_mm=300, heel_mm=4000))
+    assert base["status"] == "stopped" and base["stop_message"].startswith("The base's thickness entered needs compression steel")
+    weak = design_retaining_wall(RetainingWallInput(retained_height_mm=8000, sbc_kn_m2=60))
+    assert weak["status"] == "stopped" and weak["stop_message"].startswith("No base up to 15 m wide")
+    assert weak["bbs"] is None and weak["drawing"] is None and weak["sheet"]["flags"][-1]["level"] == "error"
+
+
+def test_outputs():
+    r = design_retaining_wall(RetainingWallInput())
+    items = r["bbs"]["items"]
+    assert [i["mark"] for i in items] == list("abcdefghi")
+    a, b = items[0], items[1]
+    assert a["dims"] == {"A": 350 + 4900 - 100, "B": 400 + 80 + 20} and a["cutting_length_mm"] == 5150 + 500 - 40
+    assert b["dims"]["A"] == 350 - 50 + 1350 and a["count"] + b["count"] == math.floor((10000 - 100 - 20) / 110) + 1
+    g = items[6]
+    assert g["dia"] == 20 and g["dims"] == {"A": 3400, "B": 250} and g["cutting_length_mm"] == 3400 + 500 - 80
+    assert r["bbs"]["total_weight_kg"] == pytest.approx(sum(i["weight_kg"] for i in items), abs=0.05)
+    q = r["quantities"]
+    assert q["concrete_m3"] == pytest.approx(((0.2 + 0.35) / 2 * 4.9 + 3.5 * 0.35) * 10, abs=5e-4)
+    assert q["excavation_m3"] == pytest.approx(3.8 * 10.3 * 1.325, abs=5e-4) and q["steel_kg"] == pytest.approx(r["bbs"]["total_weight_kg"], abs=0.05)
+    assert [v["id"] for v in r["drawing"]["views"]] == ["section", "elevation"]
+    assert [c["id"] for c in r["charts"]] == ["stem", "pressure"]
+    stem = r["charts"][0]["series"]
+    assert [s["name"] for s in stem] == ["Factored moment", "All the bars", "Half the bars", "Where the stopped bars end"]
+    assert all(m <= full + 1e-6 for (_, m), (_, full) in zip(stem[0]["points"], stem[1]["points"], strict=True))
+    json.dumps(r, allow_nan=False)
+    for s in r["sheet"]["sections"]:
+        for i in s["items"]:
+            assert i["ref"], i
+
+
+def test_sweep_never_breaks_and_ok_results_are_self_consistent():
+    grid = itertools.product((1500, 3500, 6000), (0, 20), (0, 20), ((120, 0.45), (250, 0.55)), ((25, 415), (30, 500)))
+    n = n_ok = 0
+    for hr, beta, q, (sbc, mu), (fck, fy) in grid:
+        inp = RetainingWallInput(retained_height_mm=hr, backfill_slope_deg=beta, surcharge_kn_m2=q, sbc_kn_m2=sbc, friction=mu, fck=fck, fy=fy)
+        r = design_retaining_wall(inp)
+        n += 1
+        json.dumps(r, allow_nan=False)
+        if r["status"] == "stopped":
+            assert r["stop_message"].startswith("No base up to 15 m wide"), r["stop_message"]
+            continue
+        assert r["status"] == "ok", (hr, beta, q, sbc, fy, _failed(r))
+        d = r["data"]
+        assert d["fs"] >= 1.4 - 1e-9 and d["overturning"] <= d["restoring"] + 1e-9
+        assert all(c["q_max"] <= sbc + 1e-9 and abs(c["e"]) <= d["B"] / 6 + 1e-6 for c in d["cases"])
+        for face in ("stem", "top", "bottom"):
+            assert d[face]["area"] >= max(d[face]["as_flex"], d[face]["as_min"]) - 1e-6 and d[face]["s"] <= min(3 * d[face]["d"], 300) + 1e-9
+        assert d["toe"] >= 300 and d["heel"] >= 300 and d["db"] % 50 == 0 and d["B"] % 50 == 0
+        n_ok += 1
+    assert n == 48 and n_ok >= 40

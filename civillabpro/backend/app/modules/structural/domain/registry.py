@@ -23,6 +23,7 @@ from app.modules.structural.domain import (
     footing,
     groups,
     pile_cap,
+    retaining_wall,
     slab,
     slab_panels,
     strap_footing,
@@ -273,6 +274,26 @@ ELEMENTS: dict[str, ElementSpec] = {
             "for top bars to be designed by hand. No side-face bars.",
             "The safe load on a pile is entered from its design or load test; the piles themselves are not designed.",
             "IS 2911 (Part 1/Sec 2) is cited as commonly published, not compared with a printed copy (see the code register).",
+        ),
+    ),
+    retaining_wall.ELEMENT_TYPE: ElementSpec(
+        type=retaining_wall.ELEMENT_TYPE,
+        title="RCC retaining wall",
+        description="Cantilever wall of a stem on a base with a toe and a heel, retaining earth with a level or sloping backfill and a "
+                    "surcharge: Rankine's pressure, overturning and sliding by Cl. 20, the pressure under the base, the stem with every other "
+                    "bar stopped, the heel and the toe, and the bars developed; the least base and stem that pass, per metre run.",
+        engine_version=retaining_wall.ENGINE_VERSION,
+        code_basis=retaining_wall.CODE_BASIS,
+        input_model=retaining_wall.RetainingWallInput,
+        design=retaining_wall.design_retaining_wall,
+        limitations=(
+            "Cantilever wall only, the earth face of the stem vertical and its front face battered; counterforts and buttresses are not "
+            "covered.",
+            "Rankine's active pressure of one drained, cohesionless soil: no water pressure behind the wall (provide weep holes and a "
+            "filter), no cohesion, no layered soils and no earthquake pressure (IS 1893).",
+            "Sliding is resisted by friction on the base alone: a shear key and the passive pressure of the soil in front are not counted.",
+            "One surcharge, uniform over the backfill; line and strip loads near the wall are not covered.",
+            "Per metre run of a straight wall; the ends of a panel, the contraction joints and the crack widths of Cl. 35.3.2 are not designed.",
         ),
     ),
 }

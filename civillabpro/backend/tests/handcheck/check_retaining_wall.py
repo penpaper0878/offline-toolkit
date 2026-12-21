@@ -1,0 +1,769 @@
+#!/usr/bin/env python3
+"""Independent hand check of the cantilever retaining wall engine.
+
+From the clauses of IS 456:2000 and the classical theory of earth pressure, by a different route where one exists:
+
+  * K_a by Coulomb's formula for a vertical back with the wall's friction equal to the backfill's slope, which is Rankine's case
+    (engine: Rankine's formula for a sloping backfill); Rankine's least depth as (q / gamma) tan^4(45 - phi/2);
+  * the thrusts and their moments by Simpson's rule on the pressure diagrams (engine: closed forms);
+  * the weights and their moments from the outlines of the concrete and of the soil over the heel by the shoelace formula
+    (engine: rectangles and triangles);
+  * the pressure under the base as the line a + b x whose force and moment balance the loads, two equations solved
+    (engine: V/B (1 +/- 6 e/B)); the middle third as no negative pressure; beyond it, the triangle that balances them;
+  * the heel's and the toe's moments and shears by summing 2000 strips of load and pressure (engine: integrals in closed form);
+  * steel areas by bisection on the moment of Annex G-1.1(b) (engine: its closed-form root, with 4.6 for 4 / 0.87, so within
+    0.1 percent), each within 0.6 percent of the stress block of Cl. 38.1 solved by bisection too;
+  * tau_c from Table 19 written out here; k of Cl. 40.2.1.1 as the straight line 1.3 - 0.002 (D - 150) between 1.0 and 1.3;
+  * where half the stem's bars suffice by scanning up the stem in 1 mm steps (engine: bisection);
+  * the sizes searched again with all of the above: the engine's wall passes by hand; a base 50 mm thinner fails whatever its
+    stem, width and bars; a base 50 mm narrower fails for every toe, and the engine's toe has the least pressure of those that
+    pass; a stem 50 mm thinner fails with every bar; a smaller bar fails where the engine's passes.
+
+Run:  python tests/handcheck/check_retaining_wall.py
+"""
+
+from __future__ import annotations
+
+import math
+import pathlib
+import sys
+from unittest import mock
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+
+from app.modules.structural.domain.retaining_wall import RetainingWallInput, design_retaining_wall  # noqa: E402
+
+BASE = dict(
+    mark="RW1", length_mm=10000, retained_height_mm=4000, soil_unit_weight_kn_m3=18, phi_deg=30, backfill_slope_deg=0, surcharge_kn_m2=10,
+    sbc_kn_m2=200, friction=0.5, founding_depth_mm=None, stem_top_mm=200, stem_base_mm=None, base_thickness_mm=None, toe_mm=None,
+    heel_mm=None, load_factor=1.5, concrete_unit_weight_kn_m3=25, fck=25, fy=415, exposure="moderate", clear_cover_mm=None,
+    max_aggregate_mm=20, stem_bar_dia_mm=None, base_bar_dia_mm=None,
+)
+
+# By hand for the defaults: K_a = 1/3; D_f,min = (200 / 18)(1/3)^2 = 1.235 m, so 1250; H = 5250 and, under a 350 base, h = 4900;
+# M_u at the stem's base = 1.5 x (1/3)(18 x 4.9^3 / 6 + 10 x 4.9^2 / 2) = 1.5 x (1/3)(352.95 + 120.05) = 236.5 kN m.
+BASE_EXPECTED = dict(db=350.0, tb=350.0, toe=300.0, heel=2850.0, B=3500.0, df=1250.0)
+
+# name, inputs, and the checks the engine must fail (and the hand check with it)
+CASES: list[tuple[str, dict] | tuple[str, dict, set[str]]] = [
+    ("level, no surcharge", dict(surcharge_kn_m2=0)),
+    ("sloping backfill", dict(retained_height_mm=3000, backfill_slope_deg=20, surcharge_kn_m2=0)),
+    ("slope with a surcharge", dict(backfill_slope_deg=15, surcharge_kn_m2=10)),
+    ("tall wall", dict(retained_height_mm=7000, stem_top_mm=250)),
+    ("short wall", dict(retained_height_mm=1500)),
+    ("low wall: every bar to the top", dict(retained_height_mm=1000)),
+    ("founded too shallow", dict(retained_height_mm=1000, founding_depth_mm=600), {"founding"}),
+    ("heavy surcharge", dict(surcharge_kn_m2=50)),
+    ("poor soil", dict(sbc_kn_m2=120, friction=0.4, phi_deg=26)),
+    ("strong soil", dict(sbc_kn_m2=400, phi_deg=36, soil_unit_weight_kn_m3=20)),
+    ("Fe500 M30", dict(fy=500, fck=30)),
+    ("Fe250 M20, mild", dict(fy=250, fck=20, exposure="mild")),
+    ("founding depth entered", dict(founding_depth_mm=2000)),
+    ("severe exposure, cover entered", dict(exposure="severe", fck=30, clear_cover_mm=75)),
+    ("fixed T16 stem bars", dict(stem_bar_dia_mm=16)),
+    ("fixed T12 base bars", dict(base_bar_dia_mm=12)),
+    ("stem's base entered", dict(stem_base_mm=450)),
+    ("base entered", dict(base_thickness_mm=500)),
+    ("toe and heel entered", dict(toe_mm=1000, heel_mm=2500), {"sliding"}),
+    ("base too narrow entered", dict(toe_mm=300, heel_mm=1500), {"overturning", "sliding", "middle_third", "bearing"}),
+]
+
+STOPS: list[tuple[str, dict, str]] = [
+    ("the stem entered far too thin", dict(retained_height_mm=6000, stem_base_mm=200), "The stem's thickness entered needs compression steel"),
+    ("the base entered far too thin", dict(base_thickness_mm=200, toe_mm=300, heel_mm=4000), "The base's thickness entered needs compression steel"),
+    ("soil too weak for any base", dict(retained_height_mm=8000, sbc_kn_m2=60), "No base up to 15 m wide"),
+]
+
+# Table 19, tau_c in N/mm2, as commonly published
+_PT = (0.15, 0.25, 0.50, 0.75, 1.00, 1.25, 1.50, 1.75, 2.00, 2.25, 2.50, 2.75, 3.00)
+_TABLE19 = {
+    20: (0.28, 0.36, 0.48, 0.56, 0.62, 0.67, 0.72, 0.75, 0.79, 0.81, 0.82, 0.82, 0.82),
+    25: (0.29, 0.36, 0.49, 0.57, 0.64, 0.70, 0.74, 0.78, 0.82, 0.85, 0.88, 0.90, 0.92),
+    30: (0.29, 0.37, 0.50, 0.59, 0.66, 0.71, 0.76, 0.80, 0.84, 0.88, 0.91, 0.94, 0.96),
+    35: (0.29, 0.37, 0.50, 0.59, 0.67, 0.73, 0.78, 0.82, 0.86, 0.90, 0.93, 0.96, 0.99),
+    40: (0.30, 0.38, 0.51, 0.60, 0.68, 0.74, 0.79, 0.84, 0.88, 0.92, 0.95, 0.98, 1.01),
+}
+_BOND = {20: 1.2, 25: 1.4, 30: 1.5, 35: 1.7, 40: 1.9}  # Cl. 26.2.1.1, plain bars in tension
+_COVER = {"mild": 20, "moderate": 30, "severe": 45, "very_severe": 50, "extreme": 75}  # Table 16
+_GRADE = {"mild": 20, "moderate": 25, "severe": 30, "very_severe": 35, "extreme": 40}  # Table 5
+DIAS = (10, 12, 16, 20, 25)
+AS_TOL = 1e-3  # the closed form of Annex G-1.1(b) takes 4.6 for 4 / 0.87
+MESH = (8, 10, 12)
+STRIPS = 2000
+
+
+def table19(fck: float, pt: float) -> float:
+    row = _TABLE19[int(fck)]
+    if pt <= _PT[0]:
+        return row[0]
+    if pt >= _PT[-1]:
+        return row[-1]
+    k = next(i for i in range(1, len(_PT)) if pt <= _PT[i])
+    return row[k - 1] + (row[k] - row[k - 1]) * (pt - _PT[k - 1]) / (_PT[k] - _PT[k - 1])
+
+
+def k_slab(D: float) -> float:
+    """Cl. 40.2.1.1: 1.30 at 150 mm or less falling by 0.05 every 25 mm to 1.00 at 300 mm or more."""
+    return min(max(1.3 - 0.002 * (D - 150.0), 1.0), 1.3)
+
+
+def steel(m_knm: float, b: float, d: float, fck: float, fy: float) -> float:
+    """By bisection on Annex G-1.1(b), M = 0.87 f_y A_s d (1 - A_s f_y / (b d f_ck)), below the parabola's turning point."""
+    if m_knm <= 0:
+        return 0.0
+    lo, hi = 0.0, 0.5 * fck * b * d / fy
+    for _ in range(200):
+        a = (lo + hi) / 2
+        if moment_of(a, d, fck, fy, b) < m_knm:
+            lo = a
+        else:
+            hi = a
+    return (lo + hi) / 2
+
+
+def steel_block(m_knm: float, b: float, d: float, fck: float, fy: float) -> float:
+    """By bisection on the stress block of Cl. 38.1: 0.36 f_ck b x (d - 0.42 x) = M, A_s = 0.36 f_ck b x / (0.87 f_y)."""
+    lo, hi = 0.0, d
+    for _ in range(200):
+        x = (lo + hi) / 2
+        if 0.36 * fck * b * x * (d - 0.42 * x) / 1e6 < m_knm:
+            lo = x
+        else:
+            hi = x
+    return 0.36 * fck * b * x / (0.87 * fy)
+
+
+def moment_of(as_: float, d: float, fck: float, fy: float, b: float = 1000.0) -> float:
+    """Annex G-1.1(b): the moment of resistance with A_s, kN m."""
+    return 0.87 * fy * as_ * d * (1 - as_ * fy / (b * d * fck)) / 1e6
+
+
+def mu_lim(fck: float, fy: float, b: float, d: float) -> float:
+    xm = 0.0035 / (0.0055 + 0.87 * fy / 2e5) * d
+    return 0.36 * fck * b * xm * (d - 0.42 * xm) / 1e6
+
+
+def ld(dia: float, fck: float, fy: float) -> float:
+    tbd = _BOND[int(min(fck, 40))] * (1.6 if fy >= 415 else 1.0)
+    return dia * 0.87 * fy / (4 * tbd)
+
+
+def ceil_to(x: float, step: float) -> float:
+    return math.ceil(x / step - 1e-9) * step
+
+
+def floor_to(x: float, step: float) -> float:
+    return math.floor(x / step + 1e-9) * step
+
+
+def pct(fy: float) -> float:
+    """Cl. 26.5.2.1: the least steel, a fraction of the gross section."""
+    return 0.0015 if fy <= 250 else 0.0012
+
+
+def bars(as_req: float, dia: float, s_max: float) -> tuple[float, float]:
+    """(spacing, area per metre): the area at a spacing in 10 mm steps, not more than the maximum."""
+    a = math.pi * dia * dia / 4
+    s = floor_to(min(1000 * a / as_req if as_req > 0 else s_max, s_max), 10)
+    return s, 1000 * a / s
+
+
+def simpson(f, a: float, b: float, n: int = 20) -> float:
+    if b <= a:
+        return 0.0
+    h = (b - a) / n
+    return h / 3 * (f(a) + f(b) + sum((4 if i % 2 else 2) * f(a + i * h) for i in range(1, n)))
+
+
+def shoelace(pts: list[tuple[float, float]]) -> tuple[float, float]:
+    """(area, x of the centroid) of a polygon."""
+    a = cx = 0.0
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1], strict=True):
+        cr = x1 * y2 - x2 * y1
+        a += cr
+        cx += (x1 + x2) * cr
+    return abs(a) / 2, cx / (3 * a)
+
+
+def ka_coulomb(phi: float, beta: float) -> float:
+    """Coulomb's K_a for a vertical back, the wall's friction equal to the slope of the backfill."""
+    p, b = math.radians(phi), math.radians(beta)
+    root = math.sqrt(max(math.sin(p + b) * math.sin(p - b), 0.0) / (math.cos(b) * math.cos(b)))
+    return math.cos(p) ** 2 / (math.cos(b) * (1 + root) ** 2)
+
+
+def cover_of(s: dict) -> float:
+    return s["clear_cover_mm"] if s["clear_cover_mm"] is not None else max(50.0, _COVER[s["exposure"]])
+
+
+def df_min(s: dict) -> float:
+    return s["sbc_kn_m2"] / s["soil_unit_weight_kn_m3"] * math.tan(math.radians(45 - s["phi_deg"] / 2)) ** 4 * 1000
+
+
+def founding(s: dict, db: float) -> float:
+    if s["founding_depth_mm"] is not None:
+        return float(s["founding_depth_mm"])
+    return max(ceil_to(df_min(s), 50), db)
+
+
+# ------------------------------------------------------------------------------------------------------------ statics by hand
+
+def statics(s: dict, df: float, db: float, tb: float, toe: float, heel: float) -> dict:
+    gc, gs, q = s["concrete_unit_weight_kn_m3"], s["soil_unit_weight_kn_m3"], s["surcharge_kn_m2"]
+    beta = math.radians(s["backfill_slope_deg"])
+    m = 1e-3
+    T, tb_, tt, Lh, Db = toe * m, tb * m, s["stem_top_mm"] * m, heel * m, db * m
+    H = (s["retained_height_mm"] + df) * m
+    B = T + tb_ + Lh
+    rise = Lh * math.tan(beta)
+    hv = H + rise
+    ka = ka_coulomb(s["phi_deg"], s["backfill_slope_deg"])
+    p_s = simpson(lambda z: ka * gs * z, 0, hv)
+    p_q = simpson(lambda z: ka * q, 0, hv)
+    m_s = simpson(lambda z: ka * gs * z * (hv - z), 0, hv)
+    m_q = simpson(lambda z: ka * q * (hv - z), 0, hv)
+    cb, sb = math.cos(beta), math.sin(beta)
+    concrete = [(0, 0), (B, 0), (B, Db), (T + tb_, Db), (T + tb_, H), (T + tb_ - tt, H), (T, Db), (0, Db)]
+    soil = [(T + tb_, Db), (B, Db), (B, H + rise), (T + tb_, H)]
+    ac, xc = shoelace(concrete)
+    asl, xs = shoelace(soil)
+    w_d = gc * ac + gs * asl + p_s * sb
+    mr_d = gc * ac * xc + gs * asl * xs + p_s * sb * B
+    w_q, pv_q = q * Lh, p_q * sb
+    mo_s, mo_q = m_s * cb, m_q * cb
+    mo = mo_s + mo_q
+    cases = (pressure(w_d + w_q + pv_q, mr_d + w_q * (T + tb_ + Lh / 2) + pv_q * B - mo, B), pressure(w_d, mr_d - mo, B))
+    ph = (p_s + p_q) * cb
+    return dict(ka=ka, H=H * 1000, h=(H - Db) * 1000, B=B * 1000, hv=hv * 1000, p_s=p_s, p_q=p_q, ph=ph, mo_d=mo_s, mo_q=mo_q, mr_d=mr_d, w_d=w_d,
+                pv_s=p_s * sb, pv_q=pv_q, overturning=1.2 * mo_s + 1.4 * mo_q, restoring=0.9 * mr_d, resistance=s["friction"] * 0.9 * w_d,
+                fs=s["friction"] * 0.9 * w_d / ph if ph > 0 else math.inf, cases=cases, w_c=gc * ac, w_soil=gs * asl)
+
+
+def pressure(V: float, M: float, B: float) -> dict:
+    """The line a + b x over the base with force V and moment M about the toe: B a + B^2/2 b = V, B^2/2 a + B^3/3 b = M."""
+    det = B * B ** 3 / 3 - (B ** 2 / 2) ** 2
+    a = (V * B ** 3 / 3 - M * B ** 2 / 2) / det
+    b = (B * M - B ** 2 / 2 * V) / det
+    q_toe, q_heel = a, a + b * B
+    full = min(q_toe, q_heel) >= -1e-9
+    if full:
+        def f(x: float) -> float:
+            return a + b * x
+    else:
+        xbar = M / V
+        L = 3 * (xbar if q_heel < 0 else B - xbar)
+        qm = 2 * V / L
+
+        def f(x: float) -> float:
+            u = x if q_heel < 0 else B - x
+            return max(qm * (1 - u / L), 0.0)
+    return dict(v=V, m=M, e=(B / 2 - M / V) * 1000, q_toe=q_toe, q_heel=q_heel, q_max=max(f(0), f(B)), f=f, full=full)
+
+
+def stable(s: dict, st: dict) -> bool:
+    return (st["overturning"] <= st["restoring"] + 1e-9 and st["fs"] >= 1.4 - 1e-9
+            and all(c["full"] and c["q_max"] <= s["sbc_kn_m2"] + 1e-9 for c in st["cases"]))
+
+
+def base_actions(s: dict, st: dict, db: float, tb: float, toe: float, heel: float) -> dict:
+    """Factored moments and shears of the heel at the stem's back face and of the toe at its front face, by strips."""
+    gc, gs, q, gf = s["concrete_unit_weight_kn_m3"], s["soil_unit_weight_kn_m3"], s["surcharge_kn_m2"], s["load_factor"]
+    tanb = math.tan(math.radians(s["backfill_slope_deg"]))
+    T, x0, Lh, Db, h = toe / 1000, (toe + tb) / 1000, heel / 1000, db / 1000, st["h"] / 1000
+    heel_m, heel_v, toe_m = [], [], []
+    for i, c in enumerate(st["cases"]):
+        dx, mm, vv = Lh / STRIPS, 0.0, 0.0
+        for j in range(STRIPS):
+            x = x0 + (j + 0.5) * dx
+            net = (gc * Db + gs * (h + (x - x0) * tanb) + (q if i == 0 else 0.0) - c["f"](x)) * dx
+            mm += net * (x - x0)
+            vv += net
+        pv = st["pv_s"] + (st["pv_q"] if i == 0 else 0.0)
+        heel_m.append(gf * (mm + pv * Lh))
+        heel_v.append(gf * (vv + pv))
+        dx, mt = T / STRIPS, 0.0
+        for j in range(STRIPS):
+            x = (j + 0.5) * dx
+            mt += (c["f"](x) - gc * Db) * dx * (T - x)
+        toe_m.append(gf * mt)
+    return dict(heel_m=heel_m, heel_v=max(abs(v) for v in heel_v), toe_m=toe_m, heel_hog=max(max(heel_m), 0.0), heel_sag=max(-min(heel_m), 0.0),
+                toe_sag=max(max(toe_m), 0.0), toe_hog=max(-min(toe_m), 0.0))
+
+
+def toe_shear(s: dict, st: dict, db: float, toe: float, d: float) -> float:
+    xs = (toe - d) / 1000
+    if xs <= 0:
+        return 0.0
+    gc, gf = s["concrete_unit_weight_kn_m3"], s["load_factor"]
+    out = []
+    for c in st["cases"]:
+        dx = xs / STRIPS
+        out.append(gf * sum((c["f"]((j + 0.5) * dx) - gc * db / 1000) * dx for j in range(STRIPS)))
+    return max(max(out), 0.0)
+
+
+# ------------------------------------------------------------------------------------------------------------ members by hand
+
+def stem_forces(s: dict, h_mm: float, y: float = 0.0) -> tuple[float, float]:
+    """Factored moment and shear in the stem y mm above the base, Simpson on the horizontal pressure on its back face."""
+    ka = ka_coulomb(s["phi_deg"], s["backfill_slope_deg"])
+    cb, gs, q, gf = math.cos(math.radians(s["backfill_slope_deg"])), s["soil_unit_weight_kn_m3"], s["surcharge_kn_m2"], s["load_factor"]
+    z = (h_mm - y) / 1000
+
+    def p(u: float) -> float:
+        return ka * cb * (gs * u + q)
+    return gf * simpson(lambda u: p(u) * (z - u), 0, z, 8), gf * simpson(p, 0, z, 8)
+
+
+def stem_trial(s: dict, h: float, tb: float, dia: int, cover: float) -> dict:
+    fck, fy, tt = float(s["fck"]), float(s["fy"]), s["stem_top_mm"]
+    mu, vu = stem_forces(s, h)
+    d = tb - cover - dia / 2
+    lim = mu_lim(fck, fy, 1000, d)
+    out = dict(dia=dia, d=d, mu=mu, vu=vu, mu_lim=lim, k=k_slab(tb), ld=ld(dia, fck, fy), tb=tb, as_min=pct(fy) * 1000 * tb, ok=False)
+    if mu > lim:
+        return out | dict(flex=False)
+    as_flex = steel(mu, 1000, d, fck, fy)
+    sp, area = bars(max(as_flex, out["as_min"]), dia, min(3 * d, 300))
+    tau = vu * 1e3 / (1000 * d)
+    tc = k_slab(tb) * table19(fck, 100 * area / (1000 * d))
+    fit = sp >= 100 and sp - dia >= max(dia, s["max_aggregate_mm"] + 5) and dia <= tt / 8
+    return out | dict(flex=True, as_flex=as_flex, s=sp, area=area, tau=tau, tc=tc, fit=fit, ok=fit and tau <= tc)
+
+
+def select_stem(s: dict, h: float, cover: float) -> dict | None:
+    dias = [s["stem_bar_dia_mm"]] if s["stem_bar_dia_mm"] else list(DIAS)
+    tbs = [float(s["stem_base_mm"])] if s["stem_base_mm"] is not None else [ceil_to(s["stem_top_mm"], 50) + 50 * i for i in range(80)]
+    for tb in tbs:
+        if tb > 2000:
+            break
+        for dia in dias:
+            t = stem_trial(s, h, tb, dia, cover)
+            if t["ok"]:
+                return t
+    return None
+
+
+def curtail(s: dict, h: float, tb: float, cover: float, t: dict) -> dict | None:
+    """Every other bar stopped: the lowest point where half suffice, scanned in 1 mm steps; then the rules of Cl. 26.2.3.1."""
+    fck, fy, tt, dia = float(s["fck"]), float(s["fy"]), s["stem_top_mm"], t["dia"]
+    half = t["area"] / 2
+    if 2 * t["s"] > min(3 * (tt - cover - dia / 2), 300) + 1e-9:
+        return None
+
+    def d_at(y: float) -> float:
+        return tt + (tb - tt) * (h - y) / h - cover - dia / 2
+
+    def over(y: float) -> float:
+        return stem_forces(s, h, y)[0] - moment_of(half, d_at(y), fck, fy)
+
+    if over(0) <= 0:
+        theory = 0.0
+    else:
+        y = 0.0
+        while over(y + 1) > 0:
+            y += 1
+        a, b = over(y), over(y + 1)
+        theory = y + a / (a - b)
+    ext = max(d_at(theory), 12 * dia)
+    need = t["ld"] * min(t["as_flex"] / t["area"], 1)
+    raw = max(theory + ext, need)
+    height = ceil_to(raw, 50)
+
+    def at(y: float) -> tuple[bool, float, float, float]:
+        tz = tt + (tb - tt) * (h - y) / h
+        d = tz - cover - dia / 2
+        v = stem_forces(s, h, y)[1]
+        vc = k_slab(tz) * table19(fck, 100 * half / (1000 * d)) * d
+        amin = pct(fy) * 1000 * tz
+        return v <= 2 / 3 * vc + 1e-9 and half >= amin - 1e-9, v, vc, amin
+
+    ok, v, vc, amin = at(height)
+    while not ok and height < h - 300:
+        height += 50
+        ok, v, vc, amin = at(height)
+    if height > h - 300 + 1e-9 or not ok:
+        return None
+    return dict(theory=theory, ext=ext, need=need, raw=raw, height=height, v=v, vc=vc, as_min=amin)
+
+
+def layer(s: dict, st: dict, act: dict, db: float, toe: float, heel: float, cover: float, name: str, dia: int) -> dict:
+    fck, fy = float(s["fck"]), float(s["fy"])
+    d = db - cover - dia / 2
+    m = max(act["heel_hog"], act["toe_hog"]) if name == "top" else max(act["toe_sag"], act["heel_sag"])
+    lim = mu_lim(fck, fy, 1000, d)
+    out = dict(dia=dia, d=d, m=m, mu_lim=lim, as_min=pct(fy) * 1000 * db, ld=ld(dia, fck, fy), ok=False, flex=m <= lim)
+    if m > lim:
+        return out
+    as_flex = steel(m, 1000, d, fck, fy)
+    sp, area = bars(max(as_flex, out["as_min"]), dia, min(3 * d, 300))
+    v = act["heel_v"] if name == "top" else toe_shear(s, st, db, toe, d)
+    tau = v * 1e3 / (1000 * d)
+    tc = table19(fck, 100 * area / (1000 * d))
+    r = (2 if fy <= 250 else 4) * dia
+    need = out["ld"] * min(as_flex / area, 1)
+    room = (heel if name == "top" else toe) - cover - (r + dia) + 8 * dia + (db - 2 * cover - (r + dia))
+    fit = sp >= 100 and sp - dia >= max(dia, s["max_aggregate_mm"] + 5) and dia <= db / 8
+    return out | dict(as_flex=as_flex, s=sp, area=area, v=v, tau=tau, tc=tc, need=need, room=room, fit=fit,
+                      ok=fit and tau <= tc and need <= room + 1e-9)
+
+
+def select_layer(s: dict, st: dict, act: dict, db: float, toe: float, heel: float, cover: float, name: str) -> dict | None:
+    for dia in ([s["base_bar_dia_mm"]] if s["base_bar_dia_mm"] else DIAS):
+        lay = layer(s, st, act, db, toe, heel, cover, name, dia)
+        if lay["ok"]:
+            return lay
+    return None
+
+
+def anchorage(s: dict, t: dict, db: float, tb: float, toe: float, cover: float) -> dict:
+    dia = t["dia"]
+    r = (2 if s["fy"] <= 250 else 4) * dia
+    need = t["ld"] * min(t["as_flex"] / t["area"], 1)
+    down = db - cover - (r + dia) + 8 * dia
+    leg_max = toe + tb - 2 * cover - (r + dia)
+    leg = min(ceil_to(max(need - down, 12 * dia), 50), floor_to(leg_max, 5))
+    return dict(need=need, down=down, leg=leg, leg_max=leg_max, ok=need <= down + leg + 1e-9)
+
+
+def size_base(s: dict, df: float, db: float, tb: float) -> tuple[float, float] | None:
+    B = tb + 600
+    while B <= 15000:
+        best = None
+        for toe in [300 + 50 * i for i in range(int((B - tb - 600) / 50 + 1e-9) + 1)]:
+            st = statics(s, df, db, tb, toe, B - tb - toe)
+            if stable(s, st):
+                key = (round(max(c["q_max"] for c in st["cases"]), 9), toe)
+                best = key if best is None or key < best else best
+        if best is not None:
+            return best[1], B - tb - best[1]
+        B += 50
+    return None
+
+
+def passes_at(s: dict, db: float) -> bool:
+    """The engine's search, written apart: at this base thickness, a stem, a base and its bars that all pass."""
+    cover = cover_of(s)
+    df = founding(s, db)
+    if df < db:
+        return False
+    h = s["retained_height_mm"] + df - db
+    t = select_stem(s, h, cover)
+    if t is None:
+        return False
+    sized = (s["toe_mm"], s["heel_mm"]) if s["toe_mm"] is not None else size_base(s, df, db, t["tb"])
+    if sized is None:
+        return False
+    toe, heel = sized
+    st = statics(s, df, db, t["tb"], toe, heel)
+    act = base_actions(s, st, db, t["tb"], toe, heel)
+    if select_layer(s, st, act, db, toe, heel, cover, "top") is None or select_layer(s, st, act, db, toe, heel, cover, "bottom") is None:
+        return False
+    return anchorage(s, t, db, t["tb"], toe, cover)["ok"]
+
+
+# ------------------------------------------------------------------------------------------------------------ comparison
+
+def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
+    d = res["data"]
+    bad: list[str] = []
+    n = 0
+    fck, fy = float(s["fck"]), float(s["fy"])
+
+    def same(what: str, ev: float, hv: float, tol: float = 1e-4) -> None:
+        nonlocal n
+        n += 1
+        if not (abs(ev - hv) <= tol * max(abs(hv), 1e-9) + 1e-6):
+            bad.append(f"{name}: {what} engine {ev} hand {hv:.6g}")
+
+    def step(what: str, ev: float, raw: float, stp: float = 50, slack: float = 3.0) -> None:
+        """A value rounded up to a step from a hand figure that may differ by a little from the engine's: either neighbour near a step."""
+        nonlocal n
+        n += 1
+        if ev != ceil_to(raw, stp) and not any(ev == ceil_to(raw + e, stp) for e in (-slack, slack)):
+            bad.append(f"{name}: {what} engine {ev} hand {ceil_to(raw, stp)} (from {raw:.2f})")
+
+    cover = cover_of(s)
+    db, tb, toe, heel = d["db"], d["tb"], d["toe"], d["heel"]
+    same("cover", d["cover"], cover)
+    same("K_a", d["ka"], ka_coulomb(s["phi_deg"], s["backfill_slope_deg"]))
+    same("D_f,min", d["df_min"], df_min(s))
+    same("D_f", d["df"], founding(s, db))
+    st = statics(s, d["df"], db, tb, toe, heel)
+    for k in ("H", "h", "B", "hv", "p_s", "p_q", "ph", "mo_d", "mo_q", "mr_d", "w_d", "overturning", "restoring", "resistance", "fs"):
+        same(k, d[k], st[k])
+    weights = {ld_["key"]: ld_["w"] for ld_ in d["loads"]}
+    same("concrete's weight", sum(weights.get(k, 0.0) for k in ("stem", "stem_taper", "base")), st["w_c"])
+    same("soil's weight", sum(weights.get(k, 0.0) for k in ("soil", "slope")), st["w_soil"])
+    for i, (ec, hc) in enumerate(zip(d["cases"], st["cases"], strict=True)):
+        for k in ("v", "m", "q_toe", "q_heel", "q_max"):
+            same(f"case {i} {k}", ec[k], hc[k])
+        same(f"case {i} e", ec["e"], hc["e"], 1e-4)
+
+    # the stem
+    es = d["stem"]
+    h = st["h"]
+    t = stem_trial(s, h, tb, es["dia"], cover)
+    for k in ("d", "mu", "vu", "mu_lim", "k", "ld"):
+        same(f"stem {k}", es[k], t[k])
+    same("stem A_s,min", es["as_min"], t["as_min"])
+    if t["flex"]:
+        same("stem A_s", es["as_flex"], t["as_flex"], AS_TOL)
+        same("stem A_s by the stress block", es["as_flex"], steel_block(t["mu"], 1000, t["d"], fck, fy), 6e-3)
+        same("stem spacing", es["s"], t["s"])
+        same("stem area", es["area"], t["area"])
+        same("stem tau", es["tau"], t["tau"])
+        same("stem tau_c", es["tc"], t["tc"], 1e-3)
+        cut = curtail(s, h, tb, cover, t)
+        ec = es["cut"]
+        if (cut is None) != (ec is None):
+            bad.append(f"{name}: bars stopped engine {ec} hand {cut}")
+        elif cut is not None:
+            same("theoretical cut-off", ec["theory"], cut["theory"], 1e-3)
+            same("extension", ec["ext"], cut["ext"], 1e-3)
+            same("development from the base", ec["need"], cut["need"], AS_TOL)
+            if cut["height"] == ceil_to(cut["raw"], 50):
+                step("bars stopped at", ec["height"], cut["raw"])
+            else:
+                same("bars stopped at, raised for the shear or the least steel", ec["height"], cut["height"])
+            if ec["height"] == cut["height"]:
+                same("shear at the cut", ec["v"], cut["v"])
+                same("capacity at the cut", ec["vc"], cut["vc"], 1e-3)
+                same("least steel at the cut", ec["as_min"], cut["as_min"])
+    # the heel and the toe
+    act = base_actions(s, st, db, tb, toe, heel)
+    for i in range(2):
+        same(f"heel moment {i}", d["heel_actions"]["m"][i], act["heel_m"][i], 1e-5)
+        same(f"toe moment {i}", d["toe_actions"]["m"][i], act["toe_m"][i], 1e-5)
+    same("heel shear", d["heel_actions"]["v"], act["heel_v"], 1e-5)
+    lays = {}
+    for face in ("top", "bottom"):
+        e = d[face]
+        lay = lays[face] = layer(s, st, act, db, toe, heel, cover, face, e["dia"])
+        for k in ("d", "m", "mu_lim", "as_min", "ld"):
+            same(f"{face} {k}", e[k], lay[k], 1e-5)
+        if lay["flex"]:
+            same(f"{face} A_s", e["as_flex"], lay["as_flex"], AS_TOL)
+            if lay["m"] > 0:
+                same(f"{face} A_s by the stress block", e["as_flex"], steel_block(lay["m"], 1000, lay["d"], fck, fy), 6e-3)
+            same(f"{face} spacing", e["s"], lay["s"])
+            same(f"{face} area", e["area"], lay["area"])
+            same(f"{face} tau", e["tau"], lay["tau"], 1e-4)
+            same(f"{face} tau_c", e["tc"], lay["tc"], 1e-3)
+            same(f"{face} development", e["need"], lay["need"], AS_TOL)
+            same(f"{face} room", e["room"], lay["room"])
+    same("toe shear", d["toe_actions"]["v"], lays["bottom"].get("v", 0.0), 1e-4)
+    an = anchorage(s, t, db, tb, toe, cover) if t["flex"] else None
+    if an:
+        ea = d["anchorage_stem"]
+        same("stem development", ea["need"], an["need"], AS_TOL)
+        same("stem: down to the bend", ea["down"], an["down"])
+        same("stem: room for the leg", ea["leg_max"], an["leg_max"])
+        step("stem: leg", ea["leg"], max(an["need"] - an["down"], 12 * es["dia"]))
+    # the bars set by rule
+    t_mean = (s["stem_top_mm"] + tb) / 2
+    mesh_want = {
+        "horizontal": (pct(fy) * 1000 * t_mean / 2, min(5 * (s["stem_top_mm"] - cover - es["dia"]), 450)),
+        "front": (0.5 * pct(fy) * 1000 * t_mean, min(5 * (s["stem_top_mm"] - cover - es["dia"]), 450)),
+        "base": (pct(fy) * 1000 * db / 2, min(5 * (db - cover - max(d["top"]["dia"], d["bottom"]["dia"])), 450)),
+    }
+    for key, (req, smax) in mesh_want.items():
+        dia = next((m for m in MESH if bars(req, m, smax)[0] >= 100), MESH[-1])
+        same(f"{key} bars, area", d["mesh"][key]["req"], req)
+        same(f"{key} bars, size", d["mesh"][key]["dia"], dia)
+        same(f"{key} bars, spacing", d["mesh"][key]["s"], bars(req, dia, smax)[0])
+
+    # every check's verdict
+    c0, c1 = st["cases"]
+    cut = curtail(s, h, tb, cover, t) if t["flex"] else None
+    top, bot = lays["top"], lays["bottom"]
+    verdict = {
+        "grade": fck >= _GRADE[s["exposure"]], "cover": cover >= max(50.0, _COVER[s["exposure"]]), "founding": d["df"] >= df_min(s) - 1e-9,
+        "overturning": st["overturning"] <= st["restoring"], "sliding": st["fs"] >= 1.4, "middle_third": c0["full"] and c1["full"],
+        "bearing": max(c0["q_max"], c1["q_max"]) <= s["sbc_kn_m2"], "mulim_stem": t["flex"], "as_stem": t["flex"], "spacing_stem": t["flex"],
+        "bar_size_stem": es["dia"] <= s["stem_top_mm"] / 8, "shear_stem": t["flex"] and t["tau"] <= t["tc"], "mesh_stem": True,
+        "mulim_heel": top["flex"], "as_top": top["flex"], "mulim_toe": bot["flex"], "as_bottom": bot["flex"], "spacing_base": True,
+        "bar_size_base": max(top["dia"], bot["dia"]) <= db / 8, "shear_heel": top["flex"] and top["tau"] <= top["tc"],
+        "shear_toe": bot["flex"] and bot["tau"] <= bot["tc"], "mesh_base": True, "anchorage_stem": an is not None and an["ok"],
+        "anchorage_heel": top["flex"] and top["need"] <= top["room"] + 1e-9, "anchorage_toe": bot["flex"] and bot["need"] <= bot["room"] + 1e-9,
+    }
+    if cut is not None:
+        verdict |= {"cutoff_shear": True, "cutoff_steel": True}
+    for item in (i for sec in res["sheet"]["sections"] for i in sec["items"] if i["kind"] == "check"):
+        n += 1
+        if item["id"] not in verdict:
+            bad.append(f"{name}: check {item['id']} not in the hand check")
+        elif item["ok"] != verdict[item["id"]]:
+            bad.append(f"{name}: check {item['id']} engine {item['ok']} hand {verdict[item['id']]}")
+
+    # the search, unless the dimensions were entered: the engine's wall passes by hand; a base 50 mm thinner fails; at its
+    # base, a stem 50 mm thinner fails with every bar and a smaller bar fails; a base 50 mm narrower fails for every toe and
+    # the toe has the least pressure; a smaller bar fails top or bottom
+    entered = any(s[k] is not None for k in ("stem_base_mm", "base_thickness_mm", "toe_mm"))
+    if not entered:
+        fails = [k for k, v in verdict.items() if not v and k not in ("grade", "cover", "founding")]  # not the search's to change
+        if fails:
+            bad.append(f"{name}: the engine's wall fails by hand: {fails}")
+        n += 1
+        if db - 50 >= 300 and passes_at(s, db - 50):
+            bad.append(f"{name}: a base {db - 50:.0f} thick passes by hand")
+        dias = [s["stem_bar_dia_mm"]] if s["stem_bar_dia_mm"] else list(DIAS)
+        if tb - 50 >= ceil_to(s["stem_top_mm"], 50):
+            for dia in dias:
+                n += 1
+                if stem_trial(s, h, tb - 50, dia, cover)["ok"]:
+                    bad.append(f"{name}: a stem {tb - 50:.0f} thick with T{dia} passes by hand")
+        for dia in (x for x in dias if x < es["dia"]):
+            n += 1
+            if stem_trial(s, h, tb, dia, cover)["ok"]:
+                bad.append(f"{name}: T{dia} in the stem passes by hand")
+        B = st["B"]
+        if B - 50 >= tb + 600:
+            for tq in range(300, int(B - 50 - tb - 300) + 1, 50):
+                n += 1
+                if stable(s, statics(s, d["df"], db, tb, tq, B - 50 - tb - tq)):
+                    bad.append(f"{name}: a base {B - 50:.0f} wide with a toe of {tq} passes by hand")
+        q_here = max(c["q_max"] for c in st["cases"])
+        for tq in range(300, int(B - tb - 300) + 1, 50):
+            sq = statics(s, d["df"], db, tb, tq, B - tb - tq)
+            n += 1
+            if stable(s, sq) and max(c["q_max"] for c in sq["cases"]) < q_here - 1e-6:
+                bad.append(f"{name}: a toe of {tq} gives a smaller pressure by hand")
+        for face in ("top", "bottom"):
+            for dia in ([s["base_bar_dia_mm"]] if s["base_bar_dia_mm"] else DIAS):
+                if dia < d[face]["dia"]:
+                    n += 1
+                    if layer(s, st, act, db, toe, heel, cover, face, dia)["ok"]:
+                        bad.append(f"{name}: T{dia} as the {face} bars passes by hand")
+    return n, bad
+
+
+def take_off(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
+    """The schedule's counts and cutting lengths, the steel, the concrete, the formwork and the earthwork, by hand."""
+    d, r, q = res["data"], res["reinforcement"], res["quantities"]
+    c, Lw, db, tb, tt, B, h, df = d["cover"], s["length_mm"], d["db"], d["tb"], d["tt"], d["B"], d["h"], d["df"]
+    hr = s["retained_height_mm"]
+    rb = 2 if s["fy"] <= 250 else 4
+
+    def n_across(length: float, dia: float, sp: float) -> int:
+        return int((length - 2 * c - dia) // sp + 1e-9) + 1
+
+    def kg(dia: float, n: int, cut: float) -> float:
+        return n * cut / 1000 * math.pi * dia * dia / 4 * 7850e-6
+
+    want: list[tuple[int, float, float]] = []  # (dia, count, cutting length)
+    sd, ss, cut = r["stem"]["dia"], r["stem"]["spacing"], r["stem"]["cut"]
+    ns = n_across(Lw, sd, ss)
+    leg = r["stem"]["leg"] + (rb + 1) * sd
+    full = ceil_to(db + h - 2 * c + leg - 2 * sd, 5)
+    if cut is None:
+        want.append((sd, ns, full))
+    else:
+        want += [(sd, (ns + 1) // 2, full), (sd, ns // 2, ceil_to(db - c + cut + leg - 2 * sd, 5))]
+    fr = r["front"]
+    want.append((fr["dia"], n_across(Lw, fr["dia"], fr["spacing"]), ceil_to(db - 2 * c - r["bottom"]["dia"] + math.hypot(h, tb - tt), 5)))
+    hz = r["horizontal"]
+    want += [(hz["dia"], int((h - c) // hz["spacing"]) + 1, ceil_to(Lw - 2 * c, 5))] * 2
+    for face in ("bottom", "top"):
+        dia, sp = r[face]["dia"], r[face]["spacing"]
+        want.append((dia, n_across(Lw, dia, sp), ceil_to(B - 2 * c + 2 * (db - 2 * c) - 4 * dia, 5)))
+    bs = r["base"]
+    want += [(bs["dia"], n_across(B, bs["dia"], bs["spacing"]), ceil_to(Lw - 2 * c, 5))] * 2
+    bad = []
+    items = res["bbs"]["items"]
+    if len(items) != len(want):
+        return 1, [f"{name}: schedule has {len(items)} items, hand {len(want)}"]
+    for it, (dia, n, cl) in zip(items, want, strict=True):
+        if (it["dia"], it["count"], it["cutting_length_mm"]) != (dia, n, cl):
+            bad.append(f"{name}: schedule {it['mark']} engine T{it['dia']} {it['count']} x {it['cutting_length_mm']} hand T{dia} {n} x {cl}")
+    steel = sum(kg(dia, n, cl) for dia, n, cl in want)
+    section = (tt + tb) / 2 * h + B * db
+    tg = tt + (tb - tt) * hr / h
+    plan = (B + 300) * (Lw + 300)
+    exc = plan * (df + 75) / 1e9
+    figures = {
+        "steel_kg": (steel, 0.05 + 1e-3 * steel),
+        "concrete_m3": (section * Lw / 1e9, 0.0006),
+        "formwork_m2": ((math.hypot(h, tb - tt) + h + 2 * db) * Lw / 1e6 + 2 * section / 1e6, 0.0006),
+        "pcc_m3": (plan * 75 / 1e9, 0.0006),
+        "excavation_m3": (exc, 0.0006),
+        "backfill_m3": (exc - plan * 75 / 1e9 - B * db * Lw / 1e9 - (tb + tg) / 2 * Lw * (df - db) / 1e9, 0.0006),
+    }
+    for k, (v, tol) in figures.items():
+        if q.get(k) is None or abs(q[k] - v) > tol:
+            bad.append(f"{name}: {k} engine {q.get(k)} hand {v:.4f}")
+    return len(want) + len(figures), bad
+
+
+RW = "app.modules.structural.domain.retaining_wall"
+FAULTS = [
+    ("a level backfill's K_a on a slope", f"{RW}.ka_rankine", lambda phi, beta: (1 - math.sin(math.radians(phi))) / (1 + math.sin(math.radians(phi))),
+     "sloping backfill"),
+    ("the whole dead load resisting overturning and sliding", f"{RW}.DEAD_FACTOR", 1.0, "base"),
+    ("the pressure under the base left out of the heel and the toe", f"{RW}.integrate", lambda q0, k, x1, x2: (0.0, 0.0), "base"),
+    ("the stem's shear without the slab factor k", "app.engineering.is456_slabs.shear_factor_k", lambda D: 1.0, "sloping backfill"),
+]
+
+
+def main() -> int:
+    bad: list[str] = []
+    defaults = RetainingWallInput().model_dump()
+    if defaults != BASE:
+        bad.append(f"engine defaults differ from BASE: { {k: (defaults.get(k), BASE.get(k)) for k in set(defaults) | set(BASE) if defaults.get(k) != BASE.get(k)} }")
+    base = design_retaining_wall(RetainingWallInput(**BASE))
+    for key, want in BASE_EXPECTED.items():
+        if base["data"].get(key) != want:
+            bad.append(f"base: {key} engine {base['data'].get(key)} expected {want}")
+    if abs(base["data"]["stem"]["mu"] - 236.5) > 0.05:
+        bad.append(f"base: M_u engine {base['data']['stem']['mu']} worked 236.5")
+    n_base, b0 = compare("base", BASE, base)
+    n_take, bt = take_off("base", BASE, base)
+    bad += b0 + bt
+    if base["status"] != "ok":
+        bad.append("base: engine reports Not OK")
+    n_cases = 0
+    for name, ov, *expect in CASES:
+        must_fail = expect[0] if expect else set()
+        s = dict(BASE, **ov)
+        res = design_retaining_wall(RetainingWallInput(**s))
+        if res["status"] == "stopped":
+            bad.append(f"{name}: stopped unexpectedly: {res['stop_message']}")
+            continue
+        n, b1 = compare(name, s, res)
+        n2, b2 = take_off(name, s, res)
+        n_cases += n + n2
+        bad += b1 + b2
+        failed = {i["id"] for sec in res["sheet"]["sections"] for i in sec["items"] if i["kind"] == "check" and not i["ok"]}
+        if failed != must_fail:
+            bad.append(f"{name}: engine fails {sorted(failed)}, expected {sorted(must_fail)}")
+        entered = any(s[k] is not None for k in ("stem_base_mm", "base_thickness_mm", "toe_mm"))
+        warned = any("dimensions entered" in f["message"] for f in res["sheet"]["flags"])
+        if warned != (entered and bool(failed - {"grade", "cover", "founding"})):
+            bad.append(f"{name}: the warning on the dimensions entered {'given' if warned else 'missing'}")
+    for name, ov, want in STOPS:
+        res = design_retaining_wall(RetainingWallInput(**dict(BASE, **ov)))
+        if res["status"] != "stopped" or not (res["stop_message"] or "").startswith(want):
+            bad.append(f"stop '{name}': got {res['status']} / {res['stop_message']}")
+    caught = 0
+    for label, target, replacement, case in FAULTS:
+        s = dict(BASE, **(next(c[1] for c in CASES if c[0] == case) if case != "base" else {}))
+        with mock.patch(target, replacement):
+            res = design_retaining_wall(RetainingWallInput(**s))
+        _, b = compare(label, s, res) if res["status"] != "stopped" else (0, ["stopped"])
+        if b:
+            caught += 1
+        else:
+            bad.append(f"faulty engine not caught: {label}")
+    from app.modules.structural.domain import retaining_wall
+    assert retaining_wall.DEAD_FACTOR == 0.9  # the patches are undone
+    for line in bad:
+        print("BAD", line)
+    if bad:
+        return 1
+    print(f"OK: {n_base + n_take + len(BASE_EXPECTED) + 1} results agree with the independent hand check; {n_cases} values of {len(CASES)} "
+          f"alternative-input cases and {len(STOPS)} stop states correct; {caught} faulty engines caught.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
