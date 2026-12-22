@@ -558,20 +558,28 @@ def test_dog_legged_stair_goes_through_the_same_life_cycle(client, team, project
 
 def test_open_well_stair_goes_through_the_same_life_cycle(client, team, project):
     ow = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=team["viewer"]).json()}["open_well_stair"]
-    assert ow["title"] == "RCC open-well stair" and ow["defaults"]["risers"] == 20 and ow["defaults"]["middle_flight_risers"] == 4
-    assert "Cl. 33.2" in ow["description"] and any("Four flights" in x or "four flights" in x for x in ow["limitations"])
+    assert ow["title"] == "RCC quarter-turn or open-well stair" and ow["defaults"]["risers"] == 20 and ow["defaults"]["flights"] == 3
+    assert "Cl. 33.2" in ow["description"] and ow["limitations"][0].startswith("Two, three or four straight flights")
     props = ow["input_schema"]["properties"]
     assert props["sides_built_in"]["labels"]["outer"] == "The outer side of each flight" and props["middle_flight_risers"]["group"] == "Steps"
+    assert props["flights"]["labels"]["2"] == "Two at right angles (quarter-turn)" and props["middle_flight_risers"]["show_if"] == {"flights": [3, 4]}
 
     calc = client.post("/api/v1/structural/open_well_stair/calculate", headers=team["viewer"], json={}).json()
     assert calc["status"] == "ok" and calc["key_results"][2]["value"] == 160 and calc["key_results"][5]["value"] == "T8 @ 100, T8 @ 130, T8 @ 100"
     assert [v["id"] for v in calc["drawing"]["views"]] == ["plan", "section_1", "section_2", "section_3"]
     r = client.post("/api/v1/structural/open_well_stair/calculate", headers=team["viewer"], json={"first_flight_risers": 15})
     assert r.status_code == 422 and "third flight needs at least 2 risers" in r.json()["error"]["message"]
+    quarter = client.post("/api/v1/structural/open_well_stair/calculate", headers=team["viewer"], json={"flights": 2}).json()
+    assert quarter["status"] == "ok"
+    assert (quarter["key_results"][5]["label"], quarter["key_results"][5]["value"]) == ("Main bars, flights 1 and 2", "T10 @ 130, T10 @ 130")
+    assert [v["id"] for v in quarter["drawing"]["views"]] == ["plan", "section_1", "section_2"]
+    r = client.post("/api/v1/structural/open_well_stair/calculate", headers=team["viewer"], json={"flights": 4, "risers": 24, "first_flight_risers": 5})
+    assert r.status_code == 422 and "fourth flight's going, 2700 mm, runs past the stair hall's side" in r.json()["error"]["message"]
 
-    d, revised, wb, doc = _life_cycle(client, team, project, "open_well_stair", "OW1", {"middle_flight_risers": 6})
-    assert revised["result"]["data"]["t"] > d["result"]["data"]["t"] and revised["result"]["data"]["well"] == 1500
-    assert wb["BBS"]["B8"].value == "Flight 1: main bars, bottom, T8 at 150: flight, L_d past the kink into landing 1"
+    d, revised, wb, doc = _life_cycle(client, team, project, "open_well_stair", "OW1", {"flights": 4})
+    assert revised["result"]["data"]["t"] > d["result"]["data"]["t"] and revised["result"]["data"]["risers_of_flights"] == [6, 4, 6, 4]
+    assert len(revised["result"]["drawing"]["views"]) == 5 and revised["result"]["data"]["length"] == 3900
+    assert wb["BBS"]["B8"].value == "Flight 1: main bars, bottom, T8 at 190: flight, L_d past the kink into landing 1"
     assert {"CLP-REBAR", "CLP-CONCRETE", "CLP-SUPPORT"} <= {layer.dxf.name for layer in doc.layers}
 
 

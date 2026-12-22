@@ -340,18 +340,20 @@ ELEMENTS: dict[str, ElementSpec] = {
     ),
     open_well_stair.ELEMENT_TYPE: ElementSpec(
         type=open_well_stair.ELEMENT_TYPE,
-        title="RCC open-well stair",
-        description="A whole open-well stair from floor to floor: three flights round a well, turning at two quarter landings each common to "
-                    "two flights at right angles and carrying half its load each way (Cl. 33.2); each flight spanning with its landings "
-                    "(Cl. 33.1(c)), one waist for the stair, and the flights' bars crossing in the landings checked.",
+        title="RCC quarter-turn or open-well stair",
+        description="A whole stair from floor to floor turning at quarter landings: two flights at right angles (quarter-turn), or three or "
+                    "four round a well; each quarter landing common to two flights at right angles and carrying half its load each way "
+                    "(Cl. 33.2), each flight spanning with its landings (Cl. 33.1(c)), one waist for the stair, and the flights' bars "
+                    "crossing in the landings checked.",
         engine_version=open_well_stair.ENGINE_VERSION,
         code_basis=open_well_stair.CODE_BASIS,
         input_model=open_well_stair.OpenWellStairInput,
         design=open_well_stair.design_open_well_stair,
         limitations=(
-            "Three straight flights of one width turning a right angle at each of two square quarter landings, on beams at the floors and "
-            "walls or beams round the stair hall at the landings; the supports of one width. Two flights at right angles, four flights round "
-            "a well and winders are not covered.",
+            "Two, three or four straight flights of one width, each turning a right angle at a square quarter landing, on beams at the "
+            "floors and walls or beams round the stair hall beyond the landings; the supports of one width. Of four flights the fourth comes "
+            "down the hall over the floor at the first's foot, its going at most the well's and a landing's. Winders, half-space landings "
+            "and flights of different widths are not covered.",
             "Each flight is simply supported with its landings, each landing at half its load (Cl. 33.2); the landings' two-way action and "
             "the corners' torsion are not counted.",
             "The steps are unreinforced and the landings as thick as the waist; headroom under the landings and the flights is not checked.",

@@ -1,6 +1,6 @@
-# Module note: RCC open-well stair (STR-058)
+# Module note: RCC quarter-turn and open-well stairs (STR-058, STR-059)
 
-Built 22 December 2026. A new structural element, the **RCC open-well stair** (`open_well_stair`, engine 1.0.0). It designs a whole open-well stair from floor to floor as one design:
+Built 22 December 2026. A new structural element, the **RCC open-well stair** (`open_well_stair`, engine 1.0.0), extended the same day to two and four flights (STR-059, engine 1.1.0; the registry's "RCC quarter-turn or open-well stair"; see [Two and four flights](#two-and-four-flights-str-059)). It designs a whole open-well stair from floor to floor as one design:
 
 * the riser from the floor-to-floor height and the number of risers, and the three flights' risers;
 * three flights round a well, turning a right angle at each of two quarter landings W square;
@@ -14,7 +14,7 @@ The design follows Cl. 33, Stairs, through the staircase engine (interpretations
 | Item | State |
 |---|---|
 | STR-058 an open-well stair as one design, three flights round a well | done |
-| STR-059 two flights at right angles (a quarter-turn stair), and four flights round a well | later |
+| STR-059 two flights at right angles (a quarter-turn stair), and four flights round a well | done (engine 1.1.0) |
 | STR-055 stairs spanning across, and cantilevered treads | later |
 
 ## What it does
@@ -93,6 +93,36 @@ Other cases:
 * **A waist of 130 entered**: the deflection fails in the three flights, with a warning.
 * **A waist of 170 with T10 entered, a middle flight of 3**: landing 1's inner bars fail (11.82 against 11.78 kN m/m).
 
+## Two and four flights (STR-059)
+
+Engine 1.1.0 adds the input **Flights**: two at right angles (a quarter-turn stair), three round a well (the default, so a design saved before is unchanged), or four round a well (interpretation 190).
+
+* **Two flights.** Flight 1 has n_1 risers (blank: half of n, rounded up) up to the one quarter landing; flight 2 the rest. The risers of flight 2 n_2 are not asked for. Flight 1 spans from the beam at the lower floor to the wall or beam beyond the landing's far end; flight 2 from the wall or beam beyond the landing's outer side to the beam at the upper floor. No well; the stair hall is G_1 + W along flight 1 and W + G_2 along flight 2. The landing carries half its load on each flight, as an open well's (Cl. 33.2 taken beyond its open wells; listed to cross-check).
+* **Four flights.** Flight 2, across the hall, has n_2 (entered); flights 1 and 3 have n_1 each (blank: half of n - 2 n_2, rounded up), so flight 3 ends level with flight 1's foot and landing 3 sits at the hall's fourth corner; flight 4 has the rest and comes back along the fourth side, over the floor at flight 1's foot, to the beam at the upper floor. Its going may be at most the well's and a landing's (G_4 <= G_2 + W), or the input is refused. The well is G_2 by G_1; the hall 2W + G_2 by 2W + G_1. Flights 2 and 3 each span across the hall between the walls or beams beyond their landings.
+* The waist, the landings' load, the bars crossing in each landing (checks `l1_` to `l3_`), the take-off and the flags are as for three flights, landing by landing. The reactions flag names, at each landing, the wall or beam beyond its far end and the one beyond its outer side.
+* The sheet has 7 sections a flight after the stair's, then the landings': 17 sections for two flights, 31 for four. The key results keep the main bars sixth, so the workspace shows them; the well's line reads "g x l" for four flights and is left out for two.
+* The drawings: a plan for each layout (the quarter-turn's L, the four flights' square round the well, with the walls beyond each landing and the beams at the floors) and a section along each flight. A short flight ending at a beam has its labels under the landing at its foot, reading towards their points, below the other flight's label there; this applies to the staircase and dog-legged stair's sections too.
+
+Worked example, two flights (the defaults with Flights two):
+* Flights of 10 and 10 risers, the landing at 1500; the hall 3900 by 3900.
+* Waist 190. Each flight L = 2700 + 1200 + 230 = 4130, the flight at 16.78 kN/m2 over 2.815 m and the landing at 6.56 over 1.315 m: R_A = 32.51 at the floor's beam, R_B = 23.35 kN/m; M_u = 31.49 kN m/m; T10 @ 130. Flight 2 is flight 1's mirror image.
+* The landing: flight 1's moment over its level soffit 19.57, flight 2's 25.68: flight 2's bars outermost; flight 1's T10 @ 130 on them at d_i = 190 - 30 - 10 - 5 = 145, M_R = 29.41 kN m/m.
+* 35 checks pass; 82.7 kg of steel, 2.171 m3 of concrete, 15.43 m2 of formwork; 11 items.
+
+Worked example, four flights (the defaults with Flights four):
+* Flights of 6, 4, 6 and 4 risers, the landings at 900, 1500 and 2400; the well 900 by 1500, the hall 3300 by 3900.
+* Waist 190. Spans 2930, 3530, 4130 and 2330. Flight 3, with a landing at each end: R = 21.21 kN/m at each wall, M_u = 26.94 kN m/m, T10 @ 150. Flight 4, landing 3 to the upper floor's beam: M_u = 7.40, T8 @ 220.
+* Main bars T8 @ 190, T8 @ 150, T10 @ 150, T8 @ 220. Outermost: flight 2 in landing 1, flight 3 in landings 2 and 3.
+* 73 checks pass; 86.8 kg of steel, 2.582 m3 of concrete, 17.24 m2 of formwork; 23 items.
+
+Other cases:
+* **A quarter-turn stair, the first flight of 13**: waist 230, T12 @ 130 and T8 @ 170; flight 1's bars outermost in the landing.
+* **A quarter-turn stair, the outer sides built in**: waist 190, T8 @ 100 each.
+* **A quarter-turn stair, a waist of 150 entered**: both flights fail the deflection, with a warning.
+* **Four flights of 24 risers**: 8, 4, 8, 4; waist 210; flight 3 spans 4730.
+* **Four flights, a first flight of 4**: 4, 4, 4, 8, flight 4's going 2100 exactly the well's and a landing's; waist 160.
+* **Four flights, 24 risers with a first flight of 5**: flight 4 would have 10 risers, a going of 2700 past the hall's 2100: refused.
+
 ## How it is built
 
 * `structural/domain/open_well_stair.py`:
@@ -105,7 +135,8 @@ Other cases:
 * `structural/domain/staircase_detailing.py`:
   * `bar_schedule` takes the shared regions at either end, and whether the top bars' distribution bars are cut there too;
   * `section_view` draws another flight's bars end on in a landing, with a label under it.
-* A registry entry, "RCC open-well stair". No endpoint, table, screen or migration. The desktop smoke test designs the new element.
+* A registry entry, "RCC open-well stair", retitled "RCC quarter-turn or open-well stair" at 1.1.0. No endpoint, table, screen or migration. The desktop smoke test designs the new element.
+* Engine 1.1.0 (STR-059): `OpenWellStairInput.flights` (2, 3 or 4, `n_2` shown for three and four) and `risers_of_flights`; `flight_input`, `crossings`, `choose`, the sheet, the flags and the results run over N flights; the detailing's `names`, `listing`, `section_title`, the plan for each layout and its `_arrow`. The data give `risers_of_flights` in place of `n1` to `n3`, `well` blank for two flights. `staircase_detailing.section_view` places a short flight's labels under its bottom landing where they would run into the beam at its top.
 
 ## Tests
 
@@ -114,28 +145,30 @@ Other cases:
   * the riser, the flights, the landings' levels, the well and the hall written out;
   * the moments over each landing's level soffit by stepping along the 1 mm strips' moment curve; the inner bars' moment of resistance by bisection;
   * the reactions in the supports' flag;
-  * the waist searched again: at the engine's waist the three flights and both landings pass by hand, 10 mm thinner they do not;
+  * the waist searched again: at the engine's waist the flights and the landings pass by hand, 10 mm thinner they do not;
+  * since 1.1.0 each layout: the flights' risers, the landings, the well and the hall for two, three and four flights, written out independently;
   * the schedule from each flight's coordinates, the concrete and formwork by the shoelace formula on each flight's clipped section.
 
   The results:
-  * 297 results of the worked example agree.
-  * 7503 values of 27 other stairs agree, five failing as expected (a waist entered too thin, a narrow support with T12, the grade for severe exposure, landing 1's inner bars at a waist entered).
-  * 3 stop states.
-  * 4 faulty engines are caught: the landings at full load, the flight's largest moment taken for the landing's, the inner bars at the outer bars' depth, and the other flight's bars left out of the distribution count.
-* Unit tests `tests/unit/test_open_well_stair.py` (10):
+  * 334 results of the worked examples (three flights, a quarter-turn stair and four flights) agree.
+  * 11993 values of 43 other stairs agree (16 of them of two or four flights), five failing as expected (a waist entered too thin, of three flights and of two, a narrow support with T12, the grade for severe exposure, landing 1's inner bars at a waist entered).
+  * 5 stop states, one of two flights and one of four.
+  * 5 faulty engines are caught: the landings at full load, the flight's largest moment taken for the landing's, the inner bars at the outer bars' depth, the other flight's bars left out of the distribution count, and the bars crossing in landings 1 and 2 only, as of three flights (on four).
+* Unit tests `tests/unit/test_open_well_stair.py` (12):
   * the worked example; the flights from the height; validation and stops; one waist for the three flights;
   * the bars crossing in the landings; the crossing setting the waist; the schedule and quantities, against the staircase engine alone;
-  * the flags; the outputs; a sweep of 48 stairs.
+  * the flags; the outputs; a sweep of 48 stairs of three flights and 32 of two or four;
+  * a quarter-turn stair and four flights round a well: the flights, the hall, the statics by hand, the landings, the take-off against the staircase engine alone, the views, the sheet, the schema's `show_if`, and the fourth flight's going refused.
 * API test `test_open_well_stair_goes_through_the_same_life_cycle`:
   * the schema and defaults; a calculation;
-  * a first flight that leaves the third fewer than 2 risers, refused (422);
-  * the shared life cycle: saving, revision, workbook, DXF.
-* The browser walkthrough opens a new open-well stair and checks "T8 @ 100, T8 @ 130, T8 @ 100". It enters 6 risers in the middle flight, sees "T8 @ 150, T10 @ 150, T8 @ 150", returns to 4, saves the exports and picks the section along flight 2 from the view list.
+  * a first flight that leaves the third fewer than 2 risers, refused (422); a quarter-turn stair calculated; a fourth flight past the hall, refused (422);
+  * the shared life cycle: saving, a revision to four flights, workbook, DXF.
+* The browser walkthrough opens a new open-well stair and checks "T8 @ 100, T8 @ 130, T8 @ 100". It enters 6 risers in the middle flight, sees "T8 @ 150, T10 @ 150, T8 @ 150", returns to 4, then picks two flights (n_2 hides; "T10 @ 130, T10 @ 130"), four ("T8 @ 190, T8 @ 150, T10 @ 150, T8 @ 220") and three again, saves the exports and picks the section along flight 2 from the view list.
 
 ## Limits
 
-* Three straight flights of one width round a well, turning a right angle at each of two square quarter landings. Two flights at right angles, four flights round a well, winders and a landing longer than the flights' width are not covered (STR-059).
+* Two, three or four straight flights of one width, turning a right angle at each square quarter landing; of four, the fourth's going at most the well's and a landing's. Winders, half-space landings and a landing longer than the flights' width are not covered.
 * Each flight simply supported, with each landing at half its load; the landings' two-way action and the corners' torsion are not counted.
-* One waist serves the three flights and the landings. The beams at the floors and the walls round the hall are of one width.
+* One waist serves the flights and the landings. The beams at the floors and the walls round the hall are of one width.
 * The flights' own limits are the staircase's: unreinforced steps, uniform load on plan, headroom not checked.
 * Cl. 33 and the landings' half share are as commonly published or as practice, pending a printed copy (see the code register).

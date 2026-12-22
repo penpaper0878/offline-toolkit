@@ -332,7 +332,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         )),
         "Cl. 33.1": (("staircase", "dog_legged_stair", "open_well_stair"), (
             "Each flight spans with its part of the mid landing as one slab, from the beam at its floor to the wall or beam at the landing's end",
-            "Each flight spans with its quarter landings as one slab (interpretation 186): flight 1 from the beam at the lower floor to the wall or beam at the landings' end, flight 2 between the walls or beams at the landings' sides, flight 3 from the wall or beam at the landings' end to the beam at the upper floor",
+            "Each flight spans with its quarter landing... as one slab (interpretation ...): flight 1 from the beam at the lower floor to the wall or beam beyond landing 1",
             "Landings spanning with the flight: one slab, the span between the supports' centres",
             "On beams at the bottom and top risers: the span between the beams' centres",
             "On landings spanning across the flight: the going plus, at each end, half the landing or 1 m, whichever is less",

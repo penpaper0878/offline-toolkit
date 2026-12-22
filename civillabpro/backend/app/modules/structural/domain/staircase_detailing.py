@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
 TOP_EXTENT = 0.1  # top bars run 0.1 of the span from the face of the support (Annex D-1.6 applied as practice)
 SUPPORT_DEPTH = 300.0  # drawn depth of a wall or beam below the slab
+TEXT_WIDTH = 0.6  # a character's width in text heights, as the drawing estimates it
 
 
 def _ceil5(x: float) -> float:
@@ -389,7 +390,28 @@ def section_view(view: View, g: Geometry, rf: dict[str, Any], crossing: dict[str
             view.circle(x, y, do / 2.0, "rebar")
 
     # dimensions and labels; the stacked labels below a crossing label under the top landing, the span's dimension below them
+    labels = ((gd, f"T{dd} @ {sd:.0f} distribution"), (gb, f"T{dia} @ {rf['spacing']:.0f} main"), (g, f"waist t = {g.t:.0f}"))
+    points = (0.5, 0.35, 0.2)  # along the going, each label's further down the flight than the one above it's
     y0 = 0.3 * g.rise if "top" not in crossing else min(0.3 * g.rise, g.rise - g.t - 4.4 * th)
+    # the labels stacked below the flight, to the right of their points, the first line under the soffit
+    tx = g.xk1 + 0.6 * g.going
+    if soffit(g, tx) < y0 + 1.2 * th:  # further up the slope, within the going
+        tx = min(tx + (y0 + 1.2 * th - soffit(g, tx)) * g.going / g.rise, g.xk2)
+    width = TEXT_WIDTH * th * max(len(text) for _, text in labels)
+    right = g.x_end - 0.4 * th
+    if g.faces is not None:  # short of the top support where they would run into it
+        box_left, box_bottom = (g.x_end - g.w, g.rise - g.t - SUPPORT_DEPTH) if g.lt > 0 else (g.xk2, g.rise - g.R - g.t / g.cos - SUPPORT_DEPTH)
+        if y0 + th > box_bottom - 0.3 * th:
+            right = box_left - 0.4 * th
+    if tx + width > right and g.lb > 0 and g.faces is not None:
+        # a short flight on to a beam: to the left of their points instead, under the bottom landing, reading towards them
+        tx = g.xk1 - 0.4 * th
+        points = points[::-1]
+        y0 = min(y0, soffit(g, tx - width) - 1.2 * th)
+        if "bottom" in crossing:  # below the crossing label there where they would overlap
+            first = crossing["bottom"]["label"].split(", ", 1)[0]
+            if tx - width < g.faces[0] + 0.4 * th + TEXT_WIDTH * th * len(first) + th:
+                y0 = min(y0, -g.t - 4.4 * th)
     ybase = min(min(-g.t, soffit(g, lo)) - SUPPORT_DEPTH, y0 - 4.4 * th - 1.2 * th)
     view.dim(0.0, ybase, g.span, ybase, -1.6 * th, f"L = {g.span:.0f}", th)
     view.dim(g.xk1, g.rise, g.xk2, g.rise, 2.6 * th, f"G = {g.n - 1} x {g.T:.0f} = {g.going:.0f}", th)
@@ -398,12 +420,7 @@ def section_view(view: View, g: Geometry, rf: dict[str, Any], crossing: dict[str
     if g.lt > 0:
         view.dim(g.xk2, g.rise, g.xk2 + g.lt, g.rise, 1.4 * th, f"{g.lt:.0f}", th)
     view.dim(g.x_end, 0.0, g.x_end, g.rise, 2.0 * th, f"H = {g.n} x {g.R:.0f} = {g.rise:.0f}", th)
-    # labels stacked below the flight, each leader from a point further down the flight than the one above it
-    tx = g.xk1 + 0.6 * g.going
-    if soffit(g, tx) < y0 + 1.2 * th:  # the first line under the soffit: further up the slope, within the going
-        tx = min(tx + (y0 + 1.2 * th - soffit(g, tx)) * g.going / g.rise, g.xk2)
-    for k, (frac, line, text) in enumerate(((0.5, gd, f"T{dd} @ {sd:.0f} distribution"), (0.35, gb, f"T{dia} @ {rf['spacing']:.0f} main"),
-                                             (0.2, g, f"waist t = {g.t:.0f}"))):
+    for k, (frac, (line, text)) in enumerate(zip(points, labels, strict=True)):
         x = g.xk1 + frac * g.going
         view.leader(x, soffit(line, x), tx, y0 - 2.2 * k * th, text, th)
     if g.faces is not None and rf["top_spacing"]:

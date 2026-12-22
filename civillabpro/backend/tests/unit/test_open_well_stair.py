@@ -1,6 +1,6 @@
-"""RCC open-well stair engine (STR-058): three flights from the floor-to-floor height round a well, the quarter landings common to
-two flights at half load each, one waist for the stair, the flights' bars crossing in the landings, the sheet and flags, validation and
-stops, and the outputs."""
+"""RCC quarter-turn and open-well stair engine (STR-058, STR-059): two, three or four flights from the floor-to-floor height, turning
+at quarter landings common to two flights at half load each, one waist for the stair, the flights' bars crossing in the landings, the
+sheet and flags, validation and stops, and the outputs."""
 
 import itertools
 import json
@@ -27,7 +27,7 @@ def test_worked_example():
     r = design_open_well_stair(OpenWellStairInput())
     d = r["data"]
     assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 54
-    assert (d["riser"], d["n1"], d["n2"], d["n3"], d["t"], d["how"]) == (150, 8, 4, 8, 160, "least")
+    assert (d["riser"], d["risers_of_flights"], d["t"], d["how"]) == (150, [8, 4, 8], 160, "least")
     assert (d["levels"], d["well"], d["breadth"], d["length"]) == ([1200, 1800], 900, 3300, 3300)  # the hall: 2 W + g by G1 + W
     f1, f2, f3 = d["flights"]
     # each flight from its support's centre to the next, its landings W = 1200 long: L = 2100 + 1200 + 230 = 900 + 2 x 1200 + 230
@@ -49,16 +49,88 @@ def test_worked_example():
 
 def test_flights_from_the_height():
     odd = OpenWellStairInput(risers=21)
-    assert odd.flights == (9, 4, 8) and odd.riser == pytest.approx(3000 / 21)  # the first flight takes the odd riser
+    assert odd.flights == 3 and odd.risers_of_flights == (9, 4, 8) and odd.riser == pytest.approx(3000 / 21)  # the first flight takes the odd riser
     f1, f2, f3 = (flight_input(odd, k) for k in (1, 2, 3))
     assert (f1.risers, f1.landing_bottom_mm, f1.landing_top_mm, f1.support, f1.open_well) == (9, 0, 1200, "landings_along", True)
     assert (f2.risers, f2.landing_bottom_mm, f2.landing_top_mm) == (4, 1200, 1200)
     assert (f3.risers, f3.landing_bottom_mm, f3.landing_top_mm) == (8, 1200, 0)
     assert f1.riser_mm == f2.riser_mm == f3.riser_mm and f1.sides_built_in == "none"
-    assert OpenWellStairInput(first_flight_risers=10).flights == (10, 4, 6)
+    assert OpenWellStairInput(first_flight_risers=10).risers_of_flights == (10, 4, 6)
     assert flight_input(OpenWellStairInput(sides_built_in="outer"), 2).sides_built_in == "one"
     wide = design_open_well_stair(OpenWellStairInput(middle_flight_risers=7))
     assert wide["data"]["well"] == 1800 and wide["data"]["flights"][1]["span"] == 1800 + 2 * 1200 + 230
+
+
+def test_a_quarter_turn_stair():
+    inp = OpenWellStairInput(flights=2)
+    r = design_open_well_stair(inp)
+    d = r["data"]
+    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 35
+    # n_1 = n / 2, the landing at 1500; the hall a landing and a going each way, no well
+    assert (d["risers_of_flights"], d["t"], d["levels"], d["well"], d["breadth"], d["length"]) == ([10, 10], 190, [1500], None, 3900, 3900)
+    f1, f2 = (flight_input(inp, k) for k in (1, 2))
+    assert (f1.landing_bottom_mm, f1.landing_top_mm, f2.landing_bottom_mm, f2.landing_top_mm) == (0, 1200, 1200, 0)
+    a, b = d["flights"]
+    w_f = 1.5 * (25 * 0.19 * math.sqrt(1.25) + 25 * 0.15 / 2 + 1.0 + 3.0)
+    w_l = 1.5 * (25 * 0.19 + 1.0 + 3.0) * 0.5
+    ra = (w_f * 2.815 * (4.13 - 2.815 / 2) + w_l * 1.315 * 1.315 / 2) / 4.13  # L = 2700 + 1200 + 230, the flight over 2.815 m
+    assert a["span"] == b["span"] == 4130 and a["ra"] == pytest.approx(ra) and a["mu"] == pytest.approx(ra ** 2 / (2 * w_f))
+    assert b["rb"] == pytest.approx(a["ra"]) and b["mu"] == pytest.approx(a["mu"])  # flight 2 is flight 1's mirror image
+    (x,) = d["landings"]
+    assert (x["landing"], x["outer"], x["inner"]) == (1, 2, 1) and x["m_in"] <= x["mr"]
+    # the middle flight's risers do not enter: flight 2 has the rest
+    assert OpenWellStairInput(flights=2, middle_flight_risers=9).risers_of_flights == (10, 10)
+    assert OpenWellStairInput(flights=2, risers=21).risers_of_flights == (11, 10)
+    kr = {k["label"]: k["value"] for k in r["key_results"]}
+    assert kr["Flights"] == "10, 10" and kr["Main bars, flights 1 and 2"] == "T10 @ 130, T10 @ 130" and "Well" not in kr
+    # the landing once: the two flights alone less the landing counted twice
+    separate = sum(st.design_staircase(flight_input(inp, k).model_copy(update={"waist_mm": 190.0}))["quantities"]["concrete_m3"] for k in (1, 2))
+    assert r["quantities"]["concrete_m3"] == pytest.approx(separate - 1.2 * 1.2 * 0.19, abs=0.002)
+    assert [v["id"] for v in r["drawing"]["views"]] == ["plan", "section_1", "section_2"]
+    assert r["drawing"]["views"][2]["title"] == "Section along flight 2, from landing 1"
+    assert r["drawing"]["title"].startswith("Quarter-turn stair") and r["bbs"]["notes"][0].startswith("Two flights, each 1200 mm broad, at right angles")
+    titles = [s["title"] for s in r["sheet"]["sections"]]
+    assert titles[-1] == "17. The quarter landing: the flights' bars crossing"
+    ids = [i["id"] for s in r["sheet"]["sections"] for i in s["items"] if i["kind"] == "check"]
+    assert all(i.startswith(("f1_", "f2_", "l1_")) for i in ids[2:]) and "l1_inner" in ids
+    beams = next(m for m in _flags(r) if m.startswith("Design the beams"))
+    assert f"flight 2's R_B = {b['rb']:.2f} kN/m at the upper" in beams and "at landing 2" not in beams
+    schema = OpenWellStairInput.model_json_schema()["properties"]
+    assert schema["middle_flight_risers"]["show_if"] == {"flights": [3, 4]} and schema["flights"]["enum"] == [2, 3, 4]
+
+
+def test_four_flights_round_a_well():
+    inp = OpenWellStairInput(flights=4)
+    r = design_open_well_stair(inp)
+    d = r["data"]
+    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 73
+    # n_1 = (n - 2 n_2) / 2 = 6, flight 3 as flight 1, flight 4 the rest; the well G_2 by G_1, the hall 2 W + G_2 by 2 W + G_1
+    assert (d["risers_of_flights"], d["levels"], d["well"], d["breadth"], d["length"]) == ([6, 4, 6, 4], [900, 1500, 2400], 900, 3300, 3900)
+    tops = [(flight_input(inp, k).landing_bottom_mm, flight_input(inp, k).landing_top_mm) for k in (1, 2, 3, 4)]
+    assert tops == [(0, 1200), (1200, 1200), (1200, 1200), (1200, 0)]
+    f3 = d["flights"][2]
+    t = d["t"] / 1000
+    w_f = 1.5 * (25 * t * math.sqrt(1.25) + 25 * 0.15 / 2 + 1.0 + 3.0)
+    w_l = 1.5 * (25 * t + 1.0 + 3.0) * 0.5
+    r3 = (2 * w_l * 1.315 + w_f * 1.5) / 2  # L = 1200 + 1500 + 1200 + 230, symmetric
+    assert f3["span"] == 4130 and f3["ra"] == pytest.approx(r3)
+    assert f3["mu"] == pytest.approx(r3 * 2.065 - w_l * 1.315 * (2.065 - 1.315 / 2) - w_f * 0.75 ** 2 / 2)
+    assert [{x["outer"], x["inner"]} for x in d["landings"]] == [{1, 2}, {2, 3}, {3, 4}]
+    ids = [i["id"] for s in r["sheet"]["sections"] for i in s["items"] if i["kind"] == "check"]
+    assert {"l1_inner", "l2_inner", "l3_inner"} <= set(ids) and all(i.startswith(("f1_", "f2_", "f3_", "f4_", "l1_", "l2_", "l3_")) for i in ids[2:])
+    kr = {k["label"]: k["value"] for k in r["key_results"]}
+    assert kr["Flights"] == "6, 4, 6, 4" and kr["Well"] == "900 x 1500" and list(kr)[5] == "Main bars, flights 1 to 4"
+    separate = sum(st.design_staircase(flight_input(inp, k).model_copy(update={"waist_mm": d["t"]}))["quantities"]["concrete_m3"]
+                   for k in (1, 2, 3, 4))
+    assert r["quantities"]["concrete_m3"] == pytest.approx(separate - 3 * 1.2 * 1.2 * t, abs=0.003)
+    views = r["drawing"]["views"]
+    assert [v["title"] for v in views][1:] == ["Section along flight 1, up to landing 1", "Section along flight 2, between landings 1 and 2",
+                                               "Section along flight 3, between landings 2 and 3", "Section along flight 4, from landing 3"]
+    assert "landing 3" in [i["text"] for i in views[0]["items"] if i["t"] == "text"]
+    # flight 4 comes down the hall over the floor at flight 1's foot: its going at most the well's and a landing's
+    with pytest.raises(ValidationError, match="fourth flight's going, 2700 mm, runs past the stair hall's side, at most the well and a landing, 2100 mm"):
+        OpenWellStairInput(flights=4, risers=24, first_flight_risers=5)
+    assert OpenWellStairInput(flights=4, first_flight_risers=4).risers_of_flights == (4, 4, 4, 8)
 
 
 def test_validation_and_stops():
@@ -94,7 +166,7 @@ def test_one_waist_for_the_three_flights():
     assert thin["status"] == "not_ok" and set(_failed(thin)) == {"f1_deflection", "f2_deflection", "f3_deflection"}
     assert any("waist entered does not pass" in m for m in _flags(thin))
     narrow = design_open_well_stair(OpenWellStairInput(bar_dia_mm=12, support_width_mm=150))
-    assert narrow["data"]["how"] == "thicker" and any("passes every check in the three flights and both landings" in m for m in _flags(narrow))
+    assert narrow["data"]["how"] == "thicker" and any("passes every check in the flights and the landings" in m for m in _flags(narrow))
 
 
 def test_the_bars_crossing_in_the_landings():
@@ -198,3 +270,12 @@ def test_sweep_never_breaks_and_ok_results_are_self_consistent():
             assert x["m"][x["outer"] - x["landing"]] >= x["m"][x["inner"] - x["landing"]]
         assert r["quantities"]["concrete_m3"] > 0 and r["bbs"]["total_weight_kg"] > 0
     assert n == 48
+    for flights, (height, risers), sides, width, live in itertools.product((2, 4), ((3000, 20), (3600, 24)), ("none", "outer"), (1000, 1500),
+                                                                           (3.0, 5.0)):
+        r = design_open_well_stair(OpenWellStairInput(flights=flights, floor_height_mm=height, risers=risers, sides_built_in=sides,
+                                                      width_mm=width, live_load_kn_m2=live))
+        json.dumps(r, allow_nan=False)
+        assert r["status"] == "ok", (flights, height, sides, width, live, _failed(r))
+        d = r["data"]
+        assert len(d["flights"]) == flights and len(d["landings"]) == flights - 1 and {f["t"] for f in d["flights"]} == {d["t"]}
+        assert sum(d["risers_of_flights"]) == risers and len(r["drawing"]["views"]) == flights + 1

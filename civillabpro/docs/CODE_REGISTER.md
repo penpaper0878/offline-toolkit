@@ -995,7 +995,7 @@ A whole open-well stair from floor to floor (`open_well_stair`): three flights r
 | Cl. 33.1(c) | each flight with its quarter landings: flight 1 from the beam at the lower floor to the wall or beam at the landings' end, flight 2 between the walls or beams at the landings' sides, flight 3 from the landings' end to the beam at the upper floor (interpretation 186) | `flight_input`, the sheet's section 2 |
 | Cl. 33.2 | a landing common to two flights at right angles: half its load on each (interpretation 187); the outer sides built in | `flight_input` (the staircase engine's open well), the sheet's section 2 |
 | Cl. 33.3 | one waist for the three flights and the landings (interpretation 187) | `choose`, the sheet's section 2 |
-| Cl. 38.1, Cl. 38.1(f) | the moment of resistance of the inner layer of bars in a landing, at its smaller depth, the neutral axis not below x_u,max (interpretation 188) | `crossing_of`, check `l1_inner`, `l2_inner` |
+| Cl. 38.1, Cl. 38.1(f) | the moment of resistance of the inner layer of bars in a landing, at its smaller depth, the neutral axis not below x_u,max (interpretation 188) | `crossing_of`, check `l1_inner`, `l2_inner` (`l3_inner` of four flights) |
 | Cl. 26.5.2.1 | each flight's main bars as the other's distribution bars over the landing: the lesser area not below the minimum (interpretation 188) | checks `l1_dist`, `l2_dist` |
 | Cl. 26.3.3(b)(2) | their spacing, the wider, within 5d or 450 mm at the inner layer's depth | checks `l1_s_dist`, `l2_s_dist` |
 
@@ -1019,6 +1019,17 @@ A whole open-well stair from floor to floor (`open_well_stair`): three flights r
 * Cl. 33.2: the half each way of the area common to two spans at right angles, as applied to an open well's quarter landings (interpretation 187).
 * Whether IS 456, SP 34 or a handbook states which layer of the crossing bars in a quarter landing should lie outermost (interpretation 188).
 * Cl. 26.5.2.1 and Cl. 26.3.3(b)(2) for one flight's main bars counted as the other's distribution bars (interpretation 188).
+* Cl. 33.2 for a quarter-turn stair's landing, common to two flights at right angles but beside no well: whether the half each way, stated for open wells, may be taken there (interpretation 190).
+
+### Quarter-turn and four-flight stairs, engine 1.1.0 (STR-059)
+
+The same element (`open_well_stair`) takes two or four flights as well as three (`flights`, default three, so a design saved before is unchanged). The clauses are those of the table above, applied to each flight and each landing; the flights' checks are prefixed `f1_` to `f4_` and the landings' `l1_` to `l3_`.
+
+190. **Two flights at right angles, and four round a well.**
+    * Two flights, a quarter-turn stair, turn at one quarter landing W square. Flight 1 has n_1, half of n rounded up unless entered; flight 2 the rest (n_2's input is not used). Flight 1 spans from the beam at the lower floor to the wall or beam beyond the landing's far end, with the landing at its top; flight 2 from the wall or beam beyond the landing's outer side (along flight 1's outer side) to the beam at the upper floor, with the landing at its bottom. There is no well; the stair hall is G_1 + W along flight 1 and W + G_2 along flight 2. The landing carries half its load on each flight as an open well's does (Cl. 33.2 taken beyond its open wells; to cross-check).
+    * Four flights go round a well, turning left at three quarter landings. Flight 2, across the hall, has n_2, entered; flights 1 and 3 have n_1 each, half of n - 2 n_2 rounded up unless entered, so flight 3 ends level on plan with flight 1's foot and landing 3 lies at the hall's fourth corner; flight 4 has the rest and comes back along the hall's fourth side, over the floor at flight 1's foot, to the beam at the upper floor. Its going may be at most the well's and a landing's, G_4 <= G_2 + W, so that it ends within the hall; an input that breaks this is refused. The well is G_2 across by G_1 along; the hall 2W + G_2 by 2W + G_1.
+    * Each flight between the first and the last spans across the hall from the wall or beam beyond the landing at its bottom to the one beyond the landing at its top, with a landing at each end, as flight 2 of three does (interpretation 186). The waist, the landings' load, the bars crossing in each landing and the take-off are as interpretations 187 to 189, at each landing.
+    * The reactions are given for the beams at the floors and, at each landing, for the wall or beam beyond its far end (the arriving flight's) and the one beyond its outer side (the leaving flight's).
 
 ## SP 16:1980, Design aids for reinforced concrete to IS 456:1978
 

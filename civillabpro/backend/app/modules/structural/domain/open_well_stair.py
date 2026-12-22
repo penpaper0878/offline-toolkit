@@ -1,12 +1,13 @@
-"""RCC open-well stair (STR-058): three flights round a well, turning a right angle at each of two quarter landings, designed as one
-stair.
+"""RCC quarter-turn and open-well stairs (STR-058, STR-059): two, three or four flights turning a right angle at each quarter landing
+between them, designed as one stair. Two flights make a quarter-turn stair; three or four go round a well.
 
 Each flight spans along its length with its landings as one slab (IS 456 Cl. 33.1(c)) and is designed by the staircase engine
-(STR-022) as it stands (interpretation 186):
+(STR-022) as it stands (interpretations 186 and 190):
 
-* flight 1 from the beam at the lower floor to the wall or beam at the landings' end, quarter landing 1 at its top;
-* flight 2, across the stair hall, between the walls or beams at the landings' sides, quarter landing 1 at its bottom and 2 at its top;
-* flight 3 from the wall or beam at the landings' end to the beam at the upper floor, quarter landing 2 at its bottom.
+* flight 1 from the beam at the lower floor to the wall or beam beyond quarter landing 1, at its top;
+* each flight between, across the stair hall, from the wall or beam beyond the landing at its bottom to the one beyond the landing
+  at its top;
+* the last flight from the wall or beam beyond the landing at its bottom to the beam at the upper floor.
 
 Each quarter landing is common to two flights spanning at right angles, so each carries half its load (Cl. 33.2, interpretation
 187), and the stair has one waist, the least at which every check passes. In each landing the two flights' main bars cross: the
@@ -32,17 +33,19 @@ from app.modules.structural.domain import staircase as st
 _f, _n = st._f, st._n
 
 ELEMENT_TYPE = "open_well_stair"
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.1.0"
 CODE_BASIS = st.CODE_BASIS
 REF = st.REF
 
 MIN_RISER, MAX_RISER = 100.0, 250.0  # the staircase engine's range
 MAX_FLIGHT_RISERS = 25
 SIDE_LABELS = {"none": "Neither", "outer": "The outer side of each flight"}
+FLIGHT_LABELS = {"2": "Two at right angles (quarter-turn)", "3": "Three round a well", "4": "Four round a well"}
+WORDS = {2: "two", 3: "three", 4: "four"}
 COMMON = ("waist_mm", "finishes_kn_m2", "live_load_kn_m2", "unit_weight_kn_m3", "step_unit_weight_kn_m3", "load_factor", "fck", "fy", "exposure",
           "clear_cover_mm", "max_aggregate_mm", "bar_dia_mm")
 WAIST_BASIS = {
-    "least": "the least at which the three flights and both landings pass, in 10 mm steps",
+    "least": "the least at which the flights and the landings pass, in 10 mm steps",
     "entered": "entered",
     "thicker": "the thickest of the flights' designs with the fewest failures",
 }
@@ -57,12 +60,15 @@ class OpenWellStairInput(BaseModel):
     width_mm: float = _f(1200, "Width of each flight W", "Member", "mm", ge=600, le=3000,
                          description="Clear, to the wall where its outer side is built in. The quarter landings are W square")
 
+    flights: Literal[2, 3, 4] = _f(3, "Flights", "Steps", labels=FLIGHT_LABELS,
+                                   description="Each turning a right angle at a quarter landing W square")
     floor_height_mm: float = _f(3000, "Floor to floor height H", "Steps", "mm", ge=600, le=6000)
-    risers: int = _f(20, "Risers in the stair n", "Steps", "", ge=6, le=60, description="The three flights together; the riser is H / n")
-    middle_flight_risers: int = _f(4, "Risers in the middle flight n_2", "Steps", "", ge=2, le=MAX_FLIGHT_RISERS,
-                                   description="Between the quarter landings; its going (n_2 - 1) T is the well's width")
+    risers: int = _f(20, "Risers in the stair n", "Steps", "", ge=4, le=60, description="All the flights together; the riser is H / n")
+    middle_flight_risers: int = _f(4, "Risers in flight 2 n_2", "Steps", "", ge=2, le=MAX_FLIGHT_RISERS, show_if={"flights": [3, 4]},
+                                   description="Across the stair hall from landing 1; its going (n_2 - 1) T is the well's width")
     first_flight_risers: int | None = _f(None, "Risers in the first flight n_1", "Steps", "", ge=2, le=MAX_FLIGHT_RISERS,
-                                         description="Up to the first landing. Blank: half of n - n_2, the odd one in the first flight")
+                                         description="Up to the first landing; with four flights the third has as many. Blank: half of "
+                                                     "those left, the odd one in the first flight")
     tread_mm: float = _f(300, "Tread T", "Steps", "mm", ge=200, le=400, description="The going of one step")
 
     support_width_mm: float = _f(230, "Width of the supports", "Supports", "mm", ge=100, le=600,
@@ -88,41 +94,57 @@ class OpenWellStairInput(BaseModel):
     clear_cover_mm: float | None = _f(None, "Clear cover", "Materials", "mm", ge=15, le=75, description="Blank: Table 16")
     max_aggregate_mm: float = _f(20, "Aggregate size", "Materials", "mm", ge=10, le=40)
 
-    bar_dia_mm: Literal[8, 10, 12, 16] | None = _f(None, "Main bars", "Reinforcement", "mm", description="Of all three flights. Blank lets the engine choose")
+    bar_dia_mm: Literal[8, 10, 12, 16] | None = _f(None, "Main bars", "Reinforcement", "mm", description="Of all the flights. Blank lets the engine choose")
 
     @property
     def riser(self) -> float:
         return self.floor_height_mm / self.risers
 
     @property
-    def flights(self) -> tuple[int, int, int]:
-        """Risers of the three flights: up to the first landing, between the landings, on up to the floor."""
-        n2 = self.middle_flight_risers
-        n1 = self.first_flight_risers if self.first_flight_risers is not None else math.ceil((self.risers - n2) / 2)
-        return n1, n2, self.risers - n1 - n2
+    def risers_of_flights(self) -> tuple[int, ...]:
+        """Risers of each flight, from the lower floor (interpretations 186 and 190): two flights, the first and the rest; three, the first,
+        n_2 between the landings and the rest; four, the first, n_2 across the hall, the third as the first, and the rest."""
+        n, n2, N = self.risers, self.middle_flight_risers, self.flights
+        entered = self.first_flight_risers
+        if N == 2:
+            n1 = entered if entered is not None else math.ceil(n / 2)
+            return n1, n - n1
+        if N == 3:
+            n1 = entered if entered is not None else math.ceil((n - n2) / 2)
+            return n1, n2, n - n1 - n2
+        n1 = entered if entered is not None else math.ceil((n - 2 * n2) / 2)
+        return n1, n2, n1, n - 2 * n1 - n2
 
     @model_validator(mode="after")
     def _consistent(self) -> OpenWellStairInput:
         if not MIN_RISER <= self.riser <= MAX_RISER:
             raise ValueError(f"The riser H / n = {self.riser:.1f} mm is outside {MIN_RISER:.0f} to {MAX_RISER:.0f} mm: change the number of risers.")
-        n1, _, n3 = self.flights
-        if n1 < 2:
-            raise ValueError("The first flight needs at least 2 risers: enter fewer in the middle flight or more in the stair.")
-        if n3 < 2:
-            raise ValueError("The third flight needs at least 2 risers: enter fewer in the first or the middle flight.")
-        if max(n1, n3) > MAX_FLIGHT_RISERS:
-            raise ValueError(f"A flight may have at most {MAX_FLIGHT_RISERS} risers: change the first flight's or the middle flight's.")
+        ns = self.risers_of_flights
+        last = ns[-1]
+        name = {2: "second", 3: "third", 4: "fourth"}[self.flights]
+        if ns[0] < 2:
+            raise ValueError("The first flight needs at least 2 risers: enter fewer in flight 2 or more in the stair.")
+        if last < 2:
+            raise ValueError(f"The {name} flight needs at least 2 risers: enter fewer in the first flight"
+                             + (" or flight 2." if self.flights > 2 else " or more in the stair."))
+        if max(ns) > MAX_FLIGHT_RISERS:
+            raise ValueError(f"A flight may have at most {MAX_FLIGHT_RISERS} risers: change the first flight's"
+                             + (" or flight 2's." if self.flights > 2 else " or the stair's."))
+        if self.flights == 4 and (last - 1) * self.tread_mm > (ns[1] - 1) * self.tread_mm + self.width_mm:
+            raise ValueError(f"The fourth flight's going, {(last - 1) * self.tread_mm:.0f} mm, runs past the stair hall's side, at most the well "
+                             f"and a landing, {(ns[1] - 1) * self.tread_mm + self.width_mm:.0f} mm: enter more risers in the first flight or "
+                             "flight 2, or fewer in the stair.")
         return self
 
 
 def flight_input(inp: OpenWellStairInput, k: int) -> st.StaircaseInput:
     """Flight k as the staircase engine reads it (interpretation 186): each with its quarter landings in its span (Cl. 33.1(c)), W long
     along it, at half their load (Cl. 33.2)."""
-    n = inp.flights[k - 1]
+    n = inp.risers_of_flights[k - 1]
     W = inp.width_mm
     return st.StaircaseInput(
         mark=f"F{k}", width_mm=W, risers=n, riser_mm=inp.riser, tread_mm=inp.tread_mm, support="landings_along",
-        support_width_mm=inp.support_width_mm, landing_bottom_mm=0.0 if k == 1 else W, landing_top_mm=0.0 if k == 3 else W,
+        support_width_mm=inp.support_width_mm, landing_bottom_mm=0.0 if k == 1 else W, landing_top_mm=0.0 if k == inp.flights else W,
         sides_built_in="one" if inp.sides_built_in == "outer" else "none", open_well=True, **{f: getattr(inp, f) for f in COMMON},
     )
 
@@ -174,7 +196,7 @@ def crossing_of(inp: OpenWellStairInput, j: int, trials: list[st.Trial]) -> dict
 
 
 def crossings(inp: OpenWellStairInput, trials: list[st.Trial]) -> list[dict[str, Any]]:
-    return [crossing_of(inp, j, trials) for j in (1, 2)]
+    return [crossing_of(inp, j, trials) for j in range(1, inp.flights)]
 
 
 def _passes(cr: list[dict[str, Any]]) -> bool:
@@ -195,16 +217,16 @@ def choose(inp: OpenWellStairInput) -> Choice | tuple[int, float]:
     """The flights at one waist (interpretation 187); or, where a flight cannot be designed, the flight and the waist it failed at.
 
     * Waist blank: the least, from 100 mm in 10 mm steps, at which each flight's smallest bar 100 mm apart or more, at the spacing its
-      area needs, passes every check, and so do both landings' crossing bars.
+      area needs, passes every check, and so do the landings' crossing bars.
     * Waist entered: each flight at it, as the staircase engine chooses its bars.
     * Nothing passes: each flight as the staircase engine designs it alone, the thinner flights again at the thickest one's waist.
     """
-    fl = [flight_input(inp, k) for k in (1, 2, 3)]
+    fl = [flight_input(inp, k) for k in range(1, inp.flights + 1)]
     if inp.waist_mm is None:
         for t in st.waists(fl[0]):
             found = [st.first_fit(f, t) for f in fl]
             trials = [tr for tr in found if tr is not None and not tr.fails()]
-            if len(trials) == 3:
+            if len(trials) == inp.flights:
                 cr = crossings(inp, trials)
                 if _passes(cr):
                     return Choice(trials, True, "least", cr)
@@ -231,30 +253,52 @@ def choose(inp: OpenWellStairInput) -> Choice | tuple[int, float]:
 def _sheet(inp: OpenWellStairInput, ch: Choice) -> CalcSheet:
     rs = [tr.r for tr in ch.trials]
     gs = [r["g"] for r in rs]
-    n1, n2, n3 = inp.flights
+    ns = inp.risers_of_flights
+    N = inp.flights
     R, T, W = inp.riser, inp.tread_mm, inp.width_mm
-    G1, G2, G3 = (g.going for g in gs)
+    Gs = [g.going for g in gs]
+    entered = inp.first_flight_risers is not None
     sheet = CalcSheet()
     sheet.sections.append(ch.trials[0].sheet.sections[0])  # materials and durability: the same for every flight
 
     sheet.section("2. The stair")
     sheet.step("Input", "Floor to floor height", "H", "", inp.floor_height_mm, "mm", 0)
-    sheet.step("Input", "Risers in the stair, all three flights", "n", "", inp.risers, "", 0)
+    sheet.step("Input", f"Flights, turning a right angle at each quarter landing between them (interpretation {186 if N == 3 else 190})", "N",
+               FLIGHT_LABELS[str(N)], N, "", 0)
+    sheet.step("Input", "Risers in the stair, " + ("both flights" if N == 2 else f"all {WORDS[N]} flights"), "n", "", inp.risers, "", 0)
     sheet.step("Geometry", "Riser", "R = H / n", f"{_n(inp.floor_height_mm, 0)} / {inp.risers}", R, "mm", 1)
-    sheet.step("Input" if inp.first_flight_risers is not None else "Geometry",
-               "Risers of the flights: up to the first landing, between the landings, on up to the floor", "n_1; n_2; n_3 = n - n_1 - n_2",
-               "entered" if inp.first_flight_risers is not None else "n_1 = (n - n_2) / 2, rounded up", f"{n1}; {n2}; {n3}", "")
-    sheet.step("Geometry", "Levels of the quarter landings above the floor", "h_1 = n_1 R; h_2 = (n_1 + n_2) R",
-               f"{n1} x {_n(R, 1)}; {n1 + n2} x {_n(R, 1)}", f"{_n(n1 * R, 0)}; {_n((n1 + n2) * R, 0)}", "mm")
-    sheet.step("Geometry", "Goings of the flights", "G_k = (n_k - 1) T", f"{n1 - 1}, {n2 - 1}, {n3 - 1} x {_n(T, 0)}",
-               f"{_n(G1, 0)}; {_n(G2, 0)}; {_n(G3, 0)}", "mm")
-    sheet.step("Geometry", "The well, between flights 1 and 3: as wide as the middle flight's going", "g = G_2", "", G2, "mm", 0)
-    sheet.step("Geometry", "The stair hall on plan: across, two flights and the well; along, the longer going and a landing",
-               "B_s = 2 W + G_2; L_s = max(G_1, G_3) + W", f"2 x {_n(W, 0)} + {_n(G2, 0)}; {_n(max(G1, G3), 0)} + {_n(W, 0)}",
-               f"{_n(2 * W + G2, 0)}; {_n(max(G1, G3) + W, 0)}", "mm")
-    sheet.step(f"{REF}, Cl. 33.1(c)", "Each flight spans with its quarter landings as one slab (interpretation 186): flight 1 from the beam at "
-               "the lower floor to the wall or beam at the landings' end, flight 2 between the walls or beams at the landings' sides, flight 3 "
-               "from the wall or beam at the landings' end to the beam at the upper floor", "", "", "", "")
+    eq, basis = {
+        2: ("n_1; n_2 = n - n_1", "n_1 = n / 2, rounded up"),
+        3: ("n_1; n_2; n_3 = n - n_1 - n_2", "n_1 = (n - n_2) / 2, rounded up"),
+        4: ("n_1; n_2; n_3 = n_1; n_4 = n - 2 n_1 - n_2", "n_1 = (n - 2 n_2) / 2, rounded up"),
+    }[N]
+    sheet.step("Input" if entered else "Geometry", "Risers of the flights, from the lower floor", eq, "entered" if entered else basis,
+               "; ".join(str(x) for x in ns), "")
+    levels = [sum(ns[:j]) for j in range(1, N)]
+    sheet.step("Geometry", "Level of the quarter landing above the floor" if N == 2 else "Levels of the quarter landings above the floor",
+               "; ".join(f"h_{j}" for j in range(1, N)),
+               "; ".join(f"{m} x {_n(R, 1)}" for m in levels), "; ".join(_n(m * R, 0) for m in levels), "mm")
+    sheet.step("Geometry", "Goings of the flights", "G_k = (n_k - 1) T", f"{', '.join(str(x - 1) for x in ns)} x {_n(T, 0)}",
+               "; ".join(_n(G, 0) for G in Gs), "mm")
+    if N == 2:
+        sheet.step("Geometry", "The stair hall on plan: along flight 1, its going and the landing; along flight 2, the landing and its going",
+                   "L_s = G_1 + W; B_s = W + G_2", f"{_n(Gs[0], 0)} + {_n(W, 0)}; {_n(W, 0)} + {_n(Gs[1], 0)}",
+                   f"{_n(Gs[0] + W, 0)}; {_n(W + Gs[1], 0)}", "mm")
+    elif N == 3:
+        sheet.step("Geometry", "The well, between flights 1 and 3: as wide as the middle flight's going", "g = G_2", "", Gs[1], "mm", 0)
+        sheet.step("Geometry", "The stair hall on plan: across, two flights and the well; along, the longer going and a landing",
+                   "B_s = 2 W + G_2; L_s = max(G_1, G_3) + W", f"2 x {_n(W, 0)} + {_n(Gs[1], 0)}; {_n(max(Gs[0], Gs[2]), 0)} + {_n(W, 0)}",
+                   f"{_n(2 * W + Gs[1], 0)}; {_n(max(Gs[0], Gs[2]) + W, 0)}", "mm")
+    else:
+        sheet.step("Geometry", "The well, between flights 1 and 3 and between flights 2 and 4", "g x l = G_2 x G_1", "",
+                   f"{_n(Gs[1], 0)} x {_n(Gs[0], 0)}", "mm")
+        sheet.step("Geometry", "The stair hall on plan: across, two flights and the well; along, two landings and flight 1's going",
+                   "B_s = 2 W + G_2; L_s = 2 W + G_1", f"2 x {_n(W, 0)} + {_n(Gs[1], 0)}; 2 x {_n(W, 0)} + {_n(Gs[0], 0)}",
+                   f"{_n(2 * W + Gs[1], 0)}; {_n(2 * W + Gs[0], 0)}", "mm")
+    sheet.step(f"{REF}, Cl. 33.1(c)", f"Each flight spans with its quarter landing{'' if N == 2 else 's'} as one slab (interpretation {186 if N == 3 else 190}): flight 1 "
+               "from the beam at the lower floor to the wall or beam beyond landing 1" + "".join(
+                   f", flight {k} from the wall or beam beyond landing {k - 1} to the one beyond landing {k}" for k in range(2, N))
+               + f", flight {N} from the wall or beam beyond landing {N - 1} to the beam at the upper floor", "", "", "", "")
     sheet.step(f"{REF}, Cl. 33.2", "Each quarter landing, W square, is common to two flights spanning at right angles: each flight carries half "
                "its load (interpretation 187)", "", "", st.OPEN_WELL_SHARE, "", 2)
     sheet.step(f"{REF}, Cl. 33.3", "One waist for the flights and the landings (interpretation 187)", "t", WAIST_BASIS[ch.how], gs[0].t, "mm", 0)
@@ -263,7 +307,7 @@ def _sheet(inp: OpenWellStairInput, ch: Choice) -> CalcSheet:
     for k, tr in enumerate(ch.trials, 1):
         num = st.stair_sections(sheet, k, tr, WAIST_BASIS[ch.how], num)
 
-    sheet.section(f"{num}. The quarter landings: the flights' bars crossing")
+    sheet.section(f"{num}. The quarter landing{'s' if len(ch.crossings) > 1 else ''}: the flights' bars crossing")
     cover = rs[0]["cover"]
     t = gs[0].t
     for x in ch.crossings:
@@ -297,7 +341,7 @@ def _flags(sheet: CalcSheet, inp: OpenWellStairInput, ch: Choice) -> None:
         if inp.waist_mm is not None:
             sheet.flag("warning", "The waist entered does not pass every check; leave it blank for the least that does.")
         else:
-            sheet.flag("warning", f"No waist up to {st.MAX_WAIST:.0f} mm passes every check in the three flights and both landings; the sheet "
+            sheet.flag("warning", f"No waist up to {st.MAX_WAIST:.0f} mm passes every check in the flights and the landings; the sheet "
                                   f"shows {t:.0f} mm, with the fewest failures.")
     for k, r in enumerate(rs, 1):
         if r["main"].spacing < st.PRACTICAL_MIN_SPACING:
@@ -307,10 +351,11 @@ def _flags(sheet: CalcSheet, inp: OpenWellStairInput, ch: Choice) -> None:
         sheet.flag("info", f"2R + T = {two_r_t:.0f} mm, outside the usual {st.COMFORT[0]:.0f} to {st.COMFORT[1]:.0f} mm of a comfortable stair; "
                            "check the riser and tread against the building rules that apply.", "Practice")
     an = [r["an"] for r in rs]
-    sheet.flag("info", f"Design the beams at the floors for flight 1's R_A = {an[0].ra:.2f} kN/m at the lower floor and flight 3's R_B = "
-                       f"{an[2].rb:.2f} kN/m at the upper; the wall or beam at the landings' end for {an[0].rb:.2f} and {an[2].ra:.2f} kN/m from "
-                       f"flights 1 and 3; and the walls or beams at the landings' sides for flight 2's {an[1].ra:.2f} and {an[1].rb:.2f} kN/m; each "
-                       "per metre of its flight's breadth (factored).", f"{REF}, Cl. 33.1")
+    N = len(an)
+    walls = "; ".join(f"at landing {j}, the wall or beam beyond its far end for flight {j}'s {an[j - 1].rb:.2f} kN/m and the one beyond its "
+                      f"outer side for flight {j + 1}'s {an[j].ra:.2f} kN/m" for j in range(1, N))
+    sheet.flag("info", f"Design the beams at the floors for flight 1's R_A = {an[0].ra:.2f} kN/m at the lower floor and flight {N}'s R_B = "
+                       f"{an[-1].rb:.2f} kN/m at the upper; {walls}; each per metre of its flight's breadth (factored).", f"{REF}, Cl. 33.1")
     if inp.sides_built_in == "outer":
         sheet.flag("info", f"The sides built into the walls must be embedded at least {st.BUILT_IN_DEPTH:.0f} mm (Cl. 33.2).", f"{REF}, Cl. 33.2")
     sheet.flag("info", "Each flight is designed as a simply supported slab; its top bars at the supports are nominal, for the restraint a "
@@ -334,7 +379,7 @@ def design_open_well_stair(inp: OpenWellStairInput) -> dict[str, Any]:
     _flags(sheet, inp, ch)
     rs = [tr.r for tr in ch.trials]
     gs = [r["g"] for r in rs]
-    fl = [flight_input(inp, k) for k in (1, 2, 3)]
+    fl = [flight_input(inp, k) for k in range(1, inp.flights + 1)]
     reinforcement = {
         "flights": [st.reinforcement_of(f, r) for f, r in zip(fl, rs, strict=True)],
         "landings": [{"landing": x["landing"], "outer": x["outer"], "inner": x["inner"]} for x in ch.crossings],
@@ -347,17 +392,28 @@ def design_open_well_stair(inp: OpenWellStairInput) -> dict[str, Any]:
     utils = [c.util for c in checks if c.util is not None]
     ok = sheet.all_ok() and not any(f.level == "error" for f in sheet.flags)
     R = inp.riser
-    n1, n2, n3 = inp.flights
+    ns = inp.risers_of_flights
+    N = inp.flights
+    W = inp.width_mm
+    Gs = [g.going for g in gs]
+    well: float | None = None if N == 2 else Gs[1]
+    if N == 2:
+        breadth, length = W + Gs[1], Gs[0] + W
+    elif N == 3:
+        breadth, length = 2 * W + Gs[1], max(Gs[0], Gs[2]) + W
+    else:
+        breadth, length = 2 * W + Gs[1], 2 * W + Gs[0]
     tops = [f"T{r['dia']} @ {r['top'].spacing:.0f}" for r in rs if r["top"]]
     dists = list(dict.fromkeys(f"T{r['dist'].dia} @ {r['dist'].spacing:.0f}" for r in rs))
     key_results = [
         {"label": "Risers", "sym": "n x R", "value": f"{inp.risers} x {R:.0f}" if R == round(R) else f"{inp.risers} x {R:.1f}", "unit": "mm", "dp": 0},
-        {"label": "Flights", "sym": "n_1, n_2, n_3", "value": f"{n1}, {n2}, {n3}", "unit": "risers", "dp": 0},
+        {"label": "Flights", "sym": ", ".join(f"n_{k}" for k in range(1, N + 1)), "value": ", ".join(str(x) for x in ns), "unit": "risers", "dp": 0},
         {"label": "Waist", "sym": "t", "value": round(gs[0].t, 0), "unit": "mm", "dp": 0},
-        {"label": "Effective spans", "sym": "L_1, L_2, L_3", "value": ", ".join(f"{g.span:.0f}" for g in gs), "unit": "mm", "dp": 0},
+        {"label": "Effective spans", "sym": ", ".join(f"L_{k}" for k in range(1, N + 1)), "value": ", ".join(f"{g.span:.0f}" for g in gs), "unit": "mm", "dp": 0},
         {"label": "Design moments", "sym": "M_u", "value": ", ".join(f"{r['an'].mu:.2f}" for r in rs), "unit": "kN m/m", "dp": 0},
-        {"label": "Main bars, flights 1 to 3", "sym": "", "value": ", ".join(f"T{r['dia']} @ {r['main'].spacing:.0f}" for r in rs), "unit": "", "dp": 0},
-        {"label": "Well", "sym": "g", "value": round(gs[1].going, 0), "unit": "mm", "dp": 0},
+        {"label": f"Main bars, flights 1 {'and' if N == 2 else 'to'} {N}", "sym": "", "value": ", ".join(f"T{r['dia']} @ {r['main'].spacing:.0f}" for r in rs), "unit": "", "dp": 0},
+        *([{"label": "Well", "sym": "g", "value": round(Gs[1], 0), "unit": "mm", "dp": 0}] if N == 3 else []),
+        *([{"label": "Well", "sym": "g x l", "value": f"{Gs[1]:.0f} x {Gs[0]:.0f}", "unit": "mm", "dp": 0}] if N == 4 else []),
         {"label": "Distribution", "sym": "", "value": ", ".join(dists), "unit": "", "dp": 0},
         {"label": "Top bars at supports", "sym": "", "value": ", ".join(tops), "unit": "", "dp": 0},
         {"label": "Outermost in the landings", "sym": "", "value": ", ".join(f"flight {x['outer']}" for x in ch.crossings), "unit": "", "dp": 0},
@@ -375,8 +431,8 @@ def design_open_well_stair(inp: OpenWellStairInput) -> dict[str, Any]:
         "max_utilisation": max(utils) if utils else None,
         "key_results": key_results,
         "data": {
-            "riser": round(R, 6), "n1": n1, "n2": n2, "n3": n3, "t": gs[0].t, "levels": [round(n1 * R, 3), round((n1 + n2) * R, 3)],
-            "well": gs[1].going, "breadth": 2 * inp.width_mm + gs[1].going, "length": max(gs[0].going, gs[2].going) + inp.width_mm, "how": ch.how,
+            "riser": round(R, 6), "risers_of_flights": list(ns), "t": gs[0].t,
+            "levels": [round(sum(ns[:j]) * R, 3) for j in range(1, N)], "well": well, "breadth": breadth, "length": length, "how": ch.how,
             "landings": [{
                 "landing": x["landing"], "m": [round(v, 6) for v in x["m"]], "x": [round(v, 4) for v in x["x"]], "outer": x["outer"],
                 "inner": x["inner"], "d_in": round(x["d_in"], 3), "as_in": round(x["as_in"], 4), "m_in": round(x["m_in"], 6),

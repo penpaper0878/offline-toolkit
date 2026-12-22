@@ -283,7 +283,7 @@ let browser = null;
       second: 'Elevation of the earth face' },
     { name: 'staircase', link: /New RCC staircase/, key: 'T12 @ 120', first: 'Section along the flight', second: 'Section across the waist' },
     { name: 'dog-legged-stair', link: /New RCC dog-legged stair/, key: '20 x 150', first: 'Plan of the stair', second: 'Section across the landing' },
-    { name: 'open-well-stair', link: /New RCC open-well stair/, key: 'T8 @ 100, T8 @ 130, T8 @ 100', first: 'Plan of the stair',
+    { name: 'open-well-stair', link: /New RCC quarter-turn or open-well stair/, key: 'T8 @ 100, T8 @ 130, T8 @ 100', first: 'Plan of the stair',
       second: 'Section along flight 2, between the landings' },
     { name: 'continuous', link: /New RCC continuous beam/, key: '10-T12 (6+4)', first: 'Span 1: support 1 to support 2',
       second: 'Sections A-A and B-B' },
@@ -337,9 +337,17 @@ let browser = null;
       await page.getByText('T10 @ 110').first().waitFor({ timeout: 10000 });
     }
     if (el.name === 'open-well-stair') { // a longer middle flight (STR-058): a wider well, one thicker waist for the three flights, then 4 again
-      await page.getByLabel('Risers in the middle flight n_2').fill('6');
+      await page.getByLabel('Risers in flight 2 n_2').fill('6');
       await page.getByText('T8 @ 150, T10 @ 150, T8 @ 150').first().waitFor({ timeout: 10000 });
-      await page.getByLabel('Risers in the middle flight n_2').fill('4');
+      await page.getByLabel('Risers in flight 2 n_2').fill('4');
+      await page.getByText(el.key).first().waitFor({ timeout: 10000 });
+      // a quarter-turn stair, then four flights round a well (STR-059), then three again
+      await page.getByLabel('Flights', { exact: true }).selectOption('2');
+      await page.getByText('T10 @ 130, T10 @ 130').first().waitFor({ timeout: 10000 });
+      if (await page.getByLabel('Risers in flight 2 n_2').count()) throw new Error('n_2 shows for a quarter-turn stair');
+      await page.getByLabel('Flights', { exact: true }).selectOption('4');
+      await page.getByText('T8 @ 190, T8 @ 150, T10 @ 150, T8 @ 220').first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Flights', { exact: true }).selectOption('3');
       await page.getByText(el.key).first().waitFor({ timeout: 10000 });
     }
     if (el.name === 'strap-footing') { // one design for two members (STR-028): each bar's total number, the quantities for both
@@ -358,7 +366,7 @@ let browser = null;
       await dl.saveAs(`${out}/export-${el.name}${ext}`);
       console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-${el.name}${ext}`).size);
     }
-    if (['continuous', 'dog-legged-stair', 'open-well-stair'].includes(el.name)) { // more views than panels (STR-043, STR-057, STR-058): the panel's picker chooses
+    if (['continuous', 'dog-legged-stair', 'open-well-stair'].includes(el.name)) { // more views than panels (STR-043, STR-057, STR-058, STR-059): the panel's picker chooses
       await page.locator('select[id^="view-"]').first().selectOption({ label: el.second });
     } else {
       await page.getByText(el.second, { exact: true }).first().click();

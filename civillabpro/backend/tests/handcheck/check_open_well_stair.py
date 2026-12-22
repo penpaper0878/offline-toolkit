@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
-"""Independent hand check of the RCC open-well stair engine.
+"""Independent hand check of the RCC quarter-turn and open-well stair engine: two, three or four flights.
 
 Each flight is set up here from the stair's inputs and checked by the staircase hand check (check_staircase.py), so its own
 derivations hold: the flight as coordinates, the loads from the shoelace areas of a step, the open well's half load on the landings,
 the statics by 1 mm strips of load, the steel by bisection. Here, besides:
 
-  * the riser, the three flights' risers, the landings' levels, the well and the stair hall on plan written out from the height;
+  * the riser, the flights' risers, the landings' levels, the well and the stair hall on plan written out from the height for each
+    layout;
   * the moments over each quarter landing's level soffit from the 1 mm strips' moment curve, its largest point found by stepping
     along it (engine: the point of zero shear or the nearer end); the bars of the larger moment outermost; the inner bars' moment
     of resistance from the stress block's equilibrium by bisection (engine: the neutral axis in closed form);
-  * the waist searched again: at the engine's waist the three flights and both landings pass by hand, 10 mm thinner they do not;
+  * the waist searched again: at the engine's waist the flights and the landings pass by hand, 10 mm thinner they do not;
     where nothing passes, no waist passes by hand;
   * the schedule from each flight's coordinates, its distribution bars stopping at the landings' level soffits; the concrete and
-    formwork by the shoelace formula on each flight's clipped section, the landing at the bottom of flights 2 and 3 taken off.
+    formwork by the shoelace formula on each flight's clipped section, the landing at the bottom of each flight after the first
+    taken off.
 
 Run:  python tests/handcheck/check_open_well_stair.py
 """
@@ -30,10 +32,11 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import check_staircase as cs  # noqa: E402  (the flights by hand)
 
 from app.engineering import is456  # noqa: E402  (only to plant a fault)
+from app.modules.structural.domain import open_well_stair as ow  # noqa: E402  (only to plant a fault)
 from app.modules.structural.domain.open_well_stair import OpenWellStairInput, design_open_well_stair  # noqa: E402
 
 BASE = dict(
-    mark="OW1", width_mm=1200, floor_height_mm=3000, risers=20, middle_flight_risers=4, first_flight_risers=None, tread_mm=300,
+    mark="OW1", width_mm=1200, flights=3, floor_height_mm=3000, risers=20, middle_flight_risers=4, first_flight_risers=None, tread_mm=300,
     support_width_mm=230, sides_built_in="none", waist_mm=None, finishes_kn_m2=1.0, live_load_kn_m2=3.0, unit_weight_kn_m3=25,
     step_unit_weight_kn_m3=25, load_factor=1.5, fck=25, fy=415, exposure="moderate", clear_cover_mm=None, max_aggregate_mm=20, bar_dia_mm=None,
 )
@@ -52,6 +55,28 @@ BASE = dict(
 BASE_FLIGHTS = [dict(t=160.0, dia=8, spacing=100.0, span=3530.0, mu=20.23), dict(t=160.0, dia=8, spacing=130.0, span=3530.0, mu=15.94),
                 dict(t=160.0, dia=8, spacing=100.0, span=3530.0, mu=20.23)]
 BASE_LANDING_1 = dict(m=(13.95, 14.62), outer=2, d_in=118.0, mr=19.88)
+
+# A quarter-turn stair, the defaults with two flights, at the 190 mm waist: flights of 10 and 10 risers, goings 2700; the hall
+# 2700 + 1200 = 3900 each way. w_f = 1.5 (25 x 0.19 / 0.8944 + 1.875 + 4.0) = 16.778 kN/m2, w_l = 1.5 (25 x 0.19 + 4.0) x 0.5 = 6.5625.
+# Flight 1: L = 2700 + 1200 + 230 = 4130, the flight over 2.815 m; R_A = (16.778 x 2.815 x 2.7225 + 6.5625 x 1.315 x 0.6575) / 4.13
+# = 32.51 kN/m, zero shear at 1.9376 m, M_u = 32.51 x 1.9376 / 2 = 31.49 kN m/m, R_B = 47.23 + 8.63 - 32.51 = 23.35; flight 2 its mirror.
+# Landing 1: flight 1's level soffit from 2815 + 300 + 190 x 0.2361 = 3159.9, where M = 32.51 x 3.1599 - 47.23 x 1.7524 - 6.5625 x
+# 0.3449^2 / 2 = 19.57; flight 2's to 1315 + 44.9 = 1359.9, where M = 23.35 x 1.3599 - 8.630 x 0.7024 - 16.778 x 0.0449^2 / 2 = 25.68:
+# flight 2's bars outermost, flight 1's T10 @ 130 on them at d = 190 - 30 - 10 - 5 = 145, x_u = 0.87 x 415 x 604.2 / (0.36 x 25 x
+# 1000) = 24.24, M_R = 0.87 x 415 x 604.2 x (145 - 0.42 x 24.24) = 29.41 kN m/m.
+QUARTER_FLIGHTS = [dict(t=190.0, dia=10, spacing=130.0, span=4130.0, mu=31.49)] * 2
+QUARTER_LANDING_1 = dict(m=(19.57, 25.68), outer=2, d_in=145.0, mr=29.41)
+# Four flights round a well, the defaults with four, at the 190 mm waist: flights of 6, 4, 6 and 4 risers (n_1 = (20 - 8) / 2), goings
+# 1500, 900, 1500 and 900; the well 900 by 1500, the hall 3300 by 2 x 1200 + 1500 = 3900. Flight 3, with a landing at each end:
+# L = 1200 + 1500 + 1200 + 230 = 4130, R = (2 x 6.5625 x 1.315 + 16.778 x 1.5) / 2 = 21.21, M_u = 21.21 x 2.065 - 8.630 x 1.4075 -
+# 16.778 x 0.75 x 0.375 = 26.94. Flight 4, from landing 3 to the beam: L = 1200 + 900 + 230 = 2330, R_B = (16.778 x 1.015 x 1.8225
+# + 8.630 x 0.6575) / 2.33 = 15.76 at the beam, zero shear 15.76 / 16.778 = 0.939 m from it, M_u = 15.76 x 0.939 / 2 = 7.40.
+# Landing 3: flight 3's bars outermost, flight 4's T8 @ 220 on them at d = 190 - 30 - 10 - 4 = 146.
+FOUR_FLIGHTS = [dict(t=190.0, dia=8, spacing=190.0, span=2930.0, mu=13.86), dict(t=190.0, dia=8, spacing=150.0, span=3530.0, mu=17.30),
+                dict(t=190.0, dia=10, spacing=150.0, span=4130.0, mu=26.94), dict(t=190.0, dia=8, spacing=220.0, span=2330.0, mu=7.40)]
+FOUR_LANDING_3 = dict(outer=3, d_in=146.0)
+WORKED = [("base", {}, BASE_FLIGHTS, 1, BASE_LANDING_1), ("quarter-turn", dict(flights=2), QUARTER_FLIGHTS, 1, QUARTER_LANDING_1),
+          ("four flights", dict(flights=4), FOUR_FLIGHTS, 3, FOUR_LANDING_3)]
 
 CASES: list[tuple[str, dict] | tuple[str, dict, set[str]]] = [
     ("outer sides built in", dict(sides_built_in="outer")),
@@ -82,6 +107,24 @@ CASES: list[tuple[str, dict] | tuple[str, dict, set[str]]] = [
     ("a three-riser middle flight: landing 1's crossing sets the waist (200, the flights alone 180)", dict(middle_flight_risers=3)),
     ("T10 bars entered round a three-riser middle flight", dict(middle_flight_risers=3, bar_dia_mm=10)),
     ("the inner bars in landing 1 too weak at the waist entered", dict(middle_flight_risers=3, bar_dia_mm=10, waist_mm=170), {"l1_inner"}),
+    # a quarter-turn stair: two flights at right angles at one quarter landing
+    ("a quarter-turn stair", dict(flights=2)),
+    ("a quarter-turn stair, the first flight longer", dict(flights=2, first_flight_risers=13)),
+    ("a quarter-turn stair, the second flight longer", dict(flights=2, first_flight_risers=4)),
+    ("a quarter-turn stair, its outer sides built in", dict(flights=2, sides_built_in="outer")),
+    ("a quarter-turn stair, odd number of risers, Fe500", dict(flights=2, risers=19, fy=500)),
+    ("a low quarter-turn stair", dict(flights=2, floor_height_mm=1050, risers=7)),
+    ("a quarter-turn stair, T12 bars entered", dict(flights=2, bar_dia_mm=12)),
+    ("a quarter-turn stair, the waist entered too thin", dict(flights=2, waist_mm=150), {"f1_deflection", "f2_deflection"}),
+    # four flights round a well
+    ("four flights round a well", dict(flights=4)),
+    ("four flights, 24 risers", dict(flights=4, risers=24)),
+    ("four flights round a narrow well", dict(flights=4, risers=22, middle_flight_risers=2)),
+    ("four flights, the last as long as the hall allows", dict(flights=4, first_flight_risers=4)),
+    ("four flights, their outer sides built in", dict(flights=4, sides_built_in="outer")),
+    ("four narrow flights, M30", dict(flights=4, width_mm=900, fck=30)),
+    ("four flights, heavy loads", dict(flights=4, risers=24, live_load_kn_m2=5.0, finishes_kn_m2=1.5)),
+    ("four flights, T10 bars entered", dict(flights=4, bar_dia_mm=10)),
 ]
 
 STOPS: list[tuple[str, dict, str]] = [
@@ -90,27 +133,52 @@ STOPS: list[tuple[str, dict, str]] = [
      "Flight 1: at a waist of 400 mm no bar size"),
     ("a middle flight no waist can carry", dict(floor_height_mm=6000, risers=40, middle_flight_risers=20, first_flight_risers=10, width_mm=3000,
                                                live_load_kn_m2=20), "Flight 2: at a waist of 400 mm no bar size"),
+    ("a quarter-turn stair no waist can carry", dict(flights=2, floor_height_mm=6000, risers=40, width_mm=3000, live_load_kn_m2=20),
+     "Flight 1: at a waist of 400 mm no bar size"),
+    ("a third flight of four no waist can carry", dict(flights=4, floor_height_mm=6000, risers=40, middle_flight_risers=2, first_flight_risers=17,
+                                                      width_mm=3000, live_load_kn_m2=20), "Flight 1: at a waist of 400 mm no bar size"),
 ]
 
 FLIGHT_KEYS = ("width_mm", "tread_mm", "support_width_mm", "waist_mm", "finishes_kn_m2", "live_load_kn_m2", "unit_weight_kn_m3",
                "step_unit_weight_kn_m3", "load_factor", "fck", "fy", "exposure", "clear_cover_mm", "max_aggregate_mm", "bar_dia_mm")
 
 
-def risers_of(s: dict) -> tuple[int, int, int]:
-    n, n2 = s["risers"], s["middle_flight_risers"]
-    n1 = s["first_flight_risers"] if s["first_flight_risers"] is not None else (n - n2 + 1) // 2
-    return n1, n2, n - n1 - n2
+def risers_of(s: dict) -> list[int]:
+    """Two flights: the first half, the odd one in it, and the rest. Three: n_2 between the landings, the first half of the rest. Four:
+    n_2 across the hall, the first and third alike, half of what n_2 twice leaves, and the rest the fourth."""
+    n, n2, first = s["risers"], s["middle_flight_risers"], s["first_flight_risers"]
+    if s["flights"] == 2:
+        n1 = first if first is not None else (n + 1) // 2
+        return [n1, n - n1]
+    if s["flights"] == 3:
+        n1 = first if first is not None else (n - n2 + 1) // 2
+        return [n1, n2, n - n1 - n2]
+    n1 = first if first is not None else (n - 2 * n2 + 1) // 2
+    return [n1, n2, n1, n - 2 * n1 - n2]
 
 
 def flights_of(s: dict) -> list[dict]:
     """The flights as the staircase hand check reads them: R = H / n; flight 1 from the beam at the floor with landing 1 at its top,
-    flight 2 between the landings, flight 3 from landing 2 to the beam at the upper floor; each landing W long, at half load."""
+    each flight after it from the landing before it, to the next landing or, the last, to the beam at the upper floor; each landing
+    W long, at half load."""
     W = s["width_mm"]
     common = dict({k: s[k] for k in FLIGHT_KEYS}, mark="", riser_mm=s["floor_height_mm"] / s["risers"], support="landings_along", open_well=True,
                   sides_built_in="one" if s["sides_built_in"] == "outer" else "none")
-    n1, n2, n3 = risers_of(s)
-    return [dict(common, risers=n1, landing_bottom_mm=0.0, landing_top_mm=W), dict(common, risers=n2, landing_bottom_mm=W, landing_top_mm=W),
-            dict(common, risers=n3, landing_bottom_mm=W, landing_top_mm=0.0)]
+    ns = risers_of(s)
+    last = len(ns)
+    return [dict(common, risers=n, landing_bottom_mm=0.0 if k == 1 else W, landing_top_mm=0.0 if k == last else W) for k, n in enumerate(ns, 1)]
+
+
+def hall(s: dict, goings: list[float]) -> tuple[float | None, float, float]:
+    """The well's width and the stair hall's breadth and length on plan, as the flights turn: two at right angles, a landing and a
+    going each way; three, two flights and the well across, the longer going and a landing along; four, two flights and the well
+    across, two landings and flight 1's going along."""
+    W = s["width_mm"]
+    if s["flights"] == 2:
+        return None, W + goings[1], goings[0] + W
+    if s["flights"] == 3:
+        return goings[1], 2 * W + goings[1], max(goings[0], goings[2]) + W
+    return goings[1], 2 * W + goings[1], 2 * W + goings[0]
 
 
 def moment_curve(h: dict) -> tuple[float, list[float]]:
@@ -182,7 +250,7 @@ def joint_passes(s: dict, hs: list[dict | None]) -> bool:
     if not all(cs.passes(h) for h in hs):
         return False
     full = [h for h in hs if h is not None]
-    return all(all(landing(s, full, j)["verdicts"].values()) for j in (1, 2))
+    return all(all(landing(s, full, j)["verdicts"].values()) for j in range(1, len(full)))
 
 
 # ---------------------------------------------------------------------------------------------------------------- comparison
@@ -218,17 +286,24 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         bad.append(f"{name}: the flights' waists differ")
     same("riser", d["riser"], sks[0]["riser_mm"])
     n += 1
-    if (d["n1"], d["n2"], d["n3"]) != tuple(sk["risers"] for sk in sks):
-        bad.append(f"{name}: flights engine {d['n1']}, {d['n2']}, {d['n3']} hand {[sk['risers'] for sk in sks]}")
+    if d["risers_of_flights"] != [sk["risers"] for sk in sks]:
+        bad.append(f"{name}: flights engine {d['risers_of_flights']} hand {[sk['risers'] for sk in sks]}")
     R = sks[0]["riser_mm"]
-    same("landing 1's level", d["levels"][0], sks[0]["risers"] * R)
-    same("landing 2's level", d["levels"][1], (sks[0]["risers"] + sks[1]["risers"]) * R)
+    n += 1
+    if len(d["levels"]) != len(sks) - 1 or len(d["landings"]) != len(sks) - 1:
+        bad.append(f"{name}: {len(d['levels'])} levels and {len(d['landings'])} landings for {len(sks)} flights")
+        return n, bad
+    for j in range(1, len(sks)):
+        same(f"landing {j}'s level", d["levels"][j - 1], sum(sk["risers"] for sk in sks[:j]) * R)
     goings = [(sk["risers"] - 1) * s["tread_mm"] for sk in sks]
-    same("well", d["well"], goings[1])
-    same("breadth", d["breadth"], 2 * s["width_mm"] + goings[1])
-    same("length", d["length"], max(goings[0], goings[2]) + s["width_mm"])
+    well, breadth, length = hall(s, goings)
+    n += 1
+    if (d["well"] is None) != (well is None) or (well is not None and abs(d["well"] - well) > 1e-6):
+        bad.append(f"{name}: well engine {d['well']} hand {well}")
+    same("breadth", d["breadth"], breadth)
+    same("length", d["length"], length)
     checks = {i["id"]: i["ok"] for i in items}
-    for j in (1, 2):
+    for j in range(1, len(sks)):
         x, e = landing(s, hs, j), d["landings"][j - 1]
         for key in ("d_in", "m_in", "mr", "as_in", "as_min", "as_dist", "s_dist", "s_max_dist"):
             same(f"landing {j} {key}", e[key], x[key])
@@ -245,7 +320,7 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     messages = [fl["message"] for fl in flags]
     n += 1
     beams = next((m for m in messages if m.startswith("Design the beams at the floors")), "")
-    if not all(f"{v:.2f}" in beams for v in (hs[0]["ra"], hs[2]["rb"], hs[0]["rb"], hs[2]["ra"], hs[1]["ra"], hs[1]["rb"])):
+    if not all(f"{v:.2f}" in beams for h in hs for v in (h["ra"], h["rb"])):
         bad.append(f"{name}: the reactions in the supports' flag: {beams}")
     return n, bad
 
@@ -277,16 +352,17 @@ def take_off(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     W, ns = s["width_mm"], hs[0]["ns"]
     B = W + 110 * ns
     concrete = formwork = 0.0
+    last = len(fs)
     for k, f in enumerate(fs, 1):
         a0, a1 = f["faces"]
         concrete += cs.shoelace(cs.clip(f["outline"], a0, a1)) * B
         formwork += cs.length_on(f["soffit_line"], a0, a1) * W + f["n"] * f["R"] * W
-        lo, hi = (a0 if k == 1 else f["x1"]), (a1 if k == 3 else f["x2"])
+        lo, hi = (a0 if k == 1 else f["x1"]), (a1 if k == last else f["x2"])
         formwork += (2 - ns) * cs.shoelace(cs.clip(f["outline"], lo, hi))
         if k > 1:  # the landing at its bottom, measured with the flight spanning on to it, and the built-in strip beside it
             concrete -= cs.shoelace(cs.clip(f["outline"], a0, f["x1"])) * B
             formwork -= (f["x1"] - a0) * W
-        if k < 3:  # the built-in strip beside the landing at its top lies over the wall carrying the next flight's end
+        if k < last:  # the built-in strip beside the landing at its top lies over the wall carrying the next flight's end
             concrete -= cs.shoelace(cs.clip(f["outline"], f["x2"], a1)) * (B - W)
     for what, ev, hv in (("concrete", q["concrete_m3"], concrete * 1e-9), ("formwork", q["formwork_m2"], formwork * 1e-6)):
         figures += 1
@@ -323,12 +399,17 @@ def minimal(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
 
 OW = "app.modules.structural.domain.open_well_stair"
 _capacity = is456.moment_capacity
+_crossing_of = ow.crossing_of
+
+
 FAULTS = [
     ("the landings at full load", "app.modules.structural.domain.staircase.OPEN_WELL_SHARE", 1.0, "base"),
     ("the flight's largest moment taken for the landing's", f"{OW}.landing_moment", lambda an, lo, hi: (an.mu, an.x0 * 1000.0), "base"),
     ("the inner bars at the outer bars' depth", f"{OW}.is456.moment_capacity",
      lambda fck, fy, b, d, ast, asc, dc: _capacity(fck, fy, b, d + 8.0, ast, asc, dc), "base"),
     ("the other flight's bars left out of the distribution count", f"{OW}_detailing.level_soffits", lambda g: {}, "base"),
+    ("the bars crossing in landings 1 and 2 only, as of three flights", f"{OW}.crossings",
+     lambda inp, trials: [_crossing_of(inp, j, trials) for j in (1, 2)], "four flights round a well"),
 ]
 
 
@@ -337,19 +418,21 @@ def main() -> int:
     defaults = OpenWellStairInput().model_dump()
     if defaults != BASE:
         bad.append(f"engine defaults differ from BASE: { {k: (defaults.get(k), BASE.get(k)) for k in set(defaults) | set(BASE) if defaults.get(k) != BASE.get(k)} }")
-    base = design_open_well_stair(OpenWellStairInput(**BASE))
     worked = 0
-    for k, (fd, want) in enumerate(zip(base["data"]["flights"], BASE_FLIGHTS, strict=True), 1):
-        for key, v in want.items():
+    for label, ov, flights, j, want_landing in WORKED:
+        res = design_open_well_stair(OpenWellStairInput(**dict(BASE, **ov)))
+        for k, (fd, want) in enumerate(zip(res["data"]["flights"], flights, strict=True), 1):
+            for key, v in want.items():
+                worked += 1
+                if abs(fd[key] - v) > (0.005 if key == "mu" else 1e-9):
+                    bad.append(f"{label}: flight {k} {key} engine {fd[key]} worked {v}")
+        lj = res["data"]["landings"][j - 1]
+        for key, v in want_landing.items():
             worked += 1
-            if abs(fd[key] - v) > (0.005 if key == "mu" else 1e-9):
-                bad.append(f"base: flight {k} {key} engine {fd[key]} worked {v}")
-    l1 = base["data"]["landings"][0]
-    for key, v in BASE_LANDING_1.items():
-        worked += 1
-        got = tuple(l1[key]) if key == "m" else l1[key]
-        if (key == "m" and any(abs(a - b) > 0.006 for a, b in zip(got, v, strict=True))) or (key != "m" and abs(got - v) > 0.006):
-            bad.append(f"base: landing 1 {key} engine {got} worked {v}")
+            got = tuple(lj[key]) if key == "m" else lj[key]
+            if (key == "m" and any(abs(a - b) > 0.006 for a, b in zip(got, v, strict=True))) or (key != "m" and abs(got - v) > 0.006):
+                bad.append(f"{label}: landing {j} {key} engine {got} worked {v}")
+    base = design_open_well_stair(OpenWellStairInput(**BASE))
     n_base, b0 = compare("base", BASE, base)
     n_take, bt = take_off("base", BASE, base)
     n_min, bm = minimal("base", BASE, base)
@@ -372,7 +455,7 @@ def main() -> int:
         failed = {i["id"] for sec in res["sheet"]["sections"] for i in sec["items"] if i["kind"] == "check" and not i["ok"]}
         if failed != must_fail:
             bad.append(f"{name}: engine fails {sorted(failed)}, expected {sorted(must_fail)}")
-        warned = any("does not pass every check" in fl["message"] or "passes every check in the three flights" in fl["message"] for fl in res["sheet"]["flags"])
+        warned = any("does not pass every check" in fl["message"] or "passes every check in the flights" in fl["message"] for fl in res["sheet"]["flags"])
         if warned != bool(failed - {"grade", "cover"}):
             bad.append(f"{name}: the warning that the stair does not pass {'given' if warned else 'missing'}")
     for name, ov, want in STOPS:
