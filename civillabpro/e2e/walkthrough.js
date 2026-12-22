@@ -331,6 +331,12 @@ let browser = null;
       await page.getByText('9200 x 450').first().waitFor({ timeout: 10000 });
       await page.getByLabel('Depth of the water table h_w').fill('2000');
       await page.getByText('5850 x 450').first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Depth of the water table h_w').fill('4500');
+      await page.getByText('3850 x 350').first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Earthquake', { exact: true }).selectOption('seismic'); // the earthquake with the water 4.5 m down (STR-063), then none
+      await page.getByText('7450 x 500').first().waitFor({ timeout: 20000 });
+      await page.getByLabel('Earthquake', { exact: true }).selectOption('none');
+      await page.getByText('3850 x 350').first().waitFor({ timeout: 10000 });
       await page.getByLabel('Water behind the wall').selectOption('drained');
       await page.getByText(el.key).first().waitFor({ timeout: 10000 });
       await page.getByLabel('Earthquake', { exact: true }).selectOption('seismic'); // Mononobe and Okabe's pressure and the inertia (STR-061), then none

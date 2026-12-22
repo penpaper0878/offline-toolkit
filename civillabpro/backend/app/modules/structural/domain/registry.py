@@ -291,7 +291,7 @@ ELEMENTS: dict[str, ElementSpec] = {
         description="Cantilever or counterfort wall of a stem on a base with a toe and a heel, retaining earth with a level or sloping backfill and a "
                     "surcharge, of one soil or level layers, cohesive or not, drained or with a water table behind it, and in the earthquake: "
                     "Rankine's pressure (Bell's with cohesion), the water's and the uplift, "
-                    "Mononobe and Okabe's pressure and the wall's inertia (IS 1893 (Part 3)), overturning and sliding by Cl. 20 (with friction "
+                    "Mononobe and Okabe's pressure and the wall's inertia (IS 1893 (Part 3)), below a water table on the submerged soil, overturning and sliding by Cl. 20 (with friction "
                     "alone, the passive pressure in front of the "
                     "base, or a shear key below the stem), the pressure under the base, the stem with every other bar stopped, the heel, the toe "
                     "and the key, and the bars developed; with counterforts, the stem and the heel as slabs spanning between them and each "
@@ -315,10 +315,14 @@ ELEMENTS: dict[str, ElementSpec] = {
             "with cohesion, nought above the tension crack and not less than an equivalent fluid's 5 kN/m3 in a cohesive layer; the deepest "
             "layer the soil in front and under the base, its cohesion left out of the passive pressure and the least depth (interpretation "
             "204).",
-            "The earthquake, as chosen, by the pseudo-static method for a drained backfill: Mononobe and Okabe's pressure on the heel's plane, "
+            "The earthquake, as chosen, by the pseudo-static method: Mononobe and Okabe's pressure on the heel's plane, "
             "its increments at H_v/2 and 2 H_v/3, the inertia of the wall and the soil over the heel, both senses of the vertical "
             "coefficient, at the factors of Cl. 20 and within the middle third (interpretations 201 to 203). The seismic coefficients are "
-            "entered from IS 1893 for the site; not with a water table.",
+            "entered from IS 1893 for the site.",
+            "With a water table in the earthquake, the submerged soil's water moves with it: below the water table, Mononobe and Okabe's "
+            "pressure on the buoyant weight at the steeper inclination atan(gamma_sat / gamma' alpha_h / (1 +/- alpha_v)), the soil's "
+            "inertia on its saturated weight, and the water's pressure and the uplift hydrostatic; no hydrodynamic pressure of free water "
+            "and no flow, a soil that would liquefy is not covered (interpretation 211).",
             "The passive pressure in front is Rankine's for level ground, on the base's front face or on a shear key below the stem, and "
             "counts only where the soil in front stays; it is left out of overturning and of the pressure under the base, and the key is not "
             "deeper than 600 mm unless entered (interpretations 193, 194).",

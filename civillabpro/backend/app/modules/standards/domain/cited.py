@@ -13,14 +13,14 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
     },
     "IS 1893 (Part 3):2014": {
         "": (("retaining_wall",), (
+            "Below the water table the soil's water moves with it: the inertia of its saturated weight acts on its buoyant weight, and the water has no pressure of its own beyond the hydrostatic (interpretation 211)",
+            "Coefficient of active pressure below the water table, (1 ... alpha_v): the same form with lambda' (interpretation 211)",
             "Coefficient of active pressure in the earthquake, (1 ... alpha_v), on the heel's plane with delta = beta (interpretation 201)",
+            "Coefficient of passive pressure below the water in front, (1 ... alpha_v): the same form with lambda' (interpretation 211)",
             "Coefficient of passive pressure in the earthquake, (1 ... alpha_v), the ground in front level, delta = 0 (interpretation 201)",
             "Coefficient of the passive pressure loading the key in the earthquake, the largest of the static and the two cases' (interpretation 203)",
             "Dynamic increment of the coefficient for the stem, the larger of the two cases",
             "Dynamic increment of the soil's thrust, inclined at beta, at H_v/2 (interpretation 201)",
-            "Dynamic increment of the surcharge's thrust, inclined at beta, at 2 H_v/3 (interpretation 201)",
-            "Inertia of the ......, horizontal, at its centroid (interpretation 202)",
-            "Seismic inclination, (1 ... alpha_v)",
         )),
     },
     "IS 2502:1963": {
@@ -60,7 +60,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Factor of safety against sliding",
             "Factor of safety against sliding ..., on all the characteristic forces (interpretation 202)",
             "Resistance to sliding, (1 ... alpha_v): friction on 0.9 times the dead loads",
-            "Resistance to sliding, (1 ... alpha_v): friction on 0.9 times the dead loads and 0.9 times the passive thrust on C_p",
+            "Resistance to sliding, (1 ... alpha_v): friction on 0.9 times the dead loads less the uplift (interpretation 200)",
             "Resistance to sliding: friction on 0.9 times the dead load (interpretation 131)",
             "Resistance to sliding: friction on 0.9 times the dead loads",
         )),
