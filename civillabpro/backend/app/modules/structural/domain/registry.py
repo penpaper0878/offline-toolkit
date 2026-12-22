@@ -301,9 +301,10 @@ ELEMENTS: dict[str, ElementSpec] = {
     staircase.ELEMENT_TYPE: ElementSpec(
         type=staircase.ELEMENT_TYPE,
         title="RCC staircase",
-        description="One flight of a waist-slab stair spanning along its length: on beams at its risers, on landings spanning across it, "
-                    "or with its landings as one slab (Cl. 33.1), sides built into walls and open wells (Cl. 33.2); bending, shear and "
-                    "deflection, the bars crossing below the top landing, and the least waist that passes.",
+        description="One flight of a waist-slab stair spanning along its length: on beams at its risers, on landings spanning across it "
+                    "(each designed as a slab carrying the flight's reaction), or with its landings as one slab (Cl. 33.1), sides built "
+                    "into walls and open wells (Cl. 33.2); bending, shear and deflection, the bars crossing below the top landing, and the "
+                    "least waist that passes.",
         engine_version=staircase.ENGINE_VERSION,
         code_basis=staircase.CODE_BASIS,
         input_model=staircase.StaircaseInput,
@@ -311,7 +312,8 @@ ELEMENTS: dict[str, ElementSpec] = {
         limitations=(
             "One straight flight spanning along its length, simply supported; stairs spanning across between stringer beams or walls, "
             "cantilevered treads, folded-plate and helical stairs are not covered.",
-            "The landings that span across the flight (Cl. 33.1(b)) are designed separately, as slabs carrying the flight's reactions.",
+            "A landing spanning across the flight (Cl. 33.1(b)) is as wide as the flight, simply supported on walls or beams at its sides; "
+            "a landing across a wider stair hall is not covered.",
             "The steps are unreinforced and the landings as thick as the waist; the flight's load is uniform over the going.",
             "Uniform imposed load on plan; a concentrated load on a tread, vibration and earthquake forces are not covered.",
         ),
