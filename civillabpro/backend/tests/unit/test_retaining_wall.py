@@ -243,7 +243,7 @@ def _ids(r):
 def test_passive_pressure_in_front_of_the_base():
     r = design_retaining_wall(RetainingWallInput(sliding_resistance="passive"))
     d = r["data"]
-    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 27 and r["engine_version"] == "1.5.0"
+    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 27 and r["engine_version"] == "1.6.0"
     assert d["kp"] == pytest.approx(3.0) == pytest.approx(rw.kp_rankine(30)) and d["key"] is None and "key" not in d["mesh"]
     # on the base's front face, 350 deep, its underside 1.25 m below the ground in front
     assert d["pp"] == pytest.approx(3 * 18 * 0.35 * (2 * 1.25 - 0.35) / 2)
@@ -465,7 +465,7 @@ def test_water_validation_and_stop():
 def test_water_outputs():
     r = design_retaining_wall(RetainingWallInput(**WET, water_table_mm=4500, sliding_resistance="passive"))
     json.dumps(r, allow_nan=False)
-    assert r["engine_version"] == "1.5.0" and r["reinforcement"]["water"] == 4500
+    assert r["engine_version"] == "1.6.0" and r["reinforcement"]["water"] == 4500
     view = r["drawing"]["views"][0]
     marks = [i for i in view["items"] if i["t"] == "line" and i["layer"] == "centerline"]
     assert len(marks) == 2 and all(i["y1"] == i["y2"] == r["data"]["H"] - 4500 for i in marks)  # behind, and in front below the ground
@@ -612,7 +612,7 @@ def test_earthquake_validation():
 def test_earthquake_outputs():
     r = design_retaining_wall(RetainingWallInput(**QUAKE, sliding_resistance="key", bearing_increase_pct=25))
     json.dumps(r, allow_nan=False)
-    assert r["status"] == "ok" and r["engine_version"] == "1.5.0" and "IS 1893 (Part 3):2014" in r["code_basis"]
+    assert r["status"] == "ok" and r["engine_version"] == "1.6.0" and "IS 1893 (Part 3):2014" in r["code_basis"]
     titles = [s["title"] for s in r["sheet"]["sections"]]
     assert titles[5:] == ["6. Earthquake", "7. Stem", "8. Heel and toe", "9. Development of the bars", "10. Shear key"]
     ids = {i["id"] for s in r["sheet"]["sections"] for i in s["items"] if i["kind"] == "check"}
@@ -799,7 +799,7 @@ def test_a_thinner_wider_base_that_costs_less():
     inp = RetainingWallInput(**TALL)
     r = design_retaining_wall(inp)
     d, w, q = r["data"], r["data"]["widened"], r["quantities"]
-    assert r["status"] == "ok" and _failed(r) == [] and r["engine_version"] == "1.5.0"
+    assert r["status"] == "ok" and _failed(r) == [] and r["engine_version"] == "1.6.0"
     assert (d["B"], d["db"], d["toe"]) == (4250, 550, 1000) and r["key_results"][0]["value"] == "4250 x 550"
     assert w == {"B0": 4050, "db0": 950, "toe0": 1300, "steel0": 3749.9, "concrete0": 58.95, "steel": q["steel_kg"],
                  "concrete": q["concrete_m3"], "ratio": 10}
@@ -884,3 +884,143 @@ def test_sweep_of_the_widening():
                                                       toe_mm=w["toe0"], heel_mm=heel0))["quantities"]
         assert (q0["steel_kg"], q0["concrete_m3"]) == (w["steel0"], w["concrete0"])
     assert widened >= 3
+
+
+# ------------------------------------------------------------------------------------------------ STR-052: the counterfort wall
+
+CF6 = dict(wall="counterfort", retained_height_mm=6000)
+
+
+def test_counterfort_panel():
+    from app.modules.structural.domain import retaining_wall_counterfort as cfw
+
+    for L, smax, want in ((10000, 3000, (4, 2620, 1070)), (4000, 3000, (2, 2200, 900)), (10000, 4500, (3, 3550, 1450)), (2500, 6000, (2, 1370, 565))):
+        p = cfw.panel(RetainingWallInput(wall="counterfort", length_mm=L, counterfort_spacing_mm=smax))
+        assert (p.n, p.s, p.a) == want
+        assert (p.n - 1) * p.s + 2 * p.a == pytest.approx(L) and p.s <= smax and p.s % 10 == 0
+        # the ends' overhang moment w a^2/2 not less than an interior support's w s^2/12, a little more for the spacing rounded down by
+        # under 10 mm: a grows by (n - 1)/2 of it and s / sqrt 6 falls by 1 / sqrt 6 of it
+        assert 0 <= p.a - p.s / math.sqrt(6) <= 10 * ((p.n - 1) / 2 + 1 / math.sqrt(6))
+        assert p.n == 2 or L / (p.n - 2 + 2 / math.sqrt(6)) > smax  # one fewer would be too far apart
+        assert p.positions[0] == p.a and p.positions[-1] == pytest.approx(L - p.a)
+
+
+def test_counterfort_validation_and_stop():
+    with pytest.raises(ValidationError, match="static case only"):
+        RetainingWallInput(**CF6, earthquake="seismic")
+    with pytest.raises(ValidationError, match="uniform thickness"):
+        RetainingWallInput(**CF6, stem_top_mm=250, stem_base_mm=300)
+    with pytest.raises(ValidationError, match="at least 2500 mm"):
+        RetainingWallInput(**CF6, length_mm=2000)
+    assert RetainingWallInput(**CF6, stem_top_mm=300, stem_base_mm=300).stem_base_mm == 300
+    thin = design_retaining_wall(RetainingWallInput(wall="counterfort", retained_height_mm=8000, stem_top_mm=150, stem_base_mm=150))
+    assert thin["status"] == "stopped" and thin["stop_message"].startswith("The stem's thickness entered needs compression steel")
+
+
+def test_counterfort_worked_example():
+    r = design_retaining_wall(RetainingWallInput(**CF6))
+    d = r["data"]
+    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 52 and r["engine_version"] == "1.6.0"
+    assert (d["h"], d["db"], d["tb"], d["tt"], d["toe"], d["heel"], d["B"]) == (6700, 550, 250, 250, 1400, 3700, 5350)
+    assert d["panel"] == {"n": 4, "s": 2620, "a": 1070} and d["widened"]["db0"] == 850
+    h, s, gf = 6.7, 2.62, 1.5
+    # the stem's bands: the greatest pressure at each band's foot, p_d = K_a gamma z and p_q = K_a q
+    for b, z in zip(d["stem"]["bands"], (h / 3, 2 * h / 3, h), strict=True):
+        pd, pq = 18 * z / 3, 10 / 3
+        assert b["pd"] == pytest.approx(pd) and b["pq"] == pytest.approx(pq)
+        assert b["m_sup"] == pytest.approx(gf * (pd * s * s / 12 + pq * s * s / 9)) and b["m_span"] == pytest.approx(gf * (pd * s * s / 16 + pq * s * s / 12))
+        assert b["v"] == pytest.approx(gf * (pd + pq) * 0.6 * s)
+    assert [(b["dia"], b["back"]) for b in d["stem"]["bands"]] == [(10, 300), (10, 190), (20, 300)]
+    # the stem's bottom a cantilever within half a spacing of the base
+    av, v = 1.31, d["stem"]["vertical"]
+    assert v["av"] == 1310 and v["mu"] == pytest.approx(gf / 3 * ((18 * h + 10) * av ** 2 / 2 - 18 * av ** 3 / 3))
+    assert v["vu"] == pytest.approx(gf / 3 * ((18 * h + 10) * av - 18 * av ** 2 / 2)) and (v["dia"], v["s"]) == (12, 130)
+    # the counterfort: the pressure on a spacing over the stem's height, a T-beam with the stem its flange
+    c = d["counterfort"]
+    assert c["mu"] == pytest.approx(gf * s / 3 * (18 * h ** 3 / 6 + 10 * h ** 2 / 2)) and c["vu"] == pytest.approx(gf * s / 3 * (18 * h ** 2 / 2 + 10 * h))
+    assert c["theta"] == pytest.approx(math.degrees(math.atan(3.7 / h))) and c["D"] == pytest.approx(3950 * h / math.hypot(3.7, h))
+    assert c["bf"] == 2620 and (c["bw"], c["count"], c["dia"], c["link"]) == (300, 3, 32, 8)
+    assert c["vu_net"] == pytest.approx(c["vu"] - c["mu"] / (c["d"] / 1000) * 3.7 / h, abs=1e-5)
+    assert [t["s"] for t in c["ties"]] == [190, 150, 120] and (c["vties"]["dia"], c["vties"]["s"]) == (8, 150)
+    # the heel: its greatest net load down at the heel's end without the surcharge's weight
+    assert d["heel_slab"]["w_down"] == pytest.approx(gf * (18 * h + 25 * 0.55 - d["cases"][1]["q_heel"]), abs=1e-5)
+    # over the end counterforts a^2/2 = 0.5725 just exceeds an interior support's s^2/12 = 0.5720, the spacing rounded down
+    assert d["heel_slab"]["m_top"] == pytest.approx(d["heel_slab"]["w_down"] * max(s * s / 12, 1.07 ** 2 / 2), abs=1e-5)
+    kr = {k["label"]: k["value"] for k in r["key_results"]}
+    assert kr["Counterforts"] == "4 x 300 at 2620, 3-T32" and kr["Stem, horizontal (earth face)"] == "T10 @ 300 / T10 @ 190 / T20 @ 300 (top to bottom)"
+    assert kr["Base B x D_b"] == "5350 x 550" and kr["Sliding factor"] == 1.41
+
+
+def test_counterfort_weight_in_the_stability():
+    r = design_retaining_wall(RetainingWallInput(**CF6))
+    d = r["data"]
+    w = {ld["key"]: ld for ld in d["loads"]}["counterfort"]
+    # 4 counterforts 300 thick at 2620: each a triangle 3.7 x 6.7 / 2, its concrete less the soil
+    assert w["w"] == pytest.approx((25 - 18) * 3.7 * 6.7 / 2 * 300 / 2620) and w["x"] == pytest.approx(1.4 + 0.25 + 3.7 / 3) and w["dead"]
+    cantilever = design_retaining_wall(RetainingWallInput(retained_height_mm=6000))
+    assert "counterfort" not in {ld["key"] for ld in cantilever["data"]["loads"]} and d["wall"] == "counterfort"
+
+
+def test_counterfort_outputs():
+    r = design_retaining_wall(RetainingWallInput(**CF6))
+    items = r["bbs"]["items"]
+    assert [i["mark"] for i in items] == list("abcdefghijklmnopq")
+    assert items[0]["description"] == "Stem, horizontal, earth face, band 1, T10 at 300" and items[0]["count"] == math.ceil(6700 / 3 / 300)
+    assert items[0]["cutting_length_mm"] == 10000 - 100
+    m = items[12]
+    assert m["description"].startswith("Counterforts, along the back edge, 3-T32") and m["count"] == 12
+    assert m["dims"]["A"] == round(6650 * math.hypot(3700, 6700) / 6700)
+    assert r["bbs"]["stirrup_count"] == sum(i["count"] for i in items if "ties" in i["description"])
+    assert r["bbs"]["total_weight_kg"] == pytest.approx(sum(i["weight_kg"] for i in items), abs=0.05)
+    q = r["quantities"]
+    assert q["concrete_m3"] == pytest.approx((0.25 * 6.7 + 5.35 * 0.55) * 10 + 4 * 0.3 * 3.7 * 6.7 / 2, abs=5e-4)
+    assert q["steel_kg"] == pytest.approx(r["bbs"]["total_weight_kg"], abs=0.05)
+    assert [v["id"] for v in r["drawing"]["views"]] == ["section", "plan"] and [c["id"] for c in r["charts"]] == ["stem", "pressure"]
+    stem = r["charts"][0]["series"]
+    assert [x["name"] for x in stem] == ["Over the counterforts", "At mid-span", "Earth face bars", "Front face bars"]
+    assert [sec["title"] for sec in r["sheet"]["sections"]][5:] == ["6. Stem between the counterforts", "7. Heel and toe", "8. Counterforts", "9. Ties",
+                                                                    "10. Development of the bars"]
+    assert any("4 counterforts 300 thick at 2620 centres" in f["message"] for f in r["sheet"]["flags"])
+    json.dumps(r, allow_nan=False)
+    for sec in r["sheet"]["sections"]:
+        for i in sec["items"]:
+            assert i["ref"], i
+
+
+def test_counterfort_with_a_key_water_and_layers():
+    keyed = design_retaining_wall(RetainingWallInput(**CF6, sliding_resistance="key"))
+    assert keyed["status"] == "ok" and keyed["data"]["key"] is not None and keyed["sheet"]["sections"][-1]["title"] == "11. Shear key"
+    assert keyed["bbs"]["items"][-2]["shape"] == "U, legs up into the base"
+    wet = design_retaining_wall(RetainingWallInput(**CF6, water="water_table", water_table_mm=3000))
+    assert wet["status"] == "ok" and wet["data"]["stem"]["bands"][2]["pd"] > design_retaining_wall(RetainingWallInput(**CF6))["data"]["stem"]["bands"][2]["pd"]
+    layered = design_retaining_wall(RetainingWallInput(**CF6, layers="two", cohesion_kn_m2=5))
+    assert layered["status"] == "ok" and _failed(layered) == []
+    # a sloping backfill: the thrust's vertical component carried by the heel, spread across it
+    slope = design_retaining_wall(RetainingWallInput(wall="counterfort", retained_height_mm=5000, backfill_slope_deg=15))
+    d = slope["data"]
+    pv = {ld["key"]: ld["w"] for ld in d["loads"]}
+    loads = d["heel_slab"]["loads"]
+    spread = 1.5 * (pv["pv"] + pv["pv_q"]) / (d["heel"] / 1000)
+    c0 = d["cases"][0]
+    q0, k = c0["q_toe"], (c0["q_heel"] - c0["q_toe"]) / (d["B"] / 1000)
+    x0 = (d["toe"] + d["tb"]) / 1000
+    without = 1.5 * (18 * d["h"] / 1000 + 10 + 25 * d["db"] / 1000 - (q0 + k * x0))  # the wedge is nought at the stem's face
+    assert slope["status"] == "ok" and spread > 0 and loads[0]["x"] == x0 * 1000 and loads[0]["w"] == pytest.approx(without + spread, abs=1e-5)
+
+
+def test_sweep_of_counterfort_walls():
+    grid = itertools.product((3000, 6000), (0, 15), (2500, 4000), ("friction", "key"))
+    for hr, beta, smax, mode in grid:
+        r = design_retaining_wall(RetainingWallInput(wall="counterfort", retained_height_mm=hr, backfill_slope_deg=beta, counterfort_spacing_mm=smax,
+                                                     sliding_resistance=mode))
+        json.dumps(r, allow_nan=False)
+        assert r["status"] == "ok" and _failed(r) == [], (hr, beta, smax, mode, _failed(r))
+        d = r["data"]
+        assert d["fs"] >= 1.4 - 1e-9 and d["tt"] == d["tb"] and d["panel"]["s"] <= smax
+        for b in d["stem"]["bands"]:
+            assert b["back_area"] >= max(b["as_sup"], b["as_min"]) - 1e-6 and b["front_area"] >= max(b["as_span"], b["as_min"]) - 1e-6
+            assert max(b["back"], b["front"]) <= min(3 * b["d"], 300) + 1e-9 and b["tau"] <= b["tc"] + 1e-9
+        c = d["counterfort"]
+        assert c["count"] * math.pi * c["dia"] ** 2 / 4 >= max(c["as_flex"], c["as_min"]) - 1e-6 and c["tau"] <= 3.1
+        assert all(t["area"] >= t["req"] - 1e-6 and 100 <= t["s"] <= t["s_max"] + 1e-9 for t in [*c["ties"], c["vties"]])
+        assert d["ends"]["stem"][0] <= d["ends"]["stem"][1] and d["ends"]["heel"][0] <= d["ends"]["heel"][1]

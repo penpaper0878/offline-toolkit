@@ -352,6 +352,15 @@ let browser = null;
       await page.getByLabel('Coefficient of friction mu').fill('0.5');
       await page.getByLabel('Retained height h_r').fill('4000');
       await page.getByText(el.key).first().waitFor({ timeout: 15000 });
+      await page.getByLabel('Type of wall').selectOption('counterfort'); // counterforts (STR-052): 4 m, then 6 m, then the cantilever again
+      await page.getByText('4 x 300 at 2620, 4-T25').first().waitFor({ timeout: 15000 });
+      await page.getByLabel('Retained height h_r').fill('6000');
+      await page.getByText('4 x 300 at 2620, 3-T32').first().waitFor({ timeout: 15000 });
+      await page.getByText('8. Counterforts').first().waitFor({ timeout: 10000 });
+      await shot('retaining-wall-1b-counterfort');
+      await page.getByLabel('Retained height h_r').fill('4000');
+      await page.getByLabel('Type of wall').selectOption('cantilever');
+      await page.getByText(el.key).first().waitFor({ timeout: 15000 });
     }
     if (el.name === 'staircase') { // the flight on beams at its risers (STR-022), on landings across designed as slabs (STR-056), then along again
       await page.getByLabel('Support of the flight').selectOption('beams');

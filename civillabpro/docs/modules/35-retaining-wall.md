@@ -1,21 +1,22 @@
 # Module note: RCC retaining wall (STR-023)
 
-Built 21 December 2026; released in 0.12.0 on 21 December 2026. A new structural element, the **RCC retaining wall** (`retaining_wall`, engine 1.0.0; 1.1.0 since 22 December 2026, STR-053; 1.2.0 the same day, STR-054; 1.3.0 the same day, STR-061; 1.4.0 the same day, STR-062; 1.5.0 the same day, STR-060). It designs a cantilever wall, a stem on a base with a toe and a heel, for one metre of its length:
+Built 21 December 2026; released in 0.12.0 on 21 December 2026. A new structural element, the **RCC retaining wall** (`retaining_wall`, engine 1.0.0; 1.1.0 since 22 December 2026, STR-053; 1.2.0 the same day, STR-054; 1.3.0 the same day, STR-061; 1.4.0 the same day, STR-062; 1.5.0 the same day, STR-060; 1.6.0 the same day, STR-052). It designs a cantilever wall, a stem on a base with a toe and a heel, or a counterfort wall, for one metre of its length:
 
 * the earth pressure, level or sloping backfill with a surcharge, of one soil or level layers, cohesive or not, drained or with a water table behind the wall;
 * the earthquake: Mononobe and Okabe's pressure and the inertia of the wall and the soil over the heel (IS 1893 (Part 3));
 * overturning, sliding (by friction alone, with the passive pressure in front of the base, or with a shear key) and the pressure under the base;
 * the stem, with every other bar stopped;
 * the heel and the toe;
+* with counterforts, the stem and the heel spanning between them and the counterforts as T-beams with their ties;
 * the bars developed;
 * the least sizes that pass.
 
-IS 456:2000 has no section on retaining walls. The wall is designed from its general clauses (Cl. 20 for stability, the rules for slabs and footings), with Rankine's earth pressure as in the textbooks (interpretations 166 to 172, 193 to 195 for the passive pressure and the key, 199 and 200 for the water table, 201 to 203 for the earthquake, 204 for layered or cohesive soils, and 205 for the base's search).
+IS 456:2000 has no section on retaining walls. The wall is designed from its general clauses (Cl. 20 for stability, the rules for slabs and footings), with Rankine's earth pressure as in the textbooks (interpretations 166 to 172, 193 to 195 for the passive pressure and the key, 199 and 200 for the water table, 201 to 203 for the earthquake, 204 for layered or cohesive soils, 205 for the base's search, and 207 to 210 for the counterfort wall).
 
 | Item | State |
 |---|---|
 | STR-023 retaining wall, the cantilever wall | done |
-| STR-052 the counterfort wall | later |
+| STR-052 the counterfort wall | done (engine 1.6.0, 22 December 2026) |
 | STR-053 a shear key and the passive pressure in front | done (engine 1.1.0, 22 December 2026) |
 | STR-054 a water table behind the wall | done (engine 1.2.0, 22 December 2026) |
 | STR-061 the earthquake's pressure (IS 1893 (Part 3)) | done (engine 1.3.0, 22 December 2026) |
@@ -23,6 +24,7 @@ IS 456:2000 has no section on retaining walls. The wall is designed from its gen
 | STR-060 a thinner, wider base where it costs less | done (engine 1.5.0, 22 December 2026) |
 | STR-063 the earthquake with a water table | later |
 | STR-064 a sloping layered or cohesive backfill, and the earthquake with one | later |
+| STR-066 the counterfort wall in the earthquake | later |
 
 ## What it does
 
@@ -273,6 +275,40 @@ By hand, the 6 m wall: 46.825 + 10 x 3.8164 = 84.989 against 58.950 + 10 x 3.749
 
 A thinner base nearly always needs more steel. In trials of ten ordinary walls, the thinnest base that passed at any width cost more at 10 than the first wall in every case but the tall high-friction ones. The walls that needed a much wider base (2 m and more) to thin by 50 mm cost much more in steel. The quarter bounds the walk there, and bounds the search's time. The sheet gives the first wall, its steel and concrete, and the two costs; the data carries them under "widened".
 
+## The counterfort wall (STR-052)
+
+Engine 1.6.0 adds a second type of wall: **counterforts** behind the stem, tying it to the heel (interpretations 207 to 210). The earth pressure, the stability, the pressure under the base, the toe, the shear key and the base's search are the cantilever wall's. What differs:
+
+* **The panel** (interpretation 207). The fewest counterforts at the greatest spacing entered (default 3000 mm) or less, at even centres s, the panel's ends a = s / sqrt 6 beyond the end ones. The overhang's moment w a^2/2 then equals an interior support's w s^2/12, so every span is an interior one. A 10 m panel takes 4 counterforts at 2620 with ends of 1070; a 4 m panel 2 at 2200 with ends of 900.
+* **The stability.** The counterforts' concrete replaces the soil they displace: each a triangle of the heel by the stem's height, bw / s of it per metre, at the concrete's weight less the soil's mean weight, a third of the heel from the stem.
+* **The stem** (interpretation 208): uniform, a slab continuous over the counterforts, in three equal bands of its height. Each band is designed for its greatest pressure by Table 12 (-1/12 and -1/9 over the counterforts, 1/16 and 1/12 at mid-span; the earth and the water as dead load, the surcharge as imposed) and its shear by 0.6 w s (Table 13). Each band takes its own smallest bar: the earth face over the counterforts, the front face at mid-span. Within half a spacing of the base (the 45-degree lines of Cl. 24.5) the stem spans to the base, a cantilever with vertical bars on the earth face.
+* **The heel** (interpretation 209): a slab spanning between the counterforts. Its load on each strip across the wall is the soil's, the surcharge's and its own weight and the thrust's vertical component (a sloping backfill) down, less the pressure under it and the uplift up, in both cases. The greatest down and up are designed by the dead load's coefficients. Its bars along the wall lie inside those across, top and bottom. The bars across the base carry only the toe's cantilever and the least steel.
+* **The counterforts** (interpretation 210): T-beams cantilevered from the base, the stem their flange (b_f by Cl. 23.1.2(a), l_0 the height, at most a spacing), for the pressure on a spacing over the stem's height. The depth is square to the sloping back edge. Their bars lie in one layer along it, bent down at the heel's end and along the bottom. The shear is reduced for the depth growing with the moment, V_u - (M_u / d) tan theta (Cl. 40.1.1). Horizontal ties carry the stem's reaction plus the shear reinforcement, band by band; vertical ties hold the heel's net load down. The thickness is the least from that entered (default 300 mm) at which the bars fit, the shear passes and the ties are practical.
+* **The static case only.** The earthquake with counterforts is refused (STR-066). A battered stem (its base thicker than its top) is refused, and so is a panel shorter than 2500 mm.
+
+The worked example, the defaults with counterforts and 6000 mm of earth retained (h = 6700 mm), by hand:
+
+| Item | Value |
+|---|---|
+| Panel | 4 counterforts at s = 2620, ends a = 1070 (2620 / sqrt 6 = 1069.6) |
+| Base | 5350 x 550, toe 1400, stem 250, heel 3700 (widened from 4750 x 850, interpretation 205) |
+| Band 3, at z = 6.7 m | p_d = 18 x 6.7 / 3 = 40.2 kN/m2, p_q = 10 / 3 = 3.33; M_s = 1.5 (40.2 x 2.62^2 / 12 + 3.33 x 2.62^2 / 9) = 38.31 kN m; V = 1.5 x 43.53 x 0.6 x 2.62 = 102.65 kN |
+| Stem, horizontal | T10 @ 300 / T10 @ 190 / T20 @ 300 (earth face, top to bottom) |
+| Stem's bottom | a_v = 0.5 x 2620 = 1310: M_u = 49.29 kN m, T12 @ 130 on the earth face |
+| Counterfort | M_u = 1.5 x 2.62 x (18 x 6.7^3 / 18 + 10 x 6.7^2 / 6) = 1476.0 kN m; V_u = 617.0 kN, net 376.1 kN; theta = 28.9 degrees, D = 3458, b_f = 2620; 3-T32; ties T8 @ 190 / 150 / 120, vertical T8 @ 150 |
+| Heel | w_down = 87.37 kN/m2; T10 @ 230 along, top and bottom |
+| Take-off | 3374.1 kg of steel, 61.049 m3 of concrete, 254.54 m2 of formwork |
+
+Against the cantilever wall of the same height, at the default ratio of 10 (interpretation 205):
+
+| Retained | Cantilever: base, steel, concrete | Counterfort: base, counterforts, steel, concrete | Cost at 10 (cantilever, counterfort) |
+|---|---|---|---|
+| 4 m | 3500 x 350; 2152.5 kg, 25.725 m3 | 4050 x 400; 4 x 300, 4-T25; 1836.1 kg, 34.048 m3 | 47.250, 52.409 |
+| 6 m | 4850 x 500; 4617.3 kg, 47.875 m3 | 5350 x 550; 4 x 300, 3-T32; 3374.1 kg, 61.049 m3 | 94.048, 94.790 |
+| 8 m | 6550 x 650; 7193.2 kg, 85.575 m3 | 6500 x 750; 4 x 350, 4-T32; 5951.6 kg, 101.323 m3 | 157.507, 160.839 |
+
+The counterforts save a quarter of the steel at 6 m, but they add concrete and more than half again the formwork (254.54 against 154.64 m2 at 6 m). At a ratio of 10, the two types of wall cost about the same from 6 m up. A designer whose steel costs more, or whose wall is taller, will find the counterforts cheaper. The engine designs whichever is chosen; it does not choose between them.
+
 ## How it is built
 
 * `structural/domain/retaining_wall.py`:
@@ -289,8 +325,9 @@ A thinner base nearly always needs more steel. In trials of ten ordinary walls, 
   * `toe_at`, `complete`, `take_off`, `trial_key_depth`, `passing_toe`, `wall_cost`, `thinner` and `Design.widened` (STR-060);
   * `search` (the base's thickness), `design_retaining_wall`, `meshes_of`, `reinforcement_of`, `_charts`.
   It reuses `app/engineering` for flexure, Table 19, the factor k, development lengths and bend radii, and `spacing_for` from the slab.
+* `structural/domain/retaining_wall_counterfort.py` (STR-052): `Panel` and `panel`; `band_actions`, `Band`, `band_trial`; `vertical_actions`, `Vertical`, `vertical_trial`; `CfStem`, `stem_trial`, `select_stem`; `HeelLoad`, `heel_loads`, `Along`, `along_trial`, `Heel`, `heel_actions`, `select_heel`; `Tie`, `tie_spacing`, `Rib`, `net_shear`, `rib_trial`, `rib_at`, `select_rib`, `vertical_ties`; `Parts` (`Design.cf`), `ends`, `complete`, `dimension_steps`, `finish`, `reinforcement_of` and `_stem_chart`. `retaining_wall.py` keeps the input, the counterforts' weight (`counterfort_weight`) in `_statics`, and the branches in `select_stem`, `complete` and `take_off`.
 * `structural/domain/retaining_wall_detailing.py`: the bar schedule, the quantities (with `earthwork` from the footings) and the two drawings; `key_legs`, `key_along_count` and `_key` for the shear key; `_water` for the water table.
-* `_layers` in the detailing draws the layers' boundaries and their properties.
+* `_layers` in the detailing draws the layers' boundaries and their properties. `counterfort_bar_schedule`, `counterfort_quantities` and `counterfort_drawing` (a section through a counterfort and the plan of a panel) serve the counterfort wall.
 * A registry entry, "RCC retaining wall". No endpoint, table, screen or migration. The desktop smoke test opens the new element.
 
 ## Tests
@@ -320,7 +357,16 @@ A thinner base nearly always needs more steel. In trials of ten ordinary walls, 
   * 25 faulty engines are caught: a level backfill's K_a on a slope, the whole dead load resisting, the pressure under the base left out of the heel and the toe, the stem's shear without k; (STR-053) K_a in place of K_p in front, the key's pressure taken from nought at the base's underside, and a factor of 1.3 against sliding; (STR-054) the water's pressure and the uplift left out, gamma_sat in place of gamma' below the water table, the uplift uniform at the heel's head, and the soil in front dry below the water table; and (STR-061) Rankine's K_a in the earthquake, the static K_p in front, the stem without the earthquake, only the (1 + alpha_v) case checked, and the key loaded by the static K_p; and (STR-062) no least pressure in a cohesive layer, the tension crack's negative pressure counted, the top layer's soil throughout, the top layer taken as the soil in front, and the soil over the heel at the top layer's weight; and (STR-060) the base never widened, no width beyond the first, the steel left out of the cost, and only the toe of the most even pressure tried.
 
   The engine's closed form for the steel takes 4.6 for 4 / 0.87, so the steel areas agree within 0.1 percent.
-* Unit tests `tests/unit/test_retaining_wall.py` (44):
+* Hand check `tests/handcheck/check_counterfort_wall.py` (STR-052), by its own routes, reusing the cantilever wall's hand check for the earth pressure, the toe and the key:
+  * the panel by trying n = 2, 3, ... until the spacing fits; the counterforts' weight from the triangle's outline by the shoelace formula, each case's statics, resistance and factors of safety recomputed with it;
+  * each band's actions by scanning 61 points of its height (and the points where the pressure's pieces change) for the greatest pressure, with Table 12 and Table 13 written out; its moments and shears by Simpson's rule on the pressure; each band's bar chosen again;
+  * the stem's bottom from the pressure over half a spacing by Simpson's rule;
+  * the heel's load on 41 strips across it and the kink of a base partly lifted, the thrust's vertical component spread; the flanged section by bisection on the neutral axis for the moment of the web's and the flange's forces (Annex G-2.2.2); the counterfort's depth by the cross product of its edges;
+  * the ties by band, the vertical ties, the bars' development, every check's verdict, the schedule's counts and cutting lengths, the quantities;
+  * the search: the engine's wall passes by hand; a base 50 mm thinner fails at its least width, and a base 50 mm narrower for every toe; where the base widened, the least thickness's base and the walk down from it by hand; a stem and a counterfort 50 mm thinner fail; a smaller bar fails in each band, the vertical bars, the counterfort, its ties and the base's bars.
+
+  The results: 320 results of the 6 m wall agree; 4985 values of 16 other walls (4 m and 8 m, a short panel with two counterforts, counterforts far apart and close and thick, a water table, a sloping backfill, two layers with cohesion, a key, the passive pressure, Fe 500 with M30, Fe 250, the stem's bar fixed, the stem entered, the base entered, and a base entered too narrow failing sliding, the middle third, the bearing pressure and the heel's shear); 2 stop states (a stem too thin; a soil too weak for any base up to 15 m); 11 faulty engines caught (the panel's ends at 0.3 s, Table 13's 0.5 for the shear, two bands, the stem's bottom a cantilever over a whole spacing, the flange as the web alone, the shear not reduced for the varying depth, the counterforts' weight left out, the slabs' shear without k, Fe 500's full strength in the ties, ties of 10 and 12 only, and the counterforts' bars of T32 only).
+* Unit tests `tests/unit/test_retaining_wall.py` (51):
   * the worked example; Rankine's K_a and least depth;
   * the pressure within and beyond the middle third; the stability cases; the sloping backfill;
   * the least base with the most even pressure, and the quick verdict equal to `stable`;
@@ -331,6 +377,7 @@ A thinner base nearly always needs more steel. In trials of ten ordinary walls, 
   * (STR-054) water to the top by closed forms; the effective stress below the table, and a table below the base changing nothing; the water in front and the passive pressure on gamma'; the uplift in the heel and the toe; validation and the uplift's stop; the outputs and the drawing; a sweep of 32 walls with a water table.
   * (STR-061) Mononobe and Okabe's coefficients reducing to Rankine's and against a scanned trial wedge; the earthquake's cases by hand, and a base 50 mm narrower failing for every toe; the stem's moment and shear in closed form and by Simpson's rule, and the cut-off; the heel and the toe in the (1 - alpha_v) case by strips; validation; the outputs, the sheet's sections, the key's load on C_p, the drawing's note and the chart; a sweep of 16 walls.
   * (STR-060) the 6 m high-friction wall (the first wall re-entered gives its steel and concrete, the taken wall re-entered is the same wall, the sheet's steps); the ratio at 30 and 0, ordinary walls unchanged, its bounds; bases entered never widened; the walk by its parts, never narrower as it thins; a sweep of 24 walls.
+  * (STR-052) the panel's layout for four lengths and spacings; validation and the thin stem's stop; the 6 m counterfort wall by hand (each band, the stem's bottom, the counterfort, the net shear, the ties, the heel); the counterforts' weight in the stability; the outputs (the schedule's marks, counts and lengths, the quantities, the two views, the charts, the sheet's sections); a key, a water table, two layers and a sloping backfill (the thrust's vertical component on the heel); a sweep of 16 walls.
   * (STR-062) two equal layers giving the one soil's design to the last value; a cohesive soil by hand (the crack, the floor, the surcharge's triangle, the stem); two layers by hand (the depth and K_p by the deeper, the thrusts, the diagram, the moment, the soil's weight); the pieces and the effective stress of three layers below a water table; validation; the outputs, the sheet, the drawing's boundaries and labels, and the note; a sweep of 20 walls with the stem's moment by trapezoids on the listed diagram.
 * API test `test_retaining_wall_goes_through_the_same_life_cycle`:
   * the schema and defaults; a calculation;
@@ -341,11 +388,12 @@ A thinner base nearly always needs more steel. In trials of ten ordinary walls, 
   * (STR-061) the earthquake's group, its coefficients and the bearing increase shown only with it, IS 1893 in the code basis, a seismic wall ("6000 x 500", the section "6. Earthquake", the sliding factor 1.40), and the earthquake with a water table refused (422).
   * (STR-060) the ratio's field in the Size group; the 6 m high-friction wall "4250 x 550", widened from 4050 x 950.
   * (STR-062) the layers' fields shown by their number, the saturated weights only with a water table too; two layers ("3000 x 350") and a cohesive soil ("2600 x 350", the crack 406.695 mm); a cohesive soil on a slope refused (422).
-* The browser walkthrough opens a new retaining wall and checks the key result "3500 x 350". It then enters a backfill sloping at 15 degrees, sees "4300 x 450", returns to a level backfill; chooses a water table (to the top, "9200 x 450"), lowers it to 2 m ("5850 x 450"), drains it again; chooses the earthquake ("6000 x 500" and the section "6. Earthquake"), returns to none; chooses two layers ("3100 x 300") and one again, enters a cohesion of 5 ("2600 x 350") and nought again, enters mu 0.7 and 6 m ("4250 x 550") and back, and saves the wall's exports.
+* API test `test_counterfort_wall_goes_through_the_same_life_cycle` (STR-052): the type of wall's labels, the counterforts' fields shown only with counterforts, the 6 m wall (its key result "4 x 300 at 2620, 3-T32", the two views, the section "8. Counterforts"), the earthquake and a battered stem refused (422), and a design revised from a cantilever to a counterfort wall through the shared life cycle (its schedule in the workbook, the DXF's layers).
+* The browser walkthrough opens a new retaining wall and checks the key result "3500 x 350". It then enters a backfill sloping at 15 degrees, sees "4300 x 450", returns to a level backfill; chooses a water table (to the top, "9200 x 450"), lowers it to 2 m ("5850 x 450"), drains it again; chooses the earthquake ("6000 x 500" and the section "6. Earthquake"), returns to none; chooses two layers ("3100 x 300") and one again, enters a cohesion of 5 ("2600 x 350") and nought again, enters mu 0.7 and 6 m ("4250 x 550") and back; chooses counterforts ("4 x 300 at 2620, 4-T25"), 6 m ("4 x 300 at 2620, 3-T32", the section "8. Counterforts", a screenshot) and the cantilever again, and saves the wall's exports.
 
 ## Limits
 
-* The cantilever wall only, with a vertical earth face. The counterfort wall is STR-052.
+* A cantilever wall with a vertical earth face, or a counterfort wall (interpretations 207 to 210): its stem uniform, in three bands each designed for its greatest pressure by Table 12; the stem's bottom half a spacing a cantilever from the base; the heel by the dead load's coefficients; each counterfort a T-beam with its bars in one layer; the static case only (the earthquake is STR-066). Buttresses are not covered.
 * Rankine's pressure, drained or with a level water table (interpretations 199, 200): the pressures hydrostatic, no flow through the soil; the water in front not above the ground there and its pressure on the toe left out; the uplift linear between the heads, and under a key the base taken as flat. 
 * Layered or cohesive soils (interpretation 204): up to three level layers, the backfill level and the static case only (a slope or the earthquake with them is STR-064); the upper layers end at or above the ground in front; the pressure nought above a dry tension crack and not less than 5 kN/m3 of equivalent fluid in a cohesive layer; the soil in front without its cohesion.
 * The earthquake by the pseudo-static method, for a drained backfill only (interpretations 201 to 203): alpha_h entered, not derived from the zone; the wall rigid and the soil's amplification not taken; full factors of safety, the thrust and the inertia combined in full, and the middle third kept. The earthquake with a water table is STR-063.

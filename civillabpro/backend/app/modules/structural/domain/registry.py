@@ -288,21 +288,26 @@ ELEMENTS: dict[str, ElementSpec] = {
     retaining_wall.ELEMENT_TYPE: ElementSpec(
         type=retaining_wall.ELEMENT_TYPE,
         title="RCC retaining wall",
-        description="Cantilever wall of a stem on a base with a toe and a heel, retaining earth with a level or sloping backfill and a "
+        description="Cantilever or counterfort wall of a stem on a base with a toe and a heel, retaining earth with a level or sloping backfill and a "
                     "surcharge, of one soil or level layers, cohesive or not, drained or with a water table behind it, and in the earthquake: "
                     "Rankine's pressure (Bell's with cohesion), the water's and the uplift, "
                     "Mononobe and Okabe's pressure and the wall's inertia (IS 1893 (Part 3)), overturning and sliding by Cl. 20 (with friction "
                     "alone, the passive pressure in front of the "
                     "base, or a shear key below the stem), the pressure under the base, the stem with every other bar stopped, the heel, the toe "
-                    "and the key, and the bars developed; the least base, stem and key that pass, or a thinner, wider base where it costs less "
+                    "and the key, and the bars developed; with counterforts, the stem and the heel as slabs spanning between them and each "
+                    "counterfort a T-beam with its ties; the least base, stem and key that pass, or a thinner, wider base where it costs less "
                     "with the steel weighed against the concrete at a ratio of rates entered, per metre run.",
         engine_version=retaining_wall.ENGINE_VERSION,
         code_basis=retaining_wall.CODE_BASIS,
         input_model=retaining_wall.RetainingWallInput,
         design=retaining_wall.design_retaining_wall,
         limitations=(
-            "Cantilever wall only, the earth face of the stem vertical and its front face battered; counterforts and buttresses are not "
-            "covered.",
+            "A cantilever wall, the earth face of the stem vertical and its front face battered, or a counterfort wall; buttresses (on the "
+            "front face) are not covered.",
+            "Counterforts at even centres in each panel, its ends s/sqrt 6 beyond the end ones; the stem of uniform thickness in three bands "
+            "of its height and the heel as slabs continuous over them by the coefficients of Table 12 and Table 13, the stem's bottom half a "
+            "spacing a cantilever from the base, each counterfort a T-beam cantilevered from the base with its bars in one layer, tied to "
+            "the stem and the heel; the static case only, not in the earthquake (interpretations 207 to 210).",
             "Rankine's active pressure, drained or with a level water table: below it the soil's effective pressure and the water's full "
             "pressure, the water in front not above the ground there, and the uplift linear between the heads at the heel's and the toe's "
             "ends (interpretations 199, 200). No flow through the soil.",

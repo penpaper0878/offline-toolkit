@@ -61,7 +61,7 @@ from app.modules.structural.domain.retaining_wall import toe_at as _TOE_AT  # no
 from app.modules.structural.domain.retaining_wall import trial_key_depth as _TKD  # noqa: E402
 
 BASE = dict(
-    mark="RW1", length_mm=10000, retained_height_mm=4000, soil_unit_weight_kn_m3=18, phi_deg=30, backfill_slope_deg=0, surcharge_kn_m2=10,
+    mark="RW1", length_mm=10000, wall="cantilever", counterfort_spacing_mm=3000, counterfort_thickness_mm=300, retained_height_mm=4000, soil_unit_weight_kn_m3=18, phi_deg=30, backfill_slope_deg=0, surcharge_kn_m2=10,
     sbc_kn_m2=200, friction=0.5, founding_depth_mm=None, stem_top_mm=200, stem_base_mm=None, base_thickness_mm=None, toe_mm=None,
     heel_mm=None, steel_cost_ratio=10, load_factor=1.5, concrete_unit_weight_kn_m3=25, fck=25, fy=415, exposure="moderate", clear_cover_mm=None,
     max_aggregate_mm=20, stem_bar_dia_mm=None, base_bar_dia_mm=None, sliding_resistance="friction", key_depth_mm=None,

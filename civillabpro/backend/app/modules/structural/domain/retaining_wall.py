@@ -1,4 +1,4 @@
-"""Cantilever retaining wall: an RCC stem on a base with a toe and a heel, retaining earth, to IS 456:2000.
+"""Cantilever or counterfort retaining wall: an RCC stem on a base with a toe and a heel, retaining earth, to IS 456:2000.
 
 The wall is designed for one metre of its length (interpretation 166). Its earth face is vertical and its front face battered,
 from the stem's thickness at the top to that at the base. The earth pressure is Rankine's for a level or sloping backfill,
@@ -29,6 +29,11 @@ base, its head varying linearly from the heel's end to the toe's (interpretation
 * The base's thickness is the least in 50 mm steps from 300 mm that passes, the stem's the least at that base, then the
   base's width the least in 50 mm steps, and its toe the one, among those that pass, with the most even pressure.
 
+With counterforts (STR-052; interpretations 207 to 210; ``retaining_wall_counterfort``), the stem is of uniform thickness and
+spans along the wall between counterforts behind it, the heel spans between them, and each counterfort is a T-beam cantilevered
+from the base with the stem its flange, tied to the stem and the heel. The stability, the pressure under the base, the toe and the
+shear key are as above, the counterforts' concrete counted in place of the soil they displace.
+
 Worked example (the defaults): 4000 mm of earth retained above the ground in front, soil of 18 kN/m3 and phi 30 degrees, a
 level backfill with 10 kN/m2 of surcharge, safe bearing pressure 200 kN/m2, mu 0.5, stem 200 mm at the top, M25 and Fe 415.
 tests/handcheck/check_retaining_wall.py reproduces the results independently.
@@ -54,7 +59,7 @@ from app.modules.structural.domain.slab import Bars, spacing_for
 _f, _n = iso._f, iso._n
 
 ELEMENT_TYPE = "retaining_wall"
-ENGINE_VERSION = "1.5.0"
+ENGINE_VERSION = "1.6.0"
 QUAKE = "IS 1893 (Part 3):2014"
 QUAKE_GENERAL = "IS 1893 (Part 1):2016"
 CODE_BASIS = ("IS 456:2000", "IS 875 (Part 1):1987", "IS 2502:1963", QUAKE, QUAKE_GENERAL)
@@ -90,6 +95,15 @@ class RetainingWallInput(BaseModel):
     mark: str = _f("RW1", "Wall mark", "Member", min_length=1, max_length=40)
     length_mm: float = _f(10000, "Length of the panel", "Member", "mm", ge=1000, le=12000,
                           description="Between contraction joints; the schedule and quantities are for one panel")
+    wall: Literal["cantilever", "counterfort"] = _f(
+        "cantilever", "Type of wall", "Member",
+        labels={"cantilever": "Cantilever: the stem and the heel cantilevered", "counterfort": "Counterforts: the stem and the heel spanning between them"},
+        description="Counterforts behind the stem, tying it to the heel, suit high walls. Designed for the static case (interpretation 207)")
+    counterfort_spacing_mm: float = _f(3000, "Greatest spacing of the counterforts", "Member", "mm", show_if={"wall": ["counterfort"]}, ge=1500,
+                                       le=6000, description="Centre to centre. The fewest counterforts in a panel at this spacing or less, the "
+                                                            "panel's ends 0.41 of a spacing beyond the end ones (interpretation 207)")
+    counterfort_thickness_mm: float = _f(300, "Least thickness of a counterfort", "Member", "mm", show_if={"wall": ["counterfort"]}, ge=200, le=1000,
+                                         description="Thickened in 50 mm steps until its bars fit and its shear passes")
 
     retained_height_mm: float = _f(4000, "Retained height h_r", "Earth", "mm", ge=1000, le=8000,
                                    description="From the ground in front to the top of the backfill at the wall")
@@ -203,6 +217,15 @@ class RetainingWallInput(BaseModel):
             if self.backfill_slope_deg + math.degrees(quake_lambda(self, -1)) >= self.phi_deg - 1e-9:
                 raise ValueError("The backfill's slope and the earthquake's inclination together reach the soil's angle of friction "
                                  "(beta + lambda >= phi): the backfill would not stand in the earthquake; flatten it.")
+        if self.wall == "counterfort":
+            if self.earthquake == "seismic":
+                raise ValueError("A counterfort wall is designed for the static case only: the earthquake's pressure is designed for the "
+                                 "cantilever wall (interpretation 207).")
+            if self.stem_base_mm is not None and self.stem_base_mm != self.stem_top_mm:
+                raise ValueError("A counterfort wall's stem is of uniform thickness: leave its thickness at the base blank, or enter it equal "
+                                 "to the top's.")
+            if self.length_mm < 2500:
+                raise ValueError("A panel with counterforts needs room for two of them: lengthen the panel to at least 2500 mm.")
         if self.stem_base_mm is not None and self.stem_base_mm < self.stem_top_mm:
             raise ValueError("The stem must be at least as thick at its base as at its top.")
         if (self.toe_mm is None) != (self.heel_mm is None):
@@ -436,6 +459,8 @@ class Geometry:
     heel: float
     beta: float  # degrees
     key: float = 0.0  # the shear key's depth below the base, nought for none
+    cf_s: float = 0.0  # counterforts: their spacing centre to centre, nought for a cantilever wall (interpretation 207)
+    cf_t: float = 0.0  # and their thickness
 
     @property
     def H(self) -> float:  # the underside of the base to the backfill at the wall
@@ -460,6 +485,15 @@ class Geometry:
     def t(self, z: float) -> float:
         """The stem's thickness z mm below its top."""
         return self.tt + (self.tb - self.tt) * z / self.h
+
+
+def cf_fields(inp: RetainingWallInput) -> tuple[float, float]:
+    """(spacing, least thickness) of the counterforts, mm; nought for a cantilever wall (interpretation 207)."""
+    if inp.wall != "counterfort":
+        return 0.0, 0.0
+    from app.modules.structural.domain import retaining_wall_counterfort as cfw
+
+    return cfw.panel(inp).s, float(inp.counterfort_thickness_mm)
 
 
 # ---------------------------------------------------------------------------------------------------------------- the water table
@@ -715,6 +749,7 @@ _LABELS = {
     "stem": "Stem, rectangular part", "stem_taper": "Stem, battered part", "base": "Base", "soil": "Soil over the heel",
     "slope": "Sloping backfill over the heel", "pv": "Vertical part of the soil's thrust, at the heel's end", "surcharge": "Surcharge over the heel",
     "pv_q": "Vertical part of the surcharge's thrust, at the heel's end",
+    "counterfort": "Counterforts, their concrete in place of the soil they displace, per metre",
 }
 
 
@@ -771,6 +806,7 @@ def _statics(inp: RetainingWallInput, geo: Geometry, ka: float, sign: int = 0) -
         ("base", gc * B * Db, B / 2.0, Db / 2.0, False),
         ("soil", w_soil, T + tb + Lh / 2.0, Db + h / 2.0, True),
         ("slope", gs * Lh * rise / 2.0, T + tb + 2.0 * Lh / 3.0, Db + h + rise / 3.0, True),
+        ("counterfort", counterfort_weight(inp, geo, w_soil), T + tb + Lh / 3.0, Db + h / 3.0, False),
     )
     rows = (
         *((key, gv * w, x, True, heel) for key, w, x, _, heel in masses),
@@ -786,6 +822,15 @@ def _statics(inp: RetainingWallInput, geo: Geometry, ka: float, sign: int = 0) -
         pe = sum(f for _, f, _ in inertia)
         mo_e = (dp_s * hv / 2.0 + dp_q * 2.0 * hv / 3.0) * cb + sum(f * y for _, f, y in inertia)
     return Statics(tuple(r for r in rows if r[1] > 0), p_s, p_q, hv, m_soil, m_q, ca, dp_s, dp_q, pe, mo_e, inertia, gv)
+
+
+def counterfort_weight(inp: RetainingWallInput, geo: Geometry, w_soil: float) -> float:
+    """The counterforts' concrete per metre of wall, kN, in place of the soil they displace at the soil's mean weight over the heel
+    (w_soil over the heel's width and the stem's height): each a triangle heel x h / 2 by b_w at a spacing s (interpretation 207)."""
+    Lh, h = geo.heel / 1000.0, geo.h / 1000.0
+    if geo.cf_s <= 0 or Lh * h <= 0:
+        return 0.0
+    return (inp.concrete_unit_weight_kn_m3 - w_soil / (Lh * h)) * Lh * h / 2.0 * geo.cf_t / geo.cf_s
 
 
 def _water_actions(inp: RetainingWallInput, geo: Geometry) -> tuple[float, float, float, float, float, float]:
@@ -873,7 +918,7 @@ def toe_at(inp: RetainingWallInput, ka: float, hr: float, df: float, db: float, 
     best: tuple[float, float] | None = None
     toe = MIN_PROJECTION
     while toe <= B - tb - MIN_PROJECTION + 1e-9:
-        q = quick(inp, Geometry(hr, df, db, tt, tb, toe, B - tb - toe, inp.backfill_slope_deg, key), ka)
+        q = quick(inp, Geometry(hr, df, db, tt, tb, toe, B - tb - toe, inp.backfill_slope_deg, key, *cf_fields(inp)), ka)
         if q is not None and (best is None or (round(q, 9), toe) < best):
             best = (round(q, 9), toe)
         toe += STEP
@@ -1037,6 +1082,10 @@ def with_curtail(inp: RetainingWallInput, geo: Geometry, ka: float, cover: float
 def select_stem(inp: RetainingWallInput, geo: Geometry, ka: float, cover: float) -> tuple[Stem | None, Stem | None]:
     """The least thickness at the base in 50 mm steps from the top's, then the smallest bar, that passes; an entered thickness is
     checked as it is (the second value: the first bar that needs no compression steel and fits, to report)."""
+    if inp.wall == "counterfort":  # a uniform slab spanning between the counterforts (interpretation 208)
+        from app.modules.structural.domain import retaining_wall_counterfort as cfw
+
+        return cfw.select_stem(inp, geo, ka, cover)  # type: ignore[return-value]
     dias = [inp.stem_bar_dia_mm] if inp.stem_bar_dia_mm else list(WALL_BAR_DIAMETERS)
     if inp.stem_base_mm is not None:
         report = None
@@ -1196,11 +1245,18 @@ def select_layer(inp: RetainingWallInput, geo: Geometry, st: Stability, act: Act
 def stem_anchorage(inp: RetainingWallInput, geo: Geometry, stem: Stem, cover: float) -> tuple[float, float, float, float]:
     """(need, down: the straight run in the base to the bend plus the bend's 8 phi, the leg provided, the leg that fits): the leg along the
     bottom towards the toe is what the bars need beyond the bend, at least 12 phi, in 50 mm steps, and no longer than fits."""
-    dia = stem.dia
+    return l_anchorage(inp, geo.db, cover, stem.dia, stem.ld, stem.as_flex, stem.bars.area, geo.toe + geo.tb)
+
+
+def l_anchorage(inp: RetainingWallInput, db: float, cover: float, dia: int, ld: float, as_flex: float, area: float, run: float
+                ) -> tuple[float, float, float, float]:
+    """Bars standing in the base and bent along its bottom (interpretation 172): (need L_d A_s / A_s,prov, down: the straight run in the
+    base to the bend plus the bend's 8 phi, the leg provided, the leg that fits in ``run`` mm of base): the leg is what the bars need
+    beyond the bend, at least 12 phi, in 50 mm steps, and no longer than fits."""
     r = bend_radius(dia, float(inp.fy))
-    need = stem.ld * min(stem.as_flex / stem.bars.area, 1.0)
-    down = geo.db - cover - (r + dia) + BEND_90_VALUE * dia
-    leg_max = geo.toe + geo.tb - 2.0 * cover - (r + dia)
+    need = ld * min(as_flex / area, 1.0)
+    down = db - cover - (r + dia) + BEND_90_VALUE * dia
+    leg_max = run - 2.0 * cover - (r + dia)
     leg = ceil_step(max(need - down, BEND_LEG_DIAMETERS * dia))
     return need, down, min(leg, math.floor(leg_max / 5.0 + 1e-9) * 5.0), leg_max
 
@@ -1333,6 +1389,7 @@ class Design:
     # where a thinner, wider base replaced the least thickness's (interpretation 205): that base's width, thickness and toe (mm), and
     # its steel (kg) and concrete (m3) a panel, against this one's
     widened: tuple[float, float, float, float, float, float, float] | None = None
+    cf: Any = None  # a counterfort wall's own parts (retaining_wall_counterfort.Parts); None for a cantilever wall
 
 
 def effective_cover(inp: RetainingWallInput) -> float:
@@ -1353,6 +1410,10 @@ def complete(inp: RetainingWallInput, ka: float, cover: float, geo: Geometry, st
     """The wall of this geometry, its stem, toe and heel set: the key's depth, the stability, the heel's and the toe's bars, the stem's
     anchorage and the key; with whether its members all pass. None where the heel or the toe needs compression steel or its bars do not
     fit."""
+    if geo.cf_s > 0:
+        from app.modules.structural.domain import retaining_wall_counterfort as cfw
+
+        return cfw.complete(inp, ka, cover, geo, stem_ok, stem, df_min)
     if inp.sliding_resistance == "key":
         geo = _with(geo, key=key_depth(inp, geo, ka))
     st = stability(inp, geo, ka)
@@ -1373,6 +1434,12 @@ def take_off(inp: RetainingWallInput, dz: Design, cover: float) -> tuple[float, 
     """The steel (kg) and the concrete (m3) of one panel of this wall, as its schedule and quantities give them."""
     from app.modules.structural.domain import retaining_wall_detailing as det
 
+    if dz.cf is not None:
+        from app.modules.structural.domain import retaining_wall_counterfort as cfw
+
+        r = cfw.reinforcement_of(inp, dz, cover)
+        q = det.counterfort_quantities(inp, r, det.counterfort_bar_schedule(inp, r))
+        return q["steel_kg"], q["concrete_m3"]
     r = reinforcement_of(inp, dz, cover)
     q = det.quantities(inp, r, det.bar_schedule(inp, r))
     return q["steel_kg"], q["concrete_m3"]
@@ -1401,6 +1468,11 @@ def passing_toe(inp: RetainingWallInput, ka: float, cover: float, geo: Geometry,
     return None
 
 
+def top_of(inp: RetainingWallInput, stem: Any) -> float:
+    """The stem's thickness at the top: as entered, or for a counterfort wall the uniform stem's (interpretation 208)."""
+    return float(stem.tb) if inp.wall == "counterfort" else float(inp.stem_top_mm)
+
+
 def wall_cost(inp: RetainingWallInput, steel_kg: float, concrete_m3: float) -> float:
     """A panel's cost in cubic metres of concrete: its concrete and its steel at the ratio entered (interpretation 205)."""
     return concrete_m3 + inp.steel_cost_ratio * steel_kg / 1000.0
@@ -1420,11 +1492,11 @@ def thinner(inp: RetainingWallInput, ka: float, cover: float, d0: Design) -> Des
         df = founding(inp, db)
         if df < db - 1e-9:
             break
-        geo = Geometry(hr, df, db, tt, tt, MIN_PROJECTION, MIN_PROJECTION, inp.backfill_slope_deg)
+        geo = Geometry(hr, df, db, tt, tt, MIN_PROJECTION, MIN_PROJECTION, inp.backfill_slope_deg, 0.0, *cf_fields(inp))
         stem = select_stem(inp, geo, ka, cover)[0]
         if stem is None:
             break
-        geo, found = _with(geo, tb=stem.tb), None
+        geo, found = _with(geo, tb=stem.tb, tt=top_of(inp, stem)), None
         while B <= widest + 1e-9:
             found = passing_toe(inp, ka, cover, geo, stem, B, d0.df_min)
             if found is not None:
@@ -1453,11 +1525,12 @@ def search(inp: RetainingWallInput) -> Design | str:
         df = founding(inp, db)
         if df < db - 1e-9:
             break
-        geo = Geometry(inp.retained_height_mm, df, db, inp.stem_top_mm, inp.stem_top_mm, MIN_PROJECTION, MIN_PROJECTION, inp.backfill_slope_deg)
+        geo = Geometry(inp.retained_height_mm, df, db, inp.stem_top_mm, inp.stem_top_mm, MIN_PROJECTION, MIN_PROJECTION, inp.backfill_slope_deg,
+                       0.0, *cf_fields(inp))
         stem_ok, stem_report = select_stem(inp, geo, ka, cover)
         stem = stem_ok or stem_report
         if stem is None:
-            reason = ("The stem's thickness entered needs compression steel at its base, or its bars do not fit: increase it or leave it blank."
+            reason = ("The stem's thickness entered needs compression steel, or its bars do not fit: increase it or leave it blank."
                       if inp.stem_base_mm is not None else "No stem up to 2 m thick passes at its base: check the earth's height and the loads.")
             if entered:
                 return reason
@@ -1466,12 +1539,12 @@ def search(inp: RetainingWallInput) -> Design | str:
         if inp.toe_mm is not None and inp.heel_mm is not None:
             toe, heel = float(inp.toe_mm), float(inp.heel_mm)
         else:
-            sized = size_base(inp, ka, inp.retained_height_mm, df, db, inp.stem_top_mm, stem.tb, trial_key_depth(inp))
+            sized = size_base(inp, ka, inp.retained_height_mm, df, db, top_of(inp, stem), stem.tb, trial_key_depth(inp))
             if sized is None:
                 return (f"No base up to {MAX_WIDTH / 1000:.0f} m wide keeps the wall from overturning and sliding with the pressure under it "
                         "within the safe bearing pressure: check the soil's friction and bearing pressure, or enter the base.")
             toe, heel = sized
-        done = complete(inp, ka, cover, _with(geo, tb=stem.tb, toe=toe, heel=heel), stem_ok, stem, df_min)
+        done = complete(inp, ka, cover, _with(geo, tb=stem.tb, tt=top_of(inp, stem), toe=toe, heel=heel), stem_ok, stem, df_min)
         if done is None:
             reason = "The base's thickness entered needs compression steel at a face of the stem, or its bars do not fit: increase it or leave it blank."
             if entered:
@@ -1601,9 +1674,14 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
     else:
         sheet.step(how, "Base thickness: the least in 50 mm steps from 300 mm at which the stem, the base and its bars pass" if how == "Selected"
                    else "Base thickness", "D_b", "", geo.db, "mm", 0)
-    sheet.step("Input", "Stem thickness at the top", "t_t", "", geo.tt, "mm", 0)
-    sheet.step("Input" if inp.stem_base_mm is not None else "Selected", "Stem thickness at the base: the least in 50 mm steps that passes at "
-               "its base, then the smallest bar" if inp.stem_base_mm is None else "Stem thickness at the base", "t_b", "", geo.tb, "mm", 0)
+    if dz.cf is not None:
+        from app.modules.structural.domain import retaining_wall_counterfort as cfw
+
+        cfw.dimension_steps(sheet, inp, dz)
+    else:
+        sheet.step("Input", "Stem thickness at the top", "t_t", "", geo.tt, "mm", 0)
+        sheet.step("Input" if inp.stem_base_mm is not None else "Selected", "Stem thickness at the base: the least in 50 mm steps that passes at "
+                   "its base, then the smallest bar" if inp.stem_base_mm is None else "Stem thickness at the base", "t_b", "", geo.tb, "mm", 0)
     if inp.toe_mm is None and wd is not None:
         sheet.step("Selected", "Base: the first width in 50 mm steps, from that found at the thickness above, at which a toe (toe and heel "
                    "at least 300 mm), tried in order of the most even pressure among those that pass overturning, sliding and the pressure "
@@ -1651,7 +1729,7 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
                    f"{_n(WATER, 2)} x {_n(hu, 3)}^2 / 2", st.pw, "kN", 2)
     sheet.step("Statics", "Horizontal thrust", "P_H = (P_s + P_q) cos beta" + (" + P_w" if wet else ""), "", st.ph, "kN", 2)
     for ld in st.loads:
-        sheet.step("IS 875 (Part 1):1987" if ld.key in ("stem", "stem_taper", "base", "soil", "slope") else "Statics",
+        sheet.step("IS 875 (Part 1):1987" if ld.key in ("stem", "stem_taper", "base", "soil", "slope", "counterfort") else "Statics",
                    f"{ld.label}{'' if ld.dead else ' (imposed)'}", "W, at x from the toe", f"x = {_n(ld.x, 3)} m", ld.w, "kN", 2)
     if wet:
         sheet.step("Statics", "Uplift under the base, linear from h_f at the toe's end to h_u at the heel's (interpretation 200)",
@@ -1803,6 +1881,11 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
                     f"{' increased' if inp.bearing_increase_pct else ''}", "q_max", w_q.q_max, "<=", "q_s,e" if inp.bearing_increase_pct else "q_s",
                     allow, "kN/m2", 2)
 
+    if dz.cf is not None:  # the stem, the heel, the toe and the counterforts of a counterfort wall (interpretations 207 to 210)
+        from app.modules.structural.domain import retaining_wall_counterfort as cfw
+
+        return cfw.finish(sheet, inp, dz, ka, cover, n, worst_q)
+
     # ------------------------------------------------------------------ the stem
     sheet.section(f"{n}. Stem")
     n += 1
@@ -1932,81 +2015,10 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
 
     # ------------------------------------------------------------------ the shear key
     if key is not None:
-        sheet.section(f"{n}. Shear key")
-        kp = key_coefficient(inp)
-        df_m, a_m = geo.df / 1000.0, key.a / 1000.0
-        sheet.step("Geometry", "Key below the stem, its front face in line with the stem's at the base: width the least in 50 mm steps from t_b "
-                   "at which its bars pass, and depth (interpretation 194)", "w x a", "", f"{_n(key.w, 0)} x {_n(key.a, 0)}", "mm")
-        if quake:
-            sheet.step(QUAKE, "Coefficient of the passive pressure loading the key in the earthquake, the largest of the static and the two "
-                       "cases' (interpretation 203)", "K_p = max(K_p, C_p)", "", kp, "", 4)
-        if front_wet:
-            sheet.step(f"{REF}, Table 18", "Factored moment at the key's root, the base's underside: the full passive pressure K_p sigma'_v on its "
-                       "front face, gamma' below the water table (interpretations 195, 200)", "M_u = gamma_f K_p int sigma'_v y dy", "", key.mu, "kN m", 2)
-            sheet.step(f"{REF}, Table 18", "Factored shear at the key's root", "V_u = gamma_f K_p int sigma'_v dy", "", key.vu, "kN", 2)
-        else:
-            sheet.step(f"{REF}, Table 18", "Factored moment at the key's root, the base's underside: the full passive pressure K_p gamma (D_f + y) on "
-                       "its front face (interpretation 195)", "M_u = gamma_f K_p gamma (D_f a^2/2 + a^3/3)",
-                       f"{_n(inp.load_factor, 2)} x {_n(kp, 4)} x {_n(front.gamma, 1)} x ({_n(df_m, 3)} x {_n(a_m, 3)}^2/2 + {_n(a_m, 3)}^3/3)", key.mu, "kN m", 2)
-            sheet.step(f"{REF}, Table 18", "Factored shear at the key's root", "V_u = gamma_f K_p gamma (D_f a + a^2/2)", "", key.vu, "kN", 2)
-        sheet.step("Geometry", f"Effective depth with T{key.dia} on the front face", "d = w - c - phi/2",
-                   f"{_n(key.w, 0)} - {_n(cover, 0)} - {key.dia}/2", key.d, "mm", 1)
-        sheet.check("mulim_key", f"{REF}, Annex G-1.1(c)", "Key: no compression steel needed", "M_u", key.mu, "<=", "M_u,lim", key.mu_lim, "kN m", 2)
-        sheet.step(f"{REF}, Annex G-1.1(b), Cl. 26.5.2.1", f"Key: steel for the moment, and not less than {pct} percent of its section", "A_s,req",
-                   f"A_s = {_n(key.as_flex, 0)}, A_s,min = {_n(key.as_min, 0)}", key.as_req, "mm2", 0)
-        sheet.step(f"{REF}, Cl. 26.2.1", "Key: steel at which the bars develop their stress straight up into the base, from its underside to below "
-                   "its top bars (interpretation 195)", "A_s,dev = A_s L_d / (D_b - c - phi_top)",
-                   f"{_n(key.as_flex, 0)} x {_n(key.ld, 0)} / {_n(key.room, 0)}", key.as_dev, "mm2", 0)
-        sheet.step("Selected", f"Key: U-bars T{key.dia} at {key.bars.spacing:.0f}, a leg on each face, for the larger of A_s,req and A_s,dev",
-                   "A_s,prov", "", key.bars.area, "mm2", 0)
-        sheet.check("as_key", f"{REF}, Cl. 26.5.2.1", "Key: steel provided", "A_s,req", key.as_req, "<=", "A_s,prov", key.bars.area, "mm2", 0)
-        sheet.check("spacing_key", f"{REF}, Cl. 26.3.3(b)", "Key: spacing of the bars", "s", key.bars.spacing, "<=", "s_max",
-                    sl.max_spacing_main(key.d), "mm", 0)
-        sheet.check("bar_size_key", f"{REF}, Cl. 26.5.2.2", "Key: bar diameter not more than one-eighth of its width", "phi", key.dia, "<=", "w / 8",
-                    sl.max_bar_diameter(key.w), "mm", 1)
-        sheet.step(f"{REF}, Cl. 40.2.1.1", "Factor for solid slabs on tau_c, by the key's width", "k", f"w = {_n(key.w, 0)}", key.k, "", 2)
-        sheet.check("shear_key", f"{REF}, Cl. 40.2.1.1, Table 19", "Key: shear at its root, without shear reinforcement", "tau_v = V_u / (b d)",
-                    key.tau, "<=", "k tau_c", key.tc, "N/mm2", 3)
-        sheet.step(f"{REF}, Cl. 26.2.1", f"Development length of the key's T{key.dia}", "L_d", "", key.ld, "mm", 0)
-        sheet.check("anchorage_key", f"{REF}, Cl. 26.2.1", "Key bars developed straight up into the base from its underside, to below its top "
-                    "bars (interpretation 195)", "L_d A_s / A_s,prov", key.need, "<=", "D_b - c - phi_top", key.room, "mm", 0)
-        km = hm["key"]
-        sheet.step(f"{REF}, Cl. 26.5.2.1", f"Key: bars along the wall, {pct} percent of its width, half on each face", "A_s,l per face", "", km.req,
-                   "mm2", 0)
-        sheet.check("mesh_key", f"{REF}, Cl. 26.3.3(b)(2)", f"Key: bars along the wall T{km.bars.dia} at {km.bars.spacing:.0f}, each face", "s",
-                    km.bars.spacing, "<=", "s_max", km.s_max, "mm", 0)
+        key_section(sheet, inp, geo, key, cover, n, hm["key"])
 
     # ------------------------------------------------------------------ flags and outputs
-    if wet:
-        sheet.flag("info", f"One metre of wall is designed (interpretation 166) with a water table {hw:.0f} mm below the top of the backfill: the "
-                           "water's pressure on the wall and the uplift under the base are designed for, and the soil below it is saturated "
-                           "(interpretations 199, 200).")
-    else:
-        sheet.flag("info", "One metre of wall is designed (interpretation 166); the earth pressure is Rankine's for a drained backfill, without "
-                           "water pressure: provide weep holes and a filter behind the wall.")
-    if prof:
-        sheet.flag("info", ("The soil is designed in " + {"two": "two", "three": "three"}[inp.layers] + " level layers, each with its own pressure; "
-                            "the deepest is the soil in front and under the base" if len(lys) > 1 else "The soil is cohesive")
-                   + ((f"; its cohesion holds the pressure to nought down to the tension crack, {tension_crack(inp, q) * 1000:.0f} mm with the "
-                       "surcharge, and" if lys[0].c > 0 and tension_crack(inp, q) > 0 else "; the cohesion lowers the pressure, but")
-                      + f" to not less than an equivalent fluid's {MIN_FLUID:.0f} kN/m3 in a cohesive layer. A cohesive backfill can crack, hold "
-                      "water and swell: a free-draining granular backfill is better" if any(ly.c > 0 for ly in lys) else "")
-                   + ". The passive pressure in front and the least depth leave the cohesion out (interpretation 204).")
-    if mode == "friction":
-        sheet.flag("info", "Sliding is resisted by friction on the base alone; a shear key and the passive pressure of the soil in front are not "
-                           "counted (interpretation 168).")
-    elif mode == "passive":
-        sheet.flag("info", "Sliding is resisted by friction and the passive pressure of the soil in front of the base: that soil must never be dug "
-                           "away (interpretation 193).")
-    elif key is None:
-        sheet.flag("info", "A shear key was asked for, but friction alone is safe against sliding: none is provided (interpretation 194).")
-    else:
-        sheet.flag("info", "Sliding is resisted by friction and the passive pressure on a shear key below the stem: the soil in front must never be "
-                           "dug away (interpretation 193).")
-    if quake:
-        sheet.flag("info", f"The earthquake is designed for, alpha_h {inp.alpha_h:g} and alpha_v {quake_alpha_v(inp):.4g}: Mononobe and Okabe's pressure "
-                           "on the heel's plane and the inertia of the wall and the soil over the heel, both senses of alpha_v, at the factors of "
-                           "Cl. 20 (interpretations 201 to 203).")
+    common_flags(sheet, inp, key)
     sheet.flag("info", "The span-to-depth rules of Cl. 23.2.1 are not applied to the stem: the active pressure assumes the wall yields "
                        "(interpretation 170).")
     if any(x is not None for x in (inp.stem_base_mm, inp.base_thickness_mm, inp.toe_mm)) and not dz.passes:
@@ -2043,44 +2055,7 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
         "checks_passed": sum(1 for c in checks if c.ok), "checks_total": len(checks), "max_utilisation": max(utils) if utils else None,
         "key_results": key_results,
         "data": {
-            "ka": round(ka, 6), "df_min": round(dz.df_min, 3), "df": geo.df, "H": geo.H, "h": geo.h, "db": geo.db, "tt": geo.tt, "tb": geo.tb,
-            "toe": geo.toe, "heel": geo.heel, "B": geo.B, "hv": round(geo.hv, 3), "cover": cover,
-            "widened": None if dz.widened is None else dict(zip(("B0", "db0", "toe0", "steel0", "concrete0", "steel", "concrete"), dz.widened,
-                                                                strict=True)) | {"ratio": inp.steel_cost_ratio},
-            "loads": [{"key": ld.key, "w": round(ld.w, 6), "x": round(ld.x, 6), "dead": ld.dead} for ld in st.loads],
-            "p_s": round(st.p_s, 6), "p_q": round(st.p_q, 6), "ph": round(st.ph, 6), "mo_d": round(st.mo_d, 6), "mo_q": round(st.mo_q, 6),
-            "mr_d": round(st.mr_d, 6), "w_d": round(st.w_d, 6), "overturning": round(st.overturning, 6), "restoring": round(st.restoring, 6),
-            "resistance": round(st.resistance, 6), "fs": round(st.fs, 6), "sliding_resistance": mode,
-            "kp": None if mode == "friction" else round(front.kp, 6), "pp": round(st.pp, 6),
-            "soil": None if not prof else {
-                "layers": [{"top": round(ly.top * 1000.0, 3), "bottom": round(ly.bottom * 1000.0, 3) if math.isfinite(ly.bottom) else None,
-                            "gamma": ly.gamma, "phi": ly.phi, "c": ly.c, "gsat": ly.gsat, "ka": round(ly.ka, 6), "kp": round(ly.kp, 6)} for ly in lys],
-                "crack": round(tension_crack(inp, q) * 1000.0, 3), "crack_q0": round(tension_crack(inp, 0.0) * 1000.0, 3),
-                "pressure": [[round(y * 1000.0, 3), round(v, 6)] for y, v in pressure_points(inp, st.hv, 0.0)],
-                "pressure_q": [[round(y * 1000.0, 3), round(v, 6)] for y, v in pressure_points(inp, st.hv, q)],
-                "mo_s": round(st.mo_d, 6), "mo_q": round(st.mo_q, 6)},
-            "water": None if not wet else {
-                "hw": hw, "gsat": inp.saturated_unit_weight_kn_m3, "gsub": round(submerged(inp), 6), "h_heel": round(hu * 1000.0, 3),
-                "h_toe": round(hf * 1000.0, 3), "front": round(front_water(inp) * 1000.0, 3), "pw": round(st.pw, 6), "mo_w": round(st.mo_w, 6),
-                "u": round(st.u, 6), "mo_u": round(st.mo_u, 6), "u_toe": round(st.u_toe, 6), "u_heel": round(st.u_heel, 6)},
-            "quake": None if not quake else {
-                "ah": inp.alpha_h, "av": round(quake_alpha_v(inp), 6), "dk": round(quake_dk(inp, ka), 6), "bearing": round(bearing_of(inp, 1), 6),
-                "cases": [{"sign": x.sign, "lambda": round(math.degrees(quake_lambda(inp, x.sign)), 6), "ca": round(x.ca, 6), "cp": round(x.cp, 6),
-                           "dp_s": round(x.dp_s, 6), "dp_q": round(x.dp_q, 6), "pe": round(x.pe, 6), "mo_e": round(x.mo_e, 6), "ph": round(x.ph, 6),
-                           "mr_d": round(x.mr_d, 6), "w_d": round(x.w_d, 6), "pp": round(x.pp, 6), "overturning": round(x.overturning, 6),
-                           "restoring": round(x.restoring, 6), "resistance": round(x.resistance, 6), "fs": round(x.fs, 6),
-                           "pressure": [{"v": round(c.v, 6), "m": round(c.m, 6), "e": round(c.e * 1000, 3), "q_toe": round(c.q_toe, 6),
-                                         "q_heel": round(c.q_heel, 6), "q_max": round(c.q_max, 6)} for c in x.cases(B_m)]}
-                          for x in st.quakes],
-                "inertia": [{"key": k, "f": round(f, 6), "y": round(y, 6)} for k, f, y in st.quakes[0].inertia]},
-            "key": None if key is None else {
-                "w": key.w, "a": key.a, "dia": key.dia, "d": key.d, "mu": round(key.mu, 6), "vu": round(key.vu, 6), "mu_lim": round(key.mu_lim, 6),
-                "as_flex": round(key.as_flex, 4), "as_min": round(key.as_min, 4), "as_dev": round(key.as_dev, 4), "s": key.bars.spacing,
-                "area": round(key.bars.area, 4),
-                "k": round(key.k, 6), "tau": round(key.tau, 6), "tc": round(key.tc, 6), "ld": round(key.ld, 3), "need": round(key.need, 3),
-                "room": round(key.room, 3)},
-            "cases": [{"v": round(c.v, 6), "m": round(c.m, 6), "e": round(c.e * 1000, 3), "q_toe": round(c.q_toe, 6), "q_heel": round(c.q_heel, 6),
-                       "q_max": round(c.q_max, 6)} for c in cases],
+            **common_data(inp, dz, ka, cover),
             "stem": {"dia": stem.dia, "d": stem.d, "mu": round(stem.mu, 6), "vu": round(stem.vu, 6), "mu_lim": round(stem.mu_lim, 6),
                      "as_flex": round(stem.as_flex, 4), "as_min": round(stem.as_min, 4), "s": stem.bars.spacing, "area": round(stem.bars.area, 4),
                      "k": round(stem.k, 6), "tau": round(stem.tau, 6), "tc": round(stem.tc, 6), "ld": round(stem.ld, 3),
@@ -2100,6 +2075,144 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
     }
 
 
+def key_section(sheet: CalcSheet, inp: RetainingWallInput, geo: Geometry, key: Key, cover: float, n: int, key_mesh: Mesh) -> None:
+    """The shear key's part of the calculation (interpretations 194, 195), for either type of wall."""
+    quake = inp.earthquake == "seismic"
+    front = founding_soil(inp)
+    front_wet = inp.water == "water_table" and front_water(inp) < (geo.df + geo.key) / 1000.0
+    pct = "0.15" if float(inp.fy) <= 250 else "0.12"
+    sheet.section(f"{n}. Shear key")
+    kp = key_coefficient(inp)
+    df_m, a_m = geo.df / 1000.0, key.a / 1000.0
+    sheet.step("Geometry", "Key below the stem, its front face in line with the stem's at the base: width the least in 50 mm steps from t_b "
+               "at which its bars pass, and depth (interpretation 194)", "w x a", "", f"{_n(key.w, 0)} x {_n(key.a, 0)}", "mm")
+    if quake:
+        sheet.step(QUAKE, "Coefficient of the passive pressure loading the key in the earthquake, the largest of the static and the two "
+                   "cases' (interpretation 203)", "K_p = max(K_p, C_p)", "", kp, "", 4)
+    if front_wet:
+        sheet.step(f"{REF}, Table 18", "Factored moment at the key's root, the base's underside: the full passive pressure K_p sigma'_v on its "
+                   "front face, gamma' below the water table (interpretations 195, 200)", "M_u = gamma_f K_p int sigma'_v y dy", "", key.mu, "kN m", 2)
+        sheet.step(f"{REF}, Table 18", "Factored shear at the key's root", "V_u = gamma_f K_p int sigma'_v dy", "", key.vu, "kN", 2)
+    else:
+        sheet.step(f"{REF}, Table 18", "Factored moment at the key's root, the base's underside: the full passive pressure K_p gamma (D_f + y) on "
+                   "its front face (interpretation 195)", "M_u = gamma_f K_p gamma (D_f a^2/2 + a^3/3)",
+                   f"{_n(inp.load_factor, 2)} x {_n(kp, 4)} x {_n(front.gamma, 1)} x ({_n(df_m, 3)} x {_n(a_m, 3)}^2/2 + {_n(a_m, 3)}^3/3)", key.mu, "kN m", 2)
+        sheet.step(f"{REF}, Table 18", "Factored shear at the key's root", "V_u = gamma_f K_p gamma (D_f a + a^2/2)", "", key.vu, "kN", 2)
+    sheet.step("Geometry", f"Effective depth with T{key.dia} on the front face", "d = w - c - phi/2",
+               f"{_n(key.w, 0)} - {_n(cover, 0)} - {key.dia}/2", key.d, "mm", 1)
+    sheet.check("mulim_key", f"{REF}, Annex G-1.1(c)", "Key: no compression steel needed", "M_u", key.mu, "<=", "M_u,lim", key.mu_lim, "kN m", 2)
+    sheet.step(f"{REF}, Annex G-1.1(b), Cl. 26.5.2.1", f"Key: steel for the moment, and not less than {pct} percent of its section", "A_s,req",
+               f"A_s = {_n(key.as_flex, 0)}, A_s,min = {_n(key.as_min, 0)}", key.as_req, "mm2", 0)
+    sheet.step(f"{REF}, Cl. 26.2.1", "Key: steel at which the bars develop their stress straight up into the base, from its underside to below "
+               "its top bars (interpretation 195)", "A_s,dev = A_s L_d / (D_b - c - phi_top)",
+               f"{_n(key.as_flex, 0)} x {_n(key.ld, 0)} / {_n(key.room, 0)}", key.as_dev, "mm2", 0)
+    sheet.step("Selected", f"Key: U-bars T{key.dia} at {key.bars.spacing:.0f}, a leg on each face, for the larger of A_s,req and A_s,dev",
+               "A_s,prov", "", key.bars.area, "mm2", 0)
+    sheet.check("as_key", f"{REF}, Cl. 26.5.2.1", "Key: steel provided", "A_s,req", key.as_req, "<=", "A_s,prov", key.bars.area, "mm2", 0)
+    sheet.check("spacing_key", f"{REF}, Cl. 26.3.3(b)", "Key: spacing of the bars", "s", key.bars.spacing, "<=", "s_max",
+                sl.max_spacing_main(key.d), "mm", 0)
+    sheet.check("bar_size_key", f"{REF}, Cl. 26.5.2.2", "Key: bar diameter not more than one-eighth of its width", "phi", key.dia, "<=", "w / 8",
+                sl.max_bar_diameter(key.w), "mm", 1)
+    sheet.step(f"{REF}, Cl. 40.2.1.1", "Factor for solid slabs on tau_c, by the key's width", "k", f"w = {_n(key.w, 0)}", key.k, "", 2)
+    sheet.check("shear_key", f"{REF}, Cl. 40.2.1.1, Table 19", "Key: shear at its root, without shear reinforcement", "tau_v = V_u / (b d)",
+                key.tau, "<=", "k tau_c", key.tc, "N/mm2", 3)
+    sheet.step(f"{REF}, Cl. 26.2.1", f"Development length of the key's T{key.dia}", "L_d", "", key.ld, "mm", 0)
+    sheet.check("anchorage_key", f"{REF}, Cl. 26.2.1", "Key bars developed straight up into the base from its underside, to below its top "
+                "bars (interpretation 195)", "L_d A_s / A_s,prov", key.need, "<=", "D_b - c - phi_top", key.room, "mm", 0)
+    km = key_mesh
+    sheet.step(f"{REF}, Cl. 26.5.2.1", f"Key: bars along the wall, {pct} percent of its width, half on each face", "A_s,l per face", "", km.req,
+               "mm2", 0)
+    sheet.check("mesh_key", f"{REF}, Cl. 26.3.3(b)(2)", f"Key: bars along the wall T{km.bars.dia} at {km.bars.spacing:.0f}, each face", "s",
+                km.bars.spacing, "<=", "s_max", km.s_max, "mm", 0)
+
+
+def common_data(inp: RetainingWallInput, dz: Design, ka: float, cover: float) -> dict[str, Any]:
+    """The result's data shared by both types of wall: the geometry, the stability, the soil, the water, the earthquake, the key and
+    the pressure under the base."""
+    geo, st, key = dz.geo, dz.st, dz.key
+    B_m = geo.B / 1000.0
+    mode, front, prof, lys, q = inp.sliding_resistance, founding_soil(inp), profiled(inp), soils(inp), inp.surcharge_kn_m2
+    wet, hw, quake = inp.water == "water_table", inp.water_table_mm, inp.earthquake == "seismic"
+    hf, hu = heads(inp, geo)
+    cases = st.cases(B_m)
+    return {
+        "ka": round(ka, 6), "df_min": round(dz.df_min, 3), "df": geo.df, "H": geo.H, "h": geo.h, "db": geo.db, "tt": geo.tt, "tb": geo.tb,
+        "toe": geo.toe, "heel": geo.heel, "B": geo.B, "hv": round(geo.hv, 3), "cover": cover,
+        "widened": None if dz.widened is None else dict(zip(("B0", "db0", "toe0", "steel0", "concrete0", "steel", "concrete"), dz.widened,
+                                                            strict=True)) | {"ratio": inp.steel_cost_ratio},
+        "loads": [{"key": ld.key, "w": round(ld.w, 6), "x": round(ld.x, 6), "dead": ld.dead} for ld in st.loads],
+        "p_s": round(st.p_s, 6), "p_q": round(st.p_q, 6), "ph": round(st.ph, 6), "mo_d": round(st.mo_d, 6), "mo_q": round(st.mo_q, 6),
+        "mr_d": round(st.mr_d, 6), "w_d": round(st.w_d, 6), "overturning": round(st.overturning, 6), "restoring": round(st.restoring, 6),
+        "resistance": round(st.resistance, 6), "fs": round(st.fs, 6), "sliding_resistance": mode,
+        "kp": None if mode == "friction" else round(front.kp, 6), "pp": round(st.pp, 6),
+        "soil": None if not prof else {
+            "layers": [{"top": round(ly.top * 1000.0, 3), "bottom": round(ly.bottom * 1000.0, 3) if math.isfinite(ly.bottom) else None,
+                        "gamma": ly.gamma, "phi": ly.phi, "c": ly.c, "gsat": ly.gsat, "ka": round(ly.ka, 6), "kp": round(ly.kp, 6)} for ly in lys],
+            "crack": round(tension_crack(inp, q) * 1000.0, 3), "crack_q0": round(tension_crack(inp, 0.0) * 1000.0, 3),
+            "pressure": [[round(y * 1000.0, 3), round(v, 6)] for y, v in pressure_points(inp, st.hv, 0.0)],
+            "pressure_q": [[round(y * 1000.0, 3), round(v, 6)] for y, v in pressure_points(inp, st.hv, q)],
+            "mo_s": round(st.mo_d, 6), "mo_q": round(st.mo_q, 6)},
+        "water": None if not wet else {
+            "hw": hw, "gsat": inp.saturated_unit_weight_kn_m3, "gsub": round(submerged(inp), 6), "h_heel": round(hu * 1000.0, 3),
+            "h_toe": round(hf * 1000.0, 3), "front": round(front_water(inp) * 1000.0, 3), "pw": round(st.pw, 6), "mo_w": round(st.mo_w, 6),
+            "u": round(st.u, 6), "mo_u": round(st.mo_u, 6), "u_toe": round(st.u_toe, 6), "u_heel": round(st.u_heel, 6)},
+        "quake": None if not quake else {
+            "ah": inp.alpha_h, "av": round(quake_alpha_v(inp), 6), "dk": round(quake_dk(inp, ka), 6), "bearing": round(bearing_of(inp, 1), 6),
+            "cases": [{"sign": x.sign, "lambda": round(math.degrees(quake_lambda(inp, x.sign)), 6), "ca": round(x.ca, 6), "cp": round(x.cp, 6),
+                       "dp_s": round(x.dp_s, 6), "dp_q": round(x.dp_q, 6), "pe": round(x.pe, 6), "mo_e": round(x.mo_e, 6), "ph": round(x.ph, 6),
+                       "mr_d": round(x.mr_d, 6), "w_d": round(x.w_d, 6), "pp": round(x.pp, 6), "overturning": round(x.overturning, 6),
+                       "restoring": round(x.restoring, 6), "resistance": round(x.resistance, 6), "fs": round(x.fs, 6),
+                       "pressure": [{"v": round(c.v, 6), "m": round(c.m, 6), "e": round(c.e * 1000, 3), "q_toe": round(c.q_toe, 6),
+                                     "q_heel": round(c.q_heel, 6), "q_max": round(c.q_max, 6)} for c in x.cases(B_m)]}
+                      for x in st.quakes],
+            "inertia": [{"key": k, "f": round(f, 6), "y": round(y, 6)} for k, f, y in st.quakes[0].inertia]},
+        "key": None if key is None else {
+            "w": key.w, "a": key.a, "dia": key.dia, "d": key.d, "mu": round(key.mu, 6), "vu": round(key.vu, 6), "mu_lim": round(key.mu_lim, 6),
+            "as_flex": round(key.as_flex, 4), "as_min": round(key.as_min, 4), "as_dev": round(key.as_dev, 4), "s": key.bars.spacing,
+            "area": round(key.bars.area, 4),
+            "k": round(key.k, 6), "tau": round(key.tau, 6), "tc": round(key.tc, 6), "ld": round(key.ld, 3), "need": round(key.need, 3),
+            "room": round(key.room, 3)},
+        "cases": [{"v": round(c.v, 6), "m": round(c.m, 6), "e": round(c.e * 1000, 3), "q_toe": round(c.q_toe, 6), "q_heel": round(c.q_heel, 6),
+                   "q_max": round(c.q_max, 6)} for c in cases],
+    }
+
+
+def common_flags(sheet: CalcSheet, inp: RetainingWallInput, key: Key | None) -> None:
+    """The flags on the water, the soil, the resistance to sliding and the earthquake, for either type of wall."""
+    wet, hw, q, mode, quake = inp.water == "water_table", inp.water_table_mm, inp.surcharge_kn_m2, inp.sliding_resistance, inp.earthquake == "seismic"
+    prof, lys = profiled(inp), soils(inp)
+    if wet:
+        sheet.flag("info", f"One metre of wall is designed (interpretation 166) with a water table {hw:.0f} mm below the top of the backfill: the "
+                           "water's pressure on the wall and the uplift under the base are designed for, and the soil below it is saturated "
+                           "(interpretations 199, 200).")
+    else:
+        sheet.flag("info", "One metre of wall is designed (interpretation 166); the earth pressure is Rankine's for a drained backfill, without "
+                           "water pressure: provide weep holes and a filter behind the wall.")
+    if prof:
+        sheet.flag("info", ("The soil is designed in " + {"two": "two", "three": "three"}[inp.layers] + " level layers, each with its own pressure; "
+                            "the deepest is the soil in front and under the base" if len(lys) > 1 else "The soil is cohesive")
+                   + ((f"; its cohesion holds the pressure to nought down to the tension crack, {tension_crack(inp, q) * 1000:.0f} mm with the "
+                       "surcharge, and" if lys[0].c > 0 and tension_crack(inp, q) > 0 else "; the cohesion lowers the pressure, but")
+                      + f" to not less than an equivalent fluid's {MIN_FLUID:.0f} kN/m3 in a cohesive layer. A cohesive backfill can crack, hold "
+                      "water and swell: a free-draining granular backfill is better" if any(ly.c > 0 for ly in lys) else "")
+                   + ". The passive pressure in front and the least depth leave the cohesion out (interpretation 204).")
+    if mode == "friction":
+        sheet.flag("info", "Sliding is resisted by friction on the base alone; a shear key and the passive pressure of the soil in front are not "
+                           "counted (interpretation 168).")
+    elif mode == "passive":
+        sheet.flag("info", "Sliding is resisted by friction and the passive pressure of the soil in front of the base: that soil must never be dug "
+                           "away (interpretation 193).")
+    elif key is None:
+        sheet.flag("info", "A shear key was asked for, but friction alone is safe against sliding: none is provided (interpretation 194).")
+    else:
+        sheet.flag("info", "Sliding is resisted by friction and the passive pressure on a shear key below the stem: the soil in front must never be "
+                           "dug away (interpretation 193).")
+    if quake:
+        sheet.flag("info", f"The earthquake is designed for, alpha_h {inp.alpha_h:g} and alpha_v {quake_alpha_v(inp):.4g}: Mononobe and Okabe's pressure "
+                           "on the heel's plane and the inertia of the wall and the soil over the heel, both senses of alpha_v, at the factors of "
+                           "Cl. 20 (interpretations 201 to 203).")
+
+
 def meshes_of(inp: RetainingWallInput, geo: Geometry, stem: Stem, top: Layer, bottom: Layer, cover: float, key: Key | None = None) -> dict[str, Mesh]:
     """The bars set by rule (interpretation 170): the stem's horizontal bars on each face, its front face's vertical bars, the base's
     bars along the wall at the top and the bottom, and the shear key's along the wall on each face (interpretation 195)."""
@@ -2112,8 +2225,13 @@ def meshes_of(inp: RetainingWallInput, geo: Geometry, stem: Stem, top: Layer, bo
         "base": mesh(sl.min_steel(1000.0, geo.db, fy) / 2.0, sl.max_spacing_distribution(geo.db - cover - max(top.dia, bottom.dia))),
     }
     if key is not None:
-        out["key"] = mesh(sl.min_steel(1000.0, key.w, fy) / 2.0, sl.max_spacing_distribution(key.w - cover - key.dia))
+        out["key"] = key_mesh(inp, key, cover)
     return out
+
+
+def key_mesh(inp: RetainingWallInput, key: Key, cover: float) -> Mesh:
+    """The shear key's bars along the wall on each face: half the least steel of its width (interpretation 195)."""
+    return mesh(sl.min_steel(1000.0, key.w, float(inp.fy)) / 2.0, sl.max_spacing_distribution(key.w - cover - key.dia))
 
 
 def reinforcement_of(inp: RetainingWallInput, dz: Design, cover: float) -> dict[str, Any]:
@@ -2157,7 +2275,18 @@ def _charts(inp: RetainingWallInput, dz: Design, ka: float, cover: float) -> lis
         series.append({"name": "Half the bars", "kind": "line", "points": half})
         series.append({"name": "Where the stopped bars end", "kind": "point",
                        "points": [[round(stem.curtail.height / 1000.0, 4), round(gf * stem_moment(inp, ka, h - stem.curtail.height, geo), 2)]]})
-    B = geo.B / 1000.0
+    return [
+        {"id": "stem", "title": "Stem: factored moment and moment of resistance", "x": {"label": "height above the base", "unit": "m"},
+         "y": {"label": "M", "unit": "kN m"}, "series": series,
+         "note": "Per metre of wall, from the top of the base to the top of the stem. The bars stopped end where half the bars carry the moment, "
+                 "extended by d or 12 phi."},
+        pressure_chart(inp, dz),
+    ]
+
+
+def pressure_chart(inp: RetainingWallInput, dz: Design) -> dict[str, Any]:
+    """The pressure under the base in each case, against the safe bearing pressure."""
+    B = dz.geo.B / 1000.0
     xs = [B * i / 60.0 for i in range(61)]
     pressure = []
     for c in dz.st.cases(B):
@@ -2171,16 +2300,10 @@ def _charts(inp: RetainingWallInput, dz: Design, ka: float, cover: float) -> lis
             qe = bearing_of(inp, 1)
             pressure.append({"name": "Safe bearing pressure in the earthquake", "kind": "line", "points": [[0.0, round(qe, 2)], [round(B, 4), round(qe, 2)]]})
     pressure.append({"name": "Safe bearing pressure", "kind": "line", "points": [[0.0, inp.sbc_kn_m2], [round(B, 4), inp.sbc_kn_m2]]})
-    return [
-        {"id": "stem", "title": "Stem: factored moment and moment of resistance", "x": {"label": "height above the base", "unit": "m"},
-         "y": {"label": "M", "unit": "kN m"}, "series": series,
-         "note": "Per metre of wall, from the top of the base to the top of the stem. The bars stopped end where half the bars carry the moment, "
-                 "extended by d or 12 phi."},
-        {"id": "pressure", "title": "Pressure under the base (service)", "x": {"label": "x from the toe", "unit": "m"}, "y": {"label": "q", "unit": "kN/m2"},
-         "series": pressure, "note": "With and without the surcharge's weight on the heel" + ("; the earthquake's case with the largest pressure"
-                                                                                              if dz.st.quakes else "") + "; the soil over the toe left out" +
-         ("; the contact pressure, the uplift apart." if dz.st.u > 0 else ".")},
-    ]
+    return {"id": "pressure", "title": "Pressure under the base (service)", "x": {"label": "x from the toe", "unit": "m"},
+            "y": {"label": "q", "unit": "kN/m2"}, "series": pressure,
+            "note": "With and without the surcharge's weight on the heel" + ("; the earthquake's case with the largest pressure" if dz.st.quakes else "")
+                    + "; the soil over the toe left out" + ("; the contact pressure, the uplift apart." if dz.st.u > 0 else ".")}
 
 
 def _stopped(sheet: CalcSheet, message: str) -> dict[str, Any]:
