@@ -320,9 +320,11 @@ let browser = null;
       await page.getByLabel('Slope of the backfill beta').fill('0');
       await page.getByText(el.key).first().waitFor({ timeout: 10000 });
     }
-    if (el.name === 'staircase') { // the flight on beams at its risers (STR-022): a shorter span, a thinner waist, then on its landings again
+    if (el.name === 'staircase') { // the flight on beams at its risers (STR-022), on landings across designed as slabs (STR-056), then along again
       await page.getByLabel('Support of the flight').selectOption('beams');
       await page.getByText('T8 @ 120').first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Support of the flight').selectOption('landings_across'); // the landings designed as slabs across (STR-056)
+      await page.getByText('T8 @ 220, T8 @ 220').first().waitFor({ timeout: 10000 });
       await page.getByLabel('Support of the flight').selectOption('landings_along');
       await page.getByText(el.key).first().waitFor({ timeout: 10000 });
     }

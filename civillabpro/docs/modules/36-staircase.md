@@ -1,6 +1,6 @@
 # Module note: RCC staircase (STR-022)
 
-Built 21 December 2026; released in 0.12.0 on 21 December 2026. A new structural element, the **RCC staircase** (`staircase`, engine 1.0.0). It designs one straight flight of a waist-slab stair, spanning along its length, for one metre of its breadth:
+Built 21 December 2026; released in 0.12.0 on 21 December 2026. Engine 1.1.0 (22 December 2026) designs the landings that span across the flight as slabs (STR-056; see the section below). A new structural element, the **RCC staircase** (`staircase`, engine 1.0.0 at 0.12.0, 1.1.0 since). It designs one straight flight of a waist-slab stair, spanning along its length, for one metre of its breadth:
 
 * the geometry and effective span for each of the three supports of Cl. 33.1;
 * the loads on plan, with the sides built into walls and the open well of Cl. 33.2;
@@ -14,7 +14,7 @@ The design follows Cl. 33, Stairs, with the rules for slabs (interpretations 173
 |---|---|
 | STR-022 staircase, one flight spanning along its length | done |
 | STR-055 stairs spanning across, and cantilevered treads | later |
-| STR-056 the landings that span across the flight, as slabs | later |
+| STR-056 the landings that span across the flight, as slabs | done (engine 1.1.0) |
 | STR-057 a dog-legged stair as one design | done (module note 37) |
 | STR-058 an open-well stair as one design | later |
 
@@ -107,6 +107,23 @@ Other cases:
 * **A waist of 170 entered**: the deflection fails at T12 @ 80, with warnings.
 * **Landings of 600 across**: the flight's bars cannot reach L_d past the kink in the top landing; no waist passes, and the sheet shows the thinnest with the fewest failures.
 
+## Engine 1.1.0: the landings across as slabs (STR-056)
+
+Where the landings span across the flight (Cl. 33.1(b)), each is now designed as a slab, in sections 9 and 10 of the sheet. Before, the sheet gave the flight's reactions and left the landings to the user.
+
+* **The load** (interpretation 184). The flight's reaction R (per metre of its effective breadth) is spread over the landing's span, R' = R b_e / W. It acts at the end of the flight's span, e = min(L_x / 2, 1 m) from the riser, and is spread over a strip e each side, with the landing's own load beyond the span: p = R' + w_0 e and w_x = max(p / 2e, w_0), where w_0 = gamma_f (g_l + q).
+* **The slab** (interpretation 185). A one-way slab across the flight's width W, simply supported on the walls or beams at its sides, its span min(W + d, W + w) by Cl. 22.2(a). Its bars across lie on the flight's bars along, which are its distribution bars. The bars are the smallest size that passes every check, 100 mm apart or more, closed up for the deflection.
+* **The checks**, 13 for each landing (prefixed `lb_` and `lt_`): the bar size, flexure, the steel and its spacing, the distribution bars, the top bars at the supports (Annex D-1.6 as practice), shear at d from the face, deflection with a basic ratio of 20, and the bars' anchorage into the supports, bent up where the straight run is short. The waist search counts them, so a wide landing can make the waist thicker.
+* **The worked example with landings across** (1200 each, W 1200, walls 230). Waist 190, T10 @ 130.
+  * The reaction is 30.53 kN/m, w_0 = 1.5 (4.75 + 1 + 3) = 13.13 kN/m², e = 600, p = 38.40 kN/m and w_x = 32.0 kN/m².
+  * d = 190 - 30 - 10 - 4 = 146, span = 1346 and M = 7.25 kN m/m, so the least steel governs: T8 @ 220, top T8 @ 300.
+  * The walls or beams at the landing's sides carry 21.54 kN/m each (factored).
+  * 42 checks; 58.5 kg of steel and 1.737 m³ of concrete, the landings measured across their supports.
+* **A 4 m flight**: the landings' deflection makes the waist 220 (210 passes for the flight alone); T16 @ 100 across, bent up into the 230 walls.
+* **On 100 mm walls** the landings' bars cannot anchor: no waist passes.
+* **The schedule** adds, for each landing: the bars across between the soffit's far edge and its kink, the bars along over its supports beyond the flight's breadth, the top bars at its supports, and their distribution bars. The flight's distribution bars stop at the soffit's kinks.
+* **The drawing** adds a section across each landing; the section along shows the landings' bars end on.
+
 ## How it is built
 
 * `structural/domain/staircase.py`:
@@ -114,9 +131,10 @@ Other cases:
   * `Analysis`, `analyse`, `shear_at`, `moment_at` (the closed-form statics);
   * `crossing`, `kink_room` (the bars at the re-entrant kink);
   * `distribution`, `deflection_allowance`, `main_bars` (the bars closed up for the deflection);
+  * `landing_span`, `landing_load`, `landing_trial`, `landing_of` (the landings across as slabs, 1.1.0);
   * `evaluate` (one waist and bar: the whole sheet), `select` (the waist search), `design_staircase`.
   It reuses `app/engineering` for flexure, Table 19, the factor k, development lengths and the least grade and cover, the slab's `spacing_for` and `Bars`, and the footing's `bent_value`.
-* `structural/domain/staircase_detailing.py`: the bar schedule, the quantities and the two drawings.
+* `structural/domain/staircase_detailing.py`: the bar schedule, the quantities and the drawings (a section across each landing that spans across).
 * A registry entry, "RCC staircase". No endpoint, table, screen or migration. The desktop smoke test designs the new element.
 
 ## Tests
@@ -127,31 +145,33 @@ Other cases:
   * the steel by bisection on Annex G-1.1(b); Table 19 and 20 written out; k as a straight line; k_t from its expression; L_d from the bond table;
   * the concrete by clipping the outline at the faces (Sutherland-Hodgman) and the shoelace formula; the bars' lengths along polylines;
   * every check's verdict; the schedule's counts and cutting lengths; the quantities;
-  * the waist searched again: the smallest bar 100 mm apart passes at the engine's waist, and fails 10 mm thinner.
+  * the waist searched again: the smallest bar 100 mm apart passes at the engine's waist, and fails 10 mm thinner;
+  * the landings across: the reaction from the strips, the load on the strip 2e, the span, the moment as the reaction's moment less the half-span's load, the steel, shear, deflection and anchorage, at the engine's bars; the bar rule worked again; the landings' bars in the schedule and their concrete and formwork.
 
   The results:
   * 91 results of the worked example agree.
-  * 2034 values of 24 other flights agree, three of them failing as expected (the deflection of a waist entered too thin, the grade, the bars past the kink).
+  * 3804 values of 32 other flights agree, five of them failing as expected (the deflection of a waist entered too thin, with landings across or without; the grade; the bars past the kink; the landings' bars on 100 mm walls).
   * 3 stop states.
-  * 5 faulty engines are caught: the landing's part of the span not capped at 1 m, the built-in strips left loaded, the open well's landings at full load, shear without k, and the bars measured from the soffit's kink.
+  * 7 faulty engines are caught: the landing's part of the span not capped at 1 m, the built-in strips left loaded, the open well's landings at full load, shear without k, the bars measured from the soffit's kink, the flight's reaction left off the landings across, and a landing spanning its clear width alone.
 
   The engine's closed form for the steel takes 4.6 for 4 / 0.87, so the steel areas, f_s and k_t agree within 0.1 percent. A thinner waist that passes by hand within that margin is not counted against the engine.
-* Unit tests `tests/unit/test_staircase.py` (12):
+* Unit tests `tests/unit/test_staircase.py` (15):
   * the worked example; the geometry for each support; the section's area against strips;
   * the built-in sides and the open well; the statics of an unsymmetric flight;
   * the waist search and the bars closed up; anchorage and the bent bars; the bars at the kink;
   * validation and stops; the flags; the outputs;
-  * a sweep of 72 flights.
+  * the landings across: their load and design; a wide landing governing the waist, and anchorage failing on thin walls; their schedule, quantities and drawings;
+  * a sweep of 72 flights, the landings' checks included.
 * API test `test_staircase_goes_through_the_same_life_cycle`:
   * the schema and defaults; a calculation;
-  * landings across without a top landing refused (422);
+  * landings across without a top landing refused (422); landings across designed as slabs, with a section across each;
   * the shared life cycle: saving, revision, workbook, DXF.
-* The browser walkthrough opens a new staircase and checks the key result "T12 @ 120". It then puts the flight on beams, sees "T8 @ 120", returns to the landings, and saves the exports.
+* The browser walkthrough opens a new staircase and checks the key result "T12 @ 120". It then puts the flight on beams, sees "T8 @ 120", on landings across, sees their bars "T8 @ 220, T8 @ 220", returns to the landings along, and saves the exports.
 
 ## Limits
 
 * One straight flight spanning along its length, simply supported. Stairs spanning across, between stringers or walls, and cantilevered treads are STR-055. Folded-plate and helical stairs are not covered.
-* The landings that span across the flight are designed separately with its reactions (STR-056). A dog-legged stair is designed whole by its own element (STR-057, module note 37); an open-well stair flight by flight (STR-058).
+* A landing spanning across is as wide as the flight, between walls or beams at its sides; a landing across a wider stair hall, carrying the flight on part of its span, is not covered. A dog-legged stair is designed whole by its own element (STR-057, module note 37); an open-well stair flight by flight (STR-058).
 * The steps are unreinforced, the landings as thick as the waist, and the flight's load is uniform over the going.
 * Uniform imposed load on plan; a concentrated load on a tread, vibration and the earthquake's forces are not covered.
 * Cl. 33 and the detailing at the kinks are as commonly published or as practice, pending a printed copy (see the code register).

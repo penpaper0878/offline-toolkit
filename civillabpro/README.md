@@ -30,7 +30,7 @@ The remaining modules are designed and scheduled; see the roadmap.
 | Structural design: RCC strap footing (a column at a property line) | built (engine 1.1.0) |
 | Structural design: RCC pile cap on 2 to 16 piles under one column (bending and, on two and four piles, the truss) | built (engine 1.0.0); IS 2911 and the pile-cap clauses of IS 456 as commonly published |
 | Structural design: RCC cantilever retaining wall (Rankine's pressure, stability, stem, heel and toe) | built (engine 1.0.0); the counterfort wall, a shear key and water or earthquake pressure later |
-| Structural design: RCC staircase (one flight spanning along its length, on beams or landings, Cl. 33) | built (engine 1.0.0); stairs spanning across and the landings across as slabs later |
+| Structural design: RCC staircase (one flight spanning along its length, on beams or landings, Cl. 33; landings spanning across designed as slabs carrying its reactions) | built (engine 1.1.0); stairs spanning across later |
 | Structural design: RCC dog-legged stair (both flights and the mid landing as one design, Cl. 33) | built (engine 1.0.0); an open-well stair later |
 | Structural design: counterfort retaining wall and others | phase 2 |
 | Quantity estimation: schedules of rates, rate analysis, estimates with quantities from the designs, measurement book, running account and final bills | built |

@@ -1,4 +1,5 @@
-"""Staircase detailing: bar bending schedule, quantities, a section along the flight and one across it.
+"""Staircase detailing: bar bending schedule, quantities, a section along the flight and one across it, and one across each landing
+where the landings span across the flight.
 
 Bar lengths are measured along the faces the bars follow, level over the landings and along the slope over the flight; the shallow
 cranks at the soffit's kinks are not deducted, the 90 degree bends at the ends are (2 diameters each, IS 2502 practice).
@@ -152,9 +153,14 @@ def bar_schedule(inp: StaircaseInput, rf: dict[str, Any], shared: tuple[str, flo
             return along(developed(g, cut, b, k1, k2), sd) - 1 if b > cut else 0
         return along(developed(g, a, b, k1, k2), sd)
 
-    n_dist = own(lo + c, hi - c, g.sk1, g.sk2)
+    landings = rf.get("landings")
+    if landings:  # the landings' bars across stand in for the flight's distribution bars over their level soffits (interpretation 185)
+        assert g.sk1 is not None and g.sk2 is not None
+        n_dist = max(along(developed(g, g.sk1, g.sk2, g.sk1, g.sk2), sd) - 2, 0)
+    else:
+        n_dist = own(lo + c, hi - c, g.sk1, g.sk2)
     add(f"Distribution bars, bottom, across the flight, T{dd} at {sd:.0f}", "straight", dd, n_dist, {"A": width - 2 * c}, width - 2 * c,
-        "A = breadth - 2 cover")
+        "A = breadth - 2 cover" + ("; between the soffit's kinks" if landings else ""))
     if tops is not None:
         assert g.faces is not None
         ext = TOP_EXTENT * g.span
@@ -162,6 +168,9 @@ def bar_schedule(inp: StaircaseInput, rf: dict[str, Any], shared: tuple[str, flo
         if n_td:
             add(f"Distribution bars under the top bars, T{dd} at {sd:.0f}", "straight", dd, n_td, {"A": width - 2 * c}, width - 2 * c,
                 "A = breadth - 2 cover")
+    if landings:
+        for row in landing_items(inp, rf, g, n_main):
+            add(*row)
 
     items = lettered(items)
     rows, total = summary(items)
@@ -172,10 +181,53 @@ def bar_schedule(inp: StaircaseInput, rf: dict[str, Any], shared: tuple[str, flo
             "The main bars are outermost at the soffit; the distribution bars lie on them, and under the top bars.",
             "Below the top landing the flight's bars and the landing's cross, each running L_d past the kink of the soffit." if kink else
             "The main bars run the length of the flight into its supports.",
+            *(["Each landing spans across the flight: its bars across lie on the flight's bars along, which are its distribution bars; the "
+               "flight's distribution bars stop at the soffit's kinks."] if landings else []),
             "Lengths along the faces, the shallow cranks at the kinks not deducted. Cutting lengths to IS 2502:1963 practice, rounded up to 5 mm. "
             "Unit mass from 7850 kg/m3; no wastage.",
         ],
     }
+
+
+def landing_extents(g: Geometry, end: str) -> tuple[tuple[float, float], tuple[float, float]]:
+    """A landing's level soffit (its far edge to the soffit's kink) and its level top (its far edge to the riser), as x ranges."""
+    assert g.sk1 is not None and g.sk2 is not None
+    if end == "bottom":
+        return (g.x_start, g.sk1), (g.x_start, g.xk1)
+    return (g.sk2, g.x_end), (g.xk2, g.x_end)
+
+
+def landing_items(inp: StaircaseInput, rf: dict[str, Any], g: Geometry, n_main: int) -> list[tuple[Any, ...]]:
+    """The bars of the landings spanning across (interpretation 185), as the schedule's rows: across at the bottom over the landing's
+    level soffit, into the supports at its sides; along over the supports, beyond the flight's bars; the top L-bars at each side, and
+    the distribution bars along under them."""
+    c, dia, s, dd, sd = rf["cover"], rf["dia"], rf["spacing"], rf["dist_dia"], rf["dist_spacing"]
+    width = inp.width_mm + BUILT_IN_DEPTH * rf["sides"]
+    leg = g.t - 2.0 * c
+    rows: list[tuple[Any, ...]] = []
+    for end, x in rf["landings"].items():
+        label = end.capitalize()
+        dx, sx, w = x["dia"], x["spacing"], x["support"]
+        across = inp.width_mm + 2.0 * w  # over the supports at its sides
+        (s0, s1), (t0, t1) = landing_extents(g, end)
+        level = s1 - s0 - c
+        a = across - 2.0 * c
+        rows.append((f"{label} landing, bars across, bottom, T{dx} at {sx:.0f}: into the supports at its sides",
+                     "straight" + (", bent up into both supports" if x["bend"] else ""), dx, along(level, sx), {"A": a} | ({"B": leg} if x["bend"] else {}),
+                     a + (2.0 * (leg - 2 * dx) if x["bend"] else 0.0),
+                     "A = W + 2 w - 2 cover" + ("; B = t - 2 cover, two 90 deg bends (- 4d)" if x["bend"] else "")))
+        extra = count(across, c, dia, s) - count(width, c, dia, s) if across > width else 0
+        if extra > 0:
+            rows.append((f"{label} landing, bars along over its supports, T{dia} at {s:.0f}", "straight", dia, extra, {"A": level}, level,
+                         "A = the landing's level soffit, from the far edge's cover to the kink"))
+        a_top = (w - c) + TOP_EXTENT * x["span"]
+        st = x["top_spacing"]
+        rows.append((f"{label} landing, top bars at its supports, T{dx} at {st:.0f}", "L-bar, leg down into the support", dx,
+                     2 * along(t1 - t0 - 2.0 * c, st), {"A": a_top, "B": leg}, a_top + leg - 2 * dx,
+                     "A + B - 2d; A = from the far face's cover to 0.1 l_x past the face, B = t - 2 cover; at each side"))
+        rows.append((f"{label} landing, distribution bars along under the top bars, T{dd} at {sd:.0f}", "straight", dd, 2 * along(a_top, sd),
+                     {"A": t1 - t0 - 2.0 * c}, t1 - t0 - 2.0 * c, "A = the landing's level top - 2 cover; at each side"))
+    return rows
 
 
 def quantities(inp: StaircaseInput, rf: dict[str, Any], bbs: dict[str, Any]) -> dict[str, Any]:
@@ -188,6 +240,14 @@ def quantities(inp: StaircaseInput, rf: dict[str, Any], bbs: dict[str, Any]) -> 
     concrete = area * width * 1e-9
     soffit_len = developed(g, lo, hi, g.sk1, g.sk2)
     formwork = (soffit_len * inp.width_mm + g.n * g.R * inp.width_mm + (2 - rf["sides"]) * area) * 1e-6
+    landings = rf.get("landings")
+    if landings:  # each landing between the far edge and the riser, across its supports; its soffit between them and its far edge formed
+        for end, x in landings.items():
+            across = inp.width_mm + 2.0 * x["support"]
+            a0, a1 = (g.x_start, g.xk1) if end == "bottom" else (g.xk2, g.x_end)
+            concrete += section_area(g, a0, a1) * across * 1e-9
+            formwork += (developed(g, a0, a1, g.sk1, g.sk2) * inp.width_mm + g.t * across) * 1e-6
+        lo, hi = g.x_start, g.x_end
     steel = bbs["total_weight_kg"]
     return {
         "length_m": round((hi - lo) / 1000.0, 3),
@@ -197,9 +257,10 @@ def quantities(inp: StaircaseInput, rf: dict[str, Any], bbs: dict[str, Any]) -> 
         "steel_kg_per_m3": round(steel / concrete, 1) if concrete > 0 else None,
         "basis": [
             ("The waist, the steps and the landings between the faces of the supports; the slab over the beams or walls is measured with them."
-             if g.faces is not None else "The waist and the steps between the first and last risers; the landings spanning across are measured "
-                                         "with them as slabs."),
-            "Formwork to the soffit, the risers and the open sides of the flight.",
+             if g.faces is not None else "The waist and the steps between the first and last risers; each landing from its far edge to the riser, "
+                                         "across the supports at its sides."),
+            "Formwork to the soffit, the risers and the open sides of the flight" + (
+                "; to the landings' soffits between their supports and their far edges." if landings else "."),
             "Steel from the bar bending schedule.",
         ],
     }
@@ -282,13 +343,28 @@ def section_view(view: View, g: Geometry, rf: dict[str, Any]) -> None:
             leg_pt = line[0] if leg_at == 0 else line[-1]
             down = (leg_pt[0], leg_pt[1] - (g.t - 2 * c))
             view.polyline([down] + line if leg_at == 0 else line + [down], closed=False, layer="rebar")
-    # distribution bars, end on, on the main bars
+    # distribution bars, end on, on the main bars; where the landings span across, their bars across in them
     dd, sd = rf["dist_dia"], rf["dist_spacing"]
     gd = offset(g, g.t - c - dia - dd / 2.0)
-    n = along(developed(g, lo + c, hi - c, g.sk1, g.sk2), sd)
-    for i in range(n):
-        x = min(x_along(gd, lo + c, i * sd), hi - c)
-        view.circle(x, soffit(gd, x), dd / 2.0, "stirrup")
+    landings = rf.get("landings")
+    if landings:
+        assert g.sk1 is not None and g.sk2 is not None
+        n = along(developed(g, g.sk1, g.sk2, g.sk1, g.sk2), sd)
+        for i in range(1, n - 1):
+            x = x_along(gd, g.sk1, i * sd)
+            view.circle(x, soffit(gd, x), dd / 2.0, "stirrup")
+        for end, xl in landings.items():
+            (s0, s1), _ = landing_extents(g, end)
+            dx, sx = xl["dia"], xl["spacing"]
+            y = (0.0 if end == "bottom" else g.rise) - g.t + c + dia + dx / 2.0
+            for i in range(along(s1 - s0 - c, sx)):
+                xs = s0 + c + i * sx if end == "bottom" else s1 - c - i * sx
+                view.circle(min(max(xs, s0 + c), s1), y, dx / 2.0, "rebar")
+    else:
+        n = along(developed(g, lo + c, hi - c, g.sk1, g.sk2), sd)
+        for i in range(n):
+            x = min(x_along(gd, lo + c, i * sd), hi - c)
+            view.circle(x, soffit(gd, x), dd / 2.0, "stirrup")
 
     # dimensions and labels
     ybase = min(-g.t, soffit(g, lo)) - SUPPORT_DEPTH
@@ -308,6 +384,10 @@ def section_view(view: View, g: Geometry, rf: dict[str, Any]) -> None:
     if g.faces is not None and rf["top_spacing"]:
         xt = g.faces[0] + 0.5 * TOP_EXTENT * g.span
         view.leader(xt, soffit(gt, xt), lo - 0.05 * (hi - lo), 0.45 * g.rise, f"T{dia} @ {rf['top_spacing']:.0f} top, both ends", th)
+    if landings:  # each landing's bars across, under its "landing spans across"
+        xb, xt_ = landings["bottom"], landings["top"]
+        view.text(g.x_start + 0.5 * g.lb, -g.t - 3.0 * th, f"T{xb['dia']} @ {xb['spacing']:.0f} across", th, anchor="middle")
+        view.text(g.x_end - 0.5 * g.lt, g.rise - g.t - 3.0 * th, f"T{xt_['dia']} @ {xt_['spacing']:.0f} across", th, anchor="middle")
 
 
 def _across(view: View, g: Geometry, rf: dict[str, Any], inp: StaircaseInput) -> None:
@@ -333,16 +413,57 @@ def _across(view: View, g: Geometry, rf: dict[str, Any], inp: StaircaseInput) ->
     view.leader(0.6 * width, c + dia + dd / 2.0, 0.7 * width, -2.4 * th, f"T{dd} @ {rf['dist_spacing']:.0f} distribution", th)
 
 
+def _landing_across(view: View, g: Geometry, rf: dict[str, Any], inp: StaircaseInput, end: str) -> None:
+    """Across a landing spanning across the flight: the slab on its supports, its bars across with the flight's bars along under them
+    end on, the top L-bars at each side with the distribution bars under them."""
+    x = rf["landings"][end]
+    c, dia, s, dd, sd = rf["cover"], rf["dia"], rf["spacing"], rf["dist_dia"], rf["dist_spacing"]
+    dx, sx, w, t = x["dia"], x["spacing"], x["support"], g.t
+    W = inp.width_mm
+    across = W + 2.0 * w
+    th = max(min(across, 2000.0), 4 * t) / 32.0
+    view.rect(0.0, 0.0, across, t, "concrete")
+    for x0 in (0.0, across - w):
+        view.rect(x0, -SUPPORT_DEPTH, w, SUPPORT_DEPTH, "support")
+    for i in range(count(across, c, dia, s)):
+        view.circle(c + dia / 2.0 + i * s, c + dia / 2.0, dia / 2.0, "rebar")
+    yb = c + dia + dx / 2.0
+    path = [(c, yb), (across - c, yb)]
+    if x["bend"]:
+        path = [(c, t - c)] + path + [(across - c, t - c)]
+    view.polyline(path, closed=False, layer="rebar")
+    yt = t - c - dx / 2.0
+    a_top = (w - c) + TOP_EXTENT * x["span"]
+    for x0, x1, leg_x in ((c, c + a_top, c), (across - c - a_top, across - c, across - c)):
+        line = [(x0, yt), (x1, yt)]
+        view.polyline([(leg_x, c + dia + dx)] + line if leg_x == x0 else line + [(leg_x, c + dia + dx)], closed=False, layer="rebar")
+        for i in range(along(a_top, sd)):
+            xc = x0 + i * sd if leg_x == x0 else x1 - i * sd
+            view.circle(min(max(xc, x0), x1), yt - dx / 2.0 - dd / 2.0, dd / 2.0, "stirrup")
+    view.dim(w, t, w + W, t, 1.8 * th, f"W = {W:.0f}", th)
+    view.dim(0.0, -SUPPORT_DEPTH, w, -SUPPORT_DEPTH, -1.4 * th, f"w = {w:.0f}", th)
+    view.dim(across, 0.0, across, t, 1.4 * th, f"t = {t:.0f}", th)
+    view.dim(w / 2.0, -SUPPORT_DEPTH, across - w / 2.0, -SUPPORT_DEPTH, -3.2 * th, f"l_x = {x['span']:.0f} (effective)", th)
+    view.leader(0.55 * across, yb, 0.4 * across, -1.8 * th, f"T{dx} @ {sx:.0f} across", th)
+    view.leader(c + dia / 2.0 + 3 * s if 3 * s < W else 0.3 * across, c + dia / 2.0, 0.3 * across, -3.8 * th,
+                f"T{dia} @ {s:.0f} along (the flight's)", th)
+    view.leader(c + 0.5 * a_top, yt, 0.02 * across, t + 3.6 * th, f"T{dx} @ {x['top_spacing']:.0f} top, each side", th)
+
+
 def drawing(inp: StaircaseInput, rf: dict[str, Any]) -> dict[str, Any]:
     g = geometry_of(rf)
     model = DrawingModel(f"Staircase {inp.mark}: reinforcement details")
     section_view(model.view("section", "Section along the flight", "to scale"), g, rf)
     _across(model.view("across", "Section across the waist", "to scale"), g, rf, inp)
+    for end in (rf.get("landings") or {}):
+        _landing_across(model.view(f"landing_{end}", f"Section across the {end} landing", "to scale"), g, rf, inp, end)
     model.notes = [
         f"Concrete M{inp.fck}; bars Fe {inp.fy}. Clear cover {rf['cover']:.0f} mm.",
         f"{g.n} risers of {g.R:.0f} mm and {g.n - 1} treads of {g.T:.0f} mm; the steps are cast on the waist.",
         "Below the top landing the flight's bars and the landing's cross, each running L_d past the kink of the soffit." if g.sk2 is not None
         else "The main bars run into the beams at the ends of the flight.",
+        *(["Each landing spans across the flight between the walls or beams at its sides; its bars across lie on the flight's bars along."]
+          if rf.get("landings") else []),
         "All dimensions in millimetres. Do not scale from the drawing.",
     ]
     return model.to_dict()

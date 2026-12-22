@@ -7,7 +7,8 @@ metre of its breadth as a slab simply supported over the effective span of Cl. 3
 
 * (a) on beams at the bottom and top risers, the span between the beams' centres, the flight's load over all of it;
 * (b) on landing slabs spanning across the flight, the going plus, at each end, half the landing or 1 m, whichever is less, the
-  landing's load over the part of the span within it; the landings themselves are slabs designed with the flight's reactions;
+  landing's load over the part of the span within it; each landing is then designed as a slab spanning across between the walls or
+  beams at its sides, carrying the flight's reaction and its own load (interpretations 184, 185);
 * (c) together with landings spanning with it, one slab between the supports' centres.
 
 The loads are per square metre of plan: the waist gamma t / cos(theta), the steps gamma_s R / 2, the finishes and the imposed load
@@ -37,7 +38,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from app.engineering import is456
 from app.engineering import is456_slabs as sl
 from app.engineering.rebar import bar_area
-from app.engineering.trace import CalcSheet
+from app.engineering.trace import CalcSheet, Check, Section
 from app.modules.structural.domain import footing as iso
 from app.modules.structural.domain.footing import bent_value
 from app.modules.structural.domain.slab import SLAB_BAR_DIAMETERS, Bars, spacing_for
@@ -45,7 +46,7 @@ from app.modules.structural.domain.slab import SLAB_BAR_DIAMETERS, Bars, spacing
 _f, _n = iso._f, iso._n
 
 ELEMENT_TYPE = "staircase"
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.1.0"
 CODE_BASIS = ("IS 456:2000", "IS 875 (Part 1):1987", "IS 2502:1963")
 REF = is456.CODE
 
@@ -61,6 +62,7 @@ BUILT_IN_LOADED = 150.0  # Cl. 33.2: strip off the loaded width per side built i
 BUILT_IN_BREADTH = 75.0  # Cl. 33.2: added to the effective breadth per side built in
 BUILT_IN_DEPTH = 110.0  # Cl. 33.2: the least embedment
 OPEN_WELL_SHARE = 0.5  # Cl. 33.2: the load on an area common to two spans, half each way
+LANDING_STRIP = 2.0  # interpretation 184: the flight's reaction over a strip of the landing e each side of the span's end
 COMFORT = (550.0, 700.0)  # 2R + T, mm: the usual range for a comfortable stair (practice)
 STRUCTURAL_ONLY = ("grade", "cover")  # checks the waist and bars cannot change
 
@@ -86,8 +88,8 @@ class StaircaseInput(BaseModel):
     tread_mm: float = _f(300, "Tread T", "Steps", "mm", ge=200, le=400, description="The going of one step")
 
     support: Support = _f("landings_along", "Support of the flight", "Supports", labels=SUPPORT_LABELS)
-    support_width_mm: float = _f(230, "Width of the supports", "Supports", "mm", ge=100, le=600, show_if={"support": ["beams", "landings_along"]},
-                                 description="The beams or walls at the ends of the span")
+    support_width_mm: float = _f(230, "Width of the supports", "Supports", "mm", ge=100, le=600,
+                                 description="The beams or walls at the ends of the span; where the landings span across, those at their sides")
     landing_bottom_mm: float = _f(1200, "Landing at the bottom L_b", "Supports", "mm", ge=0, le=3000,
                                   show_if={"support": ["landings_across", "landings_along"]},
                                   description="From the first riser to the support's face, or to the landing's far edge; 0 for none")
@@ -360,6 +362,163 @@ def main_bars(fy: float, as_req: float, dia: int, s_max: float, d: float, span: 
     return for_area, for_area
 
 
+# ---------------------------------------------------------------------------------------------------------------- the landings across
+
+def landing_span(clear: float, d: float, w: float) -> float:
+    """Cl. 22.2(a): a simply supported slab spans its clear span plus d, or between the supports' centres, whichever is less."""
+    return min(clear + d, clear + w)
+
+
+def landing_load(reaction: float, w_own: float, e: float) -> tuple[float, float]:
+    """Interpretation 184: on the strip of the landing e each side of the end of the flight's span, the load per metre of the
+    landing's span, the flight's reaction and the landing's own load beyond the flight's span (kN/m); and the design load per square
+    metre, not less than the landing's own."""
+    p = reaction + w_own * e / 1000.0
+    return p, max(p / (LANDING_STRIP * e / 1000.0), w_own)
+
+
+@dataclass
+class LandingTrial:
+    section: Section
+    r: dict[str, Any]
+
+    def ok(self) -> bool:
+        return all(i.ok for i in self.section.items if isinstance(i, Check))
+
+
+def landing_trial(inp: StaircaseInput, end: str, number: int, t: float, cover: float, flight: Bars, reaction_r: float, breadth: float,
+                  w_own: float, g_l: float, dia: int, floor: float) -> LandingTrial | None:
+    """The landing at ``end`` ("bottom" or "top") as a slab spanning across the flight, with bars across of dia, its sheet section
+    written (interpretations 184, 185). ``flight``: the flight's main bars, which run along the landing under its bars across;
+    ``reaction_r``: the flight's reaction per metre of its effective breadth ``breadth``. With ``floor`` > 0, the bars at the spacing
+    the area needs, closed up for the deflection not below ``floor``, None where the area needs them closer; with 0, at the area's
+    spacing whatever it is. None where the landing has no effective depth."""
+    fck, fy = float(inp.fck), float(inp.fy)
+    W, w = inp.width_mm, inp.support_width_mm
+    length = inp.landing_bottom_mm if end == "bottom" else inp.landing_top_mm
+    e = min(length / 2.0, LANDING_EXTENSION)
+    d = t - cover - flight.dia - dia / 2.0
+    if d <= 0:
+        return None
+    reaction = reaction_r * breadth / W
+    p, wd = landing_load(reaction, w_own, e)
+    span = landing_span(W, d, w)
+    mu = wd * (span / 1000.0) ** 2 / 8.0
+    mu_lim = is456.limiting_moment(fck, fy, 1000.0, d) / 1e6
+    as_flex = is456.design_rectangular(min(mu, mu_lim) * 1e6, fck, fy, 1000.0, d, 0.0).ast_req
+    as_min = sl.min_steel(1000.0, t, fy)
+    as_req = max(as_flex, as_min)
+    s_max = sl.max_spacing_main(d)
+    if floor > 0:
+        picked = main_bars(fy, as_req, dia, s_max, d, span, floor, close_up=True)
+        if picked is None:
+            return None
+        bars, for_area = picked
+    else:
+        bars = for_area = spacing_for(as_req, dia, s_max)
+    as_top = sl.DISCONTINUOUS_TOP_FRACTION * as_req
+    top_bars = spacing_for(as_top, dia, s_max)
+    d_along = t - cover - flight.dia / 2.0
+    s_max_dist = sl.max_spacing_distribution(d_along)
+    vu = wd * max(W / 2.0 - d, 0.0) / 1000.0
+    tau_v = vu * 1e3 / (1000.0 * d)
+    fs, pt, kt, allow = deflection_allowance(fy, as_req, bars.area, d, span)
+    tc = is456.tau_c(fck, pt)
+    k = sl.shear_factor_k(t)
+    ld = is456.development_length(dia, fck, fy)
+    need = ld / 3.0
+    straight = w - cover
+    bend = straight < need
+    anchor = bent_value(straight, dia, fy) if bend else straight
+    pre, sym = ("lb", "R_A") if end == "bottom" else ("lt", "R_B")
+
+    sh = CalcSheet()
+    sh.section(f"{number}. The {end} landing, spanning across the flight")
+    sh.step(f"{REF}, Cl. 33.1(b)", f"The {end} landing spans across the flight between the walls or beams at its sides, as wide as the flight; "
+            "its length along the flight and its part in the flight's span", "L_x; e = min(L_x / 2, 1000)", "",
+            f"{_n(length, 0)}; {_n(e, 0)}", "mm")
+    if breadth != W:
+        sh.step("Statics", "The flight's reaction on it, per metre of the landing's span: the reaction per metre of the effective breadth over "
+                "the flight's width", f"R' = {sym} b_e / W", f"{_n(reaction_r)} x {_n(breadth, 0)} / {_n(W, 0)}", reaction, "kN/m", 2)
+    else:
+        sh.step("Statics", "The flight's reaction on it, per metre of the landing's span", f"R' = {sym}", "", reaction, "kN/m", 2)
+    sh.step(f"{REF}, Table 18", "The landing's own design load", "w_0 = gamma_f (g_l + q_k)",
+            f"{_n(inp.load_factor)} x ({_n(g_l, 3)} + {_n(inp.live_load_kn_m2, 2)})", w_own, "kN/m2", 3)
+    sh.step("Interpretation 184", "On the strip e each side of the end of the flight's span: the flight's reaction and the landing's own load "
+            "beyond the span", "p = R' + w_0 e", f"{_n(reaction)} + {_n(w_own, 3)} x {_n(e / 1000, 3)}", p, "kN/m", 2)
+    sh.step("Interpretation 184", "Design load on the landing, per square metre", "w_x = max(p / 2e, w_0)",
+            f"max({_n(p)} / {_n(2 * e / 1000, 3)}, {_n(w_own, 3)})", wd, "kN/m2", 3)
+    sh.step(f"{REF}, Cl. 33.3", "Effective depth of the bars across, which lie on the flight's bars along (interpretation 185)",
+            "d_x = t - c - d_b - d_x,b / 2", f"{_n(t, 0)} - {_n(cover, 0)} - {flight.dia} - {dia}/2", d, "mm", 1)
+    sh.step(f"{REF}, Cl. 22.2(a)", "Effective span: the clear span plus d, or between the supports' centres, whichever is less",
+            "l_x = min(W + d_x, W + w)", f"min({_n(W, 0)} + {_n(d, 1)}, {_n(W, 0)} + {_n(w, 0)})", span, "mm", 0)
+    sh.step("Statics", "Moment, simply supported", "M_x = w_x l_x^2 / 8", f"{_n(wd, 3)} x {_n(span / 1000, 3)}^2 / 8", mu, "kN m/m", 2)
+    sh.check(f"{pre}_dia_max", f"{REF}, Cl. 26.5.2.2", "Bar diameter not more than one-eighth of the landing's thickness", "d_x,b", dia, "<=",
+             "t/8", t / 8, "mm", 1)
+    sh.check(f"{pre}_flexure", f"{REF}, Annex G-1.1(c)", "Moment within the singly reinforced section's limit", "M_x", mu, "<=", "M_u,lim",
+             mu_lim, "kN m/m", 2)
+    sh.step(f"{REF}, Annex G-1.1(b)", f"Steel for M_x = {_n(min(mu, mu_lim))} kN m/m", "A_s = 0.5 (f_ck/f_y) [1 - sqrt(1 - 4.6 M / (f_ck b d^2))] b d",
+            f"d = {_n(d, 1)}", as_flex, "mm2/m", 0)
+    sh.step(f"{REF}, Cl. 26.5.2.1", f"Minimum steel ({'0.15' if fy <= 250 else '0.12'} percent of b t)", "A_s,min", "", as_min, "mm2/m", 0)
+    closed = f", closed up from {for_area.spacing:.0f} mm for the deflection" if bars.spacing < for_area.spacing else ""
+    sh.step("Selected", f"Bars across, bottom: T{dia} at {bars.spacing:.0f} mm{closed} (interpretation 185)", "A_x,prov", "", bars.area, "mm2/m", 0)
+    sh.check(f"{pre}_as", f"{REF}, Annex G-1.1(b)", "Bars across: steel provided", "A_s,req", as_req, "<=", "A_x,prov", bars.area, "mm2/m", 0)
+    sh.check(f"{pre}_s", f"{REF}, Cl. 26.3.3(b)", "Bars across: spacing", "s", bars.spacing, "<=", "min(3d, 300)", s_max, "mm", 0)
+    sh.check(f"{pre}_s_min", f"{REF}, Cl. 26.3.2(a)", "Clear distance between the bars across", "s - d_b", bars.spacing - dia, ">=", "s_min",
+             is456.min_clear_bar_spacing_horizontal(dia, inp.max_aggregate_mm), "mm", 0, ratio=False)
+    sh.step("Interpretation 185", f"Distribution bars along the landing: the flight's bars, T{flight.dia} at {flight.spacing:.0f} mm, "
+            f"d = {_n(d_along, 1)}", "A_d,prov", "", flight.area, "mm2/m", 0)
+    sh.check(f"{pre}_dist", f"{REF}, Cl. 26.5.2.1", "Distribution bars: minimum steel", "A_s,min", as_min, "<=", "A_d,prov", flight.area, "mm2/m", 0)
+    sh.check(f"{pre}_s_dist", f"{REF}, Cl. 26.3.3(b)", "Distribution bars: spacing", "s_d", flight.spacing, "<=", "min(5d, 450)", s_max_dist, "mm", 0)
+    sh.step(f"{REF}, Annex D-1.6", "Top bars at each support, the rule for slabs applied as practice: half the steel, 0.1 of the span from the "
+            "face (interpretation 176)", "A_t = 0.5 A_s,req", f"0.5 x {_n(as_req, 0)}", as_top, "mm2/m", 0)
+    sh.step("Selected", f"Top bars: T{dia} at {top_bars.spacing:.0f} mm", "A_t,prov", "", top_bars.area, "mm2/m", 0)
+    sh.check(f"{pre}_as_top", f"{REF}, Annex D-1.6", "Top bars at the supports (applied as practice): steel provided", "A_t", as_top, "<=",
+             "A_t,prov", top_bars.area, "mm2/m", 0)
+    sh.check(f"{pre}_s_top", f"{REF}, Cl. 26.3.3(b)", "Top bars: spacing", "s", top_bars.spacing, "<=", "min(3d, 300)", s_max, "mm", 0)
+    sh.step(f"{REF}, Cl. 22.6.2.1", "Shear at d from the face of each support", "V_x = w_x (W / 2 - d_x)",
+            f"{_n(wd, 3)} x ({_n(W / 2000, 3)} - {_n(d / 1000, 4)})", vu, "kN/m", 2)
+    sh.step(f"{REF}, Cl. 40.1", "Nominal shear stress", "tau_v = V_x / (b d_x)", f"{_n(vu)} x 10^3 / (1000 x {_n(d, 1)})", tau_v, "N/mm2", 3)
+    sh.step(f"{REF}, Table 19", "Shear strength of concrete with the bars across", "tau_c", f"p_t = {_n(pt, 3)} %", tc, "N/mm2", 3)
+    sh.step(f"{REF}, Cl. 40.2.1.1", "Factor for solid slabs by overall depth", "k", f"t = {_n(t, 0)} mm", k, "", 2)
+    sh.check(f"{pre}_shear", f"{REF}, Cl. 40.2.1.1", "Shear without shear reinforcement", "tau_v", tau_v, "<=", "k tau_c", k * tc, "N/mm2", 3)
+    sh.check(f"{pre}_shear_max", f"{REF}, Cl. 40.2.3.1", "Nominal shear stress in a slab not more than half of Table 20",
+             "tau_v", tau_v, "<=", "tau_c,max / 2", is456.tau_c_max(fck) / 2.0, "N/mm2", 3)
+    sh.step(f"{REF}, Fig. 4", "Modification factor for tension steel", "k_t", f"f_s = {_n(fs, 1)} N/mm2, p_t = {_n(pt, 3)} %", kt, "", 3)
+    sh.check(f"{pre}_deflection", f"{REF}, Cl. 23.2.1", "Span to effective depth, simply supported", "l_x / d_x", span / d, "<=", "20 k_t", allow, "", 2)
+    sh.step(f"{REF}, Cl. 26.2.1", f"Development length of T{dia} at 0.87 f_y", "L_d = d_b 0.87 f_y / (4 tau_bd)", "", ld, "mm", 0)
+    how = "with a 90 degree bend up at the end, its straight part plus 8 d_b (Cl. 26.2.2.1(b))" if bend else "straight"
+    sh.step(f"{REF}, Cl. 26.2.3.3(a)", f"Bars across into each support: the support's width less the cover, {how}", "A_anc",
+            f"w - c = {_n(straight, 0)}", anchor, "mm", 0)
+    sh.check(f"{pre}_anchor", f"{REF}, Cl. 26.2.3.3(a)", "Bars across beyond the face of each support", "L_d / 3", need, "<=", "A_anc", anchor, "mm", 0)
+
+    r = {
+        "length": length, "e": e, "reaction": reaction, "w_own": w_own, "p": p, "w": wd, "d": d, "span": span, "support": w, "mu": mu,
+        "mu_lim": mu_lim, "as_flex": as_flex, "as_min": as_min, "as_req": as_req, "s_max": s_max, "bars": bars, "for_area": for_area,
+        "as_top": as_top, "top": top_bars, "d_along": d_along, "s_max_dist": s_max_dist, "vu": vu, "tau_v": tau_v, "pt": pt, "tau_c": tc,
+        "k": k, "fs": fs, "kt": kt, "allow": allow, "ld": ld, "need": need, "bend": bend, "anchor": anchor,
+        "side": wd * span / 2000.0,  # on each support, per metre along it
+    }
+    return LandingTrial(sh.sections[0], r)
+
+
+def landing_of(inp: StaircaseInput, end: str, number: int, t: float, cover: float, flight: Bars, reaction_r: float, breadth: float,
+               w_own: float, g_l: float) -> LandingTrial | None:
+    """The landing's bars across (interpretation 185): the smallest bar, at the spacing its area needs and 100 mm or more, closed up for
+    the deflection not below 100 mm, that passes every check of the landing; where none passes, the first that is 100 mm apart; where
+    none is, the largest at the spacing its area needs. Its failures then make the waist thicker."""
+    dias = [d for d in SLAB_BAR_DIAMETERS if d <= sl.max_bar_diameter(t)] or [SLAB_BAR_DIAMETERS[0]]
+    first: LandingTrial | None = None
+    for dia in dias:
+        x = landing_trial(inp, end, number, t, cover, flight, reaction_r, breadth, w_own, g_l, dia, PRACTICAL_MIN_SPACING)
+        if x is None:
+            continue
+        if x.ok():
+            return x
+        first = first or x
+    return first or landing_trial(inp, end, number, t, cover, flight, reaction_r, breadth, w_own, g_l, dias[-1], 0.0)
+
+
 def evaluate(inp: StaircaseInput, t: float, dia: int, floor: float = ABSOLUTE_MIN_SPACING, close_up: bool = True,
              landing_extra_mm: float = 0.0) -> Trial | None:
     """The design with a waist t and main bars of dia, its sheet written; None where the moment needs compression steel or the area
@@ -581,12 +740,25 @@ def evaluate(inp: StaircaseInput, t: float, dia: int, floor: float = ABSOLUTE_MI
         sheet.check("kink_flight", f"{REF}, Cl. 26.2.1", "Flight's bars past the kink, into the top landing", "L_d", ld, "<=", "room", kinks[0], "mm", 0)
         sheet.check("kink_landing", f"{REF}, Cl. 26.2.1", "Top landing's bars past the kink, into the flight", "L_d", ld, "<=", "room", kinks[1], "mm", 0)
 
+    # ------------------------------------------------------------------ 9, 10. the landings spanning across
+    landings: dict[str, dict[str, Any]] | None = None
+    if inp.support == "landings_across":
+        w_own = inp.load_factor * (g_l + q)
+        landings = {}
+        for number, (end, reaction_r) in enumerate((("bottom", an.ra), ("top", an.rb)), start=9):
+            lx = landing_of(inp, end, number, t, cover, main, reaction_r, breadth, w_own, g_l)
+            if lx is None:
+                return None
+            sheet.sections.append(lx.section)
+            landings[end] = lx.r
+
     r = {
         "g": g, "cover": cover, "dia": dia, "d": d, "d_dist": d_dist, "rho": rho, "loaded": loaded, "breadth": breadth, "share": share,
         "g_w": g_w, "g_s": g_s, "g_f": g_f, "g_l": g_l, "w_f": w_f, "w_l": w_l, "an": an, "mu_lim": mu_lim, "va": va, "vb": vb, "vu": vu,
         "as_flex": as_flex, "as_min": as_min, "as_req": as_req, "s_max": s_max, "main": main, "dist": dist, "s_max_dist": s_max_dist,
         "as_top": as_top, "top": top_bars, "tau_v": tau_v, "pt": pt, "tau_c": tc, "k": k, "fs": fs, "kt": kt, "allow": allow,
         "span_factor": span_factor, "ld": ld, "need": need, "bend": bend, "anchors": anchors, "kinks": kinks, "ns": ns,
+        "landings": landings,
     }
     return Trial(sheet, r)
 
@@ -667,15 +839,18 @@ def design_staircase(inp: StaircaseInput) -> dict[str, Any]:
         sheet.flag("info", f"2R + T = {two_r_t:.0f} mm, outside the usual {COMFORT[0]:.0f} to {COMFORT[1]:.0f} mm of a comfortable stair; check the "
                            "riser and tread against the building rules that apply.", "Practice")
     if inp.support == "landings_across":
-        sheet.flag("info", f"The landings span across the flight (Cl. 33.1(b)): design each as a slab carrying its own load and the flight's reaction, "
-                           f"{an.ra:.2f} kN/m at the bottom and {an.rb:.2f} kN/m at the top (factored).", f"{REF}, Cl. 33.1")
+        lb, lt = r["landings"]["bottom"], r["landings"]["top"]
+        sheet.flag("info", f"The landings span across the flight (Cl. 33.1(b)), each designed as a slab carrying its own load and the flight's "
+                           f"reaction: design the walls or beams at their sides for {lb['side']:.2f} kN/m along the bottom landing and "
+                           f"{lt['side']:.2f} kN/m along the top (factored).", f"{REF}, Cl. 33.1")
     elif inp.support == "beams":
         sheet.flag("info", f"Design the beams at the risers for the flight's reactions, {an.ra:.2f} kN/m at the bottom and {an.rb:.2f} kN/m at the "
                            "top (factored), with the landings they carry.", f"{REF}, Cl. 33.1")
     if r["ns"]:
         sheet.flag("info", f"The sides built into the walls must be embedded at least {BUILT_IN_DEPTH:.0f} mm (Cl. 33.2).", f"{REF}, Cl. 33.2")
     sheet.flag("info", ("The flight is designed as a simply supported slab; its top bars at the supports are nominal, for the restraint a beam "
-                        "or wall gives." if g.faces is not None else "The flight is designed as a slab simply supported on the landings.")
+                        "or wall gives." if g.faces is not None else "The flight is designed as a slab simply supported on the landings, and each "
+                        "landing as a slab simply supported at its sides; their top bars there are nominal.")
                + " The steps are unreinforced, cast on the waist.")
 
     reinforcement = reinforcement_of(inp, r)
@@ -694,6 +869,9 @@ def design_staircase(inp: StaircaseInput) -> dict[str, Any]:
         {"label": "Main bars", "sym": "", "value": f"T{r['dia']} @ {main.spacing:.0f}", "unit": "", "dp": 0},
         {"label": "Distribution", "sym": "", "value": f"T{dist.dia} @ {dist.spacing:.0f}", "unit": "", "dp": 0},
         *([{"label": "Top bars at supports", "sym": "", "value": f"T{r['dia']} @ {top_bars.spacing:.0f}", "unit": "", "dp": 0}] if top_bars else []),
+        *([{"label": "Landings, bars across", "sym": "", "value": ", ".join(
+            f"T{x['bars'].dia} @ {x['bars'].spacing:.0f}" for x in (r["landings"]["bottom"], r["landings"]["top"])), "unit": "", "dp": 0}]
+          if r["landings"] else []),
         {"label": "Reactions R_A, R_B", "sym": "", "value": f"{an.ra:.1f}, {an.rb:.1f}", "unit": "kN/m", "dp": 0},
         {"label": "Steel", "sym": "", "value": quantities["steel_kg"], "unit": "kg", "dp": 1},
         {"label": "Concrete", "sym": "", "value": quantities["concrete_m3"], "unit": "m3", "dp": 3},
@@ -727,6 +905,9 @@ def reinforcement_of(inp: StaircaseInput, r: dict[str, Any]) -> dict[str, Any]:
         "geometry": asdict(g), "cover": r["cover"], "dia": r["dia"], "spacing": main.spacing, "area": round(main.area, 1),
         "dist_dia": dist.dia, "dist_spacing": dist.spacing, "top_spacing": r["top"].spacing if r["top"] else None,
         "ld": r["ld"], "bend": r["bend"], "width": inp.width_mm, "sides": r["ns"], "extent": slab_extent(g),
+        "landings": {end: {"dia": x["bars"].dia, "spacing": x["bars"].spacing, "top_spacing": x["top"].spacing, "bend": x["bend"],
+                           "span": x["span"], "support": x["support"], "length": x["length"]} for end, x in r["landings"].items()}
+        if r.get("landings") else None,
     }
 
 
@@ -755,6 +936,21 @@ def data_of(r: dict[str, Any]) -> dict[str, Any]:
         "ld": round(r["ld"], 4), "anchor_need": round(r["need"], 4), "anchor_bottom": round(r["anchors"]["bottom"], 4),
         "anchor_top": round(r["anchors"]["top"], 4), "bend": r["bend"],
         "kink_flight": round(kinks[0], 4) if kinks else None, "kink_landing": round(kinks[1], 4) if kinks else None,
+        "landings": {end: _landing_data(x) for end, x in r["landings"].items()} if r.get("landings") else None,
+    }
+
+
+def _landing_data(x: dict[str, Any]) -> dict[str, Any]:
+    bars: Bars = x["bars"]
+    return {
+        "length": x["length"], "e": round(x["e"], 3), "reaction": round(x["reaction"], 6), "w_own": round(x["w_own"], 6), "p": round(x["p"], 6),
+        "w": round(x["w"], 6), "d": round(x["d"], 3), "span": round(x["span"], 3), "mu": round(x["mu"], 6), "mu_lim": round(x["mu_lim"], 6),
+        "as_flex": round(x["as_flex"], 4), "as_min": round(x["as_min"], 4), "as_req": round(x["as_req"], 4), "s_max": x["s_max"],
+        "dia": bars.dia, "spacing": bars.spacing, "as_prov": round(bars.area, 4), "as_top": round(x["as_top"], 4),
+        "top_spacing": x["top"].spacing, "d_along": round(x["d_along"], 3), "s_max_dist": x["s_max_dist"], "vu": round(x["vu"], 6),
+        "tau_v": round(x["tau_v"], 6), "pt": round(x["pt"], 6), "tau_c": round(x["tau_c"], 6), "k": round(x["k"], 6), "fs": round(x["fs"], 6),
+        "kt": round(x["kt"], 6), "defl_ratio": round(x["span"] / x["d"], 6), "defl_allow": round(x["allow"], 6), "ld": round(x["ld"], 4),
+        "anchor_need": round(x["need"], 4), "anchor": round(x["anchor"], 4), "bend": x["bend"], "side": round(x["side"], 6),
     }
 
 

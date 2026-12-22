@@ -1,5 +1,6 @@
 """RCC staircase engine (STR-022): the geometry for each support, the loads with the built-in sides and the open well, the
-statics, the waist search and the bars, anchorage, the bars at the kinks, entered sizes, validation and stops, and the outputs."""
+statics, the waist search and the bars, anchorage, the bars at the kinks, entered sizes, validation and stops, and the outputs; the
+landings spanning across the flight designed as slabs (STR-056)."""
 
 import itertools
 import json
@@ -183,6 +184,73 @@ def test_outputs():
             assert i["ref"], i
 
 
+def test_landings_across_are_slabs_carrying_the_flights_reaction():
+    r = design_staircase(StaircaseInput(support="landings_across"))
+    d = r["data"]
+    assert r["status"] == "ok" and r["checks_total"] == 16 + 2 * 13 and (d["t"], d["dia"], d["spacing"]) == (190, 10, 130)
+    assert [s["title"] for s in r["sheet"]["sections"]][-2:] == ["9. The bottom landing, spanning across the flight",
+                                                                "10. The top landing, spanning across the flight"]
+    lb = d["landings"]["bottom"]
+    # the flight's reaction over the strip e = 600 each side of the span's end, the whole 1200 landing, with its own load beyond the span
+    w0 = 1.5 * (25 * 0.19 + 1.0 + 3.0)
+    assert lb["reaction"] == pytest.approx(d["ra"]) and lb["w_own"] == pytest.approx(w0) and lb["e"] == 600
+    assert lb["p"] == pytest.approx(d["ra"] + w0 * 0.6) and lb["w"] == pytest.approx(lb["p"] / 1.2)
+    # on the flight's T10 bars: d = 190 - 30 - 10 - 4; the span 1200 + d, less than 1200 + 230 between the walls' centres (Cl. 22.2(a))
+    assert lb["d"] == 146 and lb["span"] == 1346 and lb["mu"] == pytest.approx(lb["w"] * 1.346 ** 2 / 8)
+    assert lb["vu"] == pytest.approx(lb["w"] * (0.6 - 0.146)) and lb["side"] == pytest.approx(lb["w"] * 1.346 / 2)
+    assert (lb["dia"], lb["spacing"], lb["as_req"], lb["top_spacing"]) == (8, 220, 228, 300)  # the least steel governs
+    assert d["landings"]["top"] == lb  # the flight is symmetric
+    kr = {k["label"]: k["value"] for k in r["key_results"]}
+    assert kr["Landings, bars across"] == "T8 @ 220, T8 @ 220"
+    assert any("walls or beams at their sides for 21.54 kN/m along the bottom landing" in m for m in _flags(r))
+    # a landing over 2 m: the reaction on a strip of 2 m, the landing beyond it at its own load
+    long = design_staircase(StaircaseInput(support="landings_across", landing_bottom_mm=3000, landing_top_mm=2400))["data"]["landings"]["bottom"]
+    assert long["e"] == 1000 and long["w"] == pytest.approx(max(long["p"] / 2.0, long["w_own"]))
+    # both sides built in: the reaction per metre of the effective breadth, over the flight's width
+    built = design_staircase(StaircaseInput(support="landings_across", sides_built_in="both", width_mm=1500))["data"]
+    assert built["landings"]["bottom"]["reaction"] == pytest.approx(built["ra"] * 1650 / 1500)
+
+
+def test_a_wide_landing_governs_the_waist():
+    inp = StaircaseInput(support="landings_across", width_mm=4000)
+    r = design_staircase(inp)
+    assert r["status"] == "ok" and r["data"]["t"] == 220
+    thinner = st.first_fit(inp, 210.0)
+    assert thinner is not None and thinner.fails() == ["lb_deflection", "lt_deflection"]  # the flight passes; its landings do not
+    lb = r["data"]["landings"]["bottom"]
+    assert (lb["dia"], lb["spacing"]) == (16, 100) and lb["bend"] and lb["anchor"] >= lb["anchor_need"]  # bent up into the 230 walls
+    walls = design_staircase(StaircaseInput(support="landings_across", support_width_mm=100))
+    assert walls["status"] == "not_ok" and set(_failed(walls)) == {"lb_anchor", "lt_anchor"}
+    assert any("No waist up to 400 mm passes every check" in m for m in _flags(walls))
+
+
+def test_landings_across_in_the_schedule_quantities_and_drawing():
+    r = design_staircase(StaircaseInput(support="landings_across"))
+    items = {i["description"]: i for i in r["bbs"]["items"]}
+    g = st.geometry(StaircaseInput(support="landings_across"), 190)
+    assert g.sk1 is not None and g.sk2 is not None
+    # the flight's distribution bars stop at the soffit's kinks, where the landings' bars across take over
+    dist = items["Distribution bars, bottom, across the flight, T8 at 220"]
+    assert dist["count"] == math.floor((g.sk2 - g.sk1) / g.cos / 220) + 1 - 2
+    across = items["Bottom landing, bars across, bottom, T8 at 220: into the supports at its sides"]
+    assert across["count"] == math.floor((g.sk1 - g.x_start - 30) / 220) + 1 and across["cutting_length_mm"] == 1200 + 460 - 60
+    top = items["Top landing, bars across, bottom, T8 at 220: into the supports at its sides"]
+    assert top["count"] == math.floor((g.x_end - 30 - g.sk2) / 220) + 1
+    # the flight's 9 bars along cover 1200; the landing is 1660 across, so 4 more over its supports
+    assert items["Bottom landing, bars along over its supports, T10 at 130"]["count"] == 13 - 9
+    assert items["Bottom landing, top bars at its supports, T8 at 300"]["dims"] == {"A": 335, "B": 130}  # 200 + 0.1 x 1346
+    assert [i["mark"] for i in r["bbs"]["items"]] == list("abcdefghijk")
+    assert r["bbs"]["total_weight_kg"] == pytest.approx(sum(i["weight_kg"] for i in r["bbs"]["items"]), abs=0.05)
+    q = r["quantities"]
+    flight = st.section_area(g, g.xk1, g.xk2) * 1200
+    landings = (st.section_area(g, g.x_start, g.xk1) + st.section_area(g, g.xk2, g.x_end)) * 1660
+    assert q["concrete_m3"] == pytest.approx((flight + landings) * 1e-9, abs=0.0006) and q["length_m"] == 5.1
+    assert [v["id"] for v in r["drawing"]["views"]] == ["section", "across", "landing_bottom", "landing_top"]
+    assert r["drawing"]["views"][2]["title"] == "Section across the bottom landing"
+    json.dumps(r, allow_nan=False)
+    assert design_staircase(StaircaseInput())["data"]["landings"] is None  # landings along: no slabs across
+
+
 def test_sweep_never_breaks_and_ok_results_are_self_consistent():
     grid = itertools.product(("beams", "landings_along", "landings_across"), (6, 14), ("none", "both"), ((25, 250), (25, 415), (30, 500)), (3.0, 5.0))
     n = n_ok = 0
@@ -197,5 +265,8 @@ def test_sweep_never_breaks_and_ok_results_are_self_consistent():
         assert d["dia"] <= d["t"] / 8 and d["t"] % 10 == 0 and 100 <= d["t"] <= 400
         if d["kink_flight"] is not None:
             assert min(d["kink_flight"], d["kink_landing"]) >= d["ld"] - 1e-9
+        for x in (d["landings"] or {}).values():
+            assert x["as_prov"] >= x["as_req"] - 1e-6 and x["spacing"] <= x["s_max"] and x["mu"] <= x["mu_lim"]
+            assert x["defl_ratio"] <= x["defl_allow"] + 1e-9 and x["tau_v"] <= x["k"] * x["tau_c"] + 1e-9 and x["anchor"] >= x["anchor_need"]
         n_ok += 1
     assert n == n_ok == 72

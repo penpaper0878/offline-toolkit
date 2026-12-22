@@ -525,6 +525,10 @@ def test_staircase_goes_through_the_same_life_cycle(client, team, project):
     assert [v["id"] for v in calc["drawing"]["views"]] == ["section", "across"]
     r = client.post("/api/v1/structural/staircase/calculate", headers=team["viewer"], json={"support": "landings_across", "landing_top_mm": 0})
     assert r.status_code == 422 and "a landing of at least 600 mm at each end" in r.json()["error"]["message"]
+    across = client.post("/api/v1/structural/staircase/calculate", headers=team["viewer"], json={"support": "landings_across"}).json()
+    assert across["engine_version"] == "1.1.0" and across["status"] == "ok" and across["checks_total"] == 42  # the landings as slabs (STR-056)
+    assert [v["id"] for v in across["drawing"]["views"]] == ["section", "across", "landing_bottom", "landing_top"]
+    assert {k["label"]: k["value"] for k in across["key_results"]}["Landings, bars across"] == "T8 @ 220, T8 @ 220"
 
     d, revised, wb, doc = _life_cycle(client, team, project, "staircase", "ST1", {"risers": 12})
     assert revised["result"]["data"]["t"] > d["result"]["data"]["t"] and revised["result"]["data"]["span"] == 5930

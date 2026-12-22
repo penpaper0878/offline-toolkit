@@ -915,6 +915,42 @@ One flight of a waist-slab stair spanning along its length (`staircase`), with i
 * Cl. 33.3: the depth of the section, normal to the soffit, and whether the landings may be designed thinner (interpretation 173).
 * Whether IS 456, SP 34 or a handbook states the shear section and the span for the deflection of a stair (interpretation 175), or the detailing at the soffit's kinks (interpretation 177).
 
+### Staircase engine 1.1.0: the landings across as slabs (STR-056)
+
+Where the flight spans on to landings across it (Cl. 33.1(b)), each landing is now designed as a slab spanning across between the walls or beams at its sides, carrying the flight's reaction and its own load. Its checks are prefixed `lb_` (the bottom landing) and `lt_` (the top), and the waist search counts them, so a wide landing can make the waist thicker. Flights on beams or with their landings spanning along are unchanged.
+
+| Clause | Subject | Where |
+|---|---|---|
+| Cl. 33.1(b) | the landing spanning across, as wide as the flight; its part e in the flight's span (interpretation 184) | `landing_trial`, the sheet's sections 9 and 10 |
+| Cl. 22.2(a) | the landing's effective span: the clear span plus d, or between the supports' centres, whichever is less | `landing_span` |
+| Table 18 | the landing's own factored load | `landing_load` |
+| Annex G-1.1(b), (c) | the bars across for the moment; no compression steel | checks `lb_flexure`, `lb_as` |
+| Cl. 26.5.2.1, 26.5.2.2 | the least steel; the bars not more than an eighth of the slab; the flight's bars along as the distribution bars (interpretation 185) | checks `lb_dia_max`, `lb_dist` |
+| Cl. 26.3.3(b), 26.3.2(a) | spacing of the bars across (3d, 300 mm) and along (5d, 450 mm); clear spacing | checks `lb_s`, `lb_s_dist`, `lb_s_min` |
+| Annex D-1.6, applied as practice | top bars at each support: half the steel, 0.1 of the span from the face (interpretation 176) | checks `lb_as_top`, `lb_s_top` |
+| Cl. 22.6.2.1, 40.2.1.1, 40.2.3.1, Tables 19, 20 | shear at d from the face, without shear reinforcement, with k; not more than half of Table 20 | checks `lb_shear`, `lb_shear_max` |
+| Cl. 23.2.1, Fig. 4 | span to effective depth, 20 for a simple span | check `lb_deflection` |
+| Cl. 26.2.3.3(a), 26.2.2.1(b) | the bars across a third of L_d beyond the face, bent up where the straight run is short (interpretation 178) | check `lb_anchor` |
+
+### Staircase engine 1.1.0: interpretations
+
+184. **The load on a landing spanning across.**
+    * The landing spans across the flight between the walls or beams at its sides; it is as wide as the flight, W, and L_x long along it. Its part in the flight's span is e = min(L_x / 2, 1 m) (Cl. 33.1(b)), and the flight's reaction acts at the span's end, e from the riser.
+    * The reaction, per metre of the flight's effective breadth, is R'(per metre of the landing's span) = R b_e / W, the flight's whole reaction spread over the landing's span.
+    * The reaction is spread over a strip of the landing e each side of the span's end: from the riser to 2e, the whole landing where it is up to 2 m long. On that strip the landing carries the reaction and its own load beyond the flight's span, p = R' + w_0 e per metre of its span, where w_0 = gamma_f (g_l + q). The load in the span's part e reaches the landing through the reaction, so it is not counted twice.
+    * The design load is w_x = max(p / 2e, w_0) per square metre, uniform over the span. On a landing longer than 2 m, the part beyond the strip carries w_0 only; the larger is taken for the whole landing.
+185. **The landing as a slab.**
+    * The landing is a one-way slab simply supported at its sides, its span by Cl. 22.2(a). Its bars across lie on the flight's bars along, which are its distribution bars, so their effective depth is d_x = t - c - d_b - d_x,b / 2.
+    * Its bars across are the smallest of 8, 10, 12 and 16 mm, not more than t / 8, whose spacing for the area is 100 mm or more and that pass every check of the landing. They are closed up in 10 mm steps, not below 100 mm, for the deflection. Where none passes, the first 100 mm apart is shown; where none is, the largest at its area's spacing. The waist search counts the landing's checks with the flight's (interpretation 179).
+    * The moment above the limit of a singly reinforced section fails the check `lb_flexure`; the steel shown is then that of the limit.
+    * Shear is taken at d from the face of each support, deflection by Cl. 23.2.1 with a basic ratio of 20. Top bars at each support are half the steel, 0.1 of the span from the face, as L-bars with a leg down (Annex D-1.6 as practice, interpretation 176), with distribution bars along under them.
+    * In the schedule, the bars across run over the landing's level soffit, from its far edge's cover to the soffit's kink; the flight's distribution bars stop there. Over the supports, beyond the flight's breadth, the landing has bars along at the flight's spacing. The take-off measures each landing from its far edge to the riser, across its supports (W + 2w), and forms its soffit between the supports and its far edge.
+
+### Staircase engine 1.1.0: to cross-check against a printed copy
+
+* Whether IS 456, SP 34 or a handbook states how the flight's reaction is spread over a landing spanning across it, and over what breadth (interpretation 184).
+* Cl. 22.2(a) for a landing carried by walls or beams at its sides, and whether the landing may be taken as wider than the flight (interpretation 185).
+
 ### Dog-legged stair engine 1.0.0: clauses taken (STR-057)
 
 A whole dog-legged stair from floor to floor (`dog_legged_stair`): two flights side by side, the second returning above the first, and the mid landing between them. Each flight spans with its part of the landing as one slab (Cl. 33.1(c)) and is designed by the staircase engine as it stands, so the clauses of the staircase above apply to each, its checks prefixed `f1_` and `f2_`. Besides them, the landing over the well is checked as a slab. The code text was not read (D53); the clauses are taken as commonly published.

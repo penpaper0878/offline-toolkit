@@ -72,6 +72,17 @@ CASES: list[tuple[str, dict] | tuple[str, dict, set[str]]] = [
     ("grade below the exposure's", dict(exposure="severe"), {"grade"}),
     ("short landings across: the bars cannot develop past the kink", dict(support="landings_across", landing_bottom_mm=600, landing_top_mm=600),
      {"kink_flight"}),
+    ("landings across a wide flight: T12 across", dict(support="landings_across", width_mm=3000)),
+    ("landings across a 4 m flight: the landings govern the waist, their bars bent", dict(support="landings_across", width_mm=4000)),
+    ("landings across, both sides built in", dict(support="landings_across", sides_built_in="both", width_mm=1500)),
+    ("landings across on 150 mm walls: a thicker waist for the landings", dict(support="landings_across", support_width_mm=150, width_mm=3000)),
+    ("landings across, Fe250 M20", dict(support="landings_across", fy=250, fck=20, exposure="mild", width_mm=2500)),
+    ("landings across, long and heavy", dict(support="landings_across", width_mm=3500, live_load_kn_m2=5.0, landing_bottom_mm=2400,
+                                             landing_top_mm=3000)),
+    ("landings across a wide flight, the waist entered too thin", dict(support="landings_across", width_mm=3000, waist_mm=150),
+     {"deflection", "lb_deflection", "lt_deflection"}),
+    ("landings across on 100 mm walls: the landings' bars cannot anchor", dict(support="landings_across", support_width_mm=100),
+     {"lb_anchor", "lt_anchor"}),
 ]
 
 STOPS: list[tuple[str, dict, str]] = [
@@ -393,10 +404,102 @@ def hand(s: dict, t: float, dia: int, spacing: float | None = None) -> dict | No
     if kinks:
         verdicts["kink_flight"] = L_d <= kinks[0] + 1e-9
         verdicts["kink_landing"] = L_d <= kinks[1] + 1e-9
-    return dict(f=f, c=c, d=d, dia=dia, mu_lim=ml, as_flex=as_flex, as_min=as_min, as_req=as_req, s_max=s_max, s_area=s_area, spacing=sp,
-                as_prov=as_prov, dd=dd, d_dist=d_dist, s_dist=s_dist, s_max_dist=s_max_dist, as_top=as_top, s_top=s_top, va=va, vb=vb,
-                vu=vu, tau_v=tau_v, pt=pt, tc=tc, k=k, fs=fs, kt=k_t, allow=allow, ld=L_d, need=need, bend=bend, anchors=anchors,
-                kinks=kinks, X=X, verdicts=verdicts, **ld_, **{k_: v for k_, v in st.items() if k_ != "shear"})
+    out = dict(f=f, c=c, d=d, dia=dia, mu_lim=ml, as_flex=as_flex, as_min=as_min, as_req=as_req, s_max=s_max, s_area=s_area, spacing=sp,
+               as_prov=as_prov, dd=dd, d_dist=d_dist, s_dist=s_dist, s_max_dist=s_max_dist, as_top=as_top, s_top=s_top, va=va, vb=vb,
+               vu=vu, tau_v=tau_v, pt=pt, tc=tc, k=k, fs=fs, kt=k_t, allow=allow, ld=L_d, need=need, bend=bend, anchors=anchors,
+               kinks=kinks, X=X, verdicts=verdicts, landings=None, **ld_, **{k_: v for k_, v in st.items() if k_ != "shear"})
+    if s["support"] == "landings_across":
+        picks = {end: landing_pick(s, out, end) for end in ("bottom", "top")}
+        if any(x is None for x in picks.values()):
+            return None
+        out["landings"] = picks
+        for x in picks.values():
+            verdicts.update(x["verdicts"])
+    return out
+
+
+# ---------------------------------------------------------------------------------------------------------------- the landings across
+
+def landing_hand(s: dict, h: dict, end: str, dia: int, spacing: float | None = None) -> dict | None:
+    """A landing spanning across the flight, by hand (interpretations 184, 185): the flight's reaction from the 1 mm strips, spread with
+    the landing's own load over the strip e each side of the end of the flight's span; the slab across between the walls or beams at
+    its sides, its bars of dia on the flight's bars, at ``spacing`` or the spacing their area needs. None where it has no depth."""
+    fck, fy = float(s["fck"]), float(s["fy"])
+    c, t = h["c"], h["f"]["t"]
+    W, w = s["width_mm"], s["support_width_mm"]
+    lx = s["landing_bottom_mm"] if end == "bottom" else s["landing_top_mm"]
+    e = 1000.0 if lx > 2000 else lx / 2  # its part in the flight's span, Cl. 33.1(b)
+    reaction = (h["ra"] if end == "bottom" else h["rb"]) * (W + 75 * h["ns"]) / W  # the flight's whole reaction over the landing's span
+    w0 = s["load_factor"] * (h["g_l"] + s["live_load_kn_m2"])
+    p = reaction + w0 * e / 1000  # on the strip of 2e: the reaction, and the landing beyond the flight's span at its own load
+    wd = max(p / (2 * e / 1000), w0)
+    d = t - c - h["dia"] - dia / 2  # on the flight's bars
+    if d <= 0:
+        return None
+    span = W + (d if d < w else w)  # Cl. 22.2(a)
+    half = span / 2000
+    mu = (wd * half) * half - wd * half * half / 2  # the reaction's moment about mid-span less the half-span's load
+    ml = mu_lim(fck, fy, d)
+    as_flex = steel(min(mu, ml), d, fck, fy)
+    as_min = (0.0015 if fy <= 250 else 0.0012) * 1000 * t
+    as_req = max(as_flex, as_min)
+    s_max = min(3 * d, 300.0)
+    s_area = spacing_for(as_req, dia, s_max)
+    sp = s_area if spacing is None else spacing
+    as_prov = 1000 * area_of(dia) / sp
+    as_top = 0.5 * as_req
+    s_top = spacing_for(as_top, dia, s_max)
+    d_al = t - c - h["dia"] / 2
+    s_max_dist = min(5 * d_al, 450.0)
+    vu = wd * (W / 2 - d) / 1000  # at d from the face: the reaction less the load from the support's centre line
+    tau_v = vu * 1000 / (1000 * d)
+    pt = 100 * as_prov / (1000 * d)
+    tc = table19(fck, pt)
+    k = k_slab(t)
+    fs = 0.58 * fy * as_req / as_prov
+    k_t = kt(fs, pt)
+    allow = 20 * k_t
+    L_d = ld(dia, fck, fy)
+    need = L_d / 3
+    straight = w - c
+    bend = straight < need
+    anchor = straight - ((2.0 if fy <= 250 else 4.0) * dia + dia) + 8 * dia if bend else straight
+    pre = "lb" if end == "bottom" else "lt"
+    verdicts = {
+        f"{pre}_dia_max": dia <= t / 8 + 1e-9, f"{pre}_flexure": mu <= ml + 1e-9, f"{pre}_as": as_req <= as_prov + 1e-6,
+        f"{pre}_s": sp <= s_max + 1e-9, f"{pre}_s_min": sp - dia >= max(dia, s["max_aggregate_mm"] + 5) - 1e-9,
+        f"{pre}_dist": as_min <= h["as_prov"] + 1e-6, f"{pre}_s_dist": h["spacing"] <= s_max_dist + 1e-9,
+        f"{pre}_as_top": as_top <= 1000 * area_of(dia) / s_top + 1e-6, f"{pre}_s_top": s_top <= s_max + 1e-9,
+        f"{pre}_shear": tau_v <= k * tc + 1e-9, f"{pre}_shear_max": tau_v <= _TABLE20[column(fck)] / 2 + 1e-9,
+        f"{pre}_deflection": span / d <= allow * (1 + 1e-9), f"{pre}_anchor": need <= anchor + 1e-9,
+    }
+    return dict(end=end, length=lx, e=e, reaction=reaction, w_own=w0, p=p, w=wd, d=d, span=span, mu=mu, mu_lim=ml, as_flex=as_flex,
+                as_min=as_min, as_req=as_req, s_max=s_max, s_area=s_area, dia=dia, spacing=sp, as_prov=as_prov, as_top=as_top, s_top=s_top,
+                d_along=d_al, s_max_dist=s_max_dist, vu=vu, tau_v=tau_v, pt=pt, tc=tc, k=k, fs=fs, kt=k_t, allow=allow, ld=L_d, need=need,
+                bend=bend, anchor=anchor, side=wd * span / 2000, verdicts=verdicts)
+
+
+def landing_pick(s: dict, h: dict, end: str) -> dict | None:
+    """The rule for the landing's bars: the smallest size whose spacing for the area is 100 mm or more and that passes every check,
+    closed up for the deflection by 10 mm steps not below 100 mm; else the first 100 mm apart; else the largest at its area's spacing."""
+    t = h["f"]["t"]
+    dias = [d for d in DIAS if d <= t / 8] or [8]
+    first = None
+    for dia in dias:
+        x = landing_hand(s, h, end, dia)
+        if x is None or x["s_area"] < 100:
+            continue
+        defl = f"{'lb' if end == 'bottom' else 'lt'}_deflection"
+        sp, y = x["s_area"], x
+        while not y["verdicts"][defl] and sp - 10 >= 100:
+            sp -= 10
+            y = landing_hand(s, h, end, dia, sp)
+            assert y is not None
+        x = y if y["verdicts"][defl] else x
+        if all(x["verdicts"].values()):
+            return x
+        first = first or x
+    return first or landing_hand(s, h, end, dias[-1])
 
 
 def passes(h: dict | None) -> bool:
@@ -480,6 +583,39 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         near_top = {spacing_for(h["as_top"] * (1 + e), dia, h["s_max"]) for e in (-AS_TOL, 0.0, AS_TOL)}
         if d["top_spacing"] not in near_top:
             bad.append(f"{name}: top spacing engine {d['top_spacing']} hand {sorted(near_top)}")
+    # the landings across, at the engine's bars, and the bars the rule gives
+    if h["landings"]:
+        if not d.get("landings"):
+            bad.append(f"{name}: no landings designed by the engine")
+        else:
+            for end in ("bottom", "top"):
+                xe, xp = d["landings"][end], h["landings"][end]
+                xh = landing_hand(s, h, end, xe["dia"], xe["spacing"])
+                assert xh is not None
+                for k in ("length", "e", "reaction", "w_own", "p", "w", "d", "span", "mu", "mu_lim", "as_min", "s_max", "d_along", "s_max_dist",
+                          "vu", "tau_v", "pt", "k", "ld", "side"):
+                    same(f"{end} landing {k}", xe[k], xh[k])
+                for k in ("as_flex", "as_req", "fs", "kt", "as_top"):
+                    same(f"{end} landing {k}", xe[k], xh[k], AS_TOL)
+                same(f"{end} landing tau_c", xe["tau_c"], xh["tc"])
+                same(f"{end} landing as_prov", xe["as_prov"], xh["as_prov"])
+                same(f"{end} landing defl_ratio", xe["defl_ratio"], xh["span"] / xh["d"])
+                same(f"{end} landing defl_allow", xe["defl_allow"], xh["allow"], AS_TOL)
+                same(f"{end} landing anchor_need", xe["anchor_need"], xh["need"])
+                same(f"{end} landing anchor", xe["anchor"], xh["anchor"])
+                n += 3
+                if xe["bend"] != xh["bend"]:
+                    bad.append(f"{name}: {end} landing bend engine {xe['bend']} hand {xh['bend']}")
+                near_top = {spacing_for(xh["as_top"] * (1 + e_), xe["dia"], xh["s_max"]) for e_ in (-AS_TOL, 0.0, AS_TOL)}
+                if xe["top_spacing"] not in near_top:
+                    bad.append(f"{name}: {end} landing top spacing engine {xe['top_spacing']} hand {sorted(near_top)}")
+                if (xe["dia"], xe["spacing"]) != (xp["dia"], xp["spacing"]):
+                    near = {spacing_for(xp["as_req"] * (1 + e_), xp["dia"], xp["s_max"]) for e_ in (-AS_TOL, 0.0, AS_TOL)}
+                    if not (xe["dia"] == xp["dia"] and xe["spacing"] in near):
+                        bad.append(f"{name}: {end} landing bars engine T{xe['dia']} @ {xe['spacing']} hand T{xp['dia']} @ {xp['spacing']}")
+                h["verdicts"].update(xh["verdicts"])  # the engine's own bars, checked by hand
+    elif d.get("landings"):
+        bad.append(f"{name}: landings designed by the engine, none by hand")
     # verdicts
     checks = {i["id"]: i["ok"] for sec in res["sheet"]["sections"] for i in sec["items"] if i["kind"] == "check"}
     n += 1
@@ -536,12 +672,38 @@ def flight_bars(s: dict, d: dict, h: dict, shared: tuple[str, float] | None = No
             return math.floor(length_on(line, cut, b) / sd + 1e-9) if b > cut else 0
         return math.floor(length_on(line, a, b) / sd + 1e-9) + 1
 
-    want.append((dd, bars(f["soffit_line"], lo + c, hi - c), ceil5(width - 2 * c)))
+    landings = d.get("landings")
+    if landings:  # the landings' bars across stand in for the distribution bars over their level soffits
+        want.append((dd, max(math.floor(length_on(f["soffit_line"], f["sk1"], f["sk2"]) / sd + 1e-9) + 1 - 2, 0), ceil5(width - 2 * c)))
+    else:
+        want.append((dd, bars(f["soffit_line"], lo + c, hi - c), ceil5(width - 2 * c)))
     if f["faces"]:
         e = 0.1 * f["L"]
         n_td = sum(bars(f["top_line"], a, b) for a, b in ((lo + c, f["faces"][0] + e), (f["faces"][1] - e, hi - c)))
         if n_td:
             want.append((dd, n_td, ceil5(width - 2 * c)))
+    if landings:
+        W, w = s["width_mm"], s["support_width_mm"]
+        across = W + 2 * w
+
+        def across_count(b: float, db: float, sp: float) -> int:
+            return math.floor((b - 2 * c - db) / sp + 1e-9) + 1
+
+        for end in ("bottom", "top"):
+            x = landings[end]
+            dx, sx, st_ = x["dia"], x["spacing"], x["top_spacing"]
+            level = f["sk1"] - f["xs"] - c if end == "bottom" else f["xe"] - c - f["sk2"]  # its level soffit from the far edge's cover
+            top_len = f["x1"] - f["xs"] if end == "bottom" else f["xe"] - f["x2"]  # its level top, the far edge to the riser
+            L_dx = ld(dx, float(s["fck"]), float(s["fy"]))
+            bend = w - c < L_dx / 3
+            want.append((dx, math.floor(level / sx + 1e-9) + 1, ceil5(across - 2 * c + (2 * (leg - 2 * dx) if bend else 0.0))))
+            extra = across_count(across, dia, d["spacing"]) - across_count(width, dia, d["spacing"]) if across > width else 0
+            if extra > 0:
+                want.append((dia, extra, ceil5(level)))
+            span = W + min(t - c - dia - dx / 2, w)
+            a_top = (w - c) + 0.1 * span
+            want.append((dx, 2 * (math.floor((top_len - 2 * c) / st_ + 1e-9) + 1), ceil5(a_top + leg - 2 * dx)))
+            want.append((dd, 2 * (math.floor(a_top / sd + 1e-9) + 1), ceil5(top_len - 2 * c)))
     return want
 
 
@@ -569,6 +731,11 @@ def take_off(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     concrete = section * (s["width_mm"] + 110 * h["ns"]) * 1e-9
     soffit = length_on(f["soffit_line"], a0, a1)
     formwork = (soffit * s["width_mm"] + f["n"] * f["R"] * s["width_mm"] + (2 - h["ns"]) * section) * 1e-6
+    if s["support"] == "landings_across":  # each landing from its far edge to the riser, across the supports at its sides
+        across = s["width_mm"] + 2 * s["support_width_mm"]
+        for b0, b1 in ((f["xs"], f["x1"]), (f["x2"], f["xe"])):
+            concrete += shoelace(clip(f["outline"], b0, b1)) * across * 1e-9
+            formwork += (length_on(f["soffit_line"], b0, b1) * s["width_mm"] + d["t"] * across) * 1e-6
     for what, ev, hv in (("concrete", q["concrete_m3"], concrete), ("formwork", q["formwork_m2"], formwork)):
         figures += 1
         if abs(ev - hv) > 0.0006 + 1e-9:
@@ -601,6 +768,9 @@ FAULTS = [
     ("the open well's landings loaded in full", f"{ST}.OPEN_WELL_SHARE", 1.0, "open well"),
     ("shear without the slab factor k", "app.engineering.is456_slabs.shear_factor_k", lambda D: 1.0, "base"),
     ("the bars measured from the soffit's kink", f"{ST}.crossing", lambda g, c: g.sk2, "base"),
+    ("the flight's reaction left off the landings", f"{ST}.landing_load", lambda reaction, w_own, e: (w_own * e / 1000.0, w_own),
+     "landings across a 4 m flight: the landings govern the waist, their bars bent"),
+    ("the landing spanning its clear width alone", f"{ST}.landing_span", lambda clear, d, w: clear, "landings across a wide flight: T12 across"),
 ]
 
 
