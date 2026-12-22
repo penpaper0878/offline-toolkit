@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from app.engineering import is456
 from app.engineering import is456_slabs as sl
 from app.engineering.rebar import bar_area
-from app.engineering.trace import CalcSheet, Check, Section, Step
+from app.engineering.trace import CalcSheet
 from app.modules.structural.domain import staircase as st
 from app.modules.structural.domain.slab import Bars
 
@@ -223,24 +223,6 @@ def choose(inp: DogLeggedStairInput) -> Choice | tuple[int, float]:
 
 # ---------------------------------------------------------------------------------------------------------------- the sheet
 
-def _flight_sections(sheet: CalcSheet, k: int, trial: st.Trial, how: str, start: int) -> int:
-    """Flight k's sheet after its materials, the sections numbered on from ``start`` and its checks' ids prefixed f1_ or f2_."""
-    num = start
-    for sec in trial.sheet.sections[1:]:
-        title = sec.title.split(". ", 1)[1]
-        items: list[Step | Check] = []
-        for it in sec.items:
-            if isinstance(it, Check):
-                items.append(dataclasses.replace(it, id=f"f{k}_{it.id}"))
-            elif it.title.startswith("Waist:"):
-                items.append(dataclasses.replace(it, sub=WAIST_BASIS[how]))
-            else:
-                items.append(it)
-        sheet.sections.append(Section(f"{num}. Flight {k}: {title[0].lower()}{title[1:]}", items))
-        num += 1
-    return num
-
-
 def _sheet(inp: DogLeggedStairInput, ch: Choice) -> CalcSheet:
     r1, r2 = ch.trials[0].r, ch.trials[1].r
     g1, g2 = r1["g"], r2["g"]
@@ -268,8 +250,8 @@ def _sheet(inp: DogLeggedStairInput, ch: Choice) -> CalcSheet:
                    "e = g / 2", f"{_n(gap, 0)} / 2", WELL_SHARE * gap, "mm", 0)
     sheet.step(f"{REF}, Cl. 33.3", "One waist for both flights and the landing (interpretation 181)", "t", WAIST_BASIS[ch.how], g1.t, "mm", 0)
 
-    num = _flight_sections(sheet, 1, ch.trials[0], ch.how, 3)
-    num = _flight_sections(sheet, 2, ch.trials[1], ch.how, num)
+    num = st.stair_sections(sheet, 1, ch.trials[0], WAIST_BASIS[ch.how], 3)
+    num = st.stair_sections(sheet, 2, ch.trials[1], WAIST_BASIS[ch.how], num)
 
     wl = ch.well
     if wl is not None:

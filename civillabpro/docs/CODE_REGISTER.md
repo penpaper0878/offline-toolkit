@@ -986,6 +986,40 @@ A whole dog-legged stair from floor to floor (`dog_legged_stair`): two flights s
 * Cl. 33.2: whether the half each way of an open well's common area is meant to cover a dog-legged stair's landing as well (interpretation 180).
 * Cl. 22.2(a) for the well's strip, a slab supported by slabs rather than beams or walls (interpretation 183).
 
+### Open-well stair engine 1.0.0: clauses taken (STR-058)
+
+A whole open-well stair from floor to floor (`open_well_stair`): three flights round a well, turning a right angle at each of two quarter landings. Each flight spans with its landings as one slab (Cl. 33.1(c)) and is designed by the staircase engine as it stands, so the clauses of the staircase above apply to each, its checks prefixed `f1_`, `f2_` and `f3_`. Besides them, the flights' bars crossing in each landing are checked, prefixed `l1_` and `l2_`. The code text was not read (D53); the clauses are taken as commonly published.
+
+| Clause | Subject | Where |
+|---|---|---|
+| Cl. 33.1(c) | each flight with its quarter landings: flight 1 from the beam at the lower floor to the wall or beam at the landings' end, flight 2 between the walls or beams at the landings' sides, flight 3 from the landings' end to the beam at the upper floor (interpretation 186) | `flight_input`, the sheet's section 2 |
+| Cl. 33.2 | a landing common to two flights at right angles: half its load on each (interpretation 187); the outer sides built in | `flight_input` (the staircase engine's open well), the sheet's section 2 |
+| Cl. 33.3 | one waist for the three flights and the landings (interpretation 187) | `choose`, the sheet's section 2 |
+| Cl. 38.1, Cl. 38.1(f) | the moment of resistance of the inner layer of bars in a landing, at its smaller depth, the neutral axis not below x_u,max (interpretation 188) | `crossing_of`, check `l1_inner`, `l2_inner` |
+| Cl. 26.5.2.1 | each flight's main bars as the other's distribution bars over the landing: the lesser area not below the minimum (interpretation 188) | checks `l1_dist`, `l2_dist` |
+| Cl. 26.3.3(b)(2) | their spacing, the wider, within 5d or 450 mm at the inner layer's depth | checks `l1_s_dist`, `l2_s_dist` |
+
+### Open-well stair engine: interpretations
+
+186. **The flights and the quarter landings.**
+    * The riser is H / n for the n risers of the storey. The middle flight has n_2, entered; the first has n_1, half of the rest rounded up unless entered; the third the rest. Each flight has at least 2 and at most 25. The treads are alike; each landing begins at its arriving flight's last riser, and the leaving flight's first riser stands at its edge.
+    * The quarter landings are W square, W the flights' width. So the well is as wide as the middle flight's going, g = G_2 = (n_2 - 1) T, and the stair hall is 2W + G_2 across and max(G_1, G_3) + W along.
+    * Each flight spans along its length with its landings as one slab (Cl. 33.1(c)): flight 1 from the beam at the lower floor to the wall or beam at the landings' end (E), with landing 1 at its top; flight 2 across the hall, between the walls or beams at the landings' sides (S1 and S2), with a landing at each end; flight 3 from E to the beam at the upper floor, with landing 2 at its bottom. The supports are of one width. Each flight is the staircase engine's flight with its landings along, as it stands (interpretation 179 and the staircase's interpretations).
+    * With the outer sides built in, each flight's outer side is built into the wall of the stair hall (Cl. 33.2 for one side); the sides at the well are free.
+187. **The landings' load, and one waist.** Each quarter landing is common to two flights spanning at right angles, so each flight carries half its load (Cl. 33.2 as commonly read for open wells; the staircase engine's open-well share, 0.5). The flights' own loads are not changed. The landings are part of the flights' slabs, so the stair has one waist. With the waist blank, it is the least, from 100 mm in 10 mm steps, at which each flight's smallest bar 100 mm apart or more, at the spacing its area needs, passes every check, and both landings' crossing bars pass (interpretation 188). With the waist entered, each flight is designed at it as the staircase engine designs it. Where no waist passes so, each flight is designed alone and the thinner again at the thickest one's waist, and the sheet says so. Each flight takes its own bars.
+188. **The bars crossing in the landings.**
+    * In each landing two flights' main bars cross at right angles. Each flight's moment over the landing's level soffit (from its soffit kink to its support for the arriving flight, from its support to its soffit kink for the leaving one) is the largest of its own statics there: at its point of zero shear where that lies over the landing, otherwise at the nearer end.
+    * The bars of the larger moment lie outermost, at the flight's own effective depth; the leaving flight's where the moments are equal. The other flight's bars lie on them, at d_i = t - c - d_outer - d_inner / 2, and their moment of resistance there (Cl. 38.1, not below x_u,max) must carry their flight's moment over the landing.
+    * Each flight's main bars stand in for the other's distribution bars over the landing: the lesser of the two areas must be at least the minimum of Cl. 26.5.2.1, and the wider spacing within 5d_i or 450 mm. So each flight's distribution bars stop a spacing short of the landing's level soffit, as over a landing across (interpretation 185); its top bars and their distribution bars at the supports are kept.
+    * The landings' two-way action and the corners' torsion are not counted; each flight is simply supported (the staircase engine's interpretation 179).
+189. **The take-off.** Each flight is measured between the faces of its supports, as the staircase measures it, and each quarter landing once, with the flight arriving at it: the leaving flight's part over the landing, from its support's face to its first riser, is left out. The slab over the beams and walls is measured with them, and with the outer sides built in so are the built-in strips beside the landings, which lie over the walls carrying the other flight's end. The formwork is to the soffits and the risers, and to the flights' open sides between the lines of the landings' risers and the floors' beams.
+
+### Open-well stair engine: to cross-check against a printed copy
+
+* Cl. 33.2: the half each way of the area common to two spans at right angles, as applied to an open well's quarter landings (interpretation 187).
+* Whether IS 456, SP 34 or a handbook states which layer of the crossing bars in a quarter landing should lie outermost (interpretation 188).
+* Cl. 26.5.2.1 and Cl. 26.3.3(b)(2) for one flight's main bars counted as the other's distribution bars (interpretation 188).
+
 ## SP 16:1980, Design aids for reinforced concrete to IS 456:1978
 
 Handbook, not a code; still the standard reference for IS 456:2000 flexure and shear aids. Used for: Table A (steel stress at strain, in both hand checks), Table E (limiting moment factors, in tests), Table F (compression steel stress, in tests), Cl. 2.3.2 (doubly reinforced sections), Cl. 4.1 (closed form behind Table 19, in tests and the hand check).

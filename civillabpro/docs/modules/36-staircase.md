@@ -16,7 +16,7 @@ The design follows Cl. 33, Stairs, with the rules for slabs (interpretations 173
 | STR-055 stairs spanning across, and cantilevered treads | later |
 | STR-056 the landings that span across the flight, as slabs | done (engine 1.1.0) |
 | STR-057 a dog-legged stair as one design | done (module note 37) |
-| STR-058 an open-well stair as one design | later |
+| STR-058 an open-well stair as one design | done (module note 38) |
 
 ## What it does
 
@@ -171,7 +171,7 @@ Where the landings span across the flight (Cl. 33.1(b)), each is now designed as
 ## Limits
 
 * One straight flight spanning along its length, simply supported. Stairs spanning across, between stringers or walls, and cantilevered treads are STR-055. Folded-plate and helical stairs are not covered.
-* A landing spanning across is as wide as the flight, between walls or beams at its sides; a landing across a wider stair hall, carrying the flight on part of its span, is not covered. A dog-legged stair is designed whole by its own element (STR-057, module note 37); an open-well stair flight by flight (STR-058).
+* A landing spanning across is as wide as the flight, between walls or beams at its sides; a landing across a wider stair hall, carrying the flight on part of its span, is not covered. A dog-legged stair is designed whole by its own element (STR-057, module note 37), and so is an open-well stair of three flights (STR-058, module note 38).
 * The steps are unreinforced, the landings as thick as the waist, and the flight's load is uniform over the going.
 * Uniform imposed load on plan; a concentrated load on a tread, vibration and the earthquake's forces are not covered.
 * Cl. 33 and the detailing at the kinks are as commonly published or as practice, pending a printed copy (see the code register).

@@ -30,7 +30,7 @@ tests/handcheck/check_staircase.py reproduces the results independently.
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, model_validator
@@ -38,7 +38,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from app.engineering import is456
 from app.engineering import is456_slabs as sl
 from app.engineering.rebar import bar_area
-from app.engineering.trace import CalcSheet, Check, Section
+from app.engineering.trace import CalcSheet, Check, Section, Step
 from app.modules.structural.domain import footing as iso
 from app.modules.structural.domain.footing import bent_value
 from app.modules.structural.domain.slab import SLAB_BAR_DIAMETERS, Bars, spacing_for
@@ -761,6 +761,25 @@ def evaluate(inp: StaircaseInput, t: float, dia: int, floor: float = ABSOLUTE_MI
         "landings": landings,
     }
     return Trial(sheet, r)
+
+
+def stair_sections(sheet: CalcSheet, k: int, trial: Trial, waist_basis: str, start: int) -> int:
+    """Flight k's sheet within a stair's, after its materials: the sections numbered on from ``start``, their titles led by the flight,
+    its checks' ids prefixed f1_, f2_, ... and its waist's basis the stair's. Returns the next section's number."""
+    num = start
+    for sec in trial.sheet.sections[1:]:
+        title = sec.title.split(". ", 1)[1]
+        items: list[Step | Check] = []
+        for it in sec.items:
+            if isinstance(it, Check):
+                items.append(replace(it, id=f"f{k}_{it.id}"))
+            elif it.title.startswith("Waist:"):
+                items.append(replace(it, sub=waist_basis))
+            else:
+                items.append(it)
+        sheet.sections.append(Section(f"{num}. Flight {k}: {title[0].lower()}{title[1:]}", items))
+        num += 1
+    return num
 
 
 def _dias(inp: StaircaseInput, t: float) -> list[int]:

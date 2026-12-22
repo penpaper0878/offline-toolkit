@@ -236,7 +236,7 @@ def take_off(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     assert hs[0] is not None and hs[1] is not None
     want: list[tuple[int, int, float]] = []
     for k, (sk, dk, h) in enumerate(zip(sks, d["flights"], hs, strict=True), 1):
-        want += cs.flight_bars(sk, dk, h, ("top" if k == 1 else "bottom", D))
+        want += cs.flight_bars(sk, dk, h, {"top" if k == 1 else "bottom": D})
     f1, f2 = (cs.flight(sk, t) for sk in sks)
     c, gap, w = hs[0]["c"], s["gap_mm"], s["support_width_mm"]
     B = s["width_mm"] + 110 * hs[0]["ns"]

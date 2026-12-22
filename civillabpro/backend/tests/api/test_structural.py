@@ -20,7 +20,7 @@ def design(client, team, project):
 def test_elements_registry_describes_the_beam(client, owner):
     elements = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=owner).json()}
     assert list(elements) == ["beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing",
-                              "strap_footing", "pile_cap", "retaining_wall", "staircase", "dog_legged_stair"]
+                              "strap_footing", "pile_cap", "retaining_wall", "staircase", "dog_legged_stair", "open_well_stair"]
     beam = elements["beam"]
     assert beam["type"] == "beam" and beam["code_basis"][0] == "IS 456:2000" and beam["limitations"]
     assert beam["defaults"]["clear_span_mm"] == 4000
@@ -553,6 +553,25 @@ def test_dog_legged_stair_goes_through_the_same_life_cycle(client, team, project
     d, revised, wb, doc = _life_cycle(client, team, project, "dog_legged_stair", "DL1", {"risers": 22})
     assert revised["result"]["data"]["t"] > d["result"]["data"]["t"] and revised["result"]["data"]["flights"][0]["span"] == 4430
     assert wb["BBS"]["B8"].value == "Flight 1: main bars, bottom, T10 at 100: flight, L_d past the kink into the mid landing"
+    assert {"CLP-REBAR", "CLP-CONCRETE", "CLP-SUPPORT"} <= {layer.dxf.name for layer in doc.layers}
+
+
+def test_open_well_stair_goes_through_the_same_life_cycle(client, team, project):
+    ow = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=team["viewer"]).json()}["open_well_stair"]
+    assert ow["title"] == "RCC open-well stair" and ow["defaults"]["risers"] == 20 and ow["defaults"]["middle_flight_risers"] == 4
+    assert "Cl. 33.2" in ow["description"] and any("Four flights" in x or "four flights" in x for x in ow["limitations"])
+    props = ow["input_schema"]["properties"]
+    assert props["sides_built_in"]["labels"]["outer"] == "The outer side of each flight" and props["middle_flight_risers"]["group"] == "Steps"
+
+    calc = client.post("/api/v1/structural/open_well_stair/calculate", headers=team["viewer"], json={}).json()
+    assert calc["status"] == "ok" and calc["key_results"][2]["value"] == 160 and calc["key_results"][5]["value"] == "T8 @ 100, T8 @ 130, T8 @ 100"
+    assert [v["id"] for v in calc["drawing"]["views"]] == ["plan", "section_1", "section_2", "section_3"]
+    r = client.post("/api/v1/structural/open_well_stair/calculate", headers=team["viewer"], json={"first_flight_risers": 15})
+    assert r.status_code == 422 and "third flight needs at least 2 risers" in r.json()["error"]["message"]
+
+    d, revised, wb, doc = _life_cycle(client, team, project, "open_well_stair", "OW1", {"middle_flight_risers": 6})
+    assert revised["result"]["data"]["t"] > d["result"]["data"]["t"] and revised["result"]["data"]["well"] == 1500
+    assert wb["BBS"]["B8"].value == "Flight 1: main bars, bottom, T8 at 150: flight, L_d past the kink into landing 1"
     assert {"CLP-REBAR", "CLP-CONCRETE", "CLP-SUPPORT"} <= {layer.dxf.name for layer in doc.layers}
 
 

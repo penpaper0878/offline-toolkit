@@ -89,7 +89,7 @@ def _landing_items(inp: DogLeggedStairInput, rf: dict[str, Any]) -> list[dict[st
 def bar_schedule(inp: DogLeggedStairInput, rf: dict[str, Any]) -> dict[str, Any]:
     items: list[dict[str, Any]] = []
     for k, frf in enumerate(rf["flights"], 1):
-        own = sd.bar_schedule(flight_input(inp, k), frf, shared=("top" if k == 1 else "bottom", rf["shared"]))
+        own = sd.bar_schedule(flight_input(inp, k), frf, shared={"top" if k == 1 else "bottom": rf["shared"]})
         for it in own["items"]:
             desc = it["description"][0].lower() + it["description"][1:]
             desc = desc.replace("top landing" if k == 1 else "bottom landing", "mid landing")

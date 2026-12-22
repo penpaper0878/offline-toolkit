@@ -33,7 +33,8 @@ MAX_USES = 8
 # file name prefix -> element; the longest prefix wins
 _FILES = {"beam": "beam", "continuous_": "continuous_beam", "column": "column", "circular_column": "circular_column", "slab": "slab", "footing": "footing",
           "combined_footing": "combined_footing", "strap_footing": "strap_footing", "pile_cap": "pile_cap",
-          "retaining_wall": "retaining_wall", "staircase": "staircase", "dog_legged_stair": "dog_legged_stair"}
+          "retaining_wall": "retaining_wall", "staircase": "staircase", "dog_legged_stair": "dog_legged_stair",
+          "open_well_stair": "open_well_stair"}
 
 
 def element_of(path: pathlib.Path) -> str | None:

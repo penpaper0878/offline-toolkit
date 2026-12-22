@@ -13,9 +13,9 @@ The design follows Cl. 33, Stairs, through the staircase engine (interpretations
 | Item | State |
 |---|---|
 | STR-057 a dog-legged stair as one design | done |
-| STR-058 an open-well stair as one design, three or more flights round a well | later |
+| STR-058 an open-well stair as one design, three flights round a well | done (module note 38) |
 | STR-055 stairs spanning across, and cantilevered treads | later |
-| STR-056 the landings that span across the flight, as slabs | later |
+| STR-056 the landings that span across the flight, as slabs | done (staircase 1.1.0) |
 
 ## What it does
 
@@ -98,7 +98,7 @@ Other cases:
   * `DogLeggedStairInput`, with the riser and the flights' risers as properties;
   * `flight_input` (each flight as a `StaircaseInput`), `landing_bars`, `well_span`, `well_of` (the well's strip);
   * `choose` (the one waist), `_sheet` (the stair's section, each flight's sections renumbered, the well's), `_flags`, `design_dog_legged_stair`.
-  It reuses the staircase engine through `evaluate`, `first_fit`, `select`, `reinforcement_of` and `data_of`, which the staircase now exposes; `evaluate` and `select` take the landing's extra width.
+  It reuses the staircase engine through `evaluate`, `first_fit`, `select`, `reinforcement_of` and `data_of`, which the staircase now exposes; `evaluate` and `select` take the landing's extra width. Since STR-058 a flight's sections are numbered into the stair's sheet by the staircase's `stair_sections`, which the open-well stair shares.
 * `structural/domain/dog_legged_stair_detailing.py`: the flights' schedules from the staircase's with the shared landing region left out, the landing's own bars, the quantities and the four views.
 * `structural/domain/staircase_detailing.py`: `bar_schedule` takes the shared landing region; `section_view` is public for the flights' sections.
 * A registry entry, "RCC dog-legged stair". No endpoint, table, screen or migration. The desktop smoke test designs the new element.
@@ -129,7 +129,7 @@ Other cases:
 
 ## Limits
 
-* Two flights side by side with one mid landing between floors, each simply supported. An open-well stair, with three or more flights round a well, is STR-058; until then it is designed flight by flight with the staircase.
+* Two flights side by side with one mid landing between floors, each simply supported. An open-well stair of three flights round a well is its own element (STR-058, module note 38).
 * The flights are alike in width and tread, and one waist serves both and the landing. The beams at the floors and the landing's support are of one width.
 * The landing over the well is shared equally; its support at the end is neglected for the well's strip.
 * The flights' and the landing's own limits are the staircase's.

@@ -638,10 +638,10 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     return n, bad
 
 
-def flight_bars(s: dict, d: dict, h: dict, shared: tuple[str, float] | None = None) -> list[tuple[int, int, float]]:
-    """The flight's schedule as (dia, count, cutting length) from its coordinates. ``shared``: (end, length), the landing at that end
-    shared with another flight, whose distribution bars over the length from the slab's end are counted with the stair, the flight's
-    own stopping a spacing short of them."""
+def flight_bars(s: dict, d: dict, h: dict, shared: dict[str, float] | None = None, shared_top: bool = True) -> list[tuple[int, int, float]]:
+    """The flight's schedule as (dia, count, cutting length) from its coordinates. ``shared``: {end: length}, a landing shared with
+    another flight, whose distribution bars over the length from the slab's end are counted with the stair, the flight's own stopping
+    a spacing short of them; ``shared_top``: those under the top bars too."""
     f = flight(s, d["t"])
     c, dia, t, L_d = h["c"], d["dia"], d["t"], h["ld"]
     width = s["width_mm"] + 110 * h["ns"]
@@ -662,15 +662,18 @@ def flight_bars(s: dict, d: dict, h: dict, shared: tuple[str, float] | None = No
         for length in tops:
             want.append((dia, n_top, ceil5(length + leg - 2 * dia)))
     dd, sd = h["dd"], h["s_dist"]
-    cut = None if shared is None else (hi - shared[1] if shared[0] == "top" else lo + shared[1])
+    shared = shared or {}
 
-    def bars(line: list[tuple[float, float]], a: float, b: float) -> int:
-        """At sd along the line from a to b, one at each end; short of the shared landing's bars."""
-        if cut is not None and shared is not None and shared[0] == "top" and b > cut:
-            return math.floor(length_on(line, a, cut) / sd + 1e-9) if cut > a else 0
-        if cut is not None and shared is not None and shared[0] == "bottom" and a < cut:
-            return math.floor(length_on(line, cut, b) / sd + 1e-9) if b > cut else 0
-        return math.floor(length_on(line, a, b) / sd + 1e-9) + 1
+    def bars(line: list[tuple[float, float]], a: float, b: float, cuts: bool = True) -> int:
+        """At sd along the line from a to b, one at each end; short of the shared landings' bars, by one at each."""
+        n0 = 1
+        if cuts and "top" in shared and b > hi - shared["top"]:
+            b, n0 = hi - shared["top"], n0 - 1
+        if cuts and "bottom" in shared and a < lo + shared["bottom"]:
+            a, n0 = lo + shared["bottom"], n0 - 1
+        if b <= a:
+            return 0
+        return max(math.floor(length_on(line, a, b) / sd + 1e-9) + n0, 0)
 
     landings = d.get("landings")
     if landings:  # the landings' bars across stand in for the distribution bars over their level soffits
@@ -679,7 +682,7 @@ def flight_bars(s: dict, d: dict, h: dict, shared: tuple[str, float] | None = No
         want.append((dd, bars(f["soffit_line"], lo + c, hi - c), ceil5(width - 2 * c)))
     if f["faces"]:
         e = 0.1 * f["L"]
-        n_td = sum(bars(f["top_line"], a, b) for a, b in ((lo + c, f["faces"][0] + e), (f["faces"][1] - e, hi - c)))
+        n_td = sum(bars(f["top_line"], a, b, shared_top) for a, b in ((lo + c, f["faces"][0] + e), (f["faces"][1] - e, hi - c)))
         if n_td:
             want.append((dd, n_td, ceil5(width - 2 * c)))
     if landings:

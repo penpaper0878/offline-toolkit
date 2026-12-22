@@ -23,6 +23,7 @@ from app.modules.structural.domain import (
     dog_legged_stair,
     footing,
     groups,
+    open_well_stair,
     pile_cap,
     retaining_wall,
     slab,
@@ -334,6 +335,26 @@ ELEMENTS: dict[str, ElementSpec] = {
             "Each flight is simply supported with its part of the landing, and carries half the landing over the well; the well's strip is "
             "checked as a slab spanning across between the flights.",
             "The steps are unreinforced and the landing as thick as the waist; headroom under the landing and the flights is not checked.",
+            "Uniform imposed load on plan; a concentrated load on a tread, vibration and earthquake forces are not covered.",
+        ),
+    ),
+    open_well_stair.ELEMENT_TYPE: ElementSpec(
+        type=open_well_stair.ELEMENT_TYPE,
+        title="RCC open-well stair",
+        description="A whole open-well stair from floor to floor: three flights round a well, turning at two quarter landings each common to "
+                    "two flights at right angles and carrying half its load each way (Cl. 33.2); each flight spanning with its landings "
+                    "(Cl. 33.1(c)), one waist for the stair, and the flights' bars crossing in the landings checked.",
+        engine_version=open_well_stair.ENGINE_VERSION,
+        code_basis=open_well_stair.CODE_BASIS,
+        input_model=open_well_stair.OpenWellStairInput,
+        design=open_well_stair.design_open_well_stair,
+        limitations=(
+            "Three straight flights of one width turning a right angle at each of two square quarter landings, on beams at the floors and "
+            "walls or beams round the stair hall at the landings; the supports of one width. Two flights at right angles, four flights round "
+            "a well and winders are not covered.",
+            "Each flight is simply supported with its landings, each landing at half its load (Cl. 33.2); the landings' two-way action and "
+            "the corners' torsion are not counted.",
+            "The steps are unreinforced and the landings as thick as the waist; headroom under the landings and the flights is not checked.",
             "Uniform imposed load on plan; a concentrated load on a tread, vibration and earthquake forces are not covered.",
         ),
     ),

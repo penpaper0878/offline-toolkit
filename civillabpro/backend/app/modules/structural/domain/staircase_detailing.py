@@ -104,10 +104,11 @@ def top_bar_lengths(g: Geometry, cover: float) -> tuple[float, float] | None:
     return (developed(g, g.x_start + cover, g.faces[0] + ext, g.tk1, g.tk2), developed(g, g.faces[1] - ext, g.x_end - cover, g.tk1, g.tk2))
 
 
-def bar_schedule(inp: StaircaseInput, rf: dict[str, Any], shared: tuple[str, float] | None = None) -> dict[str, Any]:
-    """The flight's bars. ``shared``: (end, length), the landing at that end ("bottom" or "top") shared with another flight; over the
-    length from the slab's end there its distribution bars, bottom and top, are scheduled with the stair, across the whole landing
-    (interpretation 182), and the flight's own stop a spacing short of them."""
+def bar_schedule(inp: StaircaseInput, rf: dict[str, Any], shared: dict[str, float] | None = None, shared_top: bool = True) -> dict[str, Any]:
+    """The flight's bars. ``shared``: {end: length}, a landing ("bottom" or "top") shared with another flight; over the length from the
+    slab's end there the flight's distribution bars are left to the stair (a dog-legged stair's across the whole landing,
+    interpretation 182; an open-well stair's other flight's main bars, interpretation 188), its own stopping a spacing short of them.
+    ``shared_top``: the distribution bars under the top bars left to the stair too (else the flight keeps its own)."""
     g = geometry_of(rf)
     c, dia, s, ld, bend = rf["cover"], rf["dia"], rf["spacing"], rf["ld"], rf["bend"]
     width = inp.width_mm + BUILT_IN_DEPTH * rf["sides"]  # the concrete's breadth, the built-in sides included
@@ -143,15 +144,20 @@ def bar_schedule(inp: StaircaseInput, rf: dict[str, Any], shared: tuple[str, flo
                 length + leg - 2 * dia, "A + B - 2d; A = along the top from the far face's cover to 0.1 L past the face, B = t - 2 cover")
     dd, sd = rf["dist_dia"], rf["dist_spacing"]
     lo, hi = rf["extent"]
-    end, cut = (None, 0.0) if shared is None else (shared[0], hi - shared[1] if shared[0] == "top" else lo + shared[1])
+    shared = shared or {}
+    cut_lo = lo + shared["bottom"] if "bottom" in shared else None
+    cut_hi = hi - shared["top"] if "top" in shared else None
 
-    def own(a: float, b: float, k1: float | None, k2: float | None) -> int:
-        """Distribution bars along [a, b] at sd, less those the shared landing's bars stand in for."""
-        if end == "top" and b > cut:
-            return along(developed(g, a, cut, k1, k2), sd) - 1 if cut > a else 0
-        if end == "bottom" and a < cut:
-            return along(developed(g, cut, b, k1, k2), sd) - 1 if b > cut else 0
-        return along(developed(g, a, b, k1, k2), sd)
+    def own(a: float, b: float, k1: float | None, k2: float | None, cuts: bool = True) -> int:
+        """Distribution bars along [a, b] at sd, less those the shared landings' bars stand in for: one a spacing short of each cut."""
+        drop = 0
+        if cuts and cut_hi is not None and b > cut_hi:
+            b, drop = cut_hi, drop + 1
+        if cuts and cut_lo is not None and a < cut_lo:
+            a, drop = cut_lo, drop + 1
+        if b <= a:
+            return 0
+        return max(along(developed(g, a, b, k1, k2), sd) - drop, 0)
 
     landings = rf.get("landings")
     if landings:  # the landings' bars across stand in for the flight's distribution bars over their level soffits (interpretation 185)
@@ -164,7 +170,7 @@ def bar_schedule(inp: StaircaseInput, rf: dict[str, Any], shared: tuple[str, flo
     if tops is not None:
         assert g.faces is not None
         ext = TOP_EXTENT * g.span
-        n_td = own(lo + c, g.faces[0] + ext, g.tk1, g.tk2) + own(g.faces[1] - ext, hi - c, g.tk1, g.tk2)
+        n_td = own(lo + c, g.faces[0] + ext, g.tk1, g.tk2, shared_top) + own(g.faces[1] - ext, hi - c, g.tk1, g.tk2, shared_top)
         if n_td:
             add(f"Distribution bars under the top bars, T{dd} at {sd:.0f}", "straight", dd, n_td, {"A": width - 2 * c}, width - 2 * c,
                 "A = breadth - 2 cover")
@@ -266,9 +272,15 @@ def quantities(inp: StaircaseInput, rf: dict[str, Any], bbs: dict[str, Any]) -> 
     }
 
 
-def section_view(view: View, g: Geometry, rf: dict[str, Any]) -> None:
-    """The section along the flight: the concrete, the supports, the bars, the dimensions and the labels."""
+def section_view(view: View, g: Geometry, rf: dict[str, Any], crossing: dict[str, dict[str, Any]] | None = None) -> None:
+    """The section along the flight: the concrete, the supports, the bars, the dimensions and the labels. ``crossing``: {end: bars},
+    a quarter landing of an open-well stair at that end, across which another flight's main bars run (interpretation 188): those bars
+    end on over the breadth of their flight ("dia", "spacing", "breadth", its outer edge "edge" beyond the face of this flight's
+    support there), below this flight's where "outer" and on them otherwise, labelled "label"; this flight's distribution bars stop at
+    the soffit's kink."""
+    crossing = crossing or {}
     c, dia, ld = rf["cover"], rf["dia"], rf["ld"]
+    lift = {end: (x["dia"] if x["outer"] else 0.0) for end, x in crossing.items()}  # this flight's bars raised on the other's
     lo, hi = rf["extent"]
     th = max(hi - lo, g.rise) / 45.0
     # the concrete: the stepped top, then the soffit back
@@ -302,11 +314,12 @@ def section_view(view: View, g: Geometry, rf: dict[str, Any]) -> None:
     gb = offset(g, g.t - c - dia / 2.0)
     run = (g.t - 2.0 * c) / g.sin
     xa = g.x_start + c
-    path = [(xa, soffit(gb, xa))]
+    up = lift.get("bottom", 0.0)
+    path = [(xa, soffit(gb, xa) + up)]
     if rf["bend"]:
         path.insert(0, (xa, soffit(gb, xa) + g.t - 2 * c))
     if gb.sk1 is not None:
-        path.append((gb.sk1, soffit(gb, gb.sk1)))
+        path.append((gb.sk1, soffit(gb, gb.sk1) + up))
     if gb.sk2 is not None:
         k = (gb.sk2, soffit(gb, gb.sk2))
         path.append(k)
@@ -323,7 +336,7 @@ def section_view(view: View, g: Geometry, rf: dict[str, Any]) -> None:
     view.polyline(path, closed=False, layer="rebar")
     if gb.sk2 is not None:
         # the top landing's bars: level to the kink, straight on into the flight, then down along the waist's top
-        y = g.rise - g.t + c + dia / 2.0
+        y = g.rise - g.t + c + dia / 2.0 + lift.get("top", 0.0)
         xe = g.x_end - c
         lpath = ([(xe, y + g.t - 2 * c)] if rf["bend"] else []) + [(xe, y), (gb.sk2, y)]
         straight = min(ld, run)
@@ -361,13 +374,23 @@ def section_view(view: View, g: Geometry, rf: dict[str, Any]) -> None:
                 xs = s0 + c + i * sx if end == "bottom" else s1 - c - i * sx
                 view.circle(min(max(xs, s0 + c), s1), y, dx / 2.0, "rebar")
     else:
-        n = along(developed(g, lo + c, hi - c, g.sk1, g.sk2), sd)
-        for i in range(n):
-            x = min(x_along(gd, lo + c, i * sd), hi - c)
+        a = g.sk1 if "bottom" in crossing and g.sk1 is not None else lo + c
+        b = g.sk2 if "top" in crossing and g.sk2 is not None else hi - c
+        n = along(developed(g, a, b, g.sk1, g.sk2), sd)
+        for i in range(1 if "bottom" in crossing else 0, n - 1 if "top" in crossing else n):
+            x = min(x_along(gd, a, i * sd), b)
             view.circle(x, soffit(gd, x), dd / 2.0, "stirrup")
+    for end, xo in crossing.items():  # the other flight's main bars across the quarter landing, end on
+        do, so = xo["dia"], xo["spacing"]
+        assert g.faces is not None
+        y = (0.0 if end == "bottom" else g.rise) - g.t + c + (do / 2.0 if xo["outer"] else dia + do / 2.0)
+        for i in range(count(xo["breadth"], c, do, so)):
+            x = g.faces[0] - xo["edge"] + c + do / 2.0 + i * so if end == "bottom" else g.faces[1] + xo["edge"] - c - do / 2.0 - i * so
+            view.circle(x, y, do / 2.0, "rebar")
 
-    # dimensions and labels
-    ybase = min(-g.t, soffit(g, lo)) - SUPPORT_DEPTH
+    # dimensions and labels; the stacked labels below a crossing label under the top landing, the span's dimension below them
+    y0 = 0.3 * g.rise if "top" not in crossing else min(0.3 * g.rise, g.rise - g.t - 4.4 * th)
+    ybase = min(min(-g.t, soffit(g, lo)) - SUPPORT_DEPTH, y0 - 4.4 * th - 1.2 * th)
     view.dim(0.0, ybase, g.span, ybase, -1.6 * th, f"L = {g.span:.0f}", th)
     view.dim(g.xk1, g.rise, g.xk2, g.rise, 2.6 * th, f"G = {g.n - 1} x {g.T:.0f} = {g.going:.0f}", th)
     if g.lb > 0:
@@ -377,13 +400,21 @@ def section_view(view: View, g: Geometry, rf: dict[str, Any]) -> None:
     view.dim(g.x_end, 0.0, g.x_end, g.rise, 2.0 * th, f"H = {g.n} x {g.R:.0f} = {g.rise:.0f}", th)
     # labels stacked below the flight, each leader from a point further down the flight than the one above it
     tx = g.xk1 + 0.6 * g.going
+    if soffit(g, tx) < y0 + 1.2 * th:  # the first line under the soffit: further up the slope, within the going
+        tx = min(tx + (y0 + 1.2 * th - soffit(g, tx)) * g.going / g.rise, g.xk2)
     for k, (frac, line, text) in enumerate(((0.5, gd, f"T{dd} @ {sd:.0f} distribution"), (0.35, gb, f"T{dia} @ {rf['spacing']:.0f} main"),
                                              (0.2, g, f"waist t = {g.t:.0f}"))):
         x = g.xk1 + frac * g.going
-        view.leader(x, soffit(line, x), tx, 0.3 * g.rise - 2.2 * k * th, text, th)
+        view.leader(x, soffit(line, x), tx, y0 - 2.2 * k * th, text, th)
     if g.faces is not None and rf["top_spacing"]:
         xt = g.faces[0] + 0.5 * TOP_EXTENT * g.span
         view.leader(xt, soffit(gt, xt), lo - 0.05 * (hi - lo), 0.45 * g.rise, f"T{dia} @ {rf['top_spacing']:.0f} top, both ends", th)
+    for end, xo in crossing.items():  # under the landing, beside its support, on two lines
+        assert g.faces is not None
+        first, second = xo["label"].split(", ", 1)
+        x, y, anchor = (g.faces[0] + 0.4 * th, -g.t, "start") if end == "bottom" else (g.faces[1] - 0.4 * th, g.rise - g.t, "end")
+        view.text(x, y - 1.3 * th, first + ",", th, anchor=anchor)
+        view.text(x, y - 2.6 * th, second, th, anchor=anchor)
     if landings:  # each landing's bars across, under its "landing spans across"
         xb, xt_ = landings["bottom"], landings["top"]
         view.text(g.x_start + 0.5 * g.lb, -g.t - 3.0 * th, f"T{xb['dia']} @ {xb['spacing']:.0f} across", th, anchor="middle")
