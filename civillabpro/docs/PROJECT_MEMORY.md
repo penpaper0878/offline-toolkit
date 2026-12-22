@@ -208,6 +208,7 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * Tests: hand check `check_staircase.py` extends to the landings by its own routes (the reaction from the 1 mm strips, the moment as the reaction's moment less the half-span's load, the steel by bisection, every verdict at the engine's bars, the bar rule worked again, the landings' schedule rows from the flight's coordinates, their concrete by clipping the outline): 91 results of the worked example, 3804 values of 32 other flights (five failing as expected), 3 stops, 7 faulty engines caught (the reaction left off the landings, a landing spanning its clear width alone). Unit: `test_staircase.py` 15. API: the staircase's life cycle designs the landings across. The walkthrough puts the flight on landings across for "T8 @ 220, T8 @ 220" and back.
 * Backlog: STR-056 done.
 * Checks: ruff clean; every hand check passing; pytest 985 passed and 1 skipped; client typecheck, lint, 97 tests and build; the walkthrough with ERRORS 0; the report with the landings (10 pages) and the sections across each landing looked at.
+* **CI green** on fbf9c93: backend (SQLite and PostgreSQL), frontend and walkthrough. The desktop workflow runs only on changes to the desktop app, the server's entry point or its dependencies, so it did not run; the engine's change reaches the packaged app unchanged in kind.
 
 ### Since 0.12.0 (22 December 2026): STR-057 a dog-legged stair
 
