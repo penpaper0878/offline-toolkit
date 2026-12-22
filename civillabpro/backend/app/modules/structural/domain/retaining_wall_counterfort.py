@@ -93,7 +93,7 @@ def pressure_at(inp: RetainingWallInput, ka: float, z: float, q: float, below: b
         ly = lys[0] if zm <= 1e-12 else next(x for x in reversed(lys) if x.top <= zm + (1e-12 if below else -1e-12))
         pieces = rw._pieces(inp, zw, zm)
         sv = pieces[-1][2] + pieces[-1][3] * (pieces[-1][1] - pieces[-1][0]) if pieces else 0.0
-        return rw.active_at(inp, ly, sv, zm, q) + water
+        return math.cos(math.radians(inp.backfill_slope_deg)) * rw.active_at(inp, ly, sv, zm, q) + water
     sv = inp.soil_unit_weight_kn_m3 * min(zm, zw) + rw.submerged(inp) * max(zm - zw, 0.0)
     return ka * math.cos(math.radians(inp.backfill_slope_deg)) * (sv + q) + water
 
@@ -319,22 +319,33 @@ class HeelLoad:
 def heel_loads(inp: RetainingWallInput, geo: Geometry, st: Stability) -> tuple[HeelLoad, ...]:
     """w(x) = gamma_f (the soil's column over the heel with the slope's wedge, the surcharge in the case with its weight, the vertical
     component of the thrust on the heel's plane spread across the heel, the heel's own weight, less the pressure under it and the
-    uplift), at the stem's back face, at the heel's end and where the pressure under the base meets nought between them: w is linear
-    between those (interpretation 209)."""
+    uplift), at the stem's back face, at the heel's end, where the pressure under the base meets nought between them and, for layers
+    parallel to a slope, where a boundary meets the water table or the base's top: w is linear between those (interpretations 209,
+    212)."""
     gf, gc, m = inp.load_factor, inp.concrete_unit_weight_kn_m3, 1e-3
     x0, B, Db, h, Lh = (geo.toe + geo.tb) * m, geo.B * m, geo.db * m, geo.h * m, geo.heel * m
-    column = rw.soil_weight(inp, h)
-    slope = inp.soil_unit_weight_kn_m3 * math.tan(math.radians(inp.backfill_slope_deg))
+    tb_ = math.tan(math.radians(inp.backfill_slope_deg))
+    zw = rw.water_depth(inp)
+    kinks: list[float] = []
+    if rw.profiled(inp):  # the column x - x0 from the stem, its layers parallel to the slope (interpretation 212)
+        def column(x: float) -> float:
+            s = (x - x0) * tb_
+            return rw.column(inp, h + s, zw + s)[0]
+        if tb_ > 0:  # where a layer's boundary meets the water table or the base's top: the column's weight bends there
+            kinks = [x0 + (t - d) / tb_ for t in (ly.top for ly in rw.soils(inp)[1:]) for d in (h, zw)]
+    else:
+        def column(x: float) -> float:
+            return rw.soil_weight(inp, h) + inp.soil_unit_weight_kn_m3 * tb_ * (x - x0)
     pv = {ld.key: ld.w for ld in st.loads if ld.key in ("pv", "pv_q")}
     u0, ku = st.uplift(B)
     out = []
     for i, case in enumerate(st.cases(B)):
         q0, k = case.line()
-        xs = [x0, B, *([-q0 / k] if abs(k) > 1e-15 and x0 + 1e-9 < -q0 / k < B - 1e-9 else [])]
+        xs = {x0, B, *([-q0 / k] if abs(k) > 1e-15 and x0 + 1e-9 < -q0 / k < B - 1e-9 else []),
+              *(x for x in kinks if math.isfinite(x) and x0 + 1e-9 < x < B - 1e-9)}
         thrust = (pv.get("pv", 0.0) + (pv.get("pv_q", 0.0) if i == 0 else 0.0)) / Lh
         for x in sorted(xs):
-            w = gf * (column + slope * (x - x0) + (inp.surcharge_kn_m2 if i == 0 else 0.0) + thrust + gc * Db - max(q0 + k * x, 0.0)
-                      - (u0 + ku * x))
+            w = gf * (column(x) + (inp.surcharge_kn_m2 if i == 0 else 0.0) + thrust + gc * Db - max(q0 + k * x, 0.0) - (u0 + ku * x))
             out.append(HeelLoad(case.name, x, w))
     return tuple(out)
 

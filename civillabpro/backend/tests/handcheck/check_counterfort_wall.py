@@ -16,8 +16,9 @@ route where one exists:
     band's ends and the boundaries, where the pressure is linear between);
   * the stem's bottom as a cantilever: Simpson's rule on the pressure within a_v = s/2 of the base times its arm (engine:
     differences of the closed-form moment and shear of the pressure from the top);
-  * the heel: its net load at 41 points across it and where the pressure under the base meets nought (engine: at the stem's
-    face, the heel's end and that point, linear between), the soil's column by Simpson's rule on its unit weight;
+  * the heel: its net load at 41 points across it, where the pressure under the base meets nought and, for layers parallel to a
+    slope, where a boundary meets the base's top or the water table (engine: at the stem's face, the heel's end and those points,
+    linear between), the soil's column by Simpson's rule on its unit weight, under a slope the column at each point;
   * the counterfort: its moment and shear by Simpson's rule on the pressure over the stem's height times the spacing; its depth at
     the base as the distance from the stem's front foot to the back edge's line by the cross product, tan theta = heel / h (engine:
     (t + heel) cos theta and atan); the flange b_f = h/6 + b_w + 6 t within a spacing; its steel by bisection on Annex G-1.1(b)
@@ -66,6 +67,8 @@ CASES: list[tuple[str, dict] | tuple[str, dict, set[str]]] = [
     ("water table", dict(water="water_table", water_table_mm=3000)),
     ("sloping backfill", dict(retained_height_mm=5000, backfill_slope_deg=15)),
     ("two layers, cohesive on top", dict(layers="two", cohesion_kn_m2=5)),
+    ("two layers under a slope", dict(layers="two", backfill_slope_deg=10)),
+    ("cohesive soil under a slope, water table", dict(cohesion_kn_m2=6, backfill_slope_deg=10, water="water_table", water_table_mm=3000)),
     ("shear key", dict(sliding_resistance="key")),
     ("passive pressure in front", dict(sliding_resistance="passive")),
     ("Fe500 M30", dict(fy=500, fck=30)),
@@ -118,6 +121,8 @@ def rib_weight(s: dict, st: dict, db: float, tb: float, toe: float, heel: float)
     area, xc, _ = cw.centroid([(x0, Db), (x0 + heel * m, Db), (x0, H)])
     h = H - Db
     mean = cw._column(items_of(s), h) / h
+    if cw.profiled_h(s):  # the mean over the soil above the heel, to its sloping surface (interpretation 212)
+        mean = st["w_soil"] / (heel * m * (h + (st["hv"] - st["H"]) * m / 2))
     return (s["concrete_unit_weight_kn_m3"] - mean) * area * bw / sp, xc
 
 
@@ -139,8 +144,8 @@ def cf_statics(s: dict, df: float, db: float, tb: float, toe: float, heel: float
 def p_at(s: dict, z: float, q: float) -> float:
     """The horizontal service pressure on the stem z mm below its top, kN/m2 (the lower layer's at a boundary)."""
     u, zw = max(z, 0.0) / 1000, cw.hw_of(s)
-    if cw.profiled_h(s):
-        return cw.pa(s, u, zw, q) + cw.u_water(u, zw)
+    if cw.profiled_h(s):  # inclined at the slope: its horizontal part
+        return cw.pa(s, u, zw, q) * math.cos(math.radians(s["backfill_slope_deg"])) + cw.u_water(u, zw)
     ka = cw.ka_coulomb(s["phi_deg"], s["backfill_slope_deg"])
     return ka * math.cos(math.radians(s["backfill_slope_deg"])) * (cw.sigma(s, u, zw) + q) + cw.u_water(u, zw)
 
@@ -268,7 +273,10 @@ def heel_w(s: dict, st: dict, db: float, tb: float, toe: float, heel: float, i: 
     m = 1e-3
     x0, Lh, h = (toe + tb) * m, heel * m, st["h"] * m
     c = st["cases"][i]
-    down = (cw._column(items_of(s), h) + gs * math.tan(math.radians(s["backfill_slope_deg"])) * (x - x0) + (q if i == 0 else 0.0)
+    tanb = math.tan(math.radians(s["backfill_slope_deg"]))
+    col = (cw.column(s, h + (x - x0) * tanb, cw.hw_of(s) + (x - x0) * tanb) if cw.profiled_h(s)  # the layers parallel to the slope
+           else cw._column(items_of(s), h) + gs * tanb * (x - x0))
+    down = (col + (q if i == 0 else 0.0)
             + (st["pv_s"] + (st["pv_q"] if i == 0 else 0.0)) / Lh + gc * db * m)
     return gf * (down - c["f"](x) - st["up"](x))
 
@@ -293,9 +301,12 @@ def heel_slab(s: dict, st: dict, db: float, tb: float, toe: float, heel: float, 
     _, sp, a = panel(s)
     S, A = sp / 1000, a / 1000
     x0, B = (toe + tb) / 1000, st["B"] / 1000
+    tanb, h = math.tan(math.radians(s["backfill_slope_deg"])), st["h"] / 1000
+    bends = [x for ly in cw.layers_of(s)[1:] for d in (h, cw.hw_of(s)) if cw.profiled_h(s) and tanb > 0 and math.isfinite(d)
+             and x0 < (x := x0 + (ly[0] - d) / tanb) < B]  # where a layer's boundary meets the base's top or the water table
     ws = []
     for i, c in enumerate(st["cases"]):
-        xs = [x0 + (B - x0) * j / 40 for j in range(41)] + ([c["kink"]] if c["kink"] is not None and x0 < c["kink"] < B else [])
+        xs = [x0 + (B - x0) * j / 40 for j in range(41)] + ([c["kink"]] if c["kink"] is not None and x0 < c["kink"] < B else []) + bends
         ws += [heel_w(s, st, db, tb, toe, heel, i, x) for x in xs]
     w_down, w_up = max(max(ws), 0.0), max(-min(ws), 0.0)
     sup = max(S * S * TABLE12["dead_support"], A * A / 2)
@@ -867,8 +878,8 @@ def take_off(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     bend = (1 if heel <= h else 2) * dia + 2 * dia  # the bend at the base's top: theta = 45 degrees where heel = h
     want.append((dia, ncf * cf["count"], c5(slope + db - 2 * c + d["anchorage_counterfort"]["leg"] + (rb + 1) * dia - bend)))
     lk = cf["link"]
-    for b, tie in zip(es["bands"], cf["ties"], strict=True):
-        legs = t + heel * (b["z1"] + b["z2"]) / 2 / h - 2 * c
+    for i, (b, tie) in enumerate(zip(es["bands"], cf["ties"], strict=True)):
+        legs = t + heel * (2 * i + 1) / 6 - 2 * c  # at the band's middle, h (2 i + 1) / 6 down, by similar triangles
         want.append((lk, ncf * rows(b["z1"], b["z2"], tie["s"]), c5(2 * legs + cf["bw"] - 2 * c - 4 * lk)))
     vt = cf["vties"]
     height = db - 2 * c + cw.ceil_to(cw.ld(vt["dia"], fck, fy), 50)
@@ -919,7 +930,7 @@ FAULTS = [
     ("the counterfort a rectangle, the stem not its flange", "app.engineering.is456.effective_flange_width",
      lambda kind, l0, bw, df, b, isolated: bw, "base"),
     ("the counterfort's shear without the inclined compression's share", f"{CF}.net_shear", lambda vu, mu, d, theta: vu, "base"),
-    ("the counterforts' concrete left out of the stability", f"{RW}.counterfort_weight", lambda inp, geo, w_soil: 0.0, "base"),
+    ("the counterforts' concrete left out of the stability", f"{RW}.counterfort_weight", lambda inp, geo, w_soil, area: 0.0, "base"),
     ("the stem's shear without the slab factor k", "app.engineering.is456_slabs.shear_factor_k", lambda D: 1.0, "base"),
     ("the shear reinforcement at f_y above 415", "app.engineering.is456.shear_fy", lambda fy: fy, "Fe500 M30"),
     ("ties of T10 and up only", f"{CF}.LINK_BARS", (10, 12), "base"),

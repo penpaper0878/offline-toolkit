@@ -346,9 +346,21 @@ let browser = null;
       await page.getByText(el.key).first().waitFor({ timeout: 10000 });
       await page.getByLabel('Layers of the soil').selectOption('two'); // two level layers (STR-062), then a cohesive soil, then one cohesionless again
       await page.getByText('3100 x 300').first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Slope of the backfill beta').fill('10'); // the layers parallel to a slope (STR-064), then level in the earthquake
+      await page.getByText('3350 x 350').first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Slope of the backfill beta').fill('0');
+      await page.getByText('3100 x 300').first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Earthquake', { exact: true }).selectOption('seismic');
+      await page.getByText('5250 x 450').first().waitFor({ timeout: 20000 });
+      await page.getByLabel('Earthquake', { exact: true }).selectOption('none');
+      await page.getByText('3100 x 300').first().waitFor({ timeout: 10000 });
       await page.getByLabel('Layers of the soil').selectOption('one');
       await page.getByText(el.key).first().waitFor({ timeout: 10000 });
       await page.getByLabel("Effective cohesion c'").fill('5');
+      await page.getByText('2600 x 350').first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Slope of the backfill beta').fill('10'); // a cohesive soil under a slope (STR-064), then level again
+      await page.getByText('2800 x 400').first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Slope of the backfill beta').fill('0');
       await page.getByText('2600 x 350').first().waitFor({ timeout: 10000 });
       await page.getByLabel("Effective cohesion c'").fill('0');
       await page.getByText(el.key).first().waitFor({ timeout: 10000 });

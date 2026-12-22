@@ -269,14 +269,15 @@ def _layers(view: View, r: dict[str, Any], th: float) -> None:
     properties written over the backfill (interpretation 204)."""
     B, T, tb, df, H = r["B"], r["toe"], r["tb"], r["df"], r["H"]
     xb, x1 = T + tb, B + 0.25 * B
+    up = (x1 - xb) * math.tan(math.radians(r.get("beta") or 0.0))  # behind the wall the layers run parallel to the backfill (interpretation 212)
     for i, ly in enumerate(r["layers"]):
         y = H - ly["top"]
         if i > 0 and y > -PCC_THICKNESS_MM:
-            view.line(xb, y, x1, y, "support")
+            view.line(xb, y, x1, y + up, "support")
             if y < df:
                 view.line(-0.25 * B, y, T, y, "support")
         words = f"gamma {ly['gamma']:g}, phi {ly['phi']:g}" + (f", c' {ly['c']:g}" if ly["c"] else "")
-        view.text(x1 + 0.3 * th, y - 1.2 * th if i > 0 else H - 1.2 * th, words if len(r["layers"]) == 1 else f"layer {i + 1}: {words}", 0.7 * th)
+        view.text(x1 + 0.3 * th, (y if i > 0 else H) + up - 1.2 * th, words if len(r["layers"]) == 1 else f"layer {i + 1}: {words}", 0.7 * th)
 
 
 def _key(view: View, r: dict[str, Any], th: float) -> None:
@@ -338,8 +339,9 @@ def drawing(inp: RetainingWallInput, r: dict[str, Any]) -> dict[str, Any]:
            "under the base; weep holes and a filter would lower it."]),
         *([f"The design takes the earthquake, alpha_h {r['quake']['ah']:g} and alpha_v {r['quake']['av']:g}: Mononobe and Okabe's pressure and "
            "the inertia of the wall and the soil over the heel (IS 1893 (Part 3))."] if r.get("quake") else []),
-        *([("The design takes the soil in " + {2: "two", 3: "three"}[len(r["layers"])] + " level layers as drawn, the deepest under the base and in "
-            "front" if len(r["layers"]) > 1 else "The design takes a cohesive soil") + (", its cohesion lowering the pressure; check "
+        *([("The design takes the soil in " + {2: "two", 3: "three"}[len(r["layers"])] + (" layers parallel to the backfill" if r.get("beta") else
+            " level layers") + " as drawn, the deepest under the base and in front" if len(r["layers"]) > 1 else "The design takes a cohesive soil")
+           + (", its cohesion lowering the pressure; check "
             + ("the layers and " if len(r["layers"]) > 1 else "") + "the soil's strength on site before backfilling."
             if any(ly["c"] for ly in r["layers"]) else "; check the layers on site before backfilling.")]
           if r.get("layers") else []),
@@ -600,8 +602,9 @@ def counterfort_drawing(inp: RetainingWallInput, r: dict[str, Any]) -> dict[str,
            "assumes no water pressure."] if r.get("water") is None else
           [f"The design takes a water table {r['water']:.0f} mm below the top of the backfill, with its pressure on the wall and the uplift "
            "under the base; weep holes and a filter would lower it."]),
-        *([("The design takes the soil in " + {2: "two", 3: "three"}[len(r["layers"])] + " level layers as drawn, the deepest under the base and in "
-            "front" if len(r["layers"]) > 1 else "The design takes a cohesive soil") + "; check the soil on site before backfilling."]
+        *([("The design takes the soil in " + {2: "two", 3: "three"}[len(r["layers"])] + (" layers parallel to the backfill" if r.get("beta") else
+            " level layers") + " as drawn, the deepest under the base and in front" if len(r["layers"]) > 1 else "The design takes a cohesive soil")
+           + "; check the soil on site before backfilling."]
           if r.get("layers") else []),
         *({"passive": ["The design counts the passive pressure of the soil in front of the base: that soil must never be dug away."],
            "key": ["Cast the shear key against the undisturbed soil of its trench; the design counts the passive pressure in front of it, so the "
