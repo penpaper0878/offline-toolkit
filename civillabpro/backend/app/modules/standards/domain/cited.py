@@ -34,6 +34,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Cl. 20.2": (("combined_footing", "retaining_wall"), (
             "Factor of safety against sliding",
             "Resistance to sliding: friction on 0.9 times the dead load (interpretation 131)",
+            "Resistance to sliding: friction on 0.9 times the dead loads, and 0.9 times the passive thrust (interpretation 193)",
             "Resistance to sliding: friction on 0.9 times the dead loads; the passive pressure in front left out (interpretation 168)",
         )),
         "Cl. 22.2": (("beam", "continuous_beam", "slab", "slab_panels", "staircase", "dog_legged_stair"), (
@@ -210,7 +211,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Base: bars along the wall T... at ..., top and bottom",
             "Base: spacing of the bars",
             "Distribution bars: spacing",
-            "Landing ...: their spacing, the wider",
+            "Key: bars along the wall T... at ..., each face",
         )),
         "Cl. 26.4.1": (("beam", "continuous_beam"), (
             "Cover to main bars not less than the bar diameter",
@@ -277,6 +278,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Bar diameter not more than one-eighth of the thickness",
             "Bar diameter not more than one-eighth of the waist",
             "Base: bar diameter not more than one-eighth of its thickness",
+            "Key: bar diameter not more than one-eighth of its width",
             "Stem: bar diameter not more than one-eighth of the thickness at the top",
         )),
         "Cl. 26.5.3.1": (("column", "circular_column"), (
@@ -502,7 +504,9 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         )),
         "Cl. 40.2.1.1": (("slab", "slab_panels", "retaining_wall", "staircase", "dog_legged_stair", "open_well_stair"), (
             "Factor for solid slabs by overall depth",
+            "Factor for solid slabs on tau_c, by the key's width",
             "Factor for solid slabs on tau_c, by the thickness at the base",
+            "Key: shear at its root, without shear reinforcement",
             "Shear across the well",
             "Shear strength of the slab across the well",
             "Shear without shear reinforcement",
@@ -589,12 +593,12 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Table 19": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase", "dog_legged_stair", "open_well_stair"), (
             "Design shear strength of concrete (interpolated)",
             "Heel: shear at the stem's back face",
+            "Key: shear at its root, without shear reinforcement",
             "One-way shear ..., bars along ...",
             "One-way shear across, band ..., at d from the column face",
             "One-way shear on the lighter side, bars along ..., tau_c of the top bars",
             "One-way shear, ...",
             "One-way shear, bars along ...",
-            "Pad 1: one-way shear",
         )),
         "Table 20": (("beam", "continuous_beam", "strap_footing", "pile_cap"), (
             "Maximum shear stress",

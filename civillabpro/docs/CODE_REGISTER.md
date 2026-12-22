@@ -814,9 +814,9 @@ A cantilever retaining wall (`retaining_wall`): a stem on a base with a toe and 
 
 | Clause | Subject | Where |
 |---|---|---|
-| Rankine's theory | K_a for a level or sloping backfill; the least depth of a foundation | `ka_rankine`, `rankine_depth`, check `founding` |
+| Rankine's theory | K_a for a level or sloping backfill; the least depth of a foundation; K_p for level ground in front (interpretation 193) | `ka_rankine`, `rankine_depth`, `kp_rankine`, `passive`, check `founding` |
 | Cl. 20.1 | overturning: 0.9 times the dead loads' restoring moment, at least 1.2 times the earth's and 1.4 times the surcharge's overturning moment (interpretation 168) | `stability`, check `overturning` |
-| Cl. 20.2 | sliding: a factor of 1.4, on 0.9 times the dead loads (interpretation 168) | check `sliding` |
+| Cl. 20.2 | sliding: a factor of 1.4, on 0.9 times the dead loads (interpretation 168), and 0.9 times the passive thrust in front of the base or of a shear key (interpretation 193); the key's least depth (interpretation 194) | check `sliding`, `key_depth` |
 | Table 5, Cl. 26.4.2.2, Table 16 | the least grade; the cover in contact with the earth (interpretation 166) | checks `grade`, `cover` |
 | Table 18 | the factored loads, 1.5 times the earth's pressure and the surcharge's | `stem_trial`, `heel_toe` |
 | Annex G-1.1(b), (c) | steel for the moment; no compression steel | checks `mulim_stem`, `mulim_heel`, `mulim_toe` |
@@ -825,7 +825,8 @@ A cantilever retaining wall (`retaining_wall`): a stem on a base with a toe and 
 | Cl. 40.2.1.1, Table 19 | the stem's shear at its base, tau_c with the factor k for slabs | check `shear_stem` |
 | Table 19, Cl. 34.2.4.1(a) | the heel's shear at the stem's face; the toe's one-way shear at d from it (interpretation 171) | checks `shear_heel`, `shear_toe` |
 | Cl. 26.2.3.1 | every other bar of the stem stopped: the extension of d or 12 phi, the shear at the cut within two-thirds (interpretation 170) | `curtail`, checks `cutoff_shear`, `cutoff_steel` |
-| Cl. 26.2.1, 26.2.1.1, 26.2.2.1(b) | development of the stem's bars into the base and of the base's bars beyond the stem's faces, with their bends (interpretation 172) | checks `anchorage_stem`, `anchorage_heel`, `anchorage_toe` |
+| Cl. 26.2.1, 26.2.1.1, 26.2.2.1(b) | development of the stem's bars into the base and of the base's bars beyond the stem's faces, with their bends (interpretation 172); of the shear key's bars straight up into the base (interpretation 195) | checks `anchorage_stem`, `anchorage_heel`, `anchorage_toe`, `anchorage_key` |
+| Table 18, Annex G-1.1, Cl. 26.5.2.1, 26.5.2.2, 26.3.3(b), 40.2.1.1, Table 19 | the shear key as a cantilever slab from the base: bending, the least steel, the bars' size and spacing, shear with the factor k, the bars along the wall (interpretation 195) | checks `mulim_key`, `as_key`, `spacing_key`, `bar_size_key`, `shear_key`, `mesh_key` |
 | Cl. 34.2.3.1 | the heel or the toe bending the other way in one case | warnings |
 
 ### Retaining wall engine: interpretations
@@ -843,7 +844,7 @@ A cantilever retaining wall (`retaining_wall`): a stem on a base with a toe and 
     * Cl. 20.1 asks that 0.9 times the restoring moment of the dead loads be at least 1.2 times the overturning moment from the dead loads and 1.4 times that from the imposed loads. The earth's pressure is taken as from a dead load and the surcharge's as from an imposed load. The dead loads restoring are the concrete, the soil over the heel and the vertical part of the soil's thrust.
     * The surcharge's weight on the heel, and the vertical part of its thrust, are left out of the restoring moment and of the friction: the surcharge may lie beyond the heel while its pressure still reaches the wall.
     * Cl. 20.2 asks a factor of 1.4 against sliding, with only 0.9 times the dead loads. The resistance is the friction mu on 0.9 times the dead vertical loads; the thrust is the horizontal part of the soil's and the surcharge's.
-    * The passive pressure of the soil in front of the toe is not counted, since that soil may be dug away, and no shear key is designed (backlog STR-053).
+    * With the default, friction alone, the passive pressure of the soil in front of the toe is not counted, since that soil may be dug away. Engine 1.1.0 can count it, on the base's front face or on a shear key, where the designer chooses (interpretations 193 to 195).
 169. **The pressure under the base.**
     * The base is rigid and in full contact, the pressure V/B (1 +/- 6e/B). The resultant must lie within the middle third (no tension) and the largest pressure within the safe bearing pressure.
     * Two cases: with the surcharge's weight on the heel (the most load), and without it (the most eccentricity). The surcharge's pressure on the wall acts in both.
@@ -870,12 +871,37 @@ A cantilever retaining wall (`retaining_wall`): a stem on a base with a toe and 
     * The base's top and bottom bars run from end to end, bent at both ends to the other face. Each develops its stress beyond the stem's face, into the heel (top) or the toe (bottom), by the straight run to its bend, the bend's 8 diameters and the leg D_b - 2c - (r + phi).
     * The bars along the wall are distribution bars and stop at the contraction joints.
 
+### Retaining wall engine 1.1.0: the passive pressure in front and the shear key (STR-053)
+
+193. **The passive pressure in front, against sliding.**
+    * The designer chooses how sliding is resisted: friction alone (the default, as engine 1.0.0), friction and the passive pressure of the soil in front of the base, or friction and a shear key below the stem. The passive pressure counts only where the soil in front will never be dug away; the sheet and the drawing say so.
+    * The pressure is Rankine's for level ground in front, K_p gamma z at the depth z below the ground in front, with K_p = (1 + sin phi) / (1 - sin phi). The ground in front is taken as level whatever the backfill's slope, and the soil is the backfill's, cohesionless, of one unit weight.
+    * Without a key it acts on the base's front face, from D_f - D_b to D_f below the ground: P_p = K_p gamma D_b (2 D_f - D_b) / 2. The soil over the toe, pushed by the stem, is not counted: its weight is left out of the loads too (interpretation 169).
+    * With a key it acts on the key's front face only, from D_f to D_f + a: P_p = K_p gamma a (2 D_f + a) / 2. The base's front face is not counted as well, and the friction is still on the whole base, as commonly taught; the failure surface of the soil below the toe, in front of the key, is not examined.
+    * Cl. 20.2 counts only 0.9 times the dead loads against sliding. The passive thrust comes of the soil's weight, so it too counts at 0.9: R = mu 0.9 sum W_d + 0.9 P_p, at least 1.4 P_H.
+    * The full passive pressure needs the wall to move further than the active pressure does. No further reduction is made beyond the 0.9; a designer who wants one can enter a shallower key or use friction alone.
+    * The passive thrust is left out of overturning and of the pressure under the base, as is commonly done: it is a reaction that grows only as the wall begins to slide, and it acts at or just below the base's underside near the toe, where its moment is small. Its moment about the toe's lower edge is not examined.
+194. **The shear key's size.**
+    * The key lies below the stem, its front face in line with the stem's front face at the base, so that the stem's thrust passes straight down into it. It runs the length of the panel.
+    * Its depth below the base, unless entered, is chosen with the base: the base's width is the least that passes with the deepest key the engine chooses, 600 mm, and the toe is chosen as before. At that width the depth is the least in 50 mm steps from 150 mm that makes the wall safe against sliding. Where friction alone is safe there, no key is provided and the sheet says so. A deeper key, up to 1000 mm, may be entered; a key entered is checked as it is.
+    * The 600 mm limit is the engine's choice. Practice keeps keys shallow, and a deeper key lets the base narrow until the heel's shear makes it much thicker (the tall wall of note 35: 650 mm thick with a 600 mm key, 1250 mm with a 1000 mm key).
+    * Its width is the least, in 50 mm steps from the stem's thickness at the base, at which its bars pass with the smallest bar of 10 to 25 mm.
+    * The key's own weight is left out of the stability and of the pressure under the base. It is small, it bears on the soil below the base, and it would make the choice of the depth circular. Leaving it out is on the safe side for overturning and sliding.
+195. **The shear key's design.**
+    * The key is a cantilever slab, one metre of it, down from the base's underside. Its load is the full passive pressure on its front face, K_p gamma (D_f + y) at y below the root, without the 0.9 that the stability takes, factored by 1.5 (Table 18): M_u = 1.5 K_p gamma (D_f a^2/2 + a^3/3), V_u = 1.5 K_p gamma (D_f a + a^2/2).
+    * Its front face is in tension. It is designed as the stem is: bending by Annex G-1.1, the least steel 0.12 percent (0.15 for mild steel) of its width, bars at most 3d or 300 mm apart and at most an eighth of its width, shear at the root without shear reinforcement against k tau_c (Cl. 40.2.1.1).
+    * The bars are U-bars: a leg on each face, joined round the key's bottom, rising into the base between its bottom bars to below its top bars. The leg on the front face is developed straight, from the base's underside to below the top bars, D_b - c - phi_top. Its area is therefore also at least A_s L_d / (D_b - c - phi_top), so that the bars carry less stress and develop within that room. The smallest bar that passes at that area is taken.
+    * The bars along the wall are 0.12 percent of the key's width (0.15 for mild steel), half on each face, at most 5d or 450 mm apart, at least two on each face.
+    * The key is cast against the undisturbed soil of its trench. The take-off adds its concrete and the trench below the levelling course, which its concrete fills. The levelling course is less by the key's width.
+
 ### Retaining wall engine: to cross-check against a printed copy
 
 * Cl. 20.1 and 20.2: the wording, and whether the earth's pressure counts as from a dead load (1.2) and the surcharge's as from an imposed load (1.4) (interpretation 168).
 * Cl. 26.2.3.1: the extension of d or 12 phi, and the conditions at a cut in a member in flexure (interpretation 170).
 * Cl. 34.2.4.1(a) for the toe, and whether a code or handbook places the heel's critical section for shear at the stem's face (interpretation 171).
 * Whether IS 456 or SP 34 states the cover of a retaining wall (interpretation 166) or the bars on the front face (interpretation 170).
+* Cl. 20.2: whether the passive pressure in front may be counted against sliding, and at what factor (interpretation 193, where 0.9 times it is this engine's reading).
+* Whether a code or handbook limits a shear key's depth, or states where the key should lie and how its bars are developed (interpretations 194, 195, where 600 mm and a key below the stem are this engine's choices).
 
 ### Staircase engine 1.0.0: clauses taken (STR-022)
 

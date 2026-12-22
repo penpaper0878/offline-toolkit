@@ -1,5 +1,6 @@
 """Cantilever retaining wall engine (STR-023): Rankine's pressure, stability, the pressure under the base, the stem and its
-curtailment, the heel and the toe, development, the search for the sizes, entered sizes, stops and the outputs."""
+curtailment, the heel and the toe, development, the search for the sizes, entered sizes, stops and the outputs; the passive
+pressure in front and the shear key (STR-053)."""
 
 import itertools
 import json
@@ -229,3 +230,142 @@ def test_sweep_never_breaks_and_ok_results_are_self_consistent():
         assert d["toe"] >= 300 and d["heel"] >= 300 and d["db"] % 50 == 0 and d["B"] % 50 == 0
         n_ok += 1
     assert n == 48 and n_ok >= 40
+
+
+# ------------------------------------------------------------------------------------------------ STR-053: passive pressure, shear key
+
+def _ids(r):
+    return [i.get("id") for sec in r["sheet"]["sections"] for i in sec["items"] if i["kind"] == "check"]
+
+
+def test_passive_pressure_in_front_of_the_base():
+    r = design_retaining_wall(RetainingWallInput(sliding_resistance="passive"))
+    d = r["data"]
+    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 27 and r["engine_version"] == "1.1.0"
+    assert d["kp"] == pytest.approx(3.0) == pytest.approx(rw.kp_rankine(30)) and d["key"] is None and "key" not in d["mesh"]
+    # on the base's front face, 350 deep, its underside 1.25 m below the ground in front
+    assert d["pp"] == pytest.approx(3 * 18 * 0.35 * (2 * 1.25 - 0.35) / 2)
+    assert d["resistance"] == pytest.approx(0.5 * 0.9 * d["w_d"] + 0.9 * d["pp"]) and d["fs"] >= 1.4
+    assert d["B"] == 3200 < 3500  # narrower than with friction alone
+    # the least width: 50 mm narrower fails for every toe
+    geo = _geo(r)
+    inp = RetainingWallInput(sliding_resistance="passive")
+    for toe in range(300, int(geo.B - 50 - geo.tb - 300) + 1, 50):
+        g = rw._with(geo, toe=float(toe), heel=geo.B - 50 - geo.tb - toe)
+        assert not rw.stable(inp, rw.stability(inp, g, 1 / 3), g.B / 1000)
+    assert any("must never be dug away" in f["message"] for f in r["sheet"]["flags"])
+    steps = [i["title"] for sec in r["sheet"]["sections"] for i in sec["items"] if i["kind"] == "step"]
+    assert any(t.startswith("Passive thrust of the soil in front on the base's front face") for t in steps)
+    assert "The design counts the passive pressure of the soil in front of the base: that soil must never be dug away." in r["drawing"]["notes"]
+
+
+def test_shear_key_least_depth_at_the_least_base():
+    inp = RetainingWallInput(sliding_resistance="key")
+    r = design_retaining_wall(inp)
+    d, k = r["data"], r["data"]["key"]
+    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 34
+    assert (d["B"], d["toe"], d["heel"], d["db"], k["w"], k["a"]) == (3050, 950, 1750, 350, 350, 600)
+    # the passive thrust on the key's face, from D_f = 1.25 m to D_f + a below the ground in front
+    assert d["pp"] == pytest.approx(3 * 18 * 0.6 * (2 * 1.25 + 0.6) / 2)
+    assert d["resistance"] == pytest.approx(0.5 * 0.9 * d["w_d"] + 0.9 * d["pp"]) and d["fs"] >= 1.4
+    geo = rw._with(_geo(r), key=600.0)
+    st = rw.stability(inp, geo, 1 / 3)
+    assert st.fs == pytest.approx(d["fs"]) and rw.stability(inp, rw._with(geo, key=550.0), 1 / 3).fs < 1.4  # 50 mm shallower fails
+    assert rw.key_depth(inp, geo, 1 / 3) == 600
+    # the base: the least width with the deepest key the engine chooses (600 mm)
+    for toe in range(300, int(geo.B - 50 - geo.tb - 300) + 1, 50):
+        g = rw._with(geo, toe=float(toe), heel=geo.B - 50 - geo.tb - toe)
+        assert not rw.stable(inp, rw.stability(inp, g, 1 / 3), g.B / 1000)
+    # the key's weight is left out of the stability and the pressure (interpretation 194)
+    assert {ld.key for ld in st.loads} == {"stem", "stem_taper", "base", "soil", "surcharge"}
+
+
+def test_shear_key_design_by_hand():
+    r = design_retaining_wall(RetainingWallInput(sliding_resistance="key"))
+    d, k = r["data"], r["data"]["key"]
+    # M_u = 1.5 K_p gamma (D_f a^2/2 + a^3/3), V_u = 1.5 K_p gamma (D_f a + a^2/2)
+    assert k["mu"] == pytest.approx(1.5 * 3 * 18 * (1.25 * 0.6 ** 2 / 2 + 0.6 ** 3 / 3))
+    assert k["vu"] == pytest.approx(1.5 * 3 * 18 * (1.25 * 0.6 + 0.6 ** 2 / 2))
+    assert (k["dia"], k["d"], k["s"]) == (10, 350 - 50 - 5, 180) and k["as_min"] == pytest.approx(0.0012 * 1000 * 350)
+    # the room: straight up from the base's underside to below its top bars, T16
+    assert d["top"]["dia"] == 16 and k["room"] == 350 - 50 - 16
+    assert k["as_dev"] == pytest.approx(k["as_flex"] * k["ld"] / k["room"], rel=1e-5)
+    assert k["area"] >= max(k["as_flex"], k["as_min"], k["as_dev"]) - 1e-9 and k["need"] <= k["room"]
+    assert k["tau"] == pytest.approx(k["vu"] * 1e3 / (1000 * k["d"])) and k["tau"] <= k["tc"]
+    assert _ids(r)[-7:] == ["mulim_key", "as_key", "spacing_key", "bar_size_key", "shear_key", "anchorage_key", "mesh_key"]
+    assert r["sheet"]["sections"][-1]["title"] == "9. Shear key"
+    assert d["mesh"]["key"] == {"dia": 8, "s": 230.0, "req": pytest.approx(0.0012 * 1000 * 350 / 2)}
+    kr = {x["label"]: x["value"] for x in r["key_results"]}
+    assert kr["Shear key w x a"] == "350 x 600, U-bars T10 @ 180" and r["key_results"][5]["label"] == "Shear key w x a"
+    assert any("passive pressure on a shear key below the stem" in f["message"] for f in r["sheet"]["flags"])
+    # the trial itself: T10 passes at the stem's width, so neither a wider key nor a larger bar is tried
+    t10 = rw.key_trial(RetainingWallInput(sliding_resistance="key"), rw._with(_geo(r), key=600.0), 50, 350, 10, 16)
+    assert t10.passes and t10.bars.spacing == 180 and t10.need == pytest.approx(k["need"], abs=1e-3)
+
+
+def test_shear_key_entered_not_needed_and_too_shallow():
+    entered = design_retaining_wall(RetainingWallInput(sliding_resistance="key", key_depth_mm=300))
+    assert entered["status"] == "ok" and entered["data"]["key"]["a"] == 300 and entered["data"]["B"] == 3150
+    assert any(i["title"].startswith("Shear key below the stem: its depth below the base (") for sec in entered["sheet"]["sections"]
+               for i in sec["items"])
+    # with the toe and heel entered, friction alone fails sliding; the least key (200) passes; 150 entered fails
+    friction = design_retaining_wall(RetainingWallInput(toe_mm=1000, heel_mm=2500))
+    assert _failed(friction) == ["sliding"]
+    keyed = design_retaining_wall(RetainingWallInput(sliding_resistance="key", toe_mm=1000, heel_mm=2500))
+    assert keyed["status"] == "ok" and keyed["data"]["key"]["a"] == 200
+    shallow = design_retaining_wall(RetainingWallInput(sliding_resistance="key", key_depth_mm=150, toe_mm=1000, heel_mm=2500))
+    assert _failed(shallow) == ["sliding"] and any("dimensions entered fail" in f["message"] for f in shallow["sheet"]["flags"])
+    # friction alone safe: no key, and the sheet and the flag say so
+    none = design_retaining_wall(RetainingWallInput(sliding_resistance="key", friction=0.6, toe_mm=300, heel_mm=2850))
+    assert none["status"] == "ok" and none["data"]["key"] is None and none["data"]["pp"] == 0 and none["reinforcement"]["key"] is None
+    assert "key" not in [k["label"].split()[0].lower() for k in none["key_results"]] and none["checks_total"] == 27
+    assert any("none is provided" in f["message"] for f in none["sheet"]["flags"])
+    assert any(i["title"].startswith("Shear key: none") for sec in none["sheet"]["sections"] for i in sec["items"])
+    # the key's depth entered with friction or passive is ignored
+    ignored = design_retaining_wall(RetainingWallInput(key_depth_mm=300))
+    assert ignored["data"]["key"] is None and ignored["data"]["B"] == 3500
+
+
+def test_shear_key_schedule_quantities_and_drawing():
+    r = design_retaining_wall(RetainingWallInput(sliding_resistance="key"))
+    q = r["quantities"]
+    items = r["bbs"]["items"]
+    assert [i["mark"] for i in items] == list("abcdefghijk")
+    u, along = items[-2], items[-1]
+    assert u["dims"] == {"A": 600 + 350 - 100 - 16, "B": 350 - 100} and u["cutting_length_mm"] == 1880  # 2 x 834 + 250 - 4 x 10, up to 5
+    assert u["count"] == math.floor((10000 - 100 - 10) / 180) + 1 and u["shape"] == "U, legs up into the base"
+    assert along["dia"] == 8 and along["count"] == 2 * (math.floor((600 - 50) / 230) + 1) and along["cutting_length_mm"] == 9900
+    assert any("shear key's U-bars" in n for n in r["bbs"]["notes"])
+    section = (0.2 + 0.35) / 2 * 4.9 + 3.05 * 0.35 + 0.35 * 0.6
+    assert q["concrete_m3"] == pytest.approx(section * 10, abs=5e-4)
+    plan = 3.35 * 10.3
+    assert q["pcc_m3"] == pytest.approx((plan - 0.35 * 10) * 0.075, abs=5e-4)
+    assert q["excavation_m3"] == pytest.approx(plan * 1.325 + 0.35 * 10 * 0.525, abs=5e-4)
+    below = (3.05 * 0.35 + 0.35 * 0.6 + (0.35 + (0.2 + 0.15 * 4.0 / 4.9)) / 2 * 0.9) * 10  # the base, the key and the stem below the ground
+    assert q["backfill_m3"] == pytest.approx(q["excavation_m3"] - q["pcc_m3"] - below, abs=2e-3)
+    assert any("shear key's trench" in b for b in q["basis"])
+    view = next(v for v in r["drawing"]["views"] if v["id"] == "section")
+    texts = [i.get("text", "") for i in view["items"]]
+    assert any(t.startswith("key 350 wide, U-bars T10 @ 180, T8 @ 230 along") for t in texts) and "600" in texts
+    assert any("Cast the shear key against the undisturbed soil" in n for n in r["drawing"]["notes"])
+    json.dumps(r, allow_nan=False)
+
+
+def test_sweep_with_passive_pressure_and_a_key():
+    grid = itertools.product(("passive", "key"), (1500, 3500, 6000), (0, 20), ((120, 0.45), (250, 0.55)))
+    n_ok = 0
+    for mode, hr, beta, (sbc, mu) in grid:
+        r = design_retaining_wall(RetainingWallInput(sliding_resistance=mode, retained_height_mm=hr, backfill_slope_deg=beta, sbc_kn_m2=sbc, friction=mu))
+        json.dumps(r, allow_nan=False)
+        if r["status"] == "stopped":
+            assert r["stop_message"].startswith("No base up to 15 m wide"), r["stop_message"]
+            continue
+        assert r["status"] == "ok", (mode, hr, beta, sbc, _failed(r))
+        d, k = r["data"], r["data"]["key"]
+        assert d["fs"] >= 1.4 - 1e-9 and d["resistance"] == pytest.approx(mu * 0.9 * d["w_d"] + 0.9 * d["pp"])
+        if k is not None:
+            assert mode == "key" and 150 <= k["a"] <= 600 and k["a"] % 50 == 0 and k["w"] >= d["tb"] and k["w"] % 50 == 0
+            assert k["area"] >= max(k["as_flex"], k["as_min"], k["as_dev"]) - 1e-6 and k["need"] <= k["room"] + 1e-9 and k["tau"] <= k["tc"]
+            assert k["s"] <= min(3 * k["d"], 300) + 1e-9 and k["dia"] <= k["w"] / 8
+        n_ok += 1
+    assert n_ok >= 20

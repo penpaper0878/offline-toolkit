@@ -284,8 +284,9 @@ ELEMENTS: dict[str, ElementSpec] = {
         type=retaining_wall.ELEMENT_TYPE,
         title="RCC retaining wall",
         description="Cantilever wall of a stem on a base with a toe and a heel, retaining earth with a level or sloping backfill and a "
-                    "surcharge: Rankine's pressure, overturning and sliding by Cl. 20, the pressure under the base, the stem with every other "
-                    "bar stopped, the heel and the toe, and the bars developed; the least base and stem that pass, per metre run.",
+                    "surcharge: Rankine's pressure, overturning and sliding by Cl. 20 (with friction alone, the passive pressure in front of the "
+                    "base, or a shear key below the stem), the pressure under the base, the stem with every other bar stopped, the heel, the toe "
+                    "and the key, and the bars developed; the least base, stem and key that pass, per metre run.",
         engine_version=retaining_wall.ENGINE_VERSION,
         code_basis=retaining_wall.CODE_BASIS,
         input_model=retaining_wall.RetainingWallInput,
@@ -295,7 +296,9 @@ ELEMENTS: dict[str, ElementSpec] = {
             "covered.",
             "Rankine's active pressure of one drained, cohesionless soil: no water pressure behind the wall (provide weep holes and a "
             "filter), no cohesion, no layered soils and no earthquake pressure (IS 1893).",
-            "Sliding is resisted by friction on the base alone: a shear key and the passive pressure of the soil in front are not counted.",
+            "The passive pressure in front is Rankine's for level ground, on the base's front face or on a shear key below the stem, and "
+            "counts only where the soil in front stays; it is left out of overturning and of the pressure under the base, and the key is not "
+            "deeper than 600 mm unless entered (interpretations 193, 194).",
             "One surcharge, uniform over the backfill; line and strip loads near the wall are not covered.",
             "Per metre run of a straight wall; the ends of a panel, the contraction joints and the crack widths of Cl. 35.3.2 are not designed.",
         ),

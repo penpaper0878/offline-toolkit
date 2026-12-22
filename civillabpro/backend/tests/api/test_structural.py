@@ -501,9 +501,15 @@ def test_pile_cap_goes_through_the_same_life_cycle(client, team, project):
 def test_retaining_wall_goes_through_the_same_life_cycle(client, team, project):
     rw = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=team["viewer"]).json()}["retaining_wall"]
     assert rw["title"] == "RCC retaining wall" and rw["defaults"]["retained_height_mm"] == 4000 and rw["defaults"]["base_thickness_mm"] is None
-    assert "IS 456:2000" in rw["code_basis"] and any("shear key" in x for x in rw["limitations"])
+    assert "IS 456:2000" in rw["code_basis"] and any("shear key below the stem" in x and "(interpretations 193, 194)" in x for x in rw["limitations"])
     props = rw["input_schema"]["properties"]
     assert props["phi_deg"]["group"] == "Earth" and props["exposure"]["labels"]["very_severe"] == "Very severe"
+    assert props["sliding_resistance"]["labels"]["key"] == "Friction and a shear key below the stem"
+    assert props["key_depth_mm"]["show_if"] == {"sliding_resistance": ["key"]} and props["key_depth_mm"]["group"] == "Foundation"
+    keyed = client.post("/api/v1/structural/retaining_wall/calculate", headers=team["viewer"], json={"sliding_resistance": "key"}).json()
+    assert keyed["status"] == "ok" and keyed["engine_version"] == "1.1.0" and keyed["key_results"][0]["value"] == "3050 x 350"
+    assert keyed["key_results"][5] == {"label": "Shear key w x a", "sym": "", "value": "350 x 600, U-bars T10 @ 180", "unit": "mm", "dp": 0}
+    assert keyed["sheet"]["sections"][-1]["title"] == "9. Shear key" and keyed["bbs"]["items"][-2]["shape"] == "U, legs up into the base"
 
     calc = client.post("/api/v1/structural/retaining_wall/calculate", headers=team["viewer"], json={}).json()
     assert calc["status"] == "ok" and calc["key_results"][0]["value"] == "3500 x 350" and calc["key_results"][1]["value"] == "300 / 350 / 2850"

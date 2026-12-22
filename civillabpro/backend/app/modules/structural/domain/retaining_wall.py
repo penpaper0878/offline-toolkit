@@ -9,7 +9,11 @@ a surcharge on the backfill taken as an equivalent height of soil, q / gamma; th
   underside of the base, the soil over the heel moving with the wall (interpretation 167).
 * Overturning about the toe (Cl. 20.1): 0.9 times the restoring moment of the dead loads, against 1.2 times the earth's
   overturning moment and 1.4 times the surcharge's. Sliding (Cl. 20.2): friction on 0.9 times the dead loads, at least
-  1.4 times the horizontal thrust; the passive pressure of the soil in front is left out (interpretation 168).
+  1.4 times the horizontal thrust (interpretation 168). As chosen, 0.9 times the passive thrust of the soil in front adds to
+  the friction: on the base's front face, or on a shear key below the stem (interpretation 193).
+* The shear key's depth is the least in 50 mm steps that makes the wall safe against sliding at the least base, none where
+  friction suffices (interpretation 194); the key is a cantilever down from the base under 1.5 times the passive pressure
+  on its front face, with U-bars developed into the base (interpretation 195).
 * The pressure under the base, a rigid base in full contact: the resultant within the middle third and the largest pressure
   within the safe bearing pressure, with and without the surcharge's weight on the heel (interpretation 169).
 * The stem, the heel and the toe are cantilever slabs, the factored loads 1.5 times the service ones (Table 18):
@@ -46,7 +50,7 @@ from app.modules.structural.domain.slab import Bars, spacing_for
 _f, _n = iso._f, iso._n
 
 ELEMENT_TYPE = "retaining_wall"
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.1.0"
 CODE_BASIS = ("IS 456:2000", "IS 875 (Part 1):1987", "IS 2502:1963")
 REF = is456.CODE
 RANKINE = "Rankine's theory"
@@ -64,6 +68,8 @@ OVERTURNING_DEAD = 1.2  # Cl. 20.1
 OVERTURNING_IMPOSED = 1.4
 SLIDING = 1.4  # Cl. 20.2
 MESH_FRACTION = 0.5  # the front face's vertical bars: half the minimum of Cl. 26.5.2.1 (interpretation 170)
+KEY_MIN = 150.0  # the shallowest shear key tried, below the base (interpretation 194)
+KEY_MAX = 600.0  # and the deepest the engine chooses; an entered key may be deeper
 
 
 class RetainingWallInput(BaseModel):
@@ -88,6 +94,14 @@ class RetainingWallInput(BaseModel):
     founding_depth_mm: float | None = _f(None, "Depth of the base D_f", "Foundation", "mm", ge=300, le=5000,
                                          description="Ground in front to the underside of the base. Blank: Rankine's least depth, and not "
                                                      "less than the base's thickness, in 50 mm steps")
+    sliding_resistance: Literal["friction", "passive", "key"] = _f(
+        "friction", "Resistance to sliding", "Foundation",
+        labels={"friction": "Friction on the base alone", "passive": "Friction and the passive pressure in front of the base",
+                "key": "Friction and a shear key below the stem"},
+        description="The passive pressure of the soil in front counts only where that soil will never be dug away")
+    key_depth_mm: float | None = _f(None, "Depth of the shear key", "Foundation", "mm", show_if={"sliding_resistance": ["key"]}, ge=150, le=1000,
+                                    description="Below the underside of the base. Blank: the least in 50 mm steps up to 600 mm that makes "
+                                                "the wall safe against sliding, none where friction suffices")
 
     stem_top_mm: float = _f(200, "Stem thickness at the top", "Size", "mm", ge=150, le=1000)
     stem_base_mm: float | None = _f(None, "Stem thickness at the base", "Size", "mm", ge=150, le=2000, description="Blank: the least that passes")
@@ -129,6 +143,12 @@ def ka_rankine(phi_deg: float, beta_deg: float) -> float:
     return cb * (cb - root) / (cb + root)
 
 
+def kp_rankine(phi_deg: float) -> float:
+    """Rankine's coefficient of passive pressure for level ground on a vertical plane, (1 + sin phi) / (1 - sin phi)."""
+    s = math.sin(math.radians(phi_deg))
+    return (1.0 + s) / (1.0 - s)
+
+
 def rankine_depth(sbc: float, gamma: float, phi_deg: float) -> float:
     """Rankine's least depth of a foundation, (q / gamma) ((1 - sin phi) / (1 + sin phi))^2, in mm."""
     s = math.sin(math.radians(phi_deg))
@@ -151,6 +171,7 @@ class Geometry:
     toe: float
     heel: float
     beta: float  # degrees
+    key: float = 0.0  # the shear key's depth below the base, nought for none
 
     @property
     def H(self) -> float:  # the underside of the base to the backfill at the wall
@@ -175,6 +196,18 @@ class Geometry:
     def t(self, z: float) -> float:
         """The stem's thickness z mm below its top."""
         return self.tt + (self.tb - self.tt) * z / self.h
+
+
+def passive(inp: RetainingWallInput, geo: Geometry) -> float:
+    """The passive thrust of the soil in front counted against sliding, kN per metre (interpretation 193): K_p gamma times the depth
+    below the ground in front, on the base's front face or on the shear key's below the base; nought with friction alone."""
+    kp, gs, m = kp_rankine(inp.phi_deg), inp.soil_unit_weight_kn_m3, 1e-3
+    df, db, a = geo.df * m, geo.db * m, geo.key * m
+    if inp.sliding_resistance == "passive":
+        return kp * gs * db * (2.0 * df - db) / 2.0
+    if inp.sliding_resistance == "key":
+        return kp * gs * a * (2.0 * df + a) / 2.0
+    return 0.0
 
 
 def stem_moment(inp: RetainingWallInput, ka: float, z: float) -> float:
@@ -274,6 +307,7 @@ class Stability:
     mr_d: float
     w_d: float  # kN, the dead vertical loads
     friction: float
+    pp: float = 0.0  # kN, the passive thrust of the soil in front counted against sliding (interpretation 193)
 
     @property
     def overturning(self) -> float:
@@ -285,7 +319,7 @@ class Stability:
 
     @property
     def resistance(self) -> float:
-        return self.friction * DEAD_FACTOR * self.w_d
+        return self.friction * DEAD_FACTOR * self.w_d + DEAD_FACTOR * self.pp
 
     @property
     def fs(self) -> float:
@@ -336,7 +370,7 @@ def stability(inp: RetainingWallInput, geo: Geometry, ka: float) -> Stability:
     loads = tuple(Load(key, _LABELS[key], w, x, dead, heel) for key, w, x, dead, heel in rows)
     cb = math.cos(math.radians(inp.backfill_slope_deg))
     return Stability(loads, ka, p_s, p_q, hv, (p_s + p_q) * cb, p_s * cb * hv / 3.0, p_q * cb * hv / 2.0,
-                     sum(ld.w * ld.x for ld in loads if ld.dead), sum(ld.w for ld in loads if ld.dead), inp.friction)
+                     sum(ld.w * ld.x for ld in loads if ld.dead), sum(ld.w for ld in loads if ld.dead), inp.friction, passive(inp, geo))
 
 
 def _verdict(inp: RetainingWallInput, overturning: float, restoring: float, fs: float, cases: tuple[Pressure, Pressure]) -> float | None:
@@ -362,19 +396,20 @@ def quick(inp: RetainingWallInput, geo: Geometry, ka: float) -> float | None:
             w_d, m_d = w_d + w, m_d + w * x
     mo_d, mo_q, ph = p_s * cb * hv / 3.0, p_q * cb * hv / 2.0, (p_s + p_q) * cb
     B, mo = geo.B / 1000.0, mo_d + mo_q
-    fs = inp.friction * DEAD_FACTOR * w_d / ph if ph > 0 else math.inf
+    fs = (inp.friction * DEAD_FACTOR * w_d + DEAD_FACTOR * passive(inp, geo)) / ph if ph > 0 else math.inf
     return _verdict(inp, OVERTURNING_DEAD * mo_d + OVERTURNING_IMPOSED * mo_q, DEAD_FACTOR * m_d, fs,
                     (Pressure("", w_a, m_a - mo, B), Pressure("", w_d, m_d - mo, B)))
 
 
-def size_base(inp: RetainingWallInput, ka: float, hr: float, df: float, db: float, tt: float, tb: float) -> tuple[float, float] | None:
-    """The least base width in 50 mm steps, and at it the toe (both projections at least 300 mm) with the least pressure."""
+def size_base(inp: RetainingWallInput, ka: float, hr: float, df: float, db: float, tt: float, tb: float, key: float = 0.0) -> tuple[float, float] | None:
+    """The least base width in 50 mm steps, and at it the toe (both projections at least 300 mm) with the least pressure; with a shear
+    key of the depth given (interpretation 194)."""
     B = tb + 2.0 * MIN_PROJECTION
     while B <= MAX_WIDTH + 1e-9:
         best: tuple[float, float] | None = None
         toe = MIN_PROJECTION
         while toe <= B - tb - MIN_PROJECTION + 1e-9:
-            q = quick(inp, Geometry(hr, df, db, tt, tb, toe, B - tb - toe, inp.backfill_slope_deg), ka)
+            q = quick(inp, Geometry(hr, df, db, tt, tb, toe, B - tb - toe, inp.backfill_slope_deg, key), ka)
             if q is not None and (best is None or (round(q, 9), toe) < best):
                 best = (round(q, 9), toe)
             toe += STEP
@@ -689,6 +724,106 @@ def stem_anchorage(inp: RetainingWallInput, geo: Geometry, stem: Stem, cover: fl
     return need, down, min(leg, math.floor(leg_max / 5.0 + 1e-9) * 5.0), leg_max
 
 
+# ---------------------------------------------------------------------------------------------------------------- the shear key
+
+def key_depth(inp: RetainingWallInput, geo: Geometry, ka: float) -> float:
+    """The shear key's depth below the base (interpretation 194): as entered; else none where friction alone is safe against sliding,
+    or the least in 50 mm steps from 150 mm that is, up to 600 mm (the deepest, to report, where none is)."""
+    if inp.key_depth_mm is not None:
+        return float(inp.key_depth_mm)
+    if stability(inp, _with(geo, key=0.0), ka).fs >= SLIDING - 1e-9:
+        return 0.0
+    a = KEY_MIN
+    while a < KEY_MAX - 1e-9 and stability(inp, _with(geo, key=a), ka).fs < SLIDING - 1e-9:
+        a += STEP
+    return a
+
+
+def key_actions(inp: RetainingWallInput, df: float, a: float) -> tuple[float, float]:
+    """Factored moment (kN m) and shear (kN) at the key's root, the base's underside, per metre: gamma_f times the full passive pressure
+    K_p gamma (D_f + y) on its front face, y below the root (interpretation 195)."""
+    kp, gs = kp_rankine(inp.phi_deg), inp.soil_unit_weight_kn_m3
+    D, A = df / 1000.0, a / 1000.0
+    return (inp.load_factor * kp * gs * (D * A ** 2 / 2.0 + A ** 3 / 3.0), inp.load_factor * kp * gs * (D * A + A ** 2 / 2.0))
+
+
+@dataclass(frozen=True)
+class Key:
+    """The shear key below the stem, per metre run: a cantilever down from the base, its bars U-shaped with a leg on each face."""
+
+    w: float  # width, mm
+    a: float  # depth below the base, mm
+    dia: int
+    d: float
+    mu: float
+    vu: float
+    mu_lim: float
+    as_flex: float
+    as_min: float
+    as_req: float
+    as_dev: float  # the area at which the bars develop their stress within the room: A_s L_d / room
+    bars: Bars
+    k: float
+    tau: float
+    tc: float
+    ld: float
+    need: float
+    room: float  # straight up into the base from its underside to below its top bars
+    ok_flexure: bool
+    ok_spacing: bool
+
+    @property
+    def ok_shear(self) -> bool:
+        return self.ok_flexure and self.tau <= self.tc + 1e-12
+
+    @property
+    def ok_anchorage(self) -> bool:
+        return self.ok_flexure and self.need <= self.room + 1e-9
+
+    @property
+    def passes(self) -> bool:
+        return self.ok_flexure and self.ok_spacing and self.ok_shear and self.ok_anchorage
+
+
+def key_trial(inp: RetainingWallInput, geo: Geometry, cover: float, w: float, dia: int, top_dia: int) -> Key:
+    fck, fy = float(inp.fck), float(inp.fy)
+    d = w - cover - dia / 2.0
+    mu, vu = key_actions(inp, geo.df, geo.key)
+    mu_lim = is456.limiting_moment(fck, fy, 1000.0, d) / 1e6
+    as_flex = is456.design_rectangular(mu * 1e6, fck, fy, 1000.0, d, 0).ast_req if mu <= mu_lim else math.inf
+    as_min = sl.min_steel(1000.0, w, fy)
+    as_req = max(as_flex, as_min)
+    ld = is456.development_length(dia, fck, fy)
+    room = geo.db - cover - top_dia
+    as_dev = as_flex * ld / room if math.isfinite(as_flex) else math.inf
+    ok_flexure = math.isfinite(as_flex)
+    bars = spacing_for(max(as_req, as_dev), dia, sl.max_spacing_main(d)) if ok_flexure else Bars(dia, math.nan, math.nan)
+    ok_spacing = ok_flexure and bars.spacing >= PRACTICAL_MIN_SPACING - 1e-9 and \
+        bars.spacing - dia >= is456.min_clear_bar_spacing_horizontal(dia, inp.max_aggregate_mm) - 1e-9 and dia <= sl.max_bar_diameter(w) + 1e-9
+    k = sl.shear_factor_k(w)
+    tau = vu * 1e3 / (1000.0 * d)
+    tc = k * is456.tau_c(fck, 100.0 * bars.area / (1000.0 * d)) if ok_flexure else math.nan
+    need = ld * min(as_flex / bars.area, 1.0) if ok_flexure else ld
+    return Key(w, geo.key, dia, d, mu, vu, mu_lim, as_flex, as_min, as_req, as_dev, bars, k, tau, tc, ld, need, room, ok_flexure, ok_spacing)
+
+
+def select_key(inp: RetainingWallInput, geo: Geometry, cover: float, top_dia: int) -> Key:
+    """The key's width, the least in 50 mm steps from the stem's thickness at the base, then the smallest bar, that passes; where none
+    does, the first that needs no compression steel and fits, to report (interpretation 194)."""
+    first: Key | None = None
+    w = geo.tb
+    while True:
+        for dia in WALL_BAR_DIAMETERS:
+            kt = key_trial(inp, geo, cover, w, dia, top_dia)
+            if kt.passes:
+                return kt
+            if first is None and kt.ok_flexure and kt.ok_spacing:
+                first = kt
+        if w + STEP > MAX_THICKNESS + 1e-9:
+            return first or kt
+        w += STEP
+
+
 # ---------------------------------------------------------------------------------------------------------------- the design
 
 @dataclass(frozen=True)
@@ -701,6 +836,7 @@ class Design:
     top: Layer
     bottom: Layer
     anchor: tuple[float, float, float, float]
+    key: Key | None
     passes: bool
 
 
@@ -743,12 +879,15 @@ def search(inp: RetainingWallInput) -> Design | str:
         if inp.toe_mm is not None and inp.heel_mm is not None:
             toe, heel = float(inp.toe_mm), float(inp.heel_mm)
         else:
-            sized = size_base(inp, ka, inp.retained_height_mm, df, db, inp.stem_top_mm, stem.tb)
+            trial_key = 0.0 if inp.sliding_resistance != "key" else float(inp.key_depth_mm) if inp.key_depth_mm is not None else KEY_MAX
+            sized = size_base(inp, ka, inp.retained_height_mm, df, db, inp.stem_top_mm, stem.tb, trial_key)
             if sized is None:
                 return (f"No base up to {MAX_WIDTH / 1000:.0f} m wide keeps the wall from overturning and sliding with the pressure under it "
                         "within the safe bearing pressure: check the soil's friction and bearing pressure, or enter the base.")
             toe, heel = sized
         geo = _with(geo, tb=stem.tb, toe=toe, heel=heel)
+        if inp.sliding_resistance == "key":
+            geo = _with(geo, key=key_depth(inp, geo, ka))
         st = stability(inp, geo, ka)
         act = heel_toe(inp, geo, st)
         top_ok, top_report = select_layer(inp, geo, st, act, cover, "top")
@@ -761,8 +900,10 @@ def search(inp: RetainingWallInput) -> Design | str:
             db += STEP
             continue
         anchor = stem_anchorage(inp, geo, stem, cover)
-        structural = stem_ok is not None and top_ok is not None and bot_ok is not None and anchor[0] <= anchor[1] + anchor[2] + 1e-9
-        design = Design(geo, df_min, st, stem, act, top, bottom, anchor, structural and stable(inp, st, geo.B / 1000.0))
+        key = select_key(inp, geo, cover, top.dia) if geo.key > 0 else None
+        structural = (stem_ok is not None and top_ok is not None and bot_ok is not None and anchor[0] <= anchor[1] + anchor[2] + 1e-9
+                      and (key is None or key.passes))
+        design = Design(geo, df_min, st, stem, act, top, bottom, anchor, key, structural and stable(inp, st, geo.B / 1000.0))
         if structural or entered:
             return design
         if reported is None:
@@ -854,8 +995,31 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
     sheet.step(f"{REF}, Cl. 20.1", "Restoring moment of the dead loads about the toe; the surcharge's weight left out", "M_r = sum W x", "", st.mr_d, "kN m", 2)
     sheet.check("overturning", f"{REF}, Cl. 20.1", "Overturning: 1.2 times the earth's moment and 1.4 times the surcharge's, against 0.9 times the "
                 "restoring moment (interpretation 168)", "1.2 M_o,s + 1.4 M_o,q", st.overturning, "<=", "0.9 M_r", st.restoring, "kN m", 2)
-    sheet.step(f"{REF}, Cl. 20.2", "Resistance to sliding: friction on 0.9 times the dead loads; the passive pressure in front left out "
-               "(interpretation 168)", "R = mu 0.9 sum W_d", f"{_n(inp.friction, 2)} x 0.9 x {_n(st.w_d, 2)}", st.resistance, "kN", 2)
+    mode = inp.sliding_resistance
+    if mode == "friction":
+        sheet.step(f"{REF}, Cl. 20.2", "Resistance to sliding: friction on 0.9 times the dead loads; the passive pressure in front left out "
+                   "(interpretation 168)", "R = mu 0.9 sum W_d", f"{_n(inp.friction, 2)} x 0.9 x {_n(st.w_d, 2)}", st.resistance, "kN", 2)
+    else:
+        kp = kp_rankine(phi)
+        df_m, db_m, a_m = geo.df / 1000.0, geo.db / 1000.0, geo.key / 1000.0
+        sheet.step(RANKINE, "Coefficient of passive pressure, the ground in front level", "K_p = (1 + sin phi) / (1 - sin phi)",
+                   f"(1 + {_n(s_phi, 4)}) / (1 - {_n(s_phi, 4)})", kp, "", 4)
+        if mode == "passive":
+            sheet.step(RANKINE, "Passive thrust of the soil in front on the base's front face, from D_f - D_b to D_f below the ground "
+                       "(interpretation 193)", "P_p = K_p gamma D_b (2 D_f - D_b) / 2",
+                       f"{_n(kp, 4)} x {_n(gs, 1)} x {_n(db_m, 3)} x (2 x {_n(df_m, 3)} - {_n(db_m, 3)}) / 2", st.pp, "kN", 2)
+        elif geo.key == 0:
+            sheet.step("Selected", "Shear key: none, friction alone being safe against sliding (interpretation 194)", "a", "", "none", "")
+        else:
+            sheet.step("Input" if inp.key_depth_mm is not None else "Selected", "Shear key below the stem: its depth below the base" +
+                       ("" if inp.key_depth_mm is not None else ", the least in 50 mm steps from 150 to 600 mm that makes the wall safe against sliding") +
+                       " (interpretation 194)", "a", "", geo.key, "mm", 0)
+            sheet.step(RANKINE, "Passive thrust of the soil in front on the key's front face, from D_f to D_f + a below the ground "
+                       "(interpretation 193)", "P_p = K_p gamma a (2 D_f + a) / 2",
+                       f"{_n(kp, 4)} x {_n(gs, 1)} x {_n(a_m, 3)} x (2 x {_n(df_m, 3)} + {_n(a_m, 3)}) / 2", st.pp, "kN", 2)
+        sheet.step(f"{REF}, Cl. 20.2", "Resistance to sliding: friction on 0.9 times the dead loads, and 0.9 times the passive thrust "
+                   "(interpretation 193)", "R = mu 0.9 sum W_d + 0.9 P_p", f"{_n(inp.friction, 2)} x 0.9 x {_n(st.w_d, 2)} + 0.9 x {_n(st.pp, 2)}",
+                   st.resistance, "kN", 2)
     sheet.check("sliding", f"{REF}, Cl. 20.2", "Factor of safety against sliding", "R / P_H", st.fs, ">=", "1.4", SLIDING, "", 2)
 
     sheet.section("5. Pressure under the base")
@@ -904,7 +1068,8 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
                     "A_s,min", cut.as_min, "<=", "A_s,prov / 2", stem.bars.area / 2.0, "mm2", 0)
     else:
         sheet.step("Selected", f"No bars stopped: {stem.no_curtail}", "", "", "", "")
-    hm = meshes_of(inp, geo, stem, top, bottom, cover)
+    key = dz.key
+    hm = meshes_of(inp, geo, stem, top, bottom, cover, key)
     sheet.step(f"{REF}, Cl. 26.5.2.1", f"Stem: horizontal bars, {pct} percent of the mean thickness, half on each face (interpretation 170)",
                "A_s,h per face", f"t_mean = {_n((geo.tt + geo.tb) / 2, 0)}", hm["horizontal"].req, "mm2", 0)
     sheet.check("mesh_stem", f"{REF}, Cl. 26.3.3(b)(2)", f"Stem: horizontal bars T{hm['horizontal'].bars.dia} at {hm['horizontal'].bars.spacing:.0f} each face",
@@ -966,11 +1131,58 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
                     "with the bend and the leg to the other face (interpretation 172)", "L_d A_s / A_s,prov", lay.need, "<=",
                     f"{what} - c - (r + phi) + 8 phi + leg", lay.room, "mm", 0)
 
+    # ------------------------------------------------------------------ the shear key
+    if key is not None:
+        sheet.section("9. Shear key")
+        kp = kp_rankine(phi)
+        df_m, a_m = geo.df / 1000.0, key.a / 1000.0
+        sheet.step("Geometry", "Key below the stem, its front face in line with the stem's at the base: width the least in 50 mm steps from t_b "
+                   "at which its bars pass, and depth (interpretation 194)", "w x a", "", f"{_n(key.w, 0)} x {_n(key.a, 0)}", "mm")
+        sheet.step(f"{REF}, Table 18", "Factored moment at the key's root, the base's underside: the full passive pressure K_p gamma (D_f + y) on "
+                   "its front face (interpretation 195)", "M_u = gamma_f K_p gamma (D_f a^2/2 + a^3/3)",
+                   f"{_n(inp.load_factor, 2)} x {_n(kp, 4)} x {_n(gs, 1)} x ({_n(df_m, 3)} x {_n(a_m, 3)}^2/2 + {_n(a_m, 3)}^3/3)", key.mu, "kN m", 2)
+        sheet.step(f"{REF}, Table 18", "Factored shear at the key's root", "V_u = gamma_f K_p gamma (D_f a + a^2/2)", "", key.vu, "kN", 2)
+        sheet.step("Geometry", f"Effective depth with T{key.dia} on the front face", "d = w - c - phi/2",
+                   f"{_n(key.w, 0)} - {_n(cover, 0)} - {key.dia}/2", key.d, "mm", 1)
+        sheet.check("mulim_key", f"{REF}, Annex G-1.1(c)", "Key: no compression steel needed", "M_u", key.mu, "<=", "M_u,lim", key.mu_lim, "kN m", 2)
+        sheet.step(f"{REF}, Annex G-1.1(b), Cl. 26.5.2.1", f"Key: steel for the moment, and not less than {pct} percent of its section", "A_s,req",
+                   f"A_s = {_n(key.as_flex, 0)}, A_s,min = {_n(key.as_min, 0)}", key.as_req, "mm2", 0)
+        sheet.step(f"{REF}, Cl. 26.2.1", "Key: steel at which the bars develop their stress straight up into the base, from its underside to below "
+                   "its top bars (interpretation 195)", "A_s,dev = A_s L_d / (D_b - c - phi_top)",
+                   f"{_n(key.as_flex, 0)} x {_n(key.ld, 0)} / {_n(key.room, 0)}", key.as_dev, "mm2", 0)
+        sheet.step("Selected", f"Key: U-bars T{key.dia} at {key.bars.spacing:.0f}, a leg on each face, for the larger of A_s,req and A_s,dev",
+                   "A_s,prov", "", key.bars.area, "mm2", 0)
+        sheet.check("as_key", f"{REF}, Cl. 26.5.2.1", "Key: steel provided", "A_s,req", key.as_req, "<=", "A_s,prov", key.bars.area, "mm2", 0)
+        sheet.check("spacing_key", f"{REF}, Cl. 26.3.3(b)", "Key: spacing of the bars", "s", key.bars.spacing, "<=", "s_max",
+                    sl.max_spacing_main(key.d), "mm", 0)
+        sheet.check("bar_size_key", f"{REF}, Cl. 26.5.2.2", "Key: bar diameter not more than one-eighth of its width", "phi", key.dia, "<=", "w / 8",
+                    sl.max_bar_diameter(key.w), "mm", 1)
+        sheet.step(f"{REF}, Cl. 40.2.1.1", "Factor for solid slabs on tau_c, by the key's width", "k", f"w = {_n(key.w, 0)}", key.k, "", 2)
+        sheet.check("shear_key", f"{REF}, Cl. 40.2.1.1, Table 19", "Key: shear at its root, without shear reinforcement", "tau_v = V_u / (b d)",
+                    key.tau, "<=", "k tau_c", key.tc, "N/mm2", 3)
+        sheet.step(f"{REF}, Cl. 26.2.1", f"Development length of the key's T{key.dia}", "L_d", "", key.ld, "mm", 0)
+        sheet.check("anchorage_key", f"{REF}, Cl. 26.2.1", "Key bars developed straight up into the base from its underside, to below its top "
+                    "bars (interpretation 195)", "L_d A_s / A_s,prov", key.need, "<=", "D_b - c - phi_top", key.room, "mm", 0)
+        km = hm["key"]
+        sheet.step(f"{REF}, Cl. 26.5.2.1", f"Key: bars along the wall, {pct} percent of its width, half on each face", "A_s,l per face", "", km.req,
+                   "mm2", 0)
+        sheet.check("mesh_key", f"{REF}, Cl. 26.3.3(b)(2)", f"Key: bars along the wall T{km.bars.dia} at {km.bars.spacing:.0f}, each face", "s",
+                    km.bars.spacing, "<=", "s_max", km.s_max, "mm", 0)
+
     # ------------------------------------------------------------------ flags and outputs
     sheet.flag("info", "One metre of wall is designed (interpretation 166); the earth pressure is Rankine's for a drained backfill, without water "
                        "pressure: provide weep holes and a filter behind the wall.")
-    sheet.flag("info", "Sliding is resisted by friction on the base alone; a shear key and the passive pressure of the soil in front are not "
-                       "counted (interpretation 168).")
+    if mode == "friction":
+        sheet.flag("info", "Sliding is resisted by friction on the base alone; a shear key and the passive pressure of the soil in front are not "
+                           "counted (interpretation 168).")
+    elif mode == "passive":
+        sheet.flag("info", "Sliding is resisted by friction and the passive pressure of the soil in front of the base: that soil must never be dug "
+                           "away (interpretation 193).")
+    elif key is None:
+        sheet.flag("info", "A shear key was asked for, but friction alone is safe against sliding: none is provided (interpretation 194).")
+    else:
+        sheet.flag("info", "Sliding is resisted by friction and the passive pressure on a shear key below the stem: the soil in front must never be "
+                           "dug away (interpretation 193).")
     sheet.flag("info", "The span-to-depth rules of Cl. 23.2.1 are not applied to the stem: the active pressure assumes the wall yields "
                        "(interpretation 170).")
     if any(x is not None for x in (inp.stem_base_mm, inp.base_thickness_mm, inp.toe_mm)) and not dz.passes:
@@ -990,6 +1202,8 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
         {"label": "Stem bars", "sym": "", "value": reinforcement["stem"]["label"], "unit": "", "dp": 0},
         {"label": "Heel bars (top)", "sym": "", "value": reinforcement["top"]["label"], "unit": "", "dp": 0},
         {"label": "Toe bars (bottom)", "sym": "", "value": reinforcement["bottom"]["label"], "unit": "", "dp": 0},
+        *([{"label": "Shear key w x a", "sym": "", "value": f"{key.w:.0f} x {key.a:.0f}, {reinforcement['key']['label']}", "unit": "mm", "dp": 0}]
+          if key is not None else []),
         {"label": "Sliding factor", "sym": "R/P_H", "value": round(st.fs, 2), "unit": "", "dp": 2},
         {"label": "Largest pressure", "sym": "q_max", "value": round(worst_q.q_max, 1), "unit": "kN/m2", "dp": 1},
         {"label": "Steel", "sym": "", "value": quantities["steel_kg"], "unit": "kg", "dp": 1},
@@ -1007,7 +1221,14 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
             "loads": [{"key": ld.key, "w": round(ld.w, 6), "x": round(ld.x, 6), "dead": ld.dead} for ld in st.loads],
             "p_s": round(st.p_s, 6), "p_q": round(st.p_q, 6), "ph": round(st.ph, 6), "mo_d": round(st.mo_d, 6), "mo_q": round(st.mo_q, 6),
             "mr_d": round(st.mr_d, 6), "w_d": round(st.w_d, 6), "overturning": round(st.overturning, 6), "restoring": round(st.restoring, 6),
-            "resistance": round(st.resistance, 6), "fs": round(st.fs, 6),
+            "resistance": round(st.resistance, 6), "fs": round(st.fs, 6), "sliding_resistance": mode,
+            "kp": None if mode == "friction" else round(kp_rankine(phi), 6), "pp": round(st.pp, 6),
+            "key": None if key is None else {
+                "w": key.w, "a": key.a, "dia": key.dia, "d": key.d, "mu": round(key.mu, 6), "vu": round(key.vu, 6), "mu_lim": round(key.mu_lim, 6),
+                "as_flex": round(key.as_flex, 4), "as_min": round(key.as_min, 4), "as_dev": round(key.as_dev, 4), "s": key.bars.spacing,
+                "area": round(key.bars.area, 4),
+                "k": round(key.k, 6), "tau": round(key.tau, 6), "tc": round(key.tc, 6), "ld": round(key.ld, 3), "need": round(key.need, 3),
+                "room": round(key.room, 3)},
             "cases": [{"v": round(c.v, 6), "m": round(c.m, 6), "e": round(c.e * 1000, 3), "q_toe": round(c.q_toe, 6), "q_heel": round(c.q_heel, 6),
                        "q_max": round(c.q_max, 6)} for c in cases],
             "stem": {"dia": stem.dia, "d": stem.d, "mu": round(stem.mu, 6), "vu": round(stem.vu, 6), "mu_lim": round(stem.mu_lim, 6),
@@ -1029,22 +1250,26 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
     }
 
 
-def meshes_of(inp: RetainingWallInput, geo: Geometry, stem: Stem, top: Layer, bottom: Layer, cover: float) -> dict[str, Mesh]:
-    """The bars set by rule (interpretation 170): the stem's horizontal bars on each face, its front face's vertical bars, and the base's
-    bars along the wall at the top and the bottom."""
+def meshes_of(inp: RetainingWallInput, geo: Geometry, stem: Stem, top: Layer, bottom: Layer, cover: float, key: Key | None = None) -> dict[str, Mesh]:
+    """The bars set by rule (interpretation 170): the stem's horizontal bars on each face, its front face's vertical bars, the base's
+    bars along the wall at the top and the bottom, and the shear key's along the wall on each face (interpretation 195)."""
     fy = float(inp.fy)
     t_mean = (geo.tt + geo.tb) / 2.0
     d_mesh = geo.tt - cover - stem.dia  # the horizontal bars lie inside the vertical ones; the thinnest section
-    return {
+    out = {
         "horizontal": mesh(sl.min_steel(1000.0, t_mean, fy) / 2.0, sl.max_spacing_distribution(d_mesh)),
         "front": mesh(MESH_FRACTION * sl.min_steel(1000.0, t_mean, fy), sl.max_spacing_distribution(d_mesh)),
         "base": mesh(sl.min_steel(1000.0, geo.db, fy) / 2.0, sl.max_spacing_distribution(geo.db - cover - max(top.dia, bottom.dia))),
     }
+    if key is not None:
+        out["key"] = mesh(sl.min_steel(1000.0, key.w, fy) / 2.0, sl.max_spacing_distribution(key.w - cover - key.dia))
+    return out
 
 
 def reinforcement_of(inp: RetainingWallInput, dz: Design, cover: float) -> dict[str, Any]:
-    geo, stem, top, bottom = dz.geo, dz.stem, dz.top, dz.bottom
-    meshes = meshes_of(inp, geo, stem, top, bottom, cover)
+    geo, stem, top, bottom, key = dz.geo, dz.stem, dz.top, dz.bottom, dz.key
+    meshes = meshes_of(inp, geo, stem, top, bottom, cover, key)
+    key_mesh = meshes.pop("key", None)
     cut = stem.curtail
     label = f"T{stem.dia} @ {stem.bars.spacing:.0f}" + (f", alternate bars to {cut.height:.0f}" if cut is not None else "")
     return {
@@ -1054,6 +1279,9 @@ def reinforcement_of(inp: RetainingWallInput, dz: Design, cover: float) -> dict[
         "top": {"dia": top.dia, "spacing": top.bars.spacing, "label": f"T{top.dia} @ {top.bars.spacing:.0f}"},
         "bottom": {"dia": bottom.dia, "spacing": bottom.bars.spacing, "label": f"T{bottom.dia} @ {bottom.bars.spacing:.0f}"},
         **{name: {"dia": m.bars.dia, "spacing": m.bars.spacing, "label": f"T{m.bars.dia} @ {m.bars.spacing:.0f}"} for name, m in meshes.items()},
+        "key": None if key is None or key_mesh is None else {
+            "w": key.w, "a": key.a, "dia": key.dia, "spacing": key.bars.spacing, "label": f"U-bars T{key.dia} @ {key.bars.spacing:.0f}",
+            "along": {"dia": key_mesh.bars.dia, "spacing": key_mesh.bars.spacing, "label": f"T{key_mesh.bars.dia} @ {key_mesh.bars.spacing:.0f}"}},
     }
 
 

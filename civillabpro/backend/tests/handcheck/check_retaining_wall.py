@@ -17,7 +17,12 @@ From the clauses of IS 456:2000 and the classical theory of earth pressure, by a
   * where half the stem's bars suffice by scanning up the stem in 1 mm steps (engine: bisection);
   * the sizes searched again with all of the above: the engine's wall passes by hand; a base 50 mm thinner fails whatever its
     stem, width and bars; a base 50 mm narrower fails for every toe, and the engine's toe has the least pressure of those that
-    pass; a stem 50 mm thinner fails with every bar; a smaller bar fails where the engine's passes.
+    pass; a stem 50 mm thinner fails with every bar; a smaller bar fails where the engine's passes;
+  * K_p by Coulomb's passive formula for a vertical wall without friction on level ground, cos^2 phi / (1 - sin phi)^2 (engine:
+    (1 + sin phi) / (1 - sin phi)); the passive thrust on the base's front face or the key's by Simpson's rule on its pressure;
+  * the shear key's least depth by solving K_p gamma (D_f a + a^2/2) = P_p,needed for a, rounded up to 50 mm (engine: a search
+    in 50 mm steps); its moment and shear by Simpson's rule on the pressure times the arm; its bars as above, the area also
+    enough to develop them within the base; a key 50 mm narrower fails with every bar, and a smaller bar fails at its width.
 
 Run:  python tests/handcheck/check_retaining_wall.py
 """
@@ -32,12 +37,13 @@ from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
 from app.modules.structural.domain.retaining_wall import RetainingWallInput, design_retaining_wall  # noqa: E402
+from app.modules.structural.domain.retaining_wall import key_actions as _KEY_ACTIONS  # noqa: E402  (to build a faulty engine from)
 
 BASE = dict(
     mark="RW1", length_mm=10000, retained_height_mm=4000, soil_unit_weight_kn_m3=18, phi_deg=30, backfill_slope_deg=0, surcharge_kn_m2=10,
     sbc_kn_m2=200, friction=0.5, founding_depth_mm=None, stem_top_mm=200, stem_base_mm=None, base_thickness_mm=None, toe_mm=None,
     heel_mm=None, load_factor=1.5, concrete_unit_weight_kn_m3=25, fck=25, fy=415, exposure="moderate", clear_cover_mm=None,
-    max_aggregate_mm=20, stem_bar_dia_mm=None, base_bar_dia_mm=None,
+    max_aggregate_mm=20, stem_bar_dia_mm=None, base_bar_dia_mm=None, sliding_resistance="friction", key_depth_mm=None,
 )
 
 # By hand for the defaults: K_a = 1/3; D_f,min = (200 / 18)(1/3)^2 = 1.235 m, so 1250; H = 5250 and, under a 350 base, h = 4900;
@@ -65,6 +71,18 @@ CASES: list[tuple[str, dict] | tuple[str, dict, set[str]]] = [
     ("stem's base entered", dict(stem_base_mm=450)),
     ("base entered", dict(base_thickness_mm=500)),
     ("toe and heel entered", dict(toe_mm=1000, heel_mm=2500), {"sliding"}),
+    ("passive pressure in front", dict(sliding_resistance="passive")),
+    ("passive pressure, sloping backfill", dict(sliding_resistance="passive", retained_height_mm=3000, backfill_slope_deg=20, surcharge_kn_m2=0)),
+    ("shear key, the least depth", dict(sliding_resistance="key")),
+    ("shear key entered, 300 deep", dict(sliding_resistance="key", key_depth_mm=300)),
+    ("shear key, low friction", dict(sliding_resistance="key", friction=0.4)),
+    ("shear key, high friction: the shallowest", dict(sliding_resistance="key", friction=0.8)),
+    ("shear key not needed", dict(sliding_resistance="key", friction=0.6, toe_mm=300, heel_mm=2850)),
+    ("shear key, toe and heel entered", dict(sliding_resistance="key", toe_mm=1000, heel_mm=2500)),
+    ("shear key entered too shallow", dict(sliding_resistance="key", key_depth_mm=150, toe_mm=1000, heel_mm=2500), {"sliding"}),
+    ("shear key, tall wall", dict(sliding_resistance="key", retained_height_mm=7000, stem_top_mm=250)),
+    ("shear key, Fe250 M20", dict(sliding_resistance="key", fy=250, fck=20, exposure="mild")),
+    ("shear key, poor soil founded deep", dict(sliding_resistance="key", sbc_kn_m2=120, friction=0.4, phi_deg=26, founding_depth_mm=1800)),
     ("base too narrow entered", dict(toe_mm=300, heel_mm=1500), {"overturning", "sliding", "middle_third", "bearing"}),
 ]
 
@@ -192,6 +210,12 @@ def ka_coulomb(phi: float, beta: float) -> float:
     return math.cos(p) ** 2 / (math.cos(b) * (1 + root) ** 2)
 
 
+def kp_coulomb(phi: float) -> float:
+    """Coulomb's K_p for a vertical wall without friction and level ground: cos^2 phi / (1 - sin phi)^2."""
+    p = math.radians(phi)
+    return math.cos(p) ** 2 / (1 - math.sin(p)) ** 2
+
+
 def cover_of(s: dict) -> float:
     return s["clear_cover_mm"] if s["clear_cover_mm"] is not None else max(50.0, _COVER[s["exposure"]])
 
@@ -208,7 +232,17 @@ def founding(s: dict, db: float) -> float:
 
 # ------------------------------------------------------------------------------------------------------------ statics by hand
 
-def statics(s: dict, df: float, db: float, tb: float, toe: float, heel: float) -> dict:
+def passive_thrust(s: dict, df: float, db: float, key: float) -> float:
+    """The passive thrust counted against sliding, kN: Simpson on K_p gamma z over the base's front face or the key's."""
+    kp, gs = kp_coulomb(s["phi_deg"]), s["soil_unit_weight_kn_m3"]
+    if s["sliding_resistance"] == "passive":
+        return simpson(lambda z: kp * gs * z, (df - db) / 1000, df / 1000, 8)
+    if s["sliding_resistance"] == "key" and key > 0:
+        return simpson(lambda z: kp * gs * z, df / 1000, (df + key) / 1000, 8)
+    return 0.0
+
+
+def statics(s: dict, df: float, db: float, tb: float, toe: float, heel: float, key: float = 0.0) -> dict:
     gc, gs, q = s["concrete_unit_weight_kn_m3"], s["soil_unit_weight_kn_m3"], s["surcharge_kn_m2"]
     beta = math.radians(s["backfill_slope_deg"])
     m = 1e-3
@@ -234,9 +268,11 @@ def statics(s: dict, df: float, db: float, tb: float, toe: float, heel: float) -
     mo = mo_s + mo_q
     cases = (pressure(w_d + w_q + pv_q, mr_d + w_q * (T + tb_ + Lh / 2) + pv_q * B - mo, B), pressure(w_d, mr_d - mo, B))
     ph = (p_s + p_q) * cb
+    pp = passive_thrust(s, df, db, key)
+    resistance = s["friction"] * 0.9 * w_d + 0.9 * pp
     return dict(ka=ka, H=H * 1000, h=(H - Db) * 1000, B=B * 1000, hv=hv * 1000, p_s=p_s, p_q=p_q, ph=ph, mo_d=mo_s, mo_q=mo_q, mr_d=mr_d, w_d=w_d,
-                pv_s=p_s * sb, pv_q=pv_q, overturning=1.2 * mo_s + 1.4 * mo_q, restoring=0.9 * mr_d, resistance=s["friction"] * 0.9 * w_d,
-                fs=s["friction"] * 0.9 * w_d / ph if ph > 0 else math.inf, cases=cases, w_c=gc * ac, w_soil=gs * asl)
+                pv_s=p_s * sb, pv_q=pv_q, overturning=1.2 * mo_s + 1.4 * mo_q, restoring=0.9 * mr_d, resistance=resistance, pp=pp,
+                fs=resistance / ph if ph > 0 else math.inf, cases=cases, w_c=gc * ac, w_soil=gs * asl)
 
 
 def pressure(V: float, M: float, B: float) -> dict:
@@ -426,12 +462,66 @@ def anchorage(s: dict, t: dict, db: float, tb: float, toe: float, cover: float) 
     return dict(need=need, down=down, leg=leg, leg_max=leg_max, ok=need <= down + leg + 1e-9)
 
 
+def trial_key(s: dict) -> float:
+    """The key the base is sized with: as entered, else the deepest the engine chooses."""
+    if s["sliding_resistance"] != "key":
+        return 0.0
+    return float(s["key_depth_mm"]) if s["key_depth_mm"] is not None else 600.0
+
+
+def key_depth(s: dict, df: float, db: float, tb: float, toe: float, heel: float) -> tuple[float, float]:
+    """(the key's depth, the raw depth before rounding): as entered; none where friction suffices; else a from
+    K_p gamma (D_f a + a^2/2) = (1.4 P_H - mu 0.9 W_d) / 0.9, rounded up to 50 mm, between 150 and 600."""
+    if s["key_depth_mm"] is not None:
+        return float(s["key_depth_mm"]), float(s["key_depth_mm"])
+    st0 = statics(s, df, db, tb, toe, heel, 0.0)
+    if st0["fs"] >= 1.4 - 1e-9:
+        return 0.0, 0.0
+    need = (1.4 * st0["ph"] - st0["resistance"]) / 0.9
+    D, c = df / 1000, kp_coulomb(s["phi_deg"]) * s["soil_unit_weight_kn_m3"]
+    raw = (-D + math.sqrt(D * D + 2 * need / c)) * 1000
+    return min(max(ceil_to(raw, 50), 150.0), 600.0), raw
+
+
+def key_trial(s: dict, df: float, db: float, a: float, w: float, dia: int, top_dia: int, cover: float) -> dict:
+    fck, fy, gf = float(s["fck"]), float(s["fy"]), s["load_factor"]
+    kp, gs, D, A = kp_coulomb(s["phi_deg"]), s["soil_unit_weight_kn_m3"], df / 1000, a / 1000
+    mu = gf * simpson(lambda y: kp * gs * (D + y) * y, 0, A, 8)
+    vu = gf * simpson(lambda y: kp * gs * (D + y), 0, A, 8)
+    d = w - cover - dia / 2
+    lim = mu_lim(fck, fy, 1000, d)
+    out = dict(w=w, a=a, dia=dia, d=d, mu=mu, vu=vu, mu_lim=lim, k=k_slab(w), ld=ld(dia, fck, fy), as_min=pct(fy) * 1000 * w,
+               room=db - cover - top_dia, ok=False, flex=mu <= lim)
+    if mu > lim:
+        return out
+    as_flex = steel(mu, 1000, d, fck, fy)
+    as_dev = as_flex * out["ld"] / out["room"]
+    sp, area = bars(max(as_flex, out["as_min"], as_dev), dia, min(3 * d, 300))
+    tau = vu * 1e3 / (1000 * d)
+    tc = k_slab(w) * table19(fck, 100 * area / (1000 * d))
+    need = out["ld"] * min(as_flex / area, 1)
+    fit = sp >= 100 and sp - dia >= max(dia, s["max_aggregate_mm"] + 5) and dia <= w / 8
+    return out | dict(as_flex=as_flex, as_dev=as_dev, s=sp, area=area, tau=tau, tc=tc, need=need, fit=fit,
+                      ok=fit and tau <= tc and need <= out["room"] + 1e-9)
+
+
+def select_key(s: dict, df: float, db: float, a: float, tb: float, top_dia: int, cover: float) -> dict | None:
+    w = tb
+    while w <= 2000:
+        for dia in DIAS:
+            k = key_trial(s, df, db, a, w, dia, top_dia, cover)
+            if k["ok"]:
+                return k
+        w += 50
+    return None
+
+
 def size_base(s: dict, df: float, db: float, tb: float) -> tuple[float, float] | None:
     B = tb + 600
     while B <= 15000:
         best = None
         for toe in [300 + 50 * i for i in range(int((B - tb - 600) / 50 + 1e-9) + 1)]:
-            st = statics(s, df, db, tb, toe, B - tb - toe)
+            st = statics(s, df, db, tb, toe, B - tb - toe, trial_key(s))
             if stable(s, st):
                 key = (round(max(c["q_max"] for c in st["cases"]), 9), toe)
                 best = key if best is None or key < best else best
@@ -455,9 +545,13 @@ def passes_at(s: dict, db: float) -> bool:
     if sized is None:
         return False
     toe, heel = sized
-    st = statics(s, df, db, t["tb"], toe, heel)
+    a = key_depth(s, df, db, t["tb"], toe, heel)[0] if s["sliding_resistance"] == "key" else 0.0
+    st = statics(s, df, db, t["tb"], toe, heel, a)
     act = base_actions(s, st, db, t["tb"], toe, heel)
-    if select_layer(s, st, act, db, toe, heel, cover, "top") is None or select_layer(s, st, act, db, toe, heel, cover, "bottom") is None:
+    top = select_layer(s, st, act, db, toe, heel, cover, "top")
+    if top is None or select_layer(s, st, act, db, toe, heel, cover, "bottom") is None:
+        return False
+    if a > 0 and select_key(s, df, db, a, t["tb"], top["dia"], cover) is None:
         return False
     return anchorage(s, t, db, t["tb"], toe, cover)["ok"]
 
@@ -489,9 +583,21 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     same("K_a", d["ka"], ka_coulomb(s["phi_deg"], s["backfill_slope_deg"]))
     same("D_f,min", d["df_min"], df_min(s))
     same("D_f", d["df"], founding(s, db))
-    st = statics(s, d["df"], db, tb, toe, heel)
-    for k in ("H", "h", "B", "hv", "p_s", "p_q", "ph", "mo_d", "mo_q", "mr_d", "w_d", "overturning", "restoring", "resistance", "fs"):
+    ek = d["key"]
+    a = ek["a"] if ek is not None else 0.0
+    if s["sliding_resistance"] == "key":
+        n += 1
+        want, raw = key_depth(s, d["df"], db, tb, toe, heel)
+        near = {min(max(ceil_to(raw + e, 50), 150.0), 600.0) if raw > 0 else 0.0 for e in (-3.0, 0.0, 3.0)}
+        if s["key_depth_mm"] is None and a not in near:
+            bad.append(f"{name}: key depth engine {a} hand {want} (from {raw:.2f})")
+    elif ek is not None:
+        bad.append(f"{name}: a key without the key's option")
+    st = statics(s, d["df"], db, tb, toe, heel, a)
+    for k in ("H", "h", "B", "hv", "p_s", "p_q", "ph", "mo_d", "mo_q", "mr_d", "w_d", "overturning", "restoring", "resistance", "fs", "pp"):
         same(k, d[k], st[k])
+    if s["sliding_resistance"] != "friction":
+        same("K_p", d["kp"], kp_coulomb(s["phi_deg"]))
     weights = {ld_["key"]: ld_["w"] for ld_ in d["loads"]}
     same("concrete's weight", sum(weights.get(k, 0.0) for k in ("stem", "stem_taper", "base")), st["w_c"])
     same("soil's weight", sum(weights.get(k, 0.0) for k in ("soil", "slope")), st["w_soil"])
@@ -567,6 +673,23 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         "front": (0.5 * pct(fy) * 1000 * t_mean, min(5 * (s["stem_top_mm"] - cover - es["dia"]), 450)),
         "base": (pct(fy) * 1000 * db / 2, min(5 * (db - cover - max(d["top"]["dia"], d["bottom"]["dia"])), 450)),
     }
+    hk = None
+    if ek is not None:
+        hk = key_trial(s, d["df"], db, a, ek["w"], ek["dia"], d["top"]["dia"], cover)
+        for k in ("d", "mu", "vu", "mu_lim", "k", "ld", "as_min", "room"):
+            same(f"key {k}", ek[k], hk[k], 1e-5)
+        if hk["flex"]:
+            same("key A_s", ek["as_flex"], hk["as_flex"], AS_TOL)
+            same("key A_s by the stress block", ek["as_flex"], steel_block(hk["mu"], 1000, hk["d"], fck, fy), 6e-3)
+            same("key A_s,dev", ek["as_dev"], hk["as_dev"], AS_TOL)
+            same("key spacing", ek["s"], hk["s"])
+            same("key area", ek["area"], hk["area"])
+            same("key tau", ek["tau"], hk["tau"])
+            same("key tau_c", ek["tc"], hk["tc"], 1e-3)
+            same("key development", ek["need"], hk["need"], AS_TOL)
+        mesh_want["key"] = (pct(fy) * 1000 * ek["w"] / 2, min(5 * (ek["w"] - cover - ek["dia"]), 450))
+    elif "key" in d["mesh"]:
+        bad.append(f"{name}: bars along a key that is not there")
     for key, (req, smax) in mesh_want.items():
         dia = next((m for m in MESH if bars(req, m, smax)[0] >= 100), MESH[-1])
         same(f"{key} bars, area", d["mesh"][key]["req"], req)
@@ -589,6 +712,10 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     }
     if cut is not None:
         verdict |= {"cutoff_shear": True, "cutoff_steel": True}
+    if hk is not None:
+        verdict |= {"mulim_key": hk["flex"], "as_key": hk["flex"], "spacing_key": True, "bar_size_key": hk["dia"] <= hk["w"] / 8,
+                    "shear_key": hk["flex"] and hk["tau"] <= hk["tc"], "anchorage_key": hk["flex"] and hk["need"] <= hk["room"] + 1e-9,
+                    "mesh_key": True}
     for item in (i for sec in res["sheet"]["sections"] for i in sec["items"] if i["kind"] == "check"):
         n += 1
         if item["id"] not in verdict:
@@ -617,15 +744,15 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
             n += 1
             if stem_trial(s, h, tb, dia, cover)["ok"]:
                 bad.append(f"{name}: T{dia} in the stem passes by hand")
-        B = st["B"]
+        B, a_t = st["B"], trial_key(s)
         if B - 50 >= tb + 600:
             for tq in range(300, int(B - 50 - tb - 300) + 1, 50):
                 n += 1
-                if stable(s, statics(s, d["df"], db, tb, tq, B - 50 - tb - tq)):
+                if stable(s, statics(s, d["df"], db, tb, tq, B - 50 - tb - tq, a_t)):
                     bad.append(f"{name}: a base {B - 50:.0f} wide with a toe of {tq} passes by hand")
         q_here = max(c["q_max"] for c in st["cases"])
         for tq in range(300, int(B - tb - 300) + 1, 50):
-            sq = statics(s, d["df"], db, tb, tq, B - tb - tq)
+            sq = statics(s, d["df"], db, tb, tq, B - tb - tq, a_t)
             n += 1
             if stable(s, sq) and max(c["q_max"] for c in sq["cases"]) < q_here - 1e-6:
                 bad.append(f"{name}: a toe of {tq} gives a smaller pressure by hand")
@@ -635,6 +762,18 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
                     n += 1
                     if layer(s, st, act, db, toe, heel, cover, face, dia)["ok"]:
                         bad.append(f"{name}: T{dia} as the {face} bars passes by hand")
+    if hk is not None:  # the key: its width the least from the stem's at which a bar passes, its bar the smallest there
+        if not hk["ok"]:
+            bad.append(f"{name}: the engine's key fails by hand")
+        if ek["w"] - 50 >= tb:
+            for dia in DIAS:
+                n += 1
+                if key_trial(s, d["df"], db, a, ek["w"] - 50, dia, d["top"]["dia"], cover)["ok"]:
+                    bad.append(f"{name}: a key {ek['w'] - 50:.0f} wide with T{dia} passes by hand")
+        for dia in (x for x in DIAS if x < ek["dia"]):
+            n += 1
+            if key_trial(s, d["df"], db, a, ek["w"], dia, d["top"]["dia"], cover)["ok"]:
+                bad.append(f"{name}: T{dia} in the key passes by hand")
     return n, bad
 
 
@@ -669,6 +808,13 @@ def take_off(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         want.append((dia, n_across(Lw, dia, sp), ceil_to(B - 2 * c + 2 * (db - 2 * c) - 4 * dia, 5)))
     bs = r["base"]
     want += [(bs["dia"], n_across(B, bs["dia"], bs["spacing"]), ceil_to(Lw - 2 * c, 5))] * 2
+    ky = r["key"]
+    kw = ka = 0.0
+    if ky is not None:
+        kw, ka, kd = ky["w"], ky["a"], ky["dia"]
+        want.append((kd, n_across(Lw, kd, ky["spacing"]), ceil_to(2 * (ka + db - 2 * c - r["top"]["dia"]) + kw - 2 * c - 4 * kd, 5)))
+        al = ky["along"]
+        want.append((al["dia"], 2 * max(2, int((ka - c) // al["spacing"]) + 1), ceil_to(Lw - 2 * c, 5)))
     bad = []
     items = res["bbs"]["items"]
     if len(items) != len(want):
@@ -677,17 +823,19 @@ def take_off(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         if (it["dia"], it["count"], it["cutting_length_mm"]) != (dia, n, cl):
             bad.append(f"{name}: schedule {it['mark']} engine T{it['dia']} {it['count']} x {it['cutting_length_mm']} hand T{dia} {n} x {cl}")
     steel = sum(kg(dia, n, cl) for dia, n, cl in want)
-    section = (tt + tb) / 2 * h + B * db
+    section = (tt + tb) / 2 * h + B * db + kw * ka
     tg = tt + (tb - tt) * hr / h
     plan = (B + 300) * (Lw + 300)
-    exc = plan * (df + 75) / 1e9
+    exc = (plan * (df + 75) + kw * Lw * (ka - 75 if ky is not None else 0.0)) / 1e9  # the key's trench below the levelling course
+    pcc = (plan - kw * Lw) * 75 / 1e9  # the key passes through the levelling course
+    below = (B * db + kw * ka + (tb + tg) / 2 * (df - db)) * Lw / 1e9  # the concrete below the ground in front
     figures = {
         "steel_kg": (steel, 0.05 + 1e-3 * steel),
         "concrete_m3": (section * Lw / 1e9, 0.0006),
         "formwork_m2": ((math.hypot(h, tb - tt) + h + 2 * db) * Lw / 1e6 + 2 * section / 1e6, 0.0006),
-        "pcc_m3": (plan * 75 / 1e9, 0.0006),
+        "pcc_m3": (pcc, 0.0006),
         "excavation_m3": (exc, 0.0006),
-        "backfill_m3": (exc - plan * 75 / 1e9 - B * db * Lw / 1e9 - (tb + tg) / 2 * Lw * (df - db) / 1e9, 0.0006),
+        "backfill_m3": (exc - pcc - below, 0.0006),
     }
     for k, (v, tol) in figures.items():
         if q.get(k) is None or abs(q[k] - v) > tol:
@@ -702,6 +850,11 @@ FAULTS = [
     ("the whole dead load resisting overturning and sliding", f"{RW}.DEAD_FACTOR", 1.0, "base"),
     ("the pressure under the base left out of the heel and the toe", f"{RW}.integrate", lambda q0, k, x1, x2: (0.0, 0.0), "base"),
     ("the stem's shear without the slab factor k", "app.engineering.is456_slabs.shear_factor_k", lambda D: 1.0, "sloping backfill"),
+    ("K_a in place of K_p in front", f"{RW}.kp_rankine", lambda phi: (1 - math.sin(math.radians(phi))) / (1 + math.sin(math.radians(phi))),
+     "shear key, the least depth"),
+    ("the key's pressure from nought at the base's underside", f"{RW}.key_actions", lambda inp, df, a: _KEY_ACTIONS(inp, 0.0, a),
+     "shear key, low friction"),
+    ("a factor of 1.3 against sliding", f"{RW}.SLIDING", 1.3, "shear key, the least depth"),
 ]
 
 
@@ -736,6 +889,8 @@ def main() -> int:
         failed = {i["id"] for sec in res["sheet"]["sections"] for i in sec["items"] if i["kind"] == "check" and not i["ok"]}
         if failed != must_fail:
             bad.append(f"{name}: engine fails {sorted(failed)}, expected {sorted(must_fail)}")
+        if "shear key" in name and (res["data"]["key"] is None) != ("not needed" in name):
+            bad.append(f"{name}: key {res['data']['key']}")
         entered = any(s[k] is not None for k in ("stem_base_mm", "base_thickness_mm", "toe_mm"))
         warned = any("dimensions entered" in f["message"] for f in res["sheet"]["flags"])
         if warned != (entered and bool(failed - {"grade", "cover", "founding"})):

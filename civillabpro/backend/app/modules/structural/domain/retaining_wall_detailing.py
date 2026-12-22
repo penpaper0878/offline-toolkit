@@ -1,6 +1,7 @@
 """Retaining wall detailing: bar bending schedule, quantities, a section through the wall and an elevation of its earth face.
 
-The schedule and the take-off are for one panel of the wall, its length between contraction joints.
+The schedule and the take-off are for one panel of the wall, its length between contraction joints. A shear key below the stem
+has U-bars, a leg on each face rising into the base to below its top bars, and bars along the wall inside them (interpretation 195).
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from app.engineering.drawing import DrawingModel, View
 from app.engineering.rebar import bar_unit_weight, bend_radius
-from app.modules.structural.domain.earthwork import PCC_THICKNESS_MM, basis, earthwork
+from app.modules.structural.domain.earthwork import PCC_THICKNESS_MM, Earthwork, basis, earthwork
 
 if TYPE_CHECKING:
     from app.modules.structural.domain.retaining_wall import RetainingWallInput
@@ -28,6 +29,18 @@ def count(length: float, cover: float, dia: float, spacing: float) -> int:
 def front_length(r: dict[str, Any]) -> float:
     """The battered front face of the stem, along its slope."""
     return math.hypot(r["h"], r["tb"] - r["tt"])
+
+
+def key_legs(r: dict[str, Any]) -> tuple[float, float]:
+    """The key's U-bars, outside dimensions: each leg from the key's bottom cover up into the base to below its top bars, and across."""
+    c, Db, ky = r["cover"], r["db"], r["key"]
+    return ky["a"] + Db - 2.0 * c - r["top"]["dia"], ky["w"] - 2.0 * c
+
+
+def key_along_count(r: dict[str, Any]) -> int:
+    """Bars along the wall on each face of the key, at least two."""
+    ky = r["key"]
+    return max(2, int(math.floor((ky["a"] - r["cover"]) / ky["along"]["spacing"] + 1e-9)) + 1)
 
 
 def bar_schedule(inp: RetainingWallInput, r: dict[str, Any]) -> dict[str, Any]:
@@ -78,6 +91,16 @@ def bar_schedule(inp: RetainingWallInput, r: dict[str, Any]) -> dict[str, Any]:
     for face in ("top", "bottom"):
         add(f"Base, along the wall, {face}, T{bs['dia']} at {bs['spacing']:.0f}", "straight", bs["dia"], n_l, {"A": Lw - 2 * c}, Lw - 2 * c,
             "A = panel length - 2 cover")
+    ky = r.get("key")
+    if ky is not None:
+        up, across = key_legs(r)
+        d = ky["dia"]
+        add(f"Shear key, U-bars T{d} at {ky['spacing']:.0f}, into the base", "U, legs up into the base", d, count(Lw, c, d, ky["spacing"]),
+            {"A": up, "B": across}, 2 * up + across - 4 * d,
+            "2A + B - 2 x 2d (two 90 deg bends); A = key depth + D_b - 2 cover - top bar, B = key width - 2 cover")
+        al = ky["along"]
+        add(f"Shear key, along the wall, both faces, T{al['dia']} at {al['spacing']:.0f}", "straight", al["dia"], 2 * key_along_count(r),
+            {"A": Lw - 2 * c}, Lw - 2 * c, "A = panel length - 2 cover")
     by_dia: dict[int, list[float]] = {}
     for it in items:
         row = by_dia.setdefault(it["dia"], [0.0, 0.0])
@@ -93,6 +116,8 @@ def bar_schedule(inp: RetainingWallInput, r: dict[str, Any]) -> dict[str, Any]:
             "The stem's bars on the earth face are outermost, standing in the base with their legs along the bottom towards the toe; the "
             "horizontal bars lie inside them.",
             "The base's bars across it are outermost, top and bottom, bent at both ends to the other face; the bars along the wall lie on them.",
+            *(["The shear key's U-bars stand in the base between its bottom bars, their legs up to below the top bars; the bars along the "
+               "wall lie inside them."] if ky is not None else []),
             "Cutting lengths to IS 2502:1963 practice, rounded up to 5 mm. Unit mass from 7850 kg/m3; no wastage.",
         ],
     }
@@ -102,13 +127,19 @@ def quantities(inp: RetainingWallInput, r: dict[str, Any], bbs: dict[str, Any]) 
     """The take-off of one panel: the concrete of the stem and the base, the formwork to their faces and ends, the steel from the
     schedule, the levelling course, and the excavation from the ground in front with its backfill (interpretation 121)."""
     Lw, h, Db, B, tt, tb, hr, df = r["length"], r["h"], r["db"], r["B"], r["tt"], r["tb"], r["hr"], r["df"]
-    section = (tt + tb) / 2.0 * h + B * Db
+    ky = r.get("key")
+    key_area = ky["w"] * ky["a"] if ky is not None else 0.0
+    section = (tt + tb) / 2.0 * h + B * Db + key_area
     concrete = section * Lw * 1e-9
     base_concrete = B * Db * Lw * 1e-9
     formwork = (front_length(r) + h + 2.0 * Db) * Lw * 1e-6 + 2.0 * section * 1e-6
     steel = bbs["total_weight_kg"]
     tg = tt + (tb - tt) * hr / h  # the stem's thickness at the ground in front
     ew = earthwork([(B, Lw)], [], base_concrete, [((tb + tg) / 2.0, Lw, Db)], df)
+    if ky is not None:  # the key passes through the levelling course into a trench below it, which its concrete fills
+        trench = ky["w"] * Lw * 1e-9
+        ew = Earthwork(ew.pcc_m3 - trench * PCC_THICKNESS_MM,
+                       None if ew.excavation_m3 is None else ew.excavation_m3 + trench * (ky["a"] - PCC_THICKNESS_MM), ew.backfill_m3)
     return {
         "length_m": round(Lw / 1000.0, 3),
         "concrete_m3": round(concrete, 3),
@@ -116,9 +147,12 @@ def quantities(inp: RetainingWallInput, r: dict[str, Any], bbs: dict[str, Any]) 
         "steel_kg": round(steel, 1),
         "steel_kg_per_m3": round(steel / concrete, 1) if concrete > 0 else None,
         **ew.quantities(),
-        "basis": ["Reinforced concrete of the stem and the base of one panel; formwork to both faces of the stem, the base's two edges and the "
-                  "panel's two ends.",
+        "basis": ["Reinforced concrete of the stem and the base of one panel" + (", and of the shear key" if ky is not None else "") +
+                  "; formwork to both faces of the stem, the base's two edges and the panel's two ends" +
+                  (", the key cast against the earth." if ky is not None else "."),
                   *basis(ew, df, "the base", "the stem", "the base"),
+                  *([f"The shear key's trench, {ky['w']:.0f} mm wide and {ky['a'] - PCC_THICKNESS_MM:.0f} mm deep below the levelling course, "
+                     "the length of the panel, is in the excavation; the key's concrete fills it."] if ky is not None else []),
                   "The fill retained behind the wall above the ground in front, the filter and the weep holes are measured with the site's earthwork."],
     }
 
@@ -129,7 +163,13 @@ def _section(view: View, r: dict[str, Any], inp: RetainingWallInput) -> None:
     th = max(B, H) / 40.0
     xb = T + tb  # the earth face
     rise = heel * math.tan(math.radians(r["beta"]))
-    view.rect(-150, -PCC_THICKNESS_MM, B + 300, PCC_THICKNESS_MM, "support")
+    ky = r.get("key")
+    if ky is None:
+        view.rect(-150, -PCC_THICKNESS_MM, B + 300, PCC_THICKNESS_MM, "support")
+    else:
+        view.rect(-150, -PCC_THICKNESS_MM, T + 150, PCC_THICKNESS_MM, "support")
+        view.rect(T + ky["w"], -PCC_THICKNESS_MM, B + 150 - T - ky["w"], PCC_THICKNESS_MM, "support")
+        _key(view, r, th)
     view.polyline([(0, 0), (B, 0), (B, Db), (xb, Db), (xb, Db + h), (xb - tt, Db + h), (T, Db), (0, Db)], closed=True, layer="concrete")
     view.line(-0.25 * B, df, T, df, "support")  # the ground in front
     view.line(xb, Db + h, B + 0.25 * B, Db + h + rise * 1.25, "support")  # the backfill's surface
@@ -162,7 +202,7 @@ def _section(view: View, r: dict[str, Any], inp: RetainingWallInput) -> None:
         view.circle(xl, yl + bot["dia"] / 2 + bs["dia"] / 2, bs["dia"] / 2, "rebar")
         view.circle(xl, yt - top["dia"] / 2 - bs["dia"] / 2, bs["dia"] / 2, "rebar")
     # dimensions; the labels stacked over the backfill, each with a leader to its bars
-    below = -PCC_THICKNESS_MM
+    below = -PCC_THICKNESS_MM if ky is None else -ky["a"]
     view.dim(0, below, T, below, -1.6 * th, f"{T:.0f}", th)
     view.dim(T, below, xb, below, -2.8 * th, f"{tb:.0f}", th)
     view.dim(xb, below, B, below, -1.6 * th, f"{heel:.0f}", th)
@@ -184,6 +224,24 @@ def _section(view: View, r: dict[str, Any], inp: RetainingWallInput) -> None:
             ((xb + 0.2 * heel, yl), f"{bot['label']} bottom"),
             ((xb + 0.3 * heel, yl + bot["dia"] + bs["dia"]), f"{bs['label']} along, top and bottom"))):
         view.leader(px, py, tb_x, Db + (6.6 - 1.9 * k) * th, text, th)
+
+
+def _key(view: View, r: dict[str, Any], th: float) -> None:
+    """The shear key below the stem: its outline, the U-bar rising into the base, the bars along the wall, its size and a leader."""
+    c, Db, T, ky = r["cover"], r["db"], r["toe"], r["key"]
+    w, a, d, al = ky["w"], ky["a"], ky["dia"], ky["along"]
+    view.polyline([(T, 0), (T, -a), (T + w, -a), (T + w, 0)], closed=False, layer="concrete")
+    top = Db - c - r["top"]["dia"]
+    x0, x1, y0 = T + c + d / 2, T + w - c - d / 2, -a + c + d / 2
+    view.polyline([(x0, top), (x0, y0), (x1, y0), (x1, top)], closed=False, layer="rebar")
+    n = key_along_count(r)
+    lo, hi = y0 + d / 2 + al["dia"] / 2, -al["dia"] / 2
+    for i in range(n):
+        y = lo + (hi - lo) * i / (n - 1)
+        view.circle(x0 + d / 2 + al["dia"] / 2, y, al["dia"] / 2, "rebar")
+        view.circle(x1 - d / 2 - al["dia"] / 2, y, al["dia"] / 2, "rebar")
+    view.dim(T + w, 0, T + w, -a, 1.4 * th, f"{a:.0f}", th)
+    view.leader(x0, -0.5 * a, T - max(0.6 * T, 3.0 * th), -0.5 * a - 1.2 * th, f"key {w:.0f} wide, {ky['label']}, {al['label']} along", th)
 
 
 def _elevation(view: View, r: dict[str, Any]) -> None:
@@ -222,6 +280,9 @@ def drawing(inp: RetainingWallInput, r: dict[str, Any]) -> dict[str, Any]:
         f"Concrete M{inp.fck}; bars Fe {inp.fy}. Clear cover {r['cover']:.0f} mm on every face.",
         f"Panels {r['length']:.0f} mm long between contraction joints; the bars along the wall stop at the joints.",
         "Backfill with free-draining material behind the stem, with weep holes through it and a filter; the design assumes no water pressure.",
+        *({"passive": ["The design counts the passive pressure of the soil in front of the base: that soil must never be dug away."],
+           "key": ["Cast the shear key against the undisturbed soil of its trench; the design counts the passive pressure in front of it, so the "
+                   "soil in front must never be dug away."] if r.get("key") else []}.get(inp.sliding_resistance, [])),
         f"Cast the base on a {PCC_THICKNESS_MM:.0f} mm levelling course.",
         "All dimensions in millimetres. Do not scale from the drawing.",
     ]
