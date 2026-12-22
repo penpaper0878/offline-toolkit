@@ -14,6 +14,11 @@ From the clauses of IS 456:2000 and IS 2911 (Part 1/Sec 2):2010, by a different 
   * the share of a pile's reaction by Cl. 34.2.4.2 as min(max(1/2 + u/D_p, 0), 1), on the distance of its centre from the
     punching perimeter found by clamping (interpretation 163);
   * the arc of a pile's punching perimeter within the cap by sampling the circle (engine: the angles where it crosses the edges);
+  * top bars where a face hogs (interpretation 191): the hogging moment by integrating the shear diagram from the lighter face,
+    the steel by bisection, the bar size searched again from 12 mm, the shear pulling down at d from that face against Table 19
+    of the top bars, and their development by the run inside the bottom bars' legs, the bend and the leg down;
+  * side-face bars (Cl. 26.5.1.3; interpretation 192): 0.1 percent of a web as thick as the cap's least side up to 500 mm, by
+    trying each size of 10 to 16 mm, at most 300 mm apart;
   * the depth, the bar and the layout searched again with all of the above: the engine's depth passes by hand and 50 mm less
     fails with every bar; a smaller bar fails at its depth; under "fewest piles", every layout with fewer piles fails.
 
@@ -52,7 +57,14 @@ CASES: list[tuple[str, dict] | tuple[str, dict, set[str]]] = [
     ("nine piles", dict(column_width_mm=750, column_depth_mm=750, p_service_kn=7500)),
     ("twelve piles", dict(column_width_mm=900, column_depth_mm=900, p_service_kn=9500, layout="4x3")),
     ("sixteen piles", dict(column_width_mm=1000, column_depth_mm=1000, p_service_kn=12000)),
-    ("moments with uplift: the light face hogs", dict(p_service_kn=1500, m_l_service_knm=1200, uplift_kn=250, layout="2x2"), {"sagging"}),
+    ("moments with uplift: the light face hogs", dict(p_service_kn=1500, m_l_service_knm=1200, uplift_kn=250, layout="2x2")),
+    ("piles in tension, top bars along L", dict(p_service_kn=1200, m_l_service_knm=1200, uplift_kn=300, layout="2x2")),
+    ("piles in tension both ways, top bars along L and B", dict(p_service_kn=1200, m_l_service_knm=1300, m_b_service_knm=1300, uplift_kn=600,
+                                                                 safe_load_kn=1400, layout="2x2")),
+    ("six piles, the light end pulled down", dict(column_width_mm=600, column_depth_mm=750, p_service_kn=2000, m_l_service_knm=2500, uplift_kn=400,
+                                                  layout="3x2")),
+    ("piles in tension, T16 entered", dict(p_service_kn=1200, m_l_service_knm=1200, uplift_kn=300, layout="2x2", bar_dia_mm=16)),
+    ("two piles pulled apart, depth entered", dict(p_service_kn=600, m_l_service_knm=700, uplift_kn=400, layout="2x1", depth_mm=1100)),
     ("end bearing", dict(pile_action="end_bearing")),
     ("wide spacing, the ties' reach", dict(pile_spacing_mm=2000, pile_dia_mm=400, safe_load_kn=900)),
     ("Fe500 M30", dict(fy=500, fck=30)),
@@ -228,6 +240,65 @@ def cover_of(s: dict) -> float:
     return s["clear_cover_mm"] or max(s["embedment_mm"], 60.0, 50.0, _COVER[s["exposure"]])
 
 
+def hand_top(s: dict, ru: list[float], spec: list[tuple], D: float, dia: int, c: float) -> dict[str, dict]:
+    """Top bars of one size for every hogging face (interpretation 191), the smallest of 12 to 32 mm that passes (or the bar entered)."""
+    fck, fy, dp = float(s["fck"]), float(s["fy"]), s["pile_dia_mm"]
+    hog = {name: -min(face_moment(ru, along, half), face_moment(ru, [-u for u in along], half)) for name, along, half, *_ in spec}
+    if all(v <= 0 for v in hog.values()):
+        return {}
+    first: dict[str, dict] = {}
+    for td in ([s["bar_dia_mm"]] if s["bar_dia_mm"] else list(DIAS)):
+        rb = (2 if fy <= 250 else 4) * td
+        out: dict[str, dict] = {}
+        for name, along, half, col, length, width, _under in spec:
+            if hog[name] <= 0:
+                continue
+            under_t = 0.0 if name == "L" else float(td)
+            d_t = D - c - td / 2 - under_t
+            o: dict = {"dia": td, "d": d_t, "m": hog[name], "mu_lim": mu_lim(fck, fy, width, d_t), "ok": True}
+            if o["m"] > o["mu_lim"]:
+                o["ok"] = False
+                out[name] = o
+                continue
+            o["as_flex"] = steel(o["m"], width, d_t, fck, fy)
+            s_max = min(3 * d_t, 300.0)
+            o["s"], o["n"] = bars(o["as_flex"], width, td, s_max, c)
+            o["area"] = o["n"] * math.pi * td * td / 4
+            # the shear diagram on the lighter side, at d from the face: the piles beyond pulling the cap down
+            o["v"] = max(0.0, -min(sum(r * k_share(g * u - (half + d_t), dp) for r, u in zip(ru, along, strict=True)) for g in (1, -1)))
+            o["tau"] = o["v"] * 1e3 / (width * d_t)
+            o["tc"] = table19(fck, 100 * o["area"] / (width * d_t))
+            o["leg"] = D - 2 * c - 2 * dia - under_t - (rb + td)
+            o["room"] = (length - col) / 2 - c - dia - (rb + td) + 8 * td + o["leg"]
+            o["need"] = ld(td, fck, fy) * min(o["as_flex"] / o["area"], 1.0)
+            o["ok"] = (o["s"] >= 100 - 1e-9 and o["s"] - td >= max(td, s["max_aggregate_mm"] + 5) - 1e-9 and o["s"] <= s_max + 1e-9
+                       and o["tau"] <= o["tc"] + 1e-12 and o["need"] <= o["room"] + 1e-9)
+            out[name] = o
+        if not first:
+            first = out
+        if all(o["ok"] for o in out.values()):
+            return out
+    return first
+
+
+def hand_side(L: float, B: float, D: float, c: float, dia: int, top: dict[str, dict]) -> dict | None:
+    """Cl. 26.5.1.3 where D > 750: each face 0.05 percent of D times a web as thick as the cap's least side, at most 500 mm."""
+    if D <= 750:
+        return None
+    mats = 2 * top["B"]["dia"] if "B" in top else top["L"]["dia"] if "L" in top else 0.0
+    low, high = c + 2 * dia, D - c - mats
+    need = 0.0005 * min(500.0, L, B) * D
+    options = []
+    for sd in (10, 12, 16):
+        a1 = math.pi * sd * sd / 4
+        n = 1
+        while n * a1 < need - 1e-9 or (high - low) / (n + 1) > 300 + 1e-9:
+            n += 1
+        options.append((n * a1, sd, n))
+    area, sd, n = min(options, key=lambda o: (round(o[0], 6), o[1]))
+    return {"need": need, "dia": sd, "per_face": n, "area": area, "s": (high - low) / (n + 1), "low": low, "high": high}
+
+
 def hand_trial(s: dict, key: str, D: float, dia: int) -> dict:
     fck, fy = float(s["fck"]), float(s["fy"])
     bc, dc, dp = s["column_width_mm"], s["column_depth_mm"], s["pile_dia_mm"]
@@ -302,6 +373,12 @@ def hand_trial(s: dict, key: str, D: float, dia: int) -> dict:
         h[name] = o
     if not h["ok"] and any(f.startswith("compression") for f in h["fail"]):
         return h
+    spec = [("L", [p[0] for p in pts], dc / 2, dc, L, B, 0.0), ("B", [p[1] for p in pts], bc / 2, bc, B, L, float(dia))]
+    h["top"] = hand_top(s, ru, spec, D, dia, c)
+    for name, o in h["top"].items():
+        if not o["ok"]:
+            fail(f"top bars {name}")
+    h["side"] = hand_side(L, B, D, c, dia, h["top"])
     # punching round the column, the perimeter cut at the cap's edges
     dm = (d_l + d_b) / 2
     a1p, a2p = dc + dm, bc + dm
@@ -404,6 +481,20 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
             same(f"tie bars {name_}", et["bars"], k, 0)
             same(f"tie development {name_}", et["need"], nd, 3e-3)
             same(f"tie room {name_}", et["room"], rm)
+        ht = h.get("top", {}).get(name_)
+        if (e["top"] is None) != (ht is None):
+            bad.append(f"{name}: top bars {name_} engine {e['top']} hand {ht}")
+        elif ht is not None and "as_flex" in ht:
+            for k, tol in (("dia", 0), ("d", 1e-4), ("m", 1e-4), ("mu_lim", 1e-4), ("as_flex", 3e-3), ("n", 0), ("s", 0), ("area", 1e-4), ("v", 1e-4),
+                           ("tau", 1e-4), ("tc", 1e-3), ("need", 3e-3), ("room", 1e-4), ("leg", 1e-4)):
+                same(f"top {k} {name_}", e["top"][k], ht[k], tol)
+    if "side" in h:
+        es, hs = d["side"], h["side"]
+        if (es is None) != (hs is None):
+            bad.append(f"{name}: side-face bars engine {es} hand {hs}")
+        elif hs is not None:
+            for k, tol in (("need", 1e-4), ("dia", 0), ("per_face", 0), ("area", 1e-4), ("s", 1e-4), ("low", 1e-4), ("high", 1e-4)):
+                same(f"side {k}", es[k], hs[k], tol)
     if "b0" in h:
         if h["b0"]:
             same("punching b0", d["b0"], h["b0"])
@@ -456,6 +547,8 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
 EARTH: list[tuple[str, dict, dict[str, float] | None]] = [
     ("base founded at 1500", dict(founding_depth_mm=1500), {"pcc_m3": 0.507, "excavation_m3": 10.647, "backfill_m3": 5.733}),
     ("base, no founding depth", dict(), None),
+    ("top bars both ways, side-face bars", dict(p_service_kn=1200, m_l_service_knm=1300, m_b_service_knm=1300, uplift_kn=600, safe_load_kn=1400,
+                                                layout="2x2"), None),
     ("founded above its own top", dict(founding_depth_mm=500), None),
 ]
 
@@ -476,14 +569,28 @@ def earth(name: str, s: dict, res: dict, worked: dict[str, float] | None) -> tup
         bad += [f"{name}: {k} hand {want.get(k):.4f} worked {v}" for k, v in worked.items() if abs(want.get(k, -1) - v) > 0.0005]
     if Df is not None and Df < D and not any("founding depth" in f["message"] for f in res["sheet"]["flags"]):
         bad.append(f"{name}: no warning for a founding depth above the cap's top")
-    # the schedule: bent up at both ends, A + 2 B - 4 phi, rounded up to 5 mm
+    # the schedule: bent up (or down) at both ends, A + 2 B - 4 phi, rounded up to 5 mm; the top bars inside the bottom bars' legs,
+    # their legs down to the bottom mats; the side-face bars straight between the legs, two faces each way
     dia, c = d["dia"], d["cover"]
-    for item, run, leg, count in zip(res["bbs"]["items"], (L - 2 * c, B - 2 * c), (D - 2 * c, D - 2 * c - dia),
-                                     (d["directions"]["L"]["n"], d["directions"]["B"]["n"]), strict=True):
-        cut = math.ceil((run + 2 * leg - 4 * dia) / 5 - 1e-9) * 5
-        if item["cutting_length_mm"] != cut or item["count"] != count:
-            bad.append(f"{name}: schedule {item['mark']} engine {item['count']} x {item['cutting_length_mm']} hand {count} x {cut}")
-    return len(want) + 2, bad
+    tops = {k: d["directions"][k]["top"] for k in "LB" if d["directions"][k]["top"]}
+    td = next(iter(tops.values()))["dia"] if tops else 0
+    want_items = [(L - 2 * c, D - 2 * c, d["directions"]["L"]["n"], dia), (B - 2 * c, D - 2 * c - dia, d["directions"]["B"]["n"], dia)]
+    if "L" in tops:
+        want_items.append((L - 2 * c - 2 * dia, D - 2 * c - 2 * dia, tops["L"]["n"], td))
+    if "B" in tops:
+        want_items.append((B - 2 * c - 2 * dia, D - 2 * c - 2 * dia - td, tops["B"]["n"], td))
+    if d["side"]:
+        want_items += [(side - 2 * c - 2 * dia, None, 2 * d["side"]["per_face"], d["side"]["dia"]) for side in (L, B)]
+    if len(want_items) != len(res["bbs"]["items"]):
+        bad.append(f"{name}: schedule has {len(res['bbs']['items'])} items, hand {len(want_items)}")
+    for item, (run, leg, count, bar) in zip(res["bbs"]["items"], want_items, strict=False):
+        cut = math.ceil((run + 2 * leg - 4 * bar if leg is not None else run) / 5 - 1e-9) * 5
+        if item["cutting_length_mm"] != cut or item["count"] != count or item["dia"] != bar:
+            bad.append(f"{name}: schedule {item['mark']} engine {item['count']} T{item['dia']} x {item['cutting_length_mm']} hand {count} T{bar} x {cut}")
+    weight = sum(item["count"] * item["cutting_length_mm"] / 1000 * math.pi * item["dia"] ** 2 / 4 * 7850e-6 for item in res["bbs"]["items"])
+    if abs(res["quantities"]["steel_kg"] - weight) > 0.06 + 1e-9:
+        bad.append(f"{name}: steel engine {res['quantities']['steel_kg']} hand {weight:.2f}")
+    return len(want) + len(want_items) + 1, bad
 
 
 PC = "app.modules.structural.domain.pile_cap"
@@ -492,6 +599,8 @@ FAULTS = [
     ("every bar counted in the ties", f"{PC}.TIE_REACH", 100.0, "wide spacing, the ties' reach"),
     ("the whole circle round a corner pile", f"{PC}.arc_within", lambda cx, cy, r, hl, hb: 2 * math.pi * r, "base"),
     ("the moments left out of the reactions", f"{PC}.reactions", lambda lay, p, ml, mb: [p / lay.n] * lay.n, "six piles, moments both ways"),
+    ("bottom bars only, as engine 1.0.0: no top bars where a face hogs", f"{PC}.hogging", lambda sides: 0.0, "piles in tension, top bars along L"),
+    ("the side-face bars from the cap's whole width", f"{PC}.SIDE_STRIP", 1e9, "base"),
 ]
 
 
@@ -526,8 +635,8 @@ def main() -> int:
                 bad.append(f"{name}: engine {res['status']} {failed}, hand {h['fail']}")
         elif set(failed) != must_fail:
             bad.append(f"{name}: engine fails {failed}, expected {sorted(must_fail)}")
-        if "sagging" in must_fail and not min(res["data"]["directions"][k]["m_light"] for k in "LB") < 0:
-            bad.append(f"{name}: no face hogs")
+        if ("hogs" in name or "tension" in name or "pulled" in name) and not any(res["data"]["directions"][k]["top"] for k in "LB"):
+            bad.append(f"{name}: no top bars")
     n_earth = 0
     for name, ov, worked in EARTH:
         s = dict(BASE, **ov)

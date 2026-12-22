@@ -234,10 +234,14 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Strap: top steel for the hogging, not less than 0.85 b d / f_y",
             "Strap: top steel not more than 4 percent",
         )),
-        "Cl. 26.5.1.3": (("beam", "continuous_beam", "strap_footing"), (
+        "Cl. 26.5.1.3": (("beam", "continuous_beam", "strap_footing", "pile_cap"), (
             "Side face reinforcement: 0.1 % of the web area, half on each face",
             "Side face reinforcement: 0.1 % of the web area, half on each face, at not more than 300 mm or b",
+            "Side-face bars on each face",
+            "Side-face bars, the cap being deeper than ... mm: 0.1 percent of the web's area, half on each face, the web's thickness taken as the cap's least side up to ... mm (interpretation 192)",
             "Side-face bars, the strap deeper than 750 mm: ... T... each face",
+            "Side-face bars: none, the cap being not more than ... mm deep",
+            "Spacing of the side-face bars, not more than 300 mm or the web's thickness",
         )),
         "Cl. 26.5.1.5": (("beam", "continuous_beam", "strap_footing"), (
             "Maximum spacing of vertical stirrups",
@@ -368,9 +372,10 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Cl. 34.2.3.1": (("footing", "pile_cap", "retaining_wall"), (
             "Bars along ...: moment ...",
             "Bars along ...: moment at the column face, of the reactions of the piles beyond it, at their centres, on the more heavily loaded side",
-            "Bending at the column face on the lighter side is sagging, as the bottom bars take it (least: bars along ...)",
+            "Bending at the column face on the lighter side, sagging, so no top bars are needed (least: bars along ...)",
             "Bending at the column face on the side of the lesser pressure is sagging, as the bottom bars take it (least: bars along ...)",
             "Moment at the face of the column, bars along ... (projection a_..., ...): the trapezoid of pressure beyond the face",
+            "Top bars along ...: the moment at the lighter column face, where the piles beyond it pull the cap down more than they push it up, of the same factored reactions (interpretation 191)",
         )),
         "Cl. 34.2.3.2": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap"), (
             "Bars along ...: moment at the column face, of the reactions of the piles beyond it, at their centres, on the more heavily loaded side",
@@ -380,6 +385,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Moment at the face of the column, bars along ... (projection a_..., ...)",
             "Moment at the face of the column, bars along ... (projection a_..., ...): the trapezoid of pressure beyond the face",
             "Moments at the column faces (sagging positive, tension at the bottom)",
+            "Top bars along ...: the moment at the lighter column face, where the piles beyond it pull the cap down more than they push it up, of the same factored reactions (interpretation 191)",
         )),
         "Cl. 34.2.4.1": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall"), (
             "One-way shear ..., bars along ...",
@@ -389,10 +395,11 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "One-way shear for bars along ..., at d from the column face: the piles' reactions, all of a pile whose centre is D_p/2 or more beyond the section and none of one D_p/2 or more within, straight-line between",
             "One-way shear for bars along ..., at d from the face",
             "One-way shear for bars along ..., at d from the face, on the side of the larger pressure (q_d at ... = .../2 + d)",
-            "One-way shear, ...",
+            "One-way shear on the lighter side for bars along ..., at d from the column face: the piles beyond it pulling the cap down, shared the same way (interpretation 191)",
         )),
         "Cl. 34.2.4.2": (("pile_cap",), (
             "One-way shear for bars along ..., at d from the column face: the piles' reactions, all of a pile whose centre is D_p/2 or more beyond the section and none of one D_p/2 or more within, straight-line between",
+            "One-way shear on the lighter side for bars along ..., at d from the column face: the piles beyond it pulling the cap down, shared the same way (interpretation 191)",
             "Punching load: the reactions of the piles beyond the perimeter, shared on their distance beyond it (interpretation 163)",
             "Shear at the column face for bars along ..., the piles shared the same way",
         )),
@@ -404,7 +411,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Bars developed beyond the face of the column, with end bends",
             "Enlarged, equal projections in 50 mm steps, until the bars can develop their stress within the projections (with end bends where needed)",
             "Pad 1: bars across developed beyond the strap face, at the stress there",
-            "Widened in 50 mm steps until the bars across can be developed beyond the column faces",
+            "Top bars along ... developed beyond the lighter column face: the straight run inside the bottom bars' legs, the bend's 8 diameters and the leg down (interpretation 191)",
         )),
         "Cl. 34.3.1": (("footing", "strap_footing", "pile_cap"), (
             "Bars along ...: steel provided",
@@ -412,6 +419,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Bars along B: steel in the central band",
             "Bars along B: steel provided",
             "Bars along L: steel provided",
+            "Top bars along ...: steel provided",
         )),
         "Cl. 34.4": (("footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap"), (
             "Allowable bearing stress; A_1 within the cap at a slope of 1 in 2, sqrt(A_1/A_2) not more than 2",
@@ -583,10 +591,10 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Heel: shear at the stem's back face",
             "One-way shear ..., bars along ...",
             "One-way shear across, band ..., at d from the column face",
+            "One-way shear on the lighter side, bars along ..., tau_c of the top bars",
             "One-way shear, ...",
             "One-way shear, bars along ...",
             "Pad 1: one-way shear",
-            "Shear strength of concrete with the bars across",
         )),
         "Table 20": (("beam", "continuous_beam", "strap_footing", "pile_cap"), (
             "Maximum shear stress",

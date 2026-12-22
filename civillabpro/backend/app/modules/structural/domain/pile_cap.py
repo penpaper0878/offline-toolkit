@@ -19,6 +19,9 @@ reactions come from the column's load and moments only. The cap is designed as a
 * the bottom bars bent up at both ends to the top of the cap, developed beyond the column faces and the ties beyond the
   piles (Cl. 26.2.1, 26.2.2.1(b)); the column's bars developed in compression and the piles' in tension within the depth
   (interpretation 164);
+* where piles in tension bend the cap upward at the lighter column face, top bars for that moment, bent down at both ends,
+  with the shear on that side and their development checked (interpretation 191); side-face bars on the four faces of a cap
+  deeper than 750 mm (Cl. 26.5.1.3; interpretation 192);
 * the edge thickness above the pile tops (Cl. 34.1.2), bearing at the base of the column (Cl. 34.4);
 * the provisions of IS 2911 for the cap, cited to the standard as a whole (interpretation 165): the least spacing of the
   piles, the overhang, the embedment of the pile heads, the cover.
@@ -33,7 +36,7 @@ piles at 1500, overhang 150, M25 / Fe 415. tests/handcheck/check_pile_cap.py rep
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, model_validator
@@ -48,7 +51,7 @@ from app.modules.structural.domain.footing import BEND_90_VALUE, FOOTING_MIN_COV
 _f, _n = iso._f, iso._n
 
 ELEMENT_TYPE = "pile_cap"
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.1.0"
 PILES = "IS 2911 (Part 1/Sec 2):2010"
 CODE_BASIS = ("IS 456:2000", PILES, "IS 875 (Part 1):1987", "IS 2502:1963")
 REF = is456.CODE
@@ -63,6 +66,10 @@ MIN_OVERHANG = 100.0  # IS 2911: normally 100 to 150 mm beyond the outer piles
 SPACING_FACTOR = {"friction": 3.0, "end_bearing": 2.5}  # IS 2911: least spacing, in pile diameters
 COLUMN_MARGIN = 100.0  # the cap stands at least this far beyond the column's faces (interpretation 160)
 TIE_REACH = 1.5  # bars within 1.5 pile diameters of a pile's centre make up its tie (interpretation 161)
+SIDE_DEPTH = 750.0  # Cl. 26.5.1.3: side-face bars where the depth exceeds this
+SIDE_STRIP = 500.0  # the web's thickness taken for the side-face bars' area, at most (interpretation 192)
+SIDE_SPACING = 300.0  # Cl. 26.5.1.3: their spacing, at most
+SIDE_DIAMETERS = (10, 12, 16)
 
 LAYOUTS = ("2x1", "3x1", "2x2", "five", "3x2", "3x3", "4x3", "4x4")
 AUTO_ORDER = ("2x1", "2x2", "five", "3x2", "3x3", "4x3", "4x4")
@@ -270,6 +277,30 @@ class Tie:
 
 
 @dataclass(frozen=True)
+class Top:
+    """Top bars across the whole width where piles in tension bend the cap upward at a column face (interpretation 191). The top
+    layers mirror the bottom ones, bars along L the outer; one bar size for both."""
+
+    dia: int
+    d: float
+    m: float  # kN m, hogging, at the lighter face
+    mu_lim: float  # kN m
+    as_flex: float  # mm2; inf where the section would need compression steel
+    n: int
+    s: float
+    area: float
+    v: float  # kN, the shear pulling down at d from that face
+    tau: float
+    tc: float
+    need: float  # development needed beyond the face, mm
+    room: float  # available there: the straight run inside the bottom bars' legs, the bend and the leg down, mm
+    leg: float  # straight length of the leg down beyond its bend, mm
+
+    def passes(self, spaced: Any) -> bool:
+        return math.isfinite(self.as_flex) and spaced(self.s, self.d, self.dia) and self.tau <= self.tc + 1e-12 and self.need <= self.room + 1e-9
+
+
+@dataclass(frozen=True)
 class Direction:
     """The bars along L or along B: bending at the column faces, the truss ties, the bars, shear and development."""
 
@@ -295,6 +326,21 @@ class Direction:
     need: float  # development needed beyond the column face, mm
     room: float  # available there, mm
     leg: float  # straight length of the bent-up leg beyond its bend, mm
+    top: Top | None = None  # top bars, where a face hogs
+
+
+@dataclass(frozen=True)
+class Side:
+    """Side-face bars on the four faces of a cap deeper than 750 mm (Cl. 26.5.1.3; interpretation 192)."""
+
+    t: float  # the web's thickness taken, mm
+    need: float  # mm2 on each face
+    dia: int
+    per_face: int
+    area: float  # mm2 on each face
+    s: float  # spacing up the face, mm
+    low: float  # the lowest and highest points they span between: the top of the bottom mats, the underside of the top cover or mats
+    high: float
 
 
 @dataclass(frozen=True)
@@ -338,6 +384,31 @@ class Trial:
         return self.ok_flexure and self.ok_spacing and self.ok_shear and self.ok_anchorage and self.tie_strength_ok and self.ok_edge
 
 
+def hogging(sides: list[float]) -> float:
+    """The hogging moment at a column face, kN m: the least of the faces' moments turned upward, where the piles beyond it pull the
+    cap down more than they push it up (interpretation 191); nought where every face sags."""
+    return max(0.0, -min(sides))
+
+
+def side_face_bars(L: float, B: float, D: float, cover: float, dia: int, top_mats: float) -> Side | None:
+    """Cl. 26.5.1.3 (interpretation 192): 0.1 percent of the web's area, half on each face, the web's thickness taken as the
+    cap's least side up to 500 mm; the bars between the bottom mats (2 dia) and the top cover less the top mats' thickness, at
+    most 300 mm apart;
+    the bar of 10 to 16 mm that gives the least area, the smaller where two tie."""
+    if D <= SIDE_DEPTH + 1e-9:
+        return None
+    t = min(SIDE_STRIP, L, B)
+    need = 0.0005 * t * D
+    low, high = cover + 2.0 * dia, D - cover - top_mats
+    gaps = math.ceil((high - low) / SIDE_SPACING - 1e-9)
+    best: Side | None = None
+    for sd in SIDE_DIAMETERS:
+        n = max(gaps - 1, math.ceil(need / bar_area(sd) - 1e-9), 1)
+        if best is None or n * bar_area(sd) < best.area - 1e-9:
+            best = Side(t, need, sd, n, n * bar_area(sd), (high - low) / (n + 1), low, high)
+    return best
+
+
 def effective_cover(inp: PileCapInput) -> float:
     if inp.clear_cover_mm is not None:
         return inp.clear_cover_mm
@@ -356,6 +427,7 @@ def trial(inp: PileCapInput, lay: Layout, D: float, dia: int, cover: float, ru: 
     # length along the bars and width across them, the effective depth, the height of the layer's underside above the cover
     spec = {"L": (lay.xs, lay.ys, dc / 2.0, dc, L, B, d_l, 0.0), "B": (lay.ys, lay.xs, bc / 2.0, bc, B, L, d_b, float(dia))}
     dirs: dict[str, Direction] = {}
+    hog: dict[str, float] = {}
     for name, (along, across, c, col, length, width, d, under) in spec.items():
         # Cl. 34.2.3.1, 34.2.3.2: the moment at the column face of the piles' reactions beyond it, at their centres
         sides = [sum(r * (sg * u - c) for r, u in zip(ru, along, strict=True) if sg * u > c) / 1e3 for sg in (1.0, -1.0)]
@@ -369,13 +441,13 @@ def trial(inp: PileCapInput, lay: Layout, D: float, dia: int, cover: float, ru: 
         else:
             as_flex, xu = 0.0, 0.0
         as_min = sl.min_steel(width, D, fy)  # Cl. 26.5.2.1, of the gross section
-        # the truss method on two and four piles: a tie along each row of piles, T = R (|u| - a/4) / d, the largest of the row
+        # the truss method on two and four piles: a tie along each row of piles, T = R (|u| - a/4) / d, the largest of the row; a
+        # strut only to a pile in compression beyond a quarter of the column (a pile in tension on the column's line makes no tie)
         rows: dict[float, float] = {}
         if lay.truss:
             for r, u, v in zip(ru, along, across, strict=True):
-                t = r * 1e3 * (abs(u) - col / 4.0) / d
-                if t > 0:
-                    rows[round(v, 6)] = max(rows.get(round(v, 6), 0.0), t)
+                if r > 0 and abs(u) > col / 4.0:
+                    rows[round(v, 6)] = max(rows.get(round(v, 6), 0.0), r * 1e3 * (abs(u) - col / 4.0) / d)
         lines = sorted(rows)
         as_tie = sum(rows.values()) / (0.87 * fy)
         as_req = max(as_flex, as_min, as_tie)
@@ -407,8 +479,45 @@ def trial(inp: PileCapInput, lay: Layout, D: float, dia: int, cover: float, ru: 
         v_d = max(sum(r * share(sg * u - (c + d), dp) for r, u in zip(ru, along, strict=True)) for sg in (1.0, -1.0))
         v_face = max(sum(r * share(sg * u - c, dp) for r, u in zip(ru, along, strict=True)) for sg in (1.0, -1.0))
         tc = is456.tau_c(fck, 100.0 * area / (width * d)) if math.isfinite(area) else math.nan
+        hog[name] = hogging(sides)
         dirs[name] = Direction(name, d, m, m_light, mu_lim, as_flex, xu, as_min, as_tie, as_req, n, s, area, ties, max(v_d, 0.0),
                                max(v_d, 0.0) * 1e3 / (width * d), tc, max(v_face, 0.0), max(v_face, 0.0) * 1e3 / (width * d), need, room_face, leg)
+
+    def spaced(s: float, d: float, bar: int) -> bool:
+        return s >= PRACTICAL_MIN_SPACING - 1e-9 and s - bar >= is456.min_clear_bar_spacing_horizontal(bar, inp.max_aggregate_mm) - 1e-9 and \
+            s <= sl.max_spacing_main(d) + 1e-9
+
+    # top bars where a face hogs (interpretation 191): designed for that moment across the whole width (the bottom bars give the
+    # least steel of Cl. 26.5.2.1), at most s_max apart; the top layers mirroring the bottom ones, bars along L the outer; inside
+    # the bottom bars' legs and bent down at both ends to the bottom mats; the shear pulling down at d from that face against
+    # tau_c of the top bars. One bar size for both, the smallest that passes (or the bar entered)
+    if any(v > 0 for v in hog.values()):
+        chosen: dict[str, Top] = {}
+        for td in ([inp.bar_dia_mm] if inp.bar_dia_mm else list(CAP_BAR_DIAMETERS)):
+            r_t, ld_t = bend_radius(td, fy), is456.development_length(td, fck, fy)
+            trial_tops: dict[str, Top] = {}
+            for name, (along, _across, c, col, length, width, _d, _under) in spec.items():
+                if hog[name] <= 0:
+                    continue
+                under_t = 0.0 if name == "L" else float(td)
+                d_t = D - cover - td / 2.0 - under_t
+                mu_t = is456.limiting_moment(fck, fy, width, d_t) / 1e6
+                if hog[name] > mu_t:
+                    as_t, s_t, n_t, area_t = math.inf, math.nan, 0, math.nan
+                else:
+                    as_t = is456.design_rectangular(hog[name] * 1e6, fck, fy, width, d_t, 0).ast_req
+                    s_t, n_t, area_t = bars_across(as_t, width, td, sl.max_spacing_main(d_t), cover)
+                leg_t = D - 2.0 * cover - 2.0 * dia - under_t - (r_t + td)
+                room_t = (length - col) / 2.0 - cover - dia - (r_t + td) + BEND_90_VALUE * td + leg_t
+                need_t = ld_t * min(as_t / area_t, 1.0) if math.isfinite(as_t) else ld_t
+                v_t = max(0.0, -min(sum(r * share(sg * u - (c + d_t), dp) for r, u in zip(ru, along, strict=True)) for sg in (1.0, -1.0)))
+                tc_t = is456.tau_c(fck, 100.0 * area_t / (width * d_t)) if math.isfinite(area_t) else math.nan
+                trial_tops[name] = Top(td, d_t, hog[name], mu_t, as_t, n_t, s_t, area_t, v_t, v_t * 1e3 / (width * d_t), tc_t, need_t, room_t, leg_t)
+            if not chosen or all(tp.passes(spaced) for tp in trial_tops.values()):
+                chosen = trial_tops
+            if all(tp.passes(spaced) for tp in trial_tops.values()):
+                break
+        dirs = {name: replace(dr, top=chosen.get(name)) for name, dr in dirs.items()}
 
     # punching round the column at d/2 from its faces (Cl. 31.6.1), on the mean effective depth; the piles beyond the perimeter
     # by Cl. 34.2.4.2, on their distance beyond it; a perimeter beyond the cap's edges is cut there (interpretation 163)
@@ -451,16 +560,15 @@ def trial(inp: PileCapInput, lay: Layout, D: float, dia: int, cover: float, ru: 
     ld_pile = is456.development_length(inp.pile_bar_dia_mm, fck, fy)
     room_pile = D - inp.embedment_mm - cover
 
-    ok_flexure = all(math.isfinite(dr.as_flex) for dr in dirs.values())
-    ok_spacing = ok_flexure and all(
-        dr.s >= PRACTICAL_MIN_SPACING - 1e-9 and dr.s - dia >= is456.min_clear_bar_spacing_horizontal(dia, inp.max_aggregate_mm) - 1e-9
-        and dr.s <= sl.max_spacing_main(dr.d) + 1e-9 for dr in dirs.values())
+    tops = [dr.top for dr in dirs.values() if dr.top is not None]
+    ok_flexure = all(math.isfinite(dr.as_flex) for dr in dirs.values()) and all(math.isfinite(tp.as_flex) for tp in tops)
+    ok_spacing = ok_flexure and all(spaced(dr.s, dr.d, dia) for dr in dirs.values()) and all(spaced(tp.s, tp.d, tp.dia) for tp in tops)
     tie_strength_ok = all(t.bars * a1 * 0.87 * fy >= t.t - 1e-6 for dr in dirs.values() for t in dr.ties)
     tc_max = is456.tau_c_max(fck)
     ok_shear = ok_flexure and all(dr.tau_d <= dr.tc_d + 1e-12 and dr.tau_face <= tc_max + 1e-12 for dr in dirs.values()) and \
-        tau_p <= allow + 1e-12 and best[2] <= pile_allow + 1e-12
+        all(tp.tau <= tp.tc + 1e-12 for tp in tops) and tau_p <= allow + 1e-12 and best[2] <= pile_allow + 1e-12
     ok_anchorage = ok_flexure and all(dr.need <= dr.room + 1e-9 and all(t.need <= t.room + 1e-9 for t in dr.ties) for dr in dirs.values()) and \
-        ld_col <= room_col + 1e-9 and ld_pile <= room_pile + 1e-9
+        all(tp.need <= tp.room + 1e-9 for tp in tops) and ld_col <= room_col + 1e-9 and ld_pile <= room_pile + 1e-9
     return Trial(D, dia, d_l, d_b, dirs, d_p, section, inside, vp, tau_direct, tau_p, allow, ks, tr_l, tr_b, best[0], r_p, best[1], best[2], pile_allow,
                  ld, ld_col, room_col, ld_pile, room_pile, tie_strength_ok, D - inp.embedment_mm >= EDGE_ABOVE_PILES - 1e-9, ok_flexure, ok_spacing, ok_shear, ok_anchorage)
 
@@ -627,14 +735,24 @@ def design_pile_cap(inp: PileCapInput) -> dict[str, Any]:
             sheet.step("Interpretation 161", f"Bars along {name}: steel for the ties", "A_s,tie = sum T / (0.87 f_y)", "", dr.as_tie, "mm2", 0)
         sheet.step(f"{REF}, Cl. 26.5.2.1", f"Bars along {name}: steel required, the larger of bending{', the ties' if dr.ties else ''} and {pct} percent "
                    f"of {_n(width, 0)} x {_n(D, 0)}", "A_s,req", "", dr.as_req, "mm2", 0)
-    if inp.m_l_service_knm or inp.m_b_service_knm:
+    hogs = [dr for dr in t.dirs.values() if dr.top is not None]
+    if (inp.m_l_service_knm or inp.m_b_service_knm) and not hogs:
         least = min(t.dirs.values(), key=lambda dr: dr.m_light)
-        sheet.check("sagging", f"{REF}, Cl. 34.2.3.1", f"Bending at the column face on the lighter side is sagging, as the bottom bars take it (least: "
-                    f"bars along {least.name})", f"M_{least.name},light", least.m_light, ">=", "0", 0.0, "kN m", 2, ratio=False)
-        if least.m_light < 0:
-            sheet.flag("warning", f"Piles in tension under the factored loads bend the cap upward at the lighter column face ({least.m_light:.1f} kN m, "
-                                  "bars along " f"{least.name}): this engine designs bottom bars only, so top bars must be designed for it by hand, or "
-                                  "the moment reduced.", f"{REF}, Cl. 34.2.3.1")
+        sheet.step(f"{REF}, Cl. 34.2.3.1", f"Bending at the column face on the lighter side, sagging, so no top bars are needed (least: bars along "
+                   f"{least.name})", f"M_{least.name},light", "", least.m_light, "kN m", 2)
+    for dr in hogs:
+        tp = dr.top
+        assert tp is not None
+        x, col = ("x", "D_c") if dr.name == "L" else ("y", "b_c")
+        width = B if dr.name == "L" else L
+        sheet.step(f"{REF}, Cl. 34.2.3.1, 34.2.3.2(a)", f"Top bars along {dr.name}: the moment at the lighter column face, where the piles beyond it "
+                   "pull the cap down more than they push it up, of the same factored reactions (interpretation 191)",
+                   f"M_{dr.name},top = -sum R_u,i (|{x}_i| - {col}/2)", f"R_u,min = {_n(min(ru), 1)} kN", tp.m, "kN m", 2)
+        sheet.check(f"mulim_top_{dr.name}", f"{REF}, Annex G-1.1(c)", f"Top bars along {dr.name}: no compression steel needed", "M_top", tp.m, "<=",
+                    "M_u,lim", tp.mu_lim, "kN m", 2)
+        sheet.step(f"{REF}, Annex G-1.1(b), Cl. 26.5.2.1", f"Top bars along {dr.name}: steel for the moment, width {_n(width, 0)}, the top layers "
+                   f"mirroring the bottom ones, T{tp.dia}; the bottom bars give the least steel for slabs", "A_s,top", f"d = {_n(tp.d, 1)}", tp.as_flex,
+                   "mm2", 0)
 
     sheet.section("5. Reinforcement")
     for name in ("L", "B"):
@@ -647,8 +765,32 @@ def design_pile_cap(inp: PileCapInput) -> dict[str, Any]:
             sheet.check(f"tie_{name}" + (f"_{k + 1}" if len(dr.ties) > 1 else ""), "Interpretation 161",
                         f"Bars along {name}: the tie at {'x' if name == 'B' else 'y'} = {_n(tie.at, 0)}, the {tie.bars} bars within 1.5 D_p of its piles",
                         "T", tie.t / 1e3, "<=", "0.87 f_y n A_phi", 0.87 * fy * tie.bars * bar_area(t.dia) / 1e3, "kN", 1)
+    for dr in hogs:
+        tp = dr.top
+        assert tp is not None
+        sheet.step("Selected", f"Top bars along {dr.name}, uniform across the cap: {tp.n} T{tp.dia} at {tp.s:.0f}, inside the bottom bars' legs and bent "
+                   "down at both ends to the bottom mats", "A_s,top,prov", "", tp.area, "mm2", 0)
+        sheet.check(f"as_top_{dr.name.lower()}", f"{REF}, Cl. 34.3.1(a)", f"Top bars along {dr.name}: steel provided", "A_s,top", tp.as_flex, "<=",
+                    "A_s,top,prov", tp.area, "mm2", 0)
     s_dr = max(t.dirs.values(), key=lambda dr: dr.s / sl.max_spacing_main(dr.d))
     sheet.check("spacing", f"{REF}, Cl. 26.3.3(b)", "Spacing of bars", "s", s_dr.s, "<=", "s_max", sl.max_spacing_main(s_dr.d), "mm", 0)
+    if hogs:
+        h_tp = max((dr.top for dr in hogs if dr.top is not None), key=lambda tp: tp.s / sl.max_spacing_main(tp.d))
+        sheet.check("spacing_top", f"{REF}, Cl. 26.3.3(b)", "Spacing of the top bars", "s_top", h_tp.s, "<=", "s_max", sl.max_spacing_main(h_tp.d), "mm", 0)
+    tl, tb = t.dirs["L"].top, t.dirs["B"].top
+    top_mats = 2.0 * tb.dia if tb is not None else tl.dia if tl is not None else 0.0
+    side = side_face_bars(L, B, D, cover, t.dia, top_mats)
+    if side is None:
+        sheet.step(f"{REF}, Cl. 26.5.1.3", f"Side-face bars: none, the cap being not more than {SIDE_DEPTH:.0f} mm deep", "D", "", D, "mm", 0)
+    else:
+        sheet.step(f"{REF}, Cl. 26.5.1.3", f"Side-face bars, the cap being deeper than {SIDE_DEPTH:.0f} mm: 0.1 percent of the web's area, half on each "
+                   f"face, the web's thickness taken as the cap's least side up to {SIDE_STRIP:.0f} mm (interpretation 192)", "A_s,side = 0.0005 t D",
+                   f"t = min({SIDE_STRIP:.0f}, L, B) = {_n(side.t, 0)}", side.need, "mm2", 0)
+        sheet.step("Selected", f"Side-face bars: {side.per_face} T{side.dia} on each of the four faces, spaced {side.s:.0f} up the face from the bottom "
+                   "mats to the top " + ("mats" if top_mats else "cover"), "A_s,side,prov", "", side.area, "mm2", 0)
+        sheet.check("side_area", f"{REF}, Cl. 26.5.1.3", "Side-face bars on each face", "A_s,side", side.need, "<=", "A_s,side,prov", side.area, "mm2", 0)
+        sheet.check("side_spacing", f"{REF}, Cl. 26.5.1.3", "Spacing of the side-face bars, not more than 300 mm or the web's thickness", "s_side", side.s,
+                    "<=", "300", SIDE_SPACING, "mm", 0)
 
     sheet.section("6. Shear")
     tc_max = is456.tau_c_max(fck)
@@ -664,6 +806,12 @@ def design_pile_cap(inp: PileCapInput) -> dict[str, Any]:
                    dr.v_face, "kN", 1)
         sheet.check(f"shear_face_{name}", f"{REF}, Cl. 40.2.3, Table 20", f"Shear at the column face within the most any section may carry "
                     f"(interpretation 162), bars along {name}", "tau_v,face", dr.tau_face, "<=", "tau_c,max", tc_max, "N/mm2", 3)
+        if dr.top is not None:
+            sheet.step(f"{REF}, Cl. 34.2.4.1(a), 34.2.4.2", f"One-way shear on the lighter side for bars along {name}, at d from the column face: the "
+                       "piles beyond it pulling the cap down, shared the same way (interpretation 191)", f"V_{name},top = -sum R_u,i k_i", "",
+                       dr.top.v, "kN", 1)
+            sheet.check(f"shear_top_{name}", f"{REF}, Cl. 34.2.4.1(a), Table 19", f"One-way shear on the lighter side, bars along {name}, tau_c of the "
+                        "top bars", "tau_v", dr.top.tau, "<=", "tau_c", dr.top.tc, "N/mm2", 3)
     if t.col_section is not None:
         sheet.step(f"{REF}, Cl. 31.6.1", "Punching: perimeter at d/2 from the column faces" + ("" if t.col_inside else ", cut at the cap's edges"),
                    "b_0", f"d = {_n(t.d_p, 1)}", t.col_section.length, "mm", 0)
@@ -700,6 +848,12 @@ def design_pile_cap(inp: PileCapInput) -> dict[str, Any]:
             sheet.check(f"anchorage_tie_{name}" + (f"_{k + 1}" if len(dr.ties) > 1 else ""), f"{REF}, Cl. 26.2.1, 26.2.2.1(b)",
                         f"Bars along {name}: the tie developed beyond the centre of its outer pile (interpretation 161)", "L_d T / (0.87 f_y n A_phi)",
                         tie.need, "<=", "e + D_p/2 - c - (r + phi) + 8 phi + leg", tie.room, "mm", 0)
+    for dr in hogs:
+        tp = dr.top
+        assert tp is not None
+        sheet.check(f"anchorage_top_{dr.name}", f"{REF}, Cl. 34.2.4.3, 26.2.2.1(b)", f"Top bars along {dr.name} developed beyond the lighter column face: "
+                    "the straight run inside the bottom bars' legs, the bend's 8 diameters and the leg down (interpretation 191)", "L_d A_s,top / A_s,top,prov",
+                    tp.need, "<=", "a - c - phi - (r + phi) + 8 phi + leg", tp.room, "mm", 0)
     sheet.step("IS 2502:1963", f"Bend radius of T{t.dia}, and the straight leg beyond the bend of the bars along L, up to the top cover",
                "r, D - 2 c - (r + phi)", "", f"{_n(r_b, 0)}, {_n(t.dirs['L'].leg, 0)}", "mm")
     sheet.step(f"{REF}, Cl. 26.2.1, 26.2.1.1", f"Development length of the column's T{inp.column_bar_dia_mm} in compression", "L_d,c", "", t.ld_col, "mm", 0)
@@ -738,6 +892,9 @@ def design_pile_cap(inp: PileCapInput) -> dict[str, Any]:
                        "at the column faces is held within tau_c,max (interpretation 162).")
     if min(rs) < 0:
         sheet.flag("info", "A pile is in tension: the pile bars are developed in tension in the cap (checked); the pile itself must be designed for it.")
+    if hogs:
+        sheet.flag("info", "Piles in tension bend the cap upward at the lighter column face: top bars are designed for it, bent down at both ends to the "
+                           "bottom mats, with the shear on that side checked against them (interpretation 191).", f"{REF}, Cl. 34.2.3.1")
     if inp.depth_mm and not t.passes:
         sheet.flag("warning", "The depth entered fails a check: increase it, or leave it blank for the engine to choose.")
     if inp.layout == "auto" and t_ok is None:
@@ -753,6 +910,10 @@ def design_pile_cap(inp: PileCapInput) -> dict[str, Any]:
         "pile_dia": dp, "embedment": inp.embedment_mm, "spacing": lay.s,
         "along_l": {"count": dl.n, "spacing": dl.s, "area": round(dl.area, 1), "label": f"{dl.n}-T{t.dia} @ {dl.s:.0f}"},
         "along_b": {"count": db.n, "spacing": db.s, "area": round(db.area, 1), "label": f"{db.n}-T{t.dia} @ {db.s:.0f}"},
+        **{f"top_{name.lower()}": ({"dia": dr.top.dia, "count": dr.top.n, "spacing": dr.top.s, "area": round(dr.top.area, 1), "label": f"{dr.top.n}-T{dr.top.dia} @ {dr.top.s:.0f}"}
+                                   if dr.top is not None else None) for name, dr in t.dirs.items()},
+        "side": ({"dia": side.dia, "per_face": side.per_face, "spacing": round(side.s, 1), "low": round(side.low, 1), "high": round(side.high, 1),
+                  "label": f"{side.per_face}-T{side.dia} each face"} if side is not None else None),
     }
     bbs = pile_cap_detailing.bar_schedule(inp, reinforcement)
     quantities = pile_cap_detailing.quantities(inp, reinforcement, bbs, founding)
@@ -767,9 +928,12 @@ def design_pile_cap(inp: PileCapInput) -> dict[str, Any]:
         {"label": "Largest pile load", "sym": "R_max", "value": round(max(rs), 1), "unit": "kN", "dp": 1},
         {"label": "Bars along L", "sym": "", "value": reinforcement["along_l"]["label"], "unit": "", "dp": 0},
         {"label": "Bars along B", "sym": "", "value": reinforcement["along_b"]["label"], "unit": "", "dp": 0},
+        *([{"label": "Top bars", "sym": "", "value": ", ".join(f"{reinforcement[f'top_{dr.name.lower()}']['label']} along {dr.name}" for dr in hogs),
+            "unit": "", "dp": 0}] if hogs else []),
         {"label": "Punching ratio", "sym": "", "value": round(max(t.tau_p / t.tau_p_allow, t.pile_tau / t.pile_allow), 3), "unit": "", "dp": 3},
         {"label": "Steel", "sym": "", "value": quantities["steel_kg"], "unit": "kg", "dp": 1},
         {"label": "Concrete", "sym": "", "value": quantities["concrete_m3"], "unit": "m3", "dp": 3},
+        *([{"label": "Side-face bars", "sym": "", "value": reinforcement["side"]["label"], "unit": "", "dp": 0}] if side is not None else []),
     ]
     return {
         "element_type": ELEMENT_TYPE, "engine_version": ENGINE_VERSION, "code_basis": list(CODE_BASIS),
@@ -787,7 +951,13 @@ def design_pile_cap(inp: PileCapInput) -> dict[str, Any]:
                 "area": round(dr.area, 4), "v_d": round(dr.v_d, 6), "tau_d": round(dr.tau_d, 6), "tc_d": round(dr.tc_d, 6), "v_face": round(dr.v_face, 6),
                 "tau_face": round(dr.tau_face, 6), "need": round(dr.need, 3), "room": round(dr.room, 3), "leg": round(dr.leg, 3),
                 "ties": [{"at": round(tie.at, 3), "t": round(tie.t / 1e3, 6), "bars": tie.bars, "need": round(tie.need, 3), "room": round(tie.room, 3)}
-                         for tie in dr.ties]} for name, dr in t.dirs.items()},
+                         for tie in dr.ties],
+                "top": ({"dia": dr.top.dia, "d": round(dr.top.d, 3), "m": round(dr.top.m, 6), "mu_lim": round(dr.top.mu_lim, 6), "as_flex": round(dr.top.as_flex, 4), "n": dr.top.n, "s": dr.top.s,
+                         "area": round(dr.top.area, 4), "v": round(dr.top.v, 6), "tau": round(dr.top.tau, 6), "tc": round(dr.top.tc, 6),
+                         "need": round(dr.top.need, 3), "room": round(dr.top.room, 3), "leg": round(dr.top.leg, 3)} if dr.top is not None else None),
+            } for name, dr in t.dirs.items()},
+            "side": ({"t": side.t, "need": round(side.need, 4), "dia": side.dia, "per_face": side.per_face, "area": round(side.area, 4),
+                      "s": round(side.s, 4), "low": round(side.low, 3), "high": round(side.high, 3)} if side is not None else None),
             "tau_c_max": tc_max, "d_p": round(t.d_p, 3), "punching_inside": t.col_inside,
             "b0": round(t.col_section.length, 3) if t.col_section is not None else None, "vp": round(t.vp, 6), "tau_p": round(t.tau_p, 6),
             "tau_p_direct": round(t.tau_p_direct, 6), "tau_p_allow": round(t.tau_p_allow, 6), "ks": round(t.ks, 6),

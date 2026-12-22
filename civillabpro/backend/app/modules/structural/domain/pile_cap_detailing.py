@@ -1,4 +1,6 @@
-"""Pile cap detailing: bar bending schedule, quantities, plan and two sections."""
+"""Pile cap detailing: bar bending schedule, quantities, plan and two sections. Top bars, where piles in tension bend the cap
+upward, lie inside the bottom bars' legs and are bent down at both ends to the bottom mats; side-face bars run straight along each
+face between the legs (interpretations 191 and 192)."""
 
 from __future__ import annotations
 
@@ -23,26 +25,54 @@ def legs(reinf: dict[str, Any]) -> tuple[float, float]:
     return D - 2.0 * c, D - 2.0 * c - dia
 
 
+def top_legs(reinf: dict[str, Any]) -> tuple[float, float]:
+    """The outside heights of the top bars' legs, down to the bottom mats: top bars along L from the top cover, top bars along B
+    from under them."""
+    D, c, dia = reinf["D"], reinf["cover"], reinf["dia"]
+    td = (reinf.get("top_l") or reinf.get("top_b") or {}).get("dia", dia)
+    return D - 2.0 * c - 2.0 * dia, D - 2.0 * c - 2.0 * dia - td
+
+
 def bar_schedule(inp: PileCapInput, reinf: dict[str, Any]) -> dict[str, Any]:
     L, B, c, dia = reinf["L"], reinf["B"], reinf["cover"], reinf["dia"]
     leg_l, leg_b = legs(reinf)
+    top_l, top_b = top_legs(reinf)
     items: list[dict[str, Any]] = []
-    uw = bar_unit_weight(dia)
+
+    def add(desc: str, shape: str, d: int, count: int, run: float, leg: float | None, formula: str) -> None:
+        length = _ceil5(run + 2 * leg - 4 * d) if leg is not None else _ceil5(run)
+        uw = bar_unit_weight(d)
+        items.append({"mark": chr(ord("a") + len(items)), "description": desc, "shape": shape, "dia": d, "count": count,
+                      "dims": {"A": round(run, 0), **({"B": round(leg, 0)} if leg is not None else {})}, "cutting_length_mm": length,
+                      "total_length_m": round(count * length / 1000.0, 3), "unit_weight_kg_m": round(uw, 4),
+                      "weight_kg": round(count * length / 1000.0 * uw, 2), "formula": formula})
+
     for desc, bars, run, leg in ((f"Bars along L, bottom layer, T{dia} at {reinf['along_l']['spacing']:.0f}", reinf["along_l"], L - 2 * c, leg_l),
                                  (f"Bars along B, on the bars along L, T{dia} at {reinf['along_b']['spacing']:.0f}", reinf["along_b"], B - 2 * c, leg_b)):
-        length = _ceil5(run + 2 * leg - 4 * dia)
-        items.append({"mark": chr(ord("a") + len(items)), "description": desc, "shape": "bent up 90 deg both ends", "dia": dia, "count": bars["count"],
-                      "dims": {"A": round(run, 0), "B": round(leg, 0)}, "cutting_length_mm": length,
-                      "total_length_m": round(bars["count"] * length / 1000.0, 3), "unit_weight_kg_m": round(uw, 4),
-                      "weight_kg": round(bars["count"] * length / 1000.0 * uw, 2),
-                      "formula": "A + 2B - 2 x 2d (two 90 deg bends); A = side - 2 cover, B = leg to the top cover"})
+        add(desc, "bent up 90 deg both ends", dia, bars["count"], run, leg, "A + 2B - 2 x 2d (two 90 deg bends); A = side - 2 cover, B = leg to the top cover")
+    for name, side, leg, where in (("L", L, top_l, "top layer"), ("B", B, top_b, "under the top bars along L")):
+        top = reinf.get(f"top_{name.lower()}")
+        if top:
+            add(f"Top bars along {name}, {where}, T{top['dia']} at {top['spacing']:.0f}", "bent down 90 deg both ends", top["dia"], top["count"],
+                side - 2 * (c + dia), leg, "A + 2B - 2 x 2d (two 90 deg bends); A = side - 2 (cover + phi), inside the bottom bars' legs; B = leg to "
+                "the bottom mats")
+    sf = reinf.get("side")
+    if sf:
+        for name, side, faces in (("L", L, "the two faces along L"), ("B", B, "the two faces along B")):
+            add(f"Side-face bars along {name}, {sf['per_face']} on each of {faces}, T{sf['dia']}", "straight", sf["dia"], 2 * sf["per_face"],
+                side - 2 * (c + dia), None, "A = side - 2 (cover + phi), between the bottom bars' legs")
     total = round(sum(i["weight_kg"] for i in items), 2)
+    dias = sorted({i["dia"] for i in items})
+    summary = [{"dia": d, "length_m": round(sum(i["total_length_m"] for i in items if i["dia"] == d), 2),
+                "weight_kg": round(sum(i["weight_kg"] for i in items if i["dia"] == d), 2)} for d in dias]
     return {
-        "member": inp.mark, "members": 1, "items": items,
-        "summary": [{"dia": dia, "length_m": round(sum(i["total_length_m"] for i in items), 2), "weight_kg": total}],
-        "total_weight_kg": total, "stirrup_count": 0,
+        "member": inp.mark, "members": 1, "items": items, "summary": summary, "total_weight_kg": total, "stirrup_count": 0,
         "notes": [
             "Bars along L are the lower layer, resting on the pile heads; bars along B lie on them. Both are bent up at the ends to the top cover.",
+            *(["Top bars along L are the top layer, those along B under them; inside the bottom bars' legs, bent down at both ends to the bottom "
+               "mats."] if reinf.get("top_l") or reinf.get("top_b") else []),
+            *([f"Side-face bars: {sf['per_face']} T{sf['dia']} on each face, spaced {sf['spacing']:.0f} up it, tied inside the bottom bars' legs "
+               "(IS 456 Cl. 26.5.1.3)."] if sf else []),
             "Column bars or dowels into the cap are scheduled with the column; at least 0.5 percent of the column area (IS 456 Cl. 34.4.3).",
             "The piles' bars, continued into the cap, are scheduled with the piles.",
             "Cutting lengths to IS 2502:1963 practice, rounded up to 5 mm. Unit mass from 7850 kg/m3; no wastage.",
@@ -104,6 +134,37 @@ def _section(view: View, span: float, D: float, c: float, dia: float, col: float
                 th)
 
 
+def _top_dia(reinf: dict[str, Any]) -> float:
+    return float((reinf.get("top_l") or reinf.get("top_b") or {}).get("dia", reinf["dia"]))
+
+
+def _upper(view: View, reinf: dict[str, Any], span: float, along: dict[str, Any] | None, across: dict[str, Any] | None, y_along: float,
+           y_across: float) -> None:
+    """The top bars along the section, inside the bottom bars' legs and bent down to the bottom mats; the top bars across, seen end
+    on; and the side-face bars on the faces the section cuts, between the legs."""
+    D, c, dia = reinf["D"], reinf["cover"], reinf["dia"]
+    th = max(span / 32.0, 0.12 * D)
+    stub = max(1.0 * D, 600.0)
+    td = _top_dia(reinf)
+    if along:
+        x0, y0 = c + dia + td / 2, c + 2 * dia + td / 2
+        view.polyline([(x0, y0), (x0, y_along), (span - x0, y_along), (span - x0, y0)], closed=False, layer="rebar")
+        view.leader(0.3 * span, y_along, -0.06 * span, D + 0.3 * stub, f"{along['label']} top, bent down", th)
+    if across:
+        for i in range(across["count"]):
+            xa = span / 2 + (i - (across["count"] - 1) / 2.0) * across["spacing"]
+            if c < xa < span - c:
+                view.circle(xa, y_across, td / 2, "rebar")
+    sf = reinf.get("side")
+    if sf:
+        xs = c + dia + sf["dia"] / 2
+        ys = [sf["low"] + (i + 1) * sf["spacing"] for i in range(sf["per_face"])]
+        for y in ys:
+            view.circle(xs, y, sf["dia"] / 2, "rebar")
+            view.circle(span - xs, y, sf["dia"] / 2, "rebar")
+        view.leader(xs, ys[0], -0.06 * span, ys[0] - 0.2 * D, f"side-face bars {sf['label']}", th)
+
+
 def drawing(inp: PileCapInput, reinf: dict[str, Any]) -> dict[str, Any]:
     L, B, D, c, dia = reinf["L"], reinf["B"], reinf["D"], reinf["cover"], reinf["dia"]
     bc, dc, dp = inp.column_width_mm, inp.column_depth_mm, reinf["pile_dia"]
@@ -139,12 +200,17 @@ def drawing(inp: PileCapInput, reinf: dict[str, Any]) -> dict[str, Any]:
     leg_l, leg_b = legs(reinf)
     sec_l = model.view("section_l", "Section along L", "to scale")
     _section(sec_l, L, D, c, dia, dc, sorted(set(round(x, 3) for x, _ in piles)), dp, reinf["embedment"], leg_l, ab["count"], ab["spacing"])
+    _upper(sec_l, reinf, L, reinf.get("top_l"), reinf.get("top_b"), D - c - 0.5 * _top_dia(reinf), D - c - 1.5 * _top_dia(reinf))
     sec_b = model.view("section_b", "Section along B", "to scale")
     _section(sec_b, B, D, c + dia, dia, bc, sorted(set(round(y, 3) for _, y in piles)), dp, reinf["embedment"], leg_b, al["count"], al["spacing"])
+    _upper(sec_b, reinf, B, reinf.get("top_b"), reinf.get("top_l"), D - c - 1.5 * _top_dia(reinf), D - c - 0.5 * _top_dia(reinf))
     model.notes = [
         f"Concrete M{inp.fck}; bars Fe {inp.fy}. Clear cover {c:.0f} mm.",
         f"Piles {dp:.0f} mm in diameter, embedded {reinf['embedment']:.0f} mm in the cap; cut their heads to level and clean them before casting.",
         "Bars along L in the bottom layer, above the pile heads; bars along B on them. All bent up at the ends to the top cover.",
+        *(["Top bars inside the bottom bars' legs, along L the top layer and along B under them, bent down at both ends to the bottom mats."]
+          if reinf.get("top_l") or reinf.get("top_b") else []),
+        *([f"Side-face bars {reinf['side']['label']}, straight along each face between the bottom bars' legs."] if reinf.get("side") else []),
         f"Cast the cap on a {PCC_THICKNESS_MM:.0f} mm levelling course.",
         "All dimensions in millimetres. Do not scale from the drawing.",
     ]

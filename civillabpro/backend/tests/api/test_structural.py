@@ -475,14 +475,19 @@ def test_pile_cap_goes_through_the_same_life_cycle(client, team, project):
     pc = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=team["viewer"]).json()}["pile_cap"]
     assert pc["title"] == "RCC pile cap" and pc["defaults"]["layout"] == "auto" and pc["defaults"]["pile_spacing_mm"] is None
     assert "IS 2911 (Part 1/Sec 2):2010" in pc["code_basis"] and any("triangle" in x for x in pc["limitations"])
+    assert any("top bars only where piles in tension" in x for x in pc["limitations"]) and pc["engine_version"] == "1.1.0"
     props = pc["input_schema"]["properties"]
     assert props["layout"]["group"] == "Piles" and props["layout"]["labels"]["five"] == "5 piles, 2 x 2 and one at the centre"
 
     calc = client.post("/api/v1/structural/pile_cap/calculate", headers=team["viewer"], json={}).json()
     assert calc["status"] == "ok" and calc["key_results"][0]["value"] == "4 (2 x 2) at 1500" and calc["key_results"][1]["value"] == "2300 x 2300 x 800"
     assert [v["id"] for v in calc["drawing"]["views"]] == ["plan", "section_l", "section_b"]
+    assert calc["key_results"][-1] == {"label": "Side-face bars", "sym": "", "value": "2-T12 each face", "unit": "", "dp": 0}
     two = client.post("/api/v1/structural/pile_cap/calculate", headers=team["viewer"], json={"p_service_kn": 1200}).json()
     assert two["data"]["layout"] == "2x1" and two["status"] == "ok"
+    hog = client.post("/api/v1/structural/pile_cap/calculate", headers=team["viewer"],
+                      json={"p_service_kn": 1200, "m_l_service_knm": 1200, "uplift_kn": 250, "layout": "2x2"}).json()
+    assert hog["status"] == "ok" and hog["key_results"][5]["value"] == "9-T12 @ 260 along L"
     r = client.post("/api/v1/structural/pile_cap/calculate", headers=team["viewer"], json={"pile_spacing_mm": 600, "pile_dia_mm": 600})
     assert r.status_code == 422 and "more than the pile diameter" in r.json()["error"]["message"]
 

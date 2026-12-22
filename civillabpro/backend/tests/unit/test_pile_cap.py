@@ -1,5 +1,6 @@
-"""Pile cap engine (STR-021): layouts, rigid-cap reactions, bending and the truss's ties, shear shared by Cl. 34.2.4.2, punching,
-development, the search for the layout and depth, and the outputs."""
+"""Pile cap engine (STR-021, STR-051): layouts, rigid-cap reactions, bending and the truss's ties, top bars where piles in tension
+bend the cap upward, side-face bars in deep caps, shear shared by Cl. 34.2.4.2, punching, development, the search for the layout
+and depth, and the outputs."""
 
 import itertools
 import json
@@ -31,6 +32,11 @@ def test_worked_example():
     assert (dl["n"], dl["s"]) == (18, 120) and [t["bars"] for t in dl["ties"]] == [9, 9]
     kr = {k["label"]: k["value"] for k in r["key_results"]}
     assert kr["Piles"] == "4 (2 x 2) at 1500" and kr["Size L x B x D"] == "2300 x 2300 x 800"
+    # 800 deep, so side-face bars: 0.05 percent of 500 x 800 = 200 mm2 on each face, between the bottom mats (75 + 40) and the top
+    # cover (725), at most 300 apart: two T12 (226 mm2), 203 apart
+    assert d["side"] == {"t": 500, "need": 200, "dia": 12, "per_face": 2, "area": pytest.approx(226.1947), "s": pytest.approx(203.3333),
+                         "low": 115, "high": 725}
+    assert kr["Side-face bars"] == "2-T12 each face" and dl["top"] is None and "Top bars" not in kr
 
 
 def test_layouts_and_plans():
@@ -98,16 +104,63 @@ def test_moments_add_the_punching_share_and_load_one_side():
     assert r["status"] == "ok" and d["layout"] == "3x2"
     assert d["tau_p"] > d["tau_p_direct"] and d["punching_inside"]
     dl = d["directions"]["L"]
-    assert dl["m"] > dl["m_light"] > 0
-    assert any(i.get("id") == "sagging" for s in r["sheet"]["sections"] for i in s["items"])
+    assert dl["m"] > dl["m_light"] > 0 and dl["top"] is None
+    assert any("so no top bars are needed" in i["title"] for s in r["sheet"]["sections"] for i in s["items"])
 
 
-def test_piles_in_tension_hog_the_cap_and_say_so():
+def test_piles_in_tension_get_top_bars():
+    # R_u = 1.5 (1200/4 +/- 1200 x 750 / (4 x 0.75^2 x 1e3)) = 1.5 (300 +/- 400) = 1050 and -150 kN; at the lighter face two piles
+    # pull 0.5 m beyond it: M_top = 2 x 150 x 0.5 = 150 kN m (interpretation 191)
     r = design_pile_cap(PileCapInput(p_service_kn=1200, m_l_service_knm=1200, uplift_kn=250, layout="2x2"))
-    assert _failed(r) == ["sagging"] and -250 < r["data"]["r_min"] < 0
-    assert any("top bars" in f["message"] for f in r["sheet"]["flags"] if f["level"] == "warning")
+    d = r["data"]
+    assert r["status"] == "ok" and _failed(r) == [] and -250 < d["r_min"] < 0
+    assert sorted(p["r_u"] for p in d["piles"]) == pytest.approx([-150, -150, 1050, 1050])
+    top = d["directions"]["L"]["top"]
+    assert d["directions"]["B"]["top"] is None and top["m"] == pytest.approx(150)
+    # the smallest bar that passes, T12, its own depth: 800 - 75 - 6 = 719; at most 3d or 300 apart, in 10 mm steps
+    assert (top["dia"], top["d"], top["n"], top["s"]) == (12, 719, 9, 260) and top["area"] >= top["as_flex"]
+    # developed inside the bottom bars' legs: (2300 - 500)/2 - 75 - 20 - (48 + 12) + 8 x 12 + the leg down to the bottom mats
+    assert top["leg"] == pytest.approx(800 - 150 - 40 - 60) and top["room"] == pytest.approx(900 - 75 - 20 - 60 + 96 + top["leg"])
+    # shear on the lighter side at d from the face: the piles' centres at 750 - 250 - 719 = -219 from it, shared 0.5 - 219/500
+    assert top["v"] == pytest.approx(2 * 150 * (0.5 - 219 / 500)) and top["tau"] <= top["tc"]
+    ids = [i["id"] for s in r["sheet"]["sections"] for i in s["items"] if i["kind"] == "check"]
+    assert {"mulim_top_L", "as_top_l", "spacing_top", "shear_top_L", "anchorage_top_L"} <= set(ids) and "sagging" not in ids
+    assert any("top bars are designed" in f["message"] for f in r["sheet"]["flags"] if f["level"] == "info")
+    kr = {k["label"]: k["value"] for k in r["key_results"]}
+    assert kr["Top bars"] == "9-T12 @ 260 along L" and r["key_results"][5]["label"] == "Top bars"
+    item = next(i for i in r["bbs"]["items"] if i["description"].startswith("Top bars along L"))
+    assert (item["dia"], item["count"], item["dims"]) == (12, 9, {"A": 2300 - 150 - 40, "B": 800 - 150 - 40})
+    assert item["cutting_length_mm"] == 3285 and item["shape"] == "bent down 90 deg both ends"  # 2110 + 2 x 610 - 4 x 12, up to 5 mm
+    assert r["reinforcement"]["top_l"]["label"] == "9-T12 @ 260" and r["reinforcement"]["top_b"] is None
     no_uplift = design_pile_cap(PileCapInput(p_service_kn=1200, m_l_service_knm=1200, layout="2x2"))
-    assert set(_failed(no_uplift)) == {"sagging", "uplift"}
+    assert _failed(no_uplift) == ["uplift"]
+    # both ways: the top bars along B lie under those along L, one bar size for both
+    both = design_pile_cap(PileCapInput(p_service_kn=1200, m_l_service_knm=1300, m_b_service_knm=1300, uplift_kn=600, safe_load_kn=1400, layout="2x2"))
+    tl, tb = both["data"]["directions"]["L"]["top"], both["data"]["directions"]["B"]["top"]
+    assert both["status"] == "ok" and tl["dia"] == tb["dia"] and tb["d"] == tl["d"] - tl["dia"]
+    assert both["data"]["side"]["high"] == both["data"]["D"] - 75 - 2 * tl["dia"]
+    sec = next(v for v in both["drawing"]["views"] if v["id"] == "section_l")
+    assert any(i["t"] == "leader" and "top, bent down" in i["text"] for i in sec["items"])
+    # a pile in tension on the column's line makes no tie (two piles, bars along B)
+    two = design_pile_cap(PileCapInput(p_service_kn=600, m_l_service_knm=700, uplift_kn=400, layout="2x1", depth_mm=1100))
+    assert two["data"]["directions"]["B"]["ties"] == [] and two["data"]["directions"]["L"]["top"] is not None
+
+
+def test_side_face_bars_only_in_deep_caps():
+    shallow = design_pile_cap(PileCapInput(depth_mm=700))
+    assert shallow["data"]["side"] is None and shallow["reinforcement"]["side"] is None
+    assert not any(i["description"].startswith("Side-face") for i in shallow["bbs"]["items"])
+    assert any("Side-face bars: none" in i["title"] for s in shallow["sheet"]["sections"] for i in s["items"])
+    deep = design_pile_cap(PileCapInput(depth_mm=1500))
+    sf = deep["data"]["side"]
+    # 0.05 percent of 500 x 1500 = 375 mm2 a face; 1500 - 2 x 75 - 40 = 1310 high, so at least four bars to keep within 300
+    assert sf["need"] == pytest.approx(375) and sf["per_face"] * math.pi * sf["dia"] ** 2 / 4 >= 375 and sf["s"] <= 300
+    assert sf["per_face"] >= 4 and {"side_area", "side_spacing"} <= {i["id"] for s in deep["sheet"]["sections"] for i in s["items"] if i["kind"] == "check"}
+    items = [i for i in deep["bbs"]["items"] if i["description"].startswith("Side-face")]
+    assert [(i["count"], i["dims"]["A"]) for i in items] == [(2 * sf["per_face"], 2300 - 150 - 2 * deep["data"]["dia"])] * 2
+    narrow = design_pile_cap(PileCapInput(column_width_mm=200, column_depth_mm=300, p_service_kn=300, pile_dia_mm=250, safe_load_kn=300,
+                                          overhang_mm=100, layout="2x1", depth_mm=900))
+    assert narrow["data"]["B"] == 450 and narrow["data"]["side"]["t"] == 450 and narrow["data"]["side"]["need"] == pytest.approx(0.0005 * 450 * 900)
 
 
 def test_one_way_shear_governs_a_three_by_three_cap():
@@ -168,7 +221,8 @@ def test_validation_and_stops():
 def test_outputs():
     r = design_pile_cap(PileCapInput(founding_depth_mm=1500))
     items = r["bbs"]["items"]
-    assert [i["mark"] for i in items] == ["a", "b"] and all(i["shape"] == "bent up 90 deg both ends" for i in items)
+    assert [i["mark"] for i in items] == ["a", "b", "c", "d"] and all(i["shape"] == "bent up 90 deg both ends" for i in items[:2])
+    assert [i["shape"] for i in items[2:]] == ["straight"] * 2 and [s["dia"] for s in r["bbs"]["summary"]] == [12, 20]
     assert items[0]["dims"] == {"A": 2150, "B": 650} and items[0]["cutting_length_mm"] == 2150 + 1300 - 80
     assert items[1]["dims"] == {"A": 2150, "B": 630}
     assert r["bbs"]["total_weight_kg"] == pytest.approx(sum(i["weight_kg"] for i in items), abs=0.05)
@@ -201,10 +255,14 @@ def test_sweep_never_breaks_and_ok_results_are_self_consistent():
             continue
         d = r["data"]
         if r["status"] == "not_ok":
-            assert set(_failed(r)) <= {"bearing", "sagging"}, _failed(r)
+            assert set(_failed(r)) <= {"bearing"}, _failed(r)
         assert d["r_max"] <= inp.safe_load_kn + 1e-6 and d["r_min"] >= -1e-6 or r["status"] == "not_ok"
         for dr in d["directions"].values():
             assert dr["area"] >= dr["as_req"] - 1e-6 and dr["s"] <= min(3 * dr["d"], 300) + 1e-9
+            assert (dr["top"] is not None) == (dr["m_light"] < 0)
+            if dr["top"]:
+                assert dr["top"]["area"] >= dr["top"]["as_flex"] and dr["top"]["need"] <= dr["top"]["room"]
+        assert (d["side"] is not None) == (d["D"] > 750)
         assert d["D"] - 75 >= 300
         n_ok += r["status"] == "ok"
     assert n == 96 and n_ok >= 60
