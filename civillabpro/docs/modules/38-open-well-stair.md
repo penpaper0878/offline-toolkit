@@ -15,7 +15,7 @@ The design follows Cl. 33, Stairs, through the staircase engine (interpretations
 |---|---|
 | STR-058 an open-well stair as one design, three flights round a well | done |
 | STR-059 two flights at right angles (a quarter-turn stair), and four flights round a well | done (engine 1.1.0) |
-| STR-055 stairs spanning across, and cantilevered treads | later |
+| STR-055 stairs spanning across, and cantilevered treads | done: a separate element (note 39) |
 
 ## What it does
 

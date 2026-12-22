@@ -285,6 +285,8 @@ let browser = null;
     { name: 'dog-legged-stair', link: /New RCC dog-legged stair/, key: '20 x 150', first: 'Plan of the stair', second: 'Section across the landing' },
     { name: 'open-well-stair', link: /New RCC quarter-turn or open-well stair/, key: 'T8 @ 100, T8 @ 130, T8 @ 100', first: 'Plan of the stair',
       second: 'Section along flight 2, between the landings' },
+    { name: 'stair-across', link: /New RCC stair spanning across/, key: '3-T8 a step', first: 'Section along the flight',
+      second: 'Section across a step at mid-tread' },
     { name: 'continuous', link: /New RCC continuous beam/, key: '10-T12 (6+4)', first: 'Span 1: support 1 to support 2',
       second: 'Sections A-A and B-B' },
   ]) {
@@ -348,6 +350,12 @@ let browser = null;
       await page.getByLabel('Flights', { exact: true }).selectOption('4');
       await page.getByText('T8 @ 190, T8 @ 150, T10 @ 150, T8 @ 220').first().waitFor({ timeout: 10000 });
       await page.getByLabel('Flights', { exact: true }).selectOption('3');
+      await page.getByText(el.key).first().waitFor({ timeout: 10000 });
+    }
+    if (el.name === 'stair-across') { // each step cantilevered from a wall (STR-055), then between walls again
+      await page.getByLabel('Support of the steps').selectOption('cantilever');
+      await page.getByText('2-T8 a step').first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Support of the steps').selectOption('walls');
       await page.getByText(el.key).first().waitFor({ timeout: 10000 });
     }
     if (el.name === 'strap-footing') { // one design for two members (STR-028): each bar's total number, the quantities for both

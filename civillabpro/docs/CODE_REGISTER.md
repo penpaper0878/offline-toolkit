@@ -1075,6 +1075,51 @@ The same element (`open_well_stair`) takes two or four flights as well as three 
     * Each flight between the first and the last spans across the hall from the wall or beam beyond the landing at its bottom to the one beyond the landing at its top, with a landing at each end, as flight 2 of three does (interpretation 186). The waist, the landings' load, the bars crossing in each landing and the take-off are as interpretations 187 to 189, at each landing.
     * The reactions are given for the beams at the floors and, at each landing, for the wall or beam beyond its far end (the arriving flight's) and the one beyond its outer side (the leaving flight's).
 
+### Stair spanning across, engine 1.0.0: clauses taken (STR-055)
+
+A flight whose steps each span across it (`stair_across`): between walls or stringer beams at both sides, or cantilevered from a wall or beam at one side. Each step, with its share of the waist, is designed as a slab spanning across the flight. The code text was not read (D53); the clauses are taken as commonly published.
+
+| Clause | Subject | Where |
+|---|---|---|
+| Table 5, Cl. 26.4.2, Table 16 | the grade and the cover for the exposure | checks `grade`, `cover` |
+| Cl. 22.2(a) | between walls, the effective span: the clear width plus d, or between the supports' centres, whichever is less | `span` |
+| Cl. 22.2(c) | a cantilever's effective length: its length to the support's face plus d/2 | `span` |
+| Table 18 | the load factor on dead and imposed load (interpretation 197) | `loads` |
+| Annex G-1.1(b), (c) | the steel for the moment, and no compression steel, on the section s wide (interpretation 196) | `trial`, check `mulim` |
+| Cl. 26.5.2.1 | the least steel of the section designed; the distribution bars, the least of the waist a metre | checks `as`, `distribution` |
+| Cl. 26.3.2 | the bars' clear spacing, max(phi, a_g + 5), limiting the bars a step (interpretation 197) | `bar_limit` |
+| Cl. 26.3.3(b)(1), (2) | the main bars along the flight within 3d or 300 mm; the distribution bars within 5d or 450 mm | checks `spacing`, `distribution` |
+| Cl. 26.5.2.2 | a bar not more than one-eighth of the section's depth | check `bar_size` |
+| Cl. 22.6.2.1, Cl. 40.2.1, Cl. 40.2.1.1, Table 19 | shear without shear reinforcement, with the slabs' factor k, at d from a support's face or at a cantilever's face (interpretation 197) | check `shear` |
+| Cl. 23.2.1, Fig. 4 | span to effective depth, the basic 20 simply supported and 7 for a cantilever, with k_t | check `deflection` |
+| Cl. 26.2.3.3(a), Cl. 26.2.2.1(b) | between walls, L_d / 3 of the bottom bars beyond each support's face, bent up where the support is narrow | check `anchorage` |
+| Cl. 26.2.1, Cl. 26.2.2.1(b) | a cantilever's top bars developed beyond the face for their stress, into the support and bent down with a leg (interpretation 198) | check `anchorage` |
+
+### Stair spanning across: interpretations
+
+196. **Each step a slab across the flight.**
+    * The flight has n risers of R and n - 1 treads of T; its n - 1 steps are designed, the last riser being the edge of the landing or floor above. Each step, with the waist below its tread, spans across the flight: simply supported between walls or stringer beams at both sides, or as a cantilever from a wall or beam at one side.
+    * The flight is a slab inclined at theta spanning across, horizontally. Each step's vertical load w is resolved: w cos(theta), perpendicular to the flight, bends the step about an axis parallel to the slope; w sin(theta), in the flight's plane, is carried by the flight as a member as deep as its whole length along the slope and is not examined. The step's section is s = sqrt(R^2 + T^2) wide along the slope. For rectangles this gives the same moment of resistance as taking the whole load about a horizontal axis on a section T wide of the mean vertical depth, the cover measured vertically.
+    * Between walls the compression is at the stepped top, in the steps' triangles, which taper to nothing at the nosings. Their strength is left out: the waist alone, s by t, is designed, its bars at the soffit (d = t - c - phi/2), and the triangles are carried as load.
+    * For a cantilever the compression is at the soffit, across the whole s, and the bars are under the treads. The section is the rectangle s wide of the step's mean depth perpendicular to the slope, t + R cos(theta) / 2 (its area over s). The depth to the bars is taken at their centroid, mid-tread, (c + phi/2) below the tread: d = t + R cos(theta) / 2 - (c + phi/2) cos(theta).
+197. **Loads, bars a step, shear and deflection.**
+    * The loads per step, per metre across: the step and its waist, gamma (R T / 2 + t s); the finishes and the imposed load on the tread, q T. All are factored by the load factor (1.5 by default).
+    * The bars a step are the fewest for the area (Cl. 26.5.2.1) and for the spacing s / n within 3d or 300 mm; then one more at a time, up to the most, while the deflection fails, as the staircase closes its bars up (interpretation 179). The most are four, and fewer where their clear spacing, max(phi, a_g + 5) (Cl. 26.3.2), over s between walls or over T under a tread, allows fewer; under a tread, each bar has T / n and the first, half a pitch from the riser below, must be clear of it by the cover.
+    * Shear is examined as for a slab, with k on the section's depth (Cl. 40.2.1.1): between walls at d from a support's face, V = w_p (W / 2 - d); for a cantilever at the face, V = w_p W, the whole load beyond it.
+    * The span is horizontal; the deflection by Cl. 23.2.1 on it, the basic 20 between walls and 7 for a cantilever.
+198. **The supports, the cantilever's bars and the distribution bars.**
+    * The reactions on the walls or beams are given per metre along them on plan, from the whole vertical load: between walls half of each step, w W / 2 per T; for a cantilever the shear w W and the moment w W^2 / 2 per T, which a beam takes as torsion. The supports are designed apart. A masonry wall must hold cantilevered steps down by its own weight above them; that is not checked. No concentrated load at a cantilever's free end is taken.
+    * A cantilever's top bars run from the free end into the support to its far face less the cover, and are bent down there with a leg of at least 12 phi in 50 mm steps (IS 2502 practice): the anchorage beyond the face is the straight part to the bend, the bend's 8 phi and the leg (Cl. 26.2.2.1(b)), and must be L_d for the stress the bars carry, L_d A_s / A_s,prov (Cl. 26.2.1).
+    * The distribution bars run along the flight, the least steel of the waist a metre, at most 5d or 450 mm apart with d to them in the waist; 8 mm, or 10 mm where 8 mm would be closer than 100 mm. Between walls they lie on the main bars at the soffit; for a cantilever they are bent to the steps' profile, under the main bars and behind the risers.
+    * The concrete is the steps and the waist between the supports' faces (from the face to the free end for a cantilever); their bearing on the supports is measured with the supports.
+
+### Stair spanning across: to cross-check against a printed copy
+
+* Whether IS 456, SP 34 or a handbook prescribes the section of a step spanning across: the waist alone, the mean depth, or the trapezoid about a horizontal axis (interpretation 196).
+* Cl. 26.5.2.1 for the least steel of a step's section and of the waist, and Cl. 26.3.3(b)(1) for the main bars' spacing measured along the slope (interpretations 196, 197).
+* Cl. 23.2.1 applied to a step spanning across, with the span horizontal (interpretation 197).
+* SP 34's detailing of cantilevered steps: the top bars' anchorage into the support and the distribution bars bent to the steps (interpretation 198).
+
 ## SP 16:1980, Design aids for reinforced concrete to IS 456:1978
 
 Handbook, not a code; still the standard reference for IS 456:2000 flexure and shear aids. Used for: Table A (steel stress at strain, in both hand checks), Table E (limiting moment factors, in tests), Table F (compression steel stress, in tests), Cl. 2.3.2 (doubly reinforced sections), Cl. 4.1 (closed form behind Table 19, in tests and the hand check).

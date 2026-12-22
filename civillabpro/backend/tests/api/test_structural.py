@@ -20,7 +20,8 @@ def design(client, team, project):
 def test_elements_registry_describes_the_beam(client, owner):
     elements = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=owner).json()}
     assert list(elements) == ["beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing",
-                              "strap_footing", "pile_cap", "retaining_wall", "staircase", "dog_legged_stair", "open_well_stair"]
+                              "strap_footing", "pile_cap", "retaining_wall", "staircase", "dog_legged_stair", "open_well_stair",
+                              "stair_across"]
     beam = elements["beam"]
     assert beam["type"] == "beam" and beam["code_basis"][0] == "IS 456:2000" and beam["limitations"]
     assert beam["defaults"]["clear_span_mm"] == 4000
@@ -591,6 +592,27 @@ def test_open_well_stair_goes_through_the_same_life_cycle(client, team, project)
     assert revised["result"]["data"]["t"] > d["result"]["data"]["t"] and revised["result"]["data"]["risers_of_flights"] == [6, 4, 6, 4]
     assert len(revised["result"]["drawing"]["views"]) == 5 and revised["result"]["data"]["length"] == 3900
     assert wb["BBS"]["B8"].value == "Flight 1: main bars, bottom, T8 at 190: flight, L_d past the kink into landing 1"
+    assert {"CLP-REBAR", "CLP-CONCRETE", "CLP-SUPPORT"} <= {layer.dxf.name for layer in doc.layers}
+
+
+def test_stair_across_goes_through_the_same_life_cycle(client, team, project):
+    sa = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=team["viewer"]).json()}["stair_across"]
+    assert sa["title"] == "RCC stair spanning across" and sa["defaults"]["support"] == "walls" and sa["defaults"]["width_mm"] == 1200
+    assert any("(interpretation 196)" in x for x in sa["limitations"])
+    props = sa["input_schema"]["properties"]
+    assert props["support"]["labels"]["cantilever"] == "A wall or beam at one side: each step a cantilever" and props["waist_mm"]["group"] == "Size"
+
+    calc = client.post("/api/v1/structural/stair_across/calculate", headers=team["viewer"], json={}).json()
+    assert calc["status"] == "ok" and calc["key_results"][1]["value"] == "3-T8 a step" and calc["engine_version"] == "1.0.0"
+    assert [v["id"] for v in calc["drawing"]["views"]] == ["along", "across"]
+    cant = client.post("/api/v1/structural/stair_across/calculate", headers=team["viewer"], json={"support": "cantilever"}).json()
+    assert cant["key_results"][1]["value"] == "2-T8 a step" and cant["key_results"][3]["label"] == "Cantilever"
+    r = client.post("/api/v1/structural/stair_across/calculate", headers=team["viewer"], json={"support": "cantilever", "width_mm": 2400})
+    assert r.status_code == 422 and "cantilevered step may be at most 2000 mm" in r.json()["error"]["message"]
+
+    d, revised, wb, doc = _life_cycle(client, team, project, "stair_across", "SA1", {"support": "cantilever"})
+    assert revised["result"]["data"]["support"] == "cantilever" and revised["result"]["data"]["leg"] == 100
+    assert wb["BBS"]["B8"].value.startswith("Main bars, 2-T8 a step, under the tread")
     assert {"CLP-REBAR", "CLP-CONCRETE", "CLP-SUPPORT"} <= {layer.dxf.name for layer in doc.layers}
 
 

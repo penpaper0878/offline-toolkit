@@ -28,6 +28,7 @@ from app.modules.structural.domain import (
     retaining_wall,
     slab,
     slab_panels,
+    stair_across,
     staircase,
     strap_footing,
     trapezoidal_footing,
@@ -362,6 +363,25 @@ ELEMENTS: dict[str, ElementSpec] = {
             "the corners' torsion are not counted.",
             "The steps are unreinforced and the landings as thick as the waist; headroom under the landings and the flights is not checked.",
             "Uniform imposed load on plan; a concentrated load on a tread, vibration and earthquake forces are not covered.",
+        ),
+    ),
+    stair_across.ELEMENT_TYPE: ElementSpec(
+        type=stair_across.ELEMENT_TYPE,
+        title="RCC stair spanning across",
+        description="A flight whose steps each span across it: between walls or stringer beams at both sides, or cantilevered from a wall "
+                    "or beam at one side; each step with its share of the waist designed as a slab across the flight, the bars a step, the "
+                    "distribution bars along it and the reactions on the supports.",
+        engine_version=stair_across.ENGINE_VERSION,
+        code_basis=stair_across.CODE_BASIS,
+        input_model=stair_across.StairAcrossInput,
+        design=stair_across.design_stair_across,
+        limitations=(
+            "One straight flight of equal steps; the walls, stringer beams or the wall or beam the steps cantilever from are designed apart, "
+            "for the reactions, or the shear and moment, given here (a masonry wall must hold cantilevered steps down by its own weight).",
+            "The load on a step perpendicular to the flight is taken by bending across it; the part along the slope is left to the flight in "
+            "its own plane. Between walls the waist alone is designed, the steps' triangles carried as load; for a cantilever the step's "
+            "mean depth is taken, the bars' centroid mid-tread (interpretation 196).",
+            "Uniform imposed load on plan; a concentrated load at a cantilever's free end, vibration and earthquake forces are not covered.",
         ),
     ),
 }

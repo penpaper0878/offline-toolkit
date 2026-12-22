@@ -93,7 +93,7 @@ async function smoke(health) {
     for (const [type, inputs] of [['beam', {}], ['continuous_beam', {}], ['continuous_beam', { analysis: 'elastic' }], ['column', {}], ['circular_column', {}], ['slab', {}], ['slab_panels', {}],
                                   ['footing', {}], ['combined_footing', {}], ['trapezoidal_footing', {}], ['strap_footing', {}],
                                   ['pile_cap', {}], ['retaining_wall', {}], ['staircase', {}], ['dog_legged_stair', {}],
-                                  ['open_well_stair', {}]]) {
+                                  ['open_well_stair', {}], ['stair_across', {}]]) {
       const d = await (await api('/projects/' + project.id + '/designs', { method: 'POST', headers: { ...auth, ...json },
         body: JSON.stringify({ element_type: type, name: type + (inputs.analysis ? '-' + inputs.analysis : ''), inputs }) })).json();
       if (d.status !== 'ok') throw new Error(type + ' designed ' + d.status);

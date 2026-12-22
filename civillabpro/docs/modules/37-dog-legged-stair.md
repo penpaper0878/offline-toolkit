@@ -14,7 +14,7 @@ The design follows Cl. 33, Stairs, through the staircase engine (interpretations
 |---|---|
 | STR-057 a dog-legged stair as one design | done |
 | STR-058 an open-well stair as one design, three flights round a well | done (module note 38) |
-| STR-055 stairs spanning across, and cantilevered treads | later |
+| STR-055 stairs spanning across, and cantilevered treads | done: a separate element (note 39) |
 | STR-056 the landings that span across the flight, as slabs | done (staircase 1.1.0) |
 
 ## What it does
