@@ -334,6 +334,14 @@ let browser = null;
       await page.getByText('6. Earthquake').first().waitFor({ timeout: 10000 });
       await page.getByLabel('Earthquake', { exact: true }).selectOption('none');
       await page.getByText(el.key).first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Layers of the soil').selectOption('two'); // two level layers (STR-062), then a cohesive soil, then one cohesionless again
+      await page.getByText('3000 x 350').first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Layers of the soil').selectOption('one');
+      await page.getByText(el.key).first().waitFor({ timeout: 10000 });
+      await page.getByLabel("Effective cohesion c'").fill('5');
+      await page.getByText('2600 x 350').first().waitFor({ timeout: 10000 });
+      await page.getByLabel("Effective cohesion c'").fill('0');
+      await page.getByText(el.key).first().waitFor({ timeout: 10000 });
     }
     if (el.name === 'staircase') { // the flight on beams at its risers (STR-022), on landings across designed as slabs (STR-056), then along again
       await page.getByLabel('Support of the flight').selectOption('beams');

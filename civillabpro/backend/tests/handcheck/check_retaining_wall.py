@@ -31,7 +31,10 @@ From the clauses of IS 456:2000 and the classical theory of earth pressure, by a
   * the earthquake (STR-061): C_a and C_p by the trial wedge, the thrust on the wedge's force polygon with the pseudo-static
     accelerations maximised (active) or minimised (passive) over the failure plane's angle (engine: Mononobe and Okabe's closed
     forms); the inertia from the centroids of the concrete's and the soil's outlines by the shoelace formula (engine: rectangles
-    and triangles); the increments and the inertia on the stem by Simpson's rule (engine: closed forms); both senses of alpha_v.
+    and triangles); the increments and the inertia on the stem by Simpson's rule (engine: closed forms); both senses of alpha_v;
+  * layered or cohesive soils (STR-062): the vertical stress by summing the layers above, wet and dry; the pressure's kinks (the
+    tension crack, the least pressure) found by bisection; Simpson's rule between the boundaries, the water table and the kinks
+    (engine: the crossings and the trapezoids in closed form); the soil over the heel by Simpson's rule on its unit weight.
 
 Run:  python tests/handcheck/check_retaining_wall.py
 """
@@ -51,6 +54,7 @@ from app.modules.structural.domain.retaining_wall import heads as _HEADS  # noqa
 from app.modules.structural.domain.retaining_wall import ka_rankine as _KA  # noqa: E402
 from app.modules.structural.domain.retaining_wall import key_actions as _KEY_ACTIONS  # noqa: E402  (to build faulty engines from)
 from app.modules.structural.domain.retaining_wall import kp_rankine as _KP  # noqa: E402
+from app.modules.structural.domain.retaining_wall import soils as _SOILS  # noqa: E402
 
 BASE = dict(
     mark="RW1", length_mm=10000, retained_height_mm=4000, soil_unit_weight_kn_m3=18, phi_deg=30, backfill_slope_deg=0, surcharge_kn_m2=10,
@@ -58,6 +62,8 @@ BASE = dict(
     heel_mm=None, load_factor=1.5, concrete_unit_weight_kn_m3=25, fck=25, fy=415, exposure="moderate", clear_cover_mm=None,
     max_aggregate_mm=20, stem_bar_dia_mm=None, base_bar_dia_mm=None, sliding_resistance="friction", key_depth_mm=None,
     water="drained", water_table_mm=0, saturated_unit_weight_kn_m3=20, earthquake="none", alpha_h=0.1, alpha_v=None, bearing_increase_pct=0,
+    cohesion_kn_m2=0, layers="one", layer1_mm=2000, layer2_mm=1000, layer2_unit_weight_kn_m3=19, layer2_phi_deg=33, layer2_cohesion_kn_m2=0,
+    layer2_saturated_unit_weight_kn_m3=20, layer3_unit_weight_kn_m3=20, layer3_phi_deg=36, layer3_cohesion_kn_m2=0, layer3_saturated_unit_weight_kn_m3=21,
 )
 
 # By hand for the defaults: K_a = 1/3; D_f,min = (200 / 18)(1/3)^2 = 1.235 m, so 1250; H = 5250 and, under a 350 base, h = 4900;
@@ -119,6 +125,22 @@ CASES: list[tuple[str, dict] | tuple[str, dict, set[str]]] = [
     ("earthquake, Fe500 with a key", dict(earthquake="seismic", sliding_resistance="key", fy=500, fck=30, retained_height_mm=5000, stem_top_mm=250)),
     ("earthquake, the static wall's base entered", dict(earthquake="seismic", toe_mm=300, heel_mm=2850),
      {"sliding_eq", "middle_third_eq", "bearing_eq"}),
+    ("cohesive soil", dict(cohesion_kn_m2=5)),
+    ("cohesive soil, the least pressure throughout", dict(cohesion_kn_m2=15)),
+    ("cohesive soil, no surcharge", dict(cohesion_kn_m2=3, surcharge_kn_m2=0)),
+    ("cohesive soil, heavy surcharge, passive pressure", dict(cohesion_kn_m2=4, surcharge_kn_m2=40, sliding_resistance="passive")),
+    ("cohesive soil, water table", dict(cohesion_kn_m2=6, water="water_table", water_table_mm=2000)),
+    ("two layers", dict(layers="two")),
+    ("two layers, a weak deep layer", dict(layers="two", layer1_mm=3000, layer2_unit_weight_kn_m3=17, layer2_phi_deg=24)),
+    ("two layers, passive pressure in front", dict(layers="two", sliding_resistance="passive")),
+    ("two layers, cohesive deep layer, water to the top", dict(layers="two", layer2_cohesion_kn_m2=10, water="water_table", water_table_mm=0)),
+    ("three layers, cohesive middle, water table", dict(layers="three", layer2_cohesion_kn_m2=8, water="water_table", water_table_mm=2500)),
+    ("three layers, a key", dict(layers="three", sliding_resistance="key", layer3_phi_deg=28, layer3_unit_weight_kn_m3=18)),
+    ("two layers cohesive on top, Fe500 tall wall", dict(layers="two", layer1_mm=3000, cohesion_kn_m2=4, retained_height_mm=6000, stem_top_mm=250,
+                                                         fy=500, fck=30)),
+    ("three layers, the drained wall's base entered", dict(layers="three", layer2_phi_deg=26, layer3_phi_deg=25, layer2_unit_weight_kn_m3=20,
+                                                          layer3_unit_weight_kn_m3=20, toe_mm=300, heel_mm=2850),
+     {"sliding", "middle_third", "bearing"}),
 ]
 
 STOPS: list[tuple[str, dict, str]] = [
@@ -249,6 +271,119 @@ def sigma(s: dict, z: float, zw: float) -> float:
     return g * z if z <= zw else g * zw + gsub * (z - zw)
 
 
+def layers_of(s: dict) -> list[tuple[float, float, float, float, float, float]]:
+    """(top, bottom, gamma, phi, c', gamma_sat) of each layer, m below the top of the backfill; the deepest on without end."""
+    rows = [(s["soil_unit_weight_kn_m3"], s["phi_deg"], s["cohesion_kn_m2"], s["saturated_unit_weight_kn_m3"])]
+    tops = [0.0]
+    if s["layers"] in ("two", "three"):
+        rows.append((s["layer2_unit_weight_kn_m3"], s["layer2_phi_deg"], s["layer2_cohesion_kn_m2"], s["layer2_saturated_unit_weight_kn_m3"]))
+        tops.append(s["layer1_mm"] / 1000)
+    if s["layers"] == "three":
+        rows.append((s["layer3_unit_weight_kn_m3"], s["layer3_phi_deg"], s["layer3_cohesion_kn_m2"], s["layer3_saturated_unit_weight_kn_m3"]))
+        tops.append(tops[-1] + s["layer2_mm"] / 1000)
+    bottoms = [*tops[1:], math.inf]
+    return [(t, b, *r) for t, b, r in zip(tops, bottoms, rows, strict=True)]
+
+
+def profiled_h(s: dict) -> bool:
+    return s["layers"] != "one" or s["cohesion_kn_m2"] > 0
+
+
+def front_soil(s: dict) -> dict:
+    """The soil in front and under the base: the deepest layer."""
+    _, _, g, phi, c, gsat = layers_of(s)[-1]
+    return dict(s, soil_unit_weight_kn_m3=g, phi_deg=phi, saturated_unit_weight_kn_m3=gsat)
+
+
+def sigma_l(s: dict, z: float, zw: float) -> float:
+    """The vertical effective stress z m below the top of a level layered backfill: each layer's share above z, dry above the water
+    table and submerged below it."""
+    out = 0.0
+    for top, bot, g, _, _, gsat in layers_of(s):
+        a, b = top, min(bot, z)
+        if b <= a:
+            continue
+        dry = max(min(b, zw) - a, 0.0)
+        out += g * dry + (gsat - GW) * (b - a - dry)
+    return out
+
+
+def layer_at(s: dict, z: float) -> tuple:
+    """The layer at z, the lower one at a boundary."""
+    return [ly for ly in layers_of(s) if ly[0] <= z][-1]
+
+
+def bell(s: dict, z: float, zw: float, q: float) -> tuple[float, float]:
+    """(Rankine and Bell's K_a (sigma'_v + q) - 2 c' sqrt(K_a), the least pressure) at z: 5 z in a cohesive layer, else nought."""
+    _, _, _, phi, c, _ = layer_at(s, z)
+    ka = ka_coulomb(phi, 0)
+    return ka * (sigma_l(s, z, zw) + q) - 2 * c * math.sqrt(ka), (5.0 * z if c > 0 else 0.0)
+
+
+def pa(s: dict, z: float, zw: float, q: float) -> float:
+    b, floor = bell(s, z, zw, q)
+    return max(b, floor)
+
+
+SOIL_KEYS = ("soil_unit_weight_kn_m3", "phi_deg", "cohesion_kn_m2", "saturated_unit_weight_kn_m3", "layers", "layer1_mm", "layer2_mm",
+             "layer2_unit_weight_kn_m3", "layer2_phi_deg", "layer2_cohesion_kn_m2", "layer2_saturated_unit_weight_kn_m3", "layer3_unit_weight_kn_m3",
+             "layer3_phi_deg", "layer3_cohesion_kn_m2", "layer3_saturated_unit_weight_kn_m3")
+
+
+def breaks(s: dict, zw: float, q: float, a: float, b: float) -> list[float]:
+    """The points over a to b where the pressure jumps or bends: the layers' boundaries, the water table, and where Bell's pressure
+    meets the least pressure, found once for the soil over 0 to 30 m."""
+    every = _breaks(tuple((k, s[k]) for k in SOIL_KEYS), zw, q)
+    return [a, *(x for x in every if a + 1e-12 < x < b - 1e-12), b]
+
+
+@functools.cache
+def _breaks(soil: tuple, zw: float, q: float) -> tuple[float, ...]:
+    s = dict(soil)
+    pts = sorted({0.0, 30.0, *(ly[0] for ly in layers_of(s) if 0 < ly[0] < 30), *((zw,) if 0 < zw < 30 else ())})
+    out = [pts[0]]
+    for u, v in zip(pts, pts[1:], strict=False):
+        def g(z: float, u: float = u, v: float = v) -> float:
+            bz, fz = bell(s, min(max(z, u + 1e-12), v - 1e-12), zw, q)
+            return bz - fz
+        xs = [u + (v - u) * i / 400 for i in range(401)]
+        for x0, x1 in zip(xs, xs[1:], strict=False):
+            if g(x0) * g(x1) < 0:
+                lo, hi = x0, x1
+                for _ in range(100):
+                    mid = (lo + hi) / 2
+                    lo, hi = (mid, hi) if g(lo) * g(mid) > 0 else (lo, mid)
+                out.append((lo + hi) / 2)
+        out.append(v)
+    return tuple(out)
+
+
+def integ(f, pts: list[float], n: int = 8) -> float:
+    """Simpson's rule on each piece between the points, each piece shrunk by a hair so a jump is taken from its own side."""
+    return sum(simpson(lambda z, u=u, v=v: f(min(max(z, u + 1e-12), v - 1e-12)), u, v, n) for u, v in zip(pts, pts[1:], strict=False))
+
+
+@functools.cache
+def _thrusts(soil: tuple, zw: float, q: float, hv: float) -> tuple[float, float, float, float]:
+    """(P_s, its moment about the plane's foot, P_q, its moment) of a layered or cohesive soil on a plane hv m high, by Simpson's
+    rule between the breaks; the surcharge's the thrust with it less that without."""
+    s = dict(soil)
+    b0, b1 = breaks(s, zw, 0.0, 0, hv), breaks(s, zw, q, 0, hv)
+    p_s, m_s = integ(lambda z: pa(s, z, zw, 0.0), b0), integ(lambda z: pa(s, z, zw, 0.0) * (hv - z), b0)
+    return p_s, m_s, integ(lambda z: pa(s, z, zw, q), b1) - p_s, integ(lambda z: pa(s, z, zw, q) * (hv - z), b1) - m_s
+
+
+def column(s: dict, h: float) -> float:
+    """The weight of a column of soil h m high from the top of the backfill, 1 m2 in plan: Simpson on its unit weight, gamma above
+    the water table and gamma_sat below, each layer's."""
+    zw = hw_of(s)
+
+    def g(z: float) -> float:
+        _, _, gd, _, _, gsat = layer_at(s, z)
+        return gd if z < zw else gsat
+    return integ(g, sorted({0.0, h, *(ly[0] for ly in layers_of(s) if 0 < ly[0] < h), *((zw,) if 0 < zw < h else ())}), 2)
+
+
 def u_water(z: float, zw: float) -> float:
     return GW * max(z - zw, 0.0)
 
@@ -351,7 +486,8 @@ def cover_of(s: dict) -> float:
 
 
 def df_min(s: dict) -> float:
-    return s["sbc_kn_m2"] / s["soil_unit_weight_kn_m3"] * math.tan(math.radians(45 - s["phi_deg"] / 2)) ** 4 * 1000
+    f = front_soil(s)
+    return s["sbc_kn_m2"] / f["soil_unit_weight_kn_m3"] * math.tan(math.radians(45 - f["phi_deg"] / 2)) ** 4 * 1000
 
 
 def founding(s: dict, db: float) -> float:
@@ -365,8 +501,8 @@ def founding(s: dict, db: float) -> float:
 def passive_thrust(s: dict, df: float, db: float, key: float, sign: int = 0) -> float:
     """The passive thrust counted against sliding, kN: Simpson on K_p sigma'_v (C_p in the earthquake) over the base's front face
     or the key's."""
-    kp = kp_coulomb(s["phi_deg"]) if not sign else cp_wedge(s["phi_deg"], s["alpha_h"], sign * alpha_v(s))
-    zf = front_zw(s)
+    kp = kp_coulomb(front_soil(s)["phi_deg"]) if not sign else cp_wedge(s["phi_deg"], s["alpha_h"], sign * alpha_v(s))
+    zf, s = front_zw(s), front_soil(s)
     if s["sliding_resistance"] == "passive":
         return simpson2(lambda z: kp * sigma(s, z, zf), (df - db) / 1000, df / 1000, zf, 8)
     if s["sliding_resistance"] == "key" and key > 0:
@@ -398,6 +534,8 @@ def statics(s: dict, df: float, db: float, tb: float, toe: float, heel: float, k
     m_q = simpson(lambda z: ka * q * (hv - z), 0, hv)
     p_w = simpson2(lambda z: u_water(z, zw), 0, hv, zw)
     m_w = simpson2(lambda z: u_water(z, zw) * (hv - z), 0, hv, zw)
+    if profiled_h(s):  # layer by layer; the surcharge's share the thrust with it less that without
+        p_s, m_s, p_q, m_q = _thrusts(tuple((k, s[k]) for k in SOIL_KEYS), zw, q, hv)
     cb, sb = math.cos(beta), math.sin(beta)
     concrete = [(0, 0), (B, 0), (B, Db), (T + tb_, Db), (T + tb_, H), (T + tb_ - tt, H), (T, Db), (0, Db)]
     soil = [(T + tb_, Db), (B, Db), (B, H + rise), (T + tb_, H)]
@@ -411,6 +549,9 @@ def statics(s: dict, df: float, db: float, tb: float, toe: float, heel: float, k
     gsat = s["saturated_unit_weight_kn_m3"]
     w_soil = gs * (asl - aw) + gsat * aw
     m_soil = gs * (asl * xs - aw * xw) + gsat * aw * xw
+    if profiled_h(s):  # a level backfill: the column's weight over the heel's width, at its middle
+        w_soil = Lh * column(s, H - Db)
+        m_soil = w_soil * xs
     w_d = gv * (gc * ac + w_soil) + p_s * sb
     mr_d = gv * (gc * ac * xc + m_soil) + p_s * sb * B
     pe = ah * (gc * ac + w_soil)  # the inertia, at the centroids (drained in the earthquake)
@@ -435,7 +576,7 @@ def statics(s: dict, df: float, db: float, tb: float, toe: float, heel: float, k
                pp=pp, fs=resistance / ph if ph > 0 else math.inf, cases=cases, w_c=gc * ac, w_soil=w_soil, pw=p_w, mo_w=m_w, u=U, mo_u=m_u,
                h_heel=hu * 1000, h_toe=hf * 1000, up=up, sign=sign, gv=gv, ca=ca, dp_s=dp_s, dp_q=dp_q, pe=pe, mo_e=mo_e,
                allow=s["sbc_kn_m2"] * (1 + s["bearing_increase_pct"] / 100) if sign else s["sbc_kn_m2"],
-               cp=0.0 if s["sliding_resistance"] == "friction" else kp_coulomb(s["phi_deg"]) if not sign else
+               cp=0.0 if s["sliding_resistance"] == "friction" else kp_coulomb(front_soil(s)["phi_deg"]) if not sign else
                cp_wedge(s["phi_deg"], s["alpha_h"], sign * alpha_v(s)))
     out["quakes"] = [statics(s, df, db, tb, toe, heel, key, g) for g in quake_signs(s)] if sign == 0 and quakes else []
     return out
@@ -496,6 +637,7 @@ def base_actions(s: dict, st: dict, db: float, tb: float, toe: float, heel: floa
     T, x0, Lh, Db, h = toe / 1000, (toe + tb) / 1000, heel / 1000, db / 1000, st["h"] / 1000
     gsat = s["saturated_unit_weight_kn_m3"]
     wet = min(max(h - hw_of(s), 0.0), h)  # the depth of saturated soil over the heel
+    col = column(s, h) if profiled_h(s) else None  # a layered or cohesive soil's column over the heel
     heel_m, heel_v, toe_m = [], [], []
     for sit in (st, *st["quakes"]):
         gv = sit["gv"]
@@ -503,7 +645,8 @@ def base_actions(s: dict, st: dict, db: float, tb: float, toe: float, heel: floa
             dx, mm, vv = Lh / STRIPS, 0.0, 0.0
             for j in range(STRIPS):
                 x = x0 + (j + 0.5) * dx
-                down = gv * (gc * Db + gs * (h + (x - x0) * tanb) + (gsat - gs) * wet + (q if i == 0 else 0.0))
+                soil = col if col is not None else gs * (h + (x - x0) * tanb) + (gsat - gs) * wet
+                down = gv * (gc * Db + soil + (q if i == 0 else 0.0))
                 net = (down - c["f"](x) - sit["up"](x)) * dx
                 mm += net * (x - x0)
                 vv += net
@@ -547,6 +690,12 @@ def stem_forces(s: dict, h_mm: float, tb: float, y: float = 0.0) -> tuple[float,
     def p(u: float) -> float:
         quake = dk * cb * (s["soil_unit_weight_kn_m3"] * hs / 2 + 2 * q * (1 - u / hs)) + ai * (tt + (tb / 1000 - tt) * u / hs)
         return ka * cb * (sigma(s, u, zw) + q) + u_water(u, zw) + quake
+    if profiled_h(s):
+        pts = breaks(s, zw, q, 0, z)
+
+        def pl(u: float) -> float:
+            return pa(s, u, zw, q) + u_water(u, zw)
+        return gf * integ(lambda u: pl(u) * (z - u), pts), gf * integ(pl, pts)
     return gf * simpson2(lambda u: p(u) * (z - u), 0, z, zw, 8), gf * simpson2(p, 0, z, zw, 8)
 
 
@@ -689,15 +838,15 @@ def key_depth(s: dict, df: float, db: float, tb: float, toe: float, heel: float)
                 lo, hi = (mid, hi) if passive_thrust(dict(s, sliding_resistance="key"), df, db, mid * 1000, x["sign"]) < need else (lo, mid)
             raw = max(raw, (lo + hi) / 2 * 1000)
         else:
-            c = x["cp"] * s["soil_unit_weight_kn_m3"]
+            c = x["cp"] * front_soil(s)["soil_unit_weight_kn_m3"]
             raw = max(raw, (-D + math.sqrt(D * D + 2 * need / c)) * 1000)
     return min(max(ceil_to(raw, 50), 150.0), 600.0), raw
 
 
 def key_trial(s: dict, df: float, db: float, a: float, w: float, dia: int, top_dia: int, cover: float) -> dict:
     fck, fy, gf = float(s["fck"]), float(s["fy"]), s["load_factor"]
-    kp = max([kp_coulomb(s["phi_deg"]), *(cp_wedge(s["phi_deg"], s["alpha_h"], g * alpha_v(s)) for g in quake_signs(s))])  # the largest
-    zf, D, A = front_zw(s), df / 1000, a / 1000
+    kp = max([kp_coulomb(front_soil(s)["phi_deg"]), *(cp_wedge(s["phi_deg"], s["alpha_h"], g * alpha_v(s)) for g in quake_signs(s))])
+    zf, D, A, s = front_zw(s), df / 1000, a / 1000, front_soil(s)
     mu = gf * simpson2(lambda y: kp * sigma(s, D + y, zf) * y, 0, A, zf - D, 8)
     vu = gf * simpson2(lambda y: kp * sigma(s, D + y, zf), 0, A, zf - D, 8)
     d = w - cover - dia / 2
@@ -817,7 +966,37 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     elif d["water"] is not None:
         bad.append(f"{name}: water without the water's option")
     if s["sliding_resistance"] != "friction":
-        same("K_p", d["kp"], kp_coulomb(s["phi_deg"]))
+        same("K_p", d["kp"], kp_coulomb(front_soil(s)["phi_deg"]))
+    if profiled_h(s):
+        es, zw, H_ = d["soil"], hw_of(s), st["hv"] / 1000
+        lys = layers_of(s)
+        if len(es["layers"]) != len(lys):
+            bad.append(f"{name}: {len(es['layers'])} layers, hand {len(lys)}")
+        for i, (el, ly) in enumerate(zip(es["layers"], lys, strict=False)):
+            same(f"layer {i + 1} top", el["top"], ly[0] * 1000)
+            same(f"layer {i + 1} K_a", el["ka"], ka_coulomb(ly[3], 0))
+            same(f"layer {i + 1} K_p", el["kp"], kp_coulomb(ly[3]))
+        for key_, q_ in (("crack", s["surcharge_kn_m2"]), ("crack_q0", 0.0)):  # the first depth with a positive Bell pressure
+            lo, hi = 0.0, 30.0
+            if bell(s, 1e-9, zw, q_)[0] > 0:
+                hi = 0.0
+            else:
+                for _ in range(100):
+                    mid = (lo + hi) / 2
+                    lo, hi = (mid, hi) if all(bell(s, mid * f, zw, q_)[0] <= 0 for f in (0.25, 0.5, 0.75, 1.0)) else (lo, mid)
+            if lys[0][4] > 0:
+                same(f"tension crack {key_}", es[key_], hi * 1000, 1e-4)
+        for key_, q_ in (("pressure", 0.0), ("pressure_q", s["surcharge_kn_m2"])):
+            n += 1
+            for y, v in es[key_]:
+                z = y / 1000
+                hand = [pa(s, min(max(z + e, 0.0), H_), zw, q_) for e in (-1e-9, 1e-9)]
+                if min(abs(v - x) for x in hand) > 1e-5 * max(1.0, abs(v)):
+                    bad.append(f"{name}: {key_} at {y} engine {v} hand {hand}")
+            if abs(es[key_][-1][0] - st["hv"]) > 1e-3 or es[key_][0][0] != 0:
+                bad.append(f"{name}: {key_} does not span the plane")
+    elif d["soil"] is not None:
+        bad.append(f"{name}: layers without the layers' option")
     if s["earthquake"] == "seismic":
         eq = d["quake"]
         same("alpha_v", eq["av"], alpha_v(s))
@@ -1111,6 +1290,14 @@ FAULTS = [
     ("the stem without the earthquake", f"{RW}._stem_quake", lambda inp, ka, z, geo: (0.0, 0.0), "earthquake, short wall, no surcharge"),
     ("only gravity times (1 + alpha_v) checked", f"{RW}.QUAKE_SIGNS", (1,), "earthquake"),
     ("the key loaded by the static K_p in the earthquake", f"{RW}.key_coefficient", lambda inp: _KP(inp.phi_deg), "earthquake, shear key"),
+    ("no least pressure in a cohesive layer", f"{RW}.MIN_FLUID", 0.0, "cohesive soil"),
+    ("the tension crack's negative pressure counted", f"{RW}._clipped", lambda pa_, pb_, a, b, y0: ((pa_ + pb_) / 2 * (b - a),
+     (pa_ + pb_) / 2 * (b - a) * (a + (b - a) * (pa_ + 2 * pb_) / (3 * (pa_ + pb_)) - y0) if pa_ + pb_ else 0.0), "cohesive soil, no surcharge"),
+    ("the top layer's soil throughout", f"{RW}.soils", lambda inp: (_SOILS(inp)[0].__class__(0.0, math.inf, *[getattr(_SOILS(inp)[0], k) for k in
+     ("gamma", "phi", "c", "gsat")]),), "two layers"),
+    ("the top layer taken as the soil in front", f"{RW}.founding_soil", lambda inp: _SOILS(inp)[0], "two layers, passive pressure in front"),
+    ("the soil over the heel at the top layer's weight", f"{RW}.soil_weight", lambda inp, h: inp.soil_unit_weight_kn_m3 * h,
+     "two layers, a weak deep layer"),
 ]
 
 

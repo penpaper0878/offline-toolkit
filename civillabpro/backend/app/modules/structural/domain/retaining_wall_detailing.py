@@ -175,6 +175,8 @@ def _section(view: View, r: dict[str, Any], inp: RetainingWallInput) -> None:
     view.line(xb, Db + h, B + 0.25 * B, Db + h + rise * 1.25, "support")  # the backfill's surface
     if r.get("water") is not None:
         _water(view, r, th)
+    if r.get("layers"):
+        _layers(view, r, th)
     # the stem's earth face bars: to the top, and the alternate bars stopped; the leg along the bottom towards the toe
     x = xb - c - st["dia"] / 2
     yb = c + st["dia"] / 2
@@ -246,6 +248,21 @@ def _water(view: View, r: dict[str, Any], th: float) -> None:
     view.text(x1 + 0.3 * th, y - 0.3 * th, f"water table, {r['water']:.0f} below the top", 0.8 * th)
 
 
+def _layers(view: View, r: dict[str, Any], th: float) -> None:
+    """The boundaries between the soil's layers, drawn behind the wall (and in front where below the ground there), each layer's
+    properties written over the backfill (interpretation 204)."""
+    B, T, tb, df, H = r["B"], r["toe"], r["tb"], r["df"], r["H"]
+    xb, x1 = T + tb, B + 0.25 * B
+    for i, ly in enumerate(r["layers"]):
+        y = H - ly["top"]
+        if i > 0 and y > -PCC_THICKNESS_MM:
+            view.line(xb, y, x1, y, "support")
+            if y < df:
+                view.line(-0.25 * B, y, T, y, "support")
+        words = f"gamma {ly['gamma']:g}, phi {ly['phi']:g}" + (f", c' {ly['c']:g}" if ly["c"] else "")
+        view.text(x1 + 0.3 * th, y - 1.2 * th if i > 0 else H - 1.2 * th, words if len(r["layers"]) == 1 else f"layer {i + 1}: {words}", 0.7 * th)
+
+
 def _key(view: View, r: dict[str, Any], th: float) -> None:
     """The shear key below the stem: its outline, the U-bar rising into the base, the bars along the wall, its size and a leader."""
     c, Db, T, ky = r["cover"], r["db"], r["toe"], r["key"]
@@ -305,6 +322,11 @@ def drawing(inp: RetainingWallInput, r: dict[str, Any]) -> dict[str, Any]:
            "under the base; weep holes and a filter would lower it."]),
         *([f"The design takes the earthquake, alpha_h {r['quake']['ah']:g} and alpha_v {r['quake']['av']:g}: Mononobe and Okabe's pressure and "
            "the inertia of the wall and the soil over the heel (IS 1893 (Part 3))."] if r.get("quake") else []),
+        *([("The design takes the soil in " + {2: "two", 3: "three"}[len(r["layers"])] + " level layers as drawn, the deepest under the base and in "
+            "front" if len(r["layers"]) > 1 else "The design takes a cohesive soil") + (", its cohesion lowering the pressure; check "
+            + ("the layers and " if len(r["layers"]) > 1 else "") + "the soil's strength on site before backfilling."
+            if any(ly["c"] for ly in r["layers"]) else "; check the layers on site before backfilling.")]
+          if r.get("layers") else []),
         *({"passive": ["The design counts the passive pressure of the soil in front of the base: that soil must never be dug away."],
            "key": ["Cast the shear key against the undisturbed soil of its trench; the design counts the passive pressure in front of it, so the "
                    "soil in front must never be dug away."] if r.get("key") else []}.get(inp.sliding_resistance, [])),

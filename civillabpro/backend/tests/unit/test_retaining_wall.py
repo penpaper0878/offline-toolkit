@@ -1,6 +1,7 @@
 """Cantilever retaining wall engine (STR-023): Rankine's pressure, stability, the pressure under the base, the stem and its
 curtailment, the heel and the toe, development, the search for the sizes, entered sizes, stops and the outputs; the passive
-pressure in front and the shear key (STR-053); a water table behind the wall (STR-054); the earthquake (STR-061)."""
+pressure in front and the shear key (STR-053); a water table behind the wall (STR-054); the earthquake (STR-061); layered or
+cohesive soils (STR-062)."""
 
 import itertools
 import json
@@ -241,7 +242,7 @@ def _ids(r):
 def test_passive_pressure_in_front_of_the_base():
     r = design_retaining_wall(RetainingWallInput(sliding_resistance="passive"))
     d = r["data"]
-    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 27 and r["engine_version"] == "1.3.0"
+    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 27 and r["engine_version"] == "1.4.0"
     assert d["kp"] == pytest.approx(3.0) == pytest.approx(rw.kp_rankine(30)) and d["key"] is None and "key" not in d["mesh"]
     # on the base's front face, 350 deep, its underside 1.25 m below the ground in front
     assert d["pp"] == pytest.approx(3 * 18 * 0.35 * (2 * 1.25 - 0.35) / 2)
@@ -463,7 +464,7 @@ def test_water_validation_and_stop():
 def test_water_outputs():
     r = design_retaining_wall(RetainingWallInput(**WET, water_table_mm=4500, sliding_resistance="passive"))
     json.dumps(r, allow_nan=False)
-    assert r["engine_version"] == "1.3.0" and r["reinforcement"]["water"] == 4500
+    assert r["engine_version"] == "1.4.0" and r["reinforcement"]["water"] == 4500
     view = r["drawing"]["views"][0]
     marks = [i for i in view["items"] if i["t"] == "line" and i["layer"] == "centerline"]
     assert len(marks) == 2 and all(i["y1"] == i["y2"] == r["data"]["H"] - 4500 for i in marks)  # behind, and in front below the ground
@@ -610,7 +611,7 @@ def test_earthquake_validation():
 def test_earthquake_outputs():
     r = design_retaining_wall(RetainingWallInput(**QUAKE, sliding_resistance="key", bearing_increase_pct=25))
     json.dumps(r, allow_nan=False)
-    assert r["status"] == "ok" and r["engine_version"] == "1.3.0" and "IS 1893 (Part 3):2014" in r["code_basis"]
+    assert r["status"] == "ok" and r["engine_version"] == "1.4.0" and "IS 1893 (Part 3):2014" in r["code_basis"]
     titles = [s["title"] for s in r["sheet"]["sections"]]
     assert titles[5:] == ["6. Earthquake", "7. Stem", "8. Heel and toe", "9. Development of the bars", "10. Shear key"]
     ids = {i["id"] for s in r["sheet"]["sections"] for i in s["items"] if i["kind"] == "check"}
@@ -656,3 +657,131 @@ def test_sweep_with_the_earthquake():
         assert d["stem"]["mu"] > 1.5 * static  # the increments and the inertia add to the stem's moment
         n_ok += 1
     assert n_ok >= 12
+
+
+TWO = dict(layers="two")
+
+
+def test_two_equal_layers_are_one_soil():
+    """The layer-by-layer path with two layers of the one soil gives the one soil's design."""
+    same = dict(layers="two", layer2_unit_weight_kn_m3=18, layer2_phi_deg=30, layer2_cohesion_kn_m2=0, layer2_saturated_unit_weight_kn_m3=20)
+    for extra in ({}, dict(water="water_table", water_table_mm=2500), dict(sliding_resistance="key")):
+        one = design_retaining_wall(RetainingWallInput(**extra))
+        two = design_retaining_wall(RetainingWallInput(**same, **extra))
+        d1, d2 = one["data"], two["data"]
+        assert two["key_results"][0]["value"] == one["key_results"][0]["value"]
+        for k in ("p_s", "p_q", "ph", "mo_d", "mo_q", "w_d", "mr_d", "fs", "pp"):
+            assert d2[k] == pytest.approx(d1[k], rel=1e-9, abs=2e-6), k
+        assert d2["stem"]["mu"] == pytest.approx(d1["stem"]["mu"]) and d2["heel_actions"]["m"] == pytest.approx(d1["heel_actions"]["m"])
+
+
+def test_cohesive_soil_by_hand():
+    inp = RetainingWallInput(cohesion_kn_m2=5)
+    r = design_retaining_wall(inp)
+    d, sd = r["data"], r["data"]["soil"]
+    assert r["status"] == "ok" and _failed(r) == [] and d["H"] == 5250 and d["df_min"] == pytest.approx(200 / 18 / 9 * 1000)
+    rc = 2 * 5 / math.sqrt(1 / 3)  # 2 c' / sqrt(K_a) = 17.32 kN/m2 of vertical stress
+    assert sd["crack"] == pytest.approx((rc - 10) / 18 * 1000, abs=1e-3) and sd["crack_q0"] == pytest.approx(rc / 18 * 1000, abs=1e-3)
+    # without the surcharge Bell's 6 y - 5.77 is below 5 y down to 5.77 m: the least pressure throughout
+    assert d["p_s"] == pytest.approx(5 * 5.25 ** 2 / 2) and d["mo_d"] == pytest.approx(5 * 5.25 ** 3 / 6)
+    # with it, Bell's 6 y + 3.33 - 5.77 passes 5 y at 2.44 m: the surcharge's share is the triangle above 5 y
+    y0 = 2 * 5 * math.sqrt(1 / 3) - 10 / 3
+    assert sd["pressure_q"][1] == pytest.approx([y0 * 1000, 5 * y0])
+    assert d["p_q"] == pytest.approx((5.25 - y0) ** 2 / 2) and d["mo_q"] == pytest.approx((5.25 - y0) ** 3 / 6)
+    # the stem: the same diagram over h = 4.9 m
+    h = d["h"] / 1000
+    assert d["stem"]["mu"] == pytest.approx(1.5 * (5 * h ** 3 / 6 + (h - y0) ** 3 / 6))
+    assert rw.active_at(inp, rw.soils(inp)[0], 18 * 3.0, 3.0, 10) == pytest.approx((54 + 10) / 3 - 2 * 5 * math.sqrt(1 / 3))
+    assert rw.active_at(inp, rw.soils(inp)[0], 18 * 0.2, 0.2, 10) == pytest.approx(1.0)  # 5 y above the crack
+
+
+def test_layers_by_hand():
+    r = design_retaining_wall(RetainingWallInput(**TWO))
+    d, sd = r["data"], r["data"]["soil"]
+    ka2 = (1 - math.sin(math.radians(33))) / (1 + math.sin(math.radians(33)))
+    # the soil in front and under the base is the second layer: Rankine's depth and K_p by it
+    assert d["df_min"] == pytest.approx(200 / 19 * ka2 ** 2 * 1000) and d["df"] == 950 and d["H"] == 4950
+    assert [ly["ka"] for ly in sd["layers"]] == [pytest.approx(1 / 3), pytest.approx(ka2)] and sd["layers"][1]["bottom"] is None
+    d2 = 2.95  # the second layer's depth on the heel's plane
+    assert d["p_s"] == pytest.approx(18 * 2 ** 2 / 6 + ka2 * (36 * d2 + 19 * d2 ** 2 / 2))
+    assert d["p_q"] == pytest.approx(10 * 2 / 3 + ka2 * 10 * d2)
+    assert sd["pressure"] == [[0.0, 0.0], [2000.0, pytest.approx(12.0)], [2000.0, pytest.approx(36 * ka2)], [4950.0, pytest.approx(ka2 * (36 + 19 * d2))]]
+    mo = 18 * 2 ** 2 / 6 * (d2 + 2 / 3) + ka2 * (36 * d2 ** 2 / 2 + 19 * d2 ** 3 / 6)
+    assert d["mo_d"] == pytest.approx(mo)
+    soil = [ld for ld in rw.stability(RetainingWallInput(**TWO), _geo(r), 1 / 3).loads if ld.key == "soil"][0]
+    assert soil.w == pytest.approx(d["heel"] / 1000 * (18 * 2 + 19 * (d["h"] / 1000 - 2)))
+    passive = design_retaining_wall(RetainingWallInput(**TWO, sliding_resistance="passive"))
+    assert passive["data"]["kp"] == pytest.approx(1 / ka2)
+
+
+def test_layers_below_a_water_table():
+    inp = RetainingWallInput(layers="three", layer2_cohesion_kn_m2=8, water="water_table", water_table_mm=2500)
+    pieces = rw._pieces(inp, 2.5, 4.0)
+    assert [(a, b) for a, b, *_ in pieces] == [(0.0, 2.0), (2.0, 2.5), (2.5, 3.0), (3.0, 4.0)]
+    assert [g for _, _, _, g, _ in pieces] == pytest.approx([18, 19, 20 - 9.81, 21 - 9.81])
+    assert pieces[3][2] == pytest.approx(36 + 19 * 0.5 + 10.19 * 0.5)
+    assert rw.soil_weight(inp, 4.0) == pytest.approx(36 + 9.5 + 10 + 21)
+    r = design_retaining_wall(inp)
+    assert r["status"] == "ok" and _failed(r) == []
+    sd = r["data"]["soil"]
+    assert [2500.0, pytest.approx(12.5)] in sd["pressure"] and sd["crack"] == 0  # the second layer at its least pressure, 5 y
+    flags = " ".join(f["message"] for f in r["sheet"]["flags"])
+    assert "three level layers" in flags and "the cohesion lowers the pressure" in flags
+
+
+def test_layer_and_cohesion_validation():
+    for bad, msg in ((dict(cohesion_kn_m2=5, backfill_slope_deg=10), "level only"),
+                     (dict(layers="two", backfill_slope_deg=10), "level only"),
+                     (dict(cohesion_kn_m2=5, earthquake="seismic"), "static case only"),
+                     (dict(layers="three", layer1_mm=3000, layer2_mm=1500), "at or above it"),
+                     (dict(layers="two", water="water_table", layer2_saturated_unit_weight_kn_m3=18), "in each layer")):
+        with pytest.raises(ValidationError, match=msg):
+            RetainingWallInput(**bad)
+    RetainingWallInput(layers="two", layer1_mm=4000)  # ends at the ground in front
+    RetainingWallInput(layers="one", layer2_saturated_unit_weight_kn_m3=15, water="water_table")  # a hidden layer not read
+
+
+def test_layer_outputs():
+    r = design_retaining_wall(RetainingWallInput(layers="three", layer2_cohesion_kn_m2=4, sliding_resistance="key"))
+    json.dumps(r, allow_nan=False)
+    assert r["status"] == "ok" and r["reinforcement"]["layers"] == [
+        {"top": 0.0, "gamma": 18, "phi": 30, "c": 0}, {"top": 2000.0, "gamma": 19, "phi": 33, "c": 4}, {"top": 3000.0, "gamma": 20, "phi": 36, "c": 0}]
+    titles = [i["title"] for s in r["sheet"]["sections"] for i in s["items"]]
+    assert sum(t.startswith("Layer ") and "coefficient of active pressure" in t for t in titles) == 3
+    assert any("of the deepest layer" in t for t in titles) and any(t.startswith("Thrust of the surcharge: the area") for t in titles)
+    view = r["drawing"]["views"][0]
+    H = r["data"]["H"]
+    bounds = [i for i in view["items"] if i["t"] == "line" and i["layer"] == "support" and i["y1"] == i["y2"] and i["y1"] in (H - 2000, H - 3000)]
+    assert len(bounds) == 2  # the boundaries behind the wall, both above the ground in front
+    assert any(i["t"] == "text" and i["text"] == "layer 2: gamma 19, phi 33, c' 4" for i in view["items"])
+    assert any("three level layers" in n for n in r["drawing"]["notes"])
+    dry = design_retaining_wall(RetainingWallInput())
+    assert dry["data"]["soil"] is None and dry["reinforcement"]["layers"] is None
+    assert not any(i["t"] == "text" and i["text"].startswith("layer") for i in dry["drawing"]["views"][0]["items"])
+
+
+def test_sweep_with_layers_and_cohesion():
+    grid = itertools.product(("one", "two", "three"), (0, 6), ("drained", "water_table"), ("friction", "key"))
+    n_ok = 0
+    for layers, c, water, mode in grid:
+        if layers == "one" and c == 0:
+            continue
+        inp = RetainingWallInput(layers=layers, cohesion_kn_m2=c, layer2_cohesion_kn_m2=c / 2, water=water, water_table_mm=2500, sliding_resistance=mode)
+        r = design_retaining_wall(inp)
+        json.dumps(r, allow_nan=False)
+        if r["status"] == "stopped":
+            assert r["stop_message"].startswith("No base up to"), r["stop_message"]
+            continue
+        assert r["status"] == "ok", (layers, c, water, mode, _failed(r))
+        d = r["data"]
+        assert d["fs"] >= 1.4 - 1e-9 and d["overturning"] <= d["restoring"] + 1e-9 and d["p_q"] >= -1e-9
+        assert all(v >= -1e-9 for _, v in d["soil"]["pressure"]) and d["soil"]["pressure"][-1][0] == pytest.approx(d["hv"])
+        # the stem's moment at its base equals the diagram's, by trapezoids on the listed points (exact: linear between them)
+        pts = rw.pressure_points(inp, d["h"] / 1000.0, inp.surcharge_kn_m2)
+        h = d["h"] / 1000
+        m = sum((y2 - y1) / 6 * (p1 * (2 * (h - y1) + (h - y2)) + p2 * ((h - y1) + 2 * (h - y2)))
+                for (y1, p1), (y2, p2) in zip(pts, pts[1:], strict=False))
+        water_m = 9.81 * max(h - 2.5, 0) ** 3 / 6 if water == "water_table" else 0.0
+        assert d["stem"]["mu"] == pytest.approx(1.5 * (m + water_m))
+        n_ok += 1
+    assert n_ok >= 16

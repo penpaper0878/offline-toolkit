@@ -285,7 +285,8 @@ ELEMENTS: dict[str, ElementSpec] = {
         type=retaining_wall.ELEMENT_TYPE,
         title="RCC retaining wall",
         description="Cantilever wall of a stem on a base with a toe and a heel, retaining earth with a level or sloping backfill and a "
-                    "surcharge, drained or with a water table behind it, and in the earthquake: Rankine's pressure, the water's and the uplift, "
+                    "surcharge, of one soil or level layers, cohesive or not, drained or with a water table behind it, and in the earthquake: "
+                    "Rankine's pressure (Bell's with cohesion), the water's and the uplift, "
                     "Mononobe and Okabe's pressure and the wall's inertia (IS 1893 (Part 3)), overturning and sliding by Cl. 20 (with friction "
                     "alone, the passive pressure in front of the "
                     "base, or a shear key below the stem), the pressure under the base, the stem with every other bar stopped, the heel, the toe "
@@ -297,9 +298,13 @@ ELEMENTS: dict[str, ElementSpec] = {
         limitations=(
             "Cantilever wall only, the earth face of the stem vertical and its front face battered; counterforts and buttresses are not "
             "covered.",
-            "Rankine's active pressure of one cohesionless soil, drained or with a level water table: below it the soil's effective pressure "
-            "and the water's full pressure, the water in front not above the ground there, and the uplift linear between the heads at the "
-            "heel's and the toe's ends (interpretations 199, 200). No cohesion, no layered soils and no flow through the soil.",
+            "Rankine's active pressure, drained or with a level water table: below it the soil's effective pressure and the water's full "
+            "pressure, the water in front not above the ground there, and the uplift linear between the heads at the heel's and the toe's "
+            "ends (interpretations 199, 200). No flow through the soil.",
+            "A layered or cohesive soil, level only and for the static case: up to three level layers, each with its own pressure, Bell's "
+            "with cohesion, nought above the tension crack and not less than an equivalent fluid's 5 kN/m3 in a cohesive layer; the deepest "
+            "layer the soil in front and under the base, its cohesion left out of the passive pressure and the least depth (interpretation "
+            "204).",
             "The earthquake, as chosen, by the pseudo-static method for a drained backfill: Mononobe and Okabe's pressure on the heel's plane, "
             "its increments at H_v/2 and 2 H_v/3, the inertia of the wall and the soil over the heel, both senses of the vertical "
             "coefficient, at the factors of Cl. 20 and within the middle third (interpretations 201 to 203). The seismic coefficients are "
