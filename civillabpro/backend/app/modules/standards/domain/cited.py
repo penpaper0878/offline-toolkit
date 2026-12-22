@@ -5,6 +5,24 @@ The titles are the engines' own step and check titles, not the code's text. The 
 """
 
 CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
+    "IS 1893 (Part 1):2016": {
+        "": (("retaining_wall",), (
+            "Safe bearing pressure in the earthquake, increased by the percentage entered (interpretation 202)",
+            "Vertical seismic coefficient, two-thirds of the horizontal (interpretation 201)",
+        )),
+    },
+    "IS 1893 (Part 3):2014": {
+        "": (("retaining_wall",), (
+            "Coefficient of active pressure in the earthquake, (1 ... alpha_v), on the heel's plane with delta = beta (interpretation 201)",
+            "Coefficient of passive pressure in the earthquake, (1 ... alpha_v), the ground in front level, delta = 0 (interpretation 201)",
+            "Coefficient of the passive pressure loading the key in the earthquake, the largest of the static and the two cases' (interpretation 203)",
+            "Dynamic increment of the coefficient for the stem, the larger of the two cases",
+            "Dynamic increment of the soil's thrust, inclined at beta, at H_v/2 (interpretation 201)",
+            "Dynamic increment of the surcharge's thrust, inclined at beta, at 2 H_v/3 (interpretation 201)",
+            "Inertia of the ......, horizontal, at its centroid (interpretation 202)",
+            "Seismic inclination, (1 ... alpha_v)",
+        )),
+    },
     "IS 2502:1963": {
         "": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase", "dog_legged_stair", "open_well_stair", "stair_across"), (
             "Bars into the support to its far face less the cover, bent down there with a leg of at least 12 phi, in 50 mm steps (interpretation 198)",
@@ -27,14 +45,19 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
     "IS 456:2000": {
         "": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase", "dog_legged_stair", "open_well_stair", "stair_across"), ()),
         "Cl. 20.1": (("combined_footing", "retaining_wall"), (
+            "Overturning ...: 1.2 times the earth's static moment, 1.4 times the surcharge's and the earthquake's, against 0.9 times the restoring moment (interpretation 202)",
             "Overturning about ...: the moments taken as imposed (interpretation 132)",
             "Overturning: 1.2 times the earth's moment and 1.4 times the surcharge's, against 0.9 times the restoring moment (interpretation 168)",
             "Overturning: 1.2 times the moments of the earth, the water and the uplift, and 1.4 times the surcharge's, against 0.9 times the restoring moment (interpretations 168, 200)",
             "Restoring moment of the dead loads about the toe; the surcharge's weight left out",
             "Restoring moment of the dead loads and the footing about ...",
+            "Restoring moment of the dead loads, the weights times (1 ... alpha_v)",
         )),
         "Cl. 20.2": (("combined_footing", "retaining_wall"), (
             "Factor of safety against sliding",
+            "Factor of safety against sliding ..., on all the characteristic forces (interpretation 202)",
+            "Resistance to sliding, (1 ... alpha_v): friction on 0.9 times the dead loads",
+            "Resistance to sliding, (1 ... alpha_v): friction on 0.9 times the dead loads and 0.9 times the passive thrust on C_p",
             "Resistance to sliding: friction on 0.9 times the dead load (interpretation 131)",
             "Resistance to sliding: friction on 0.9 times the dead loads",
         )),

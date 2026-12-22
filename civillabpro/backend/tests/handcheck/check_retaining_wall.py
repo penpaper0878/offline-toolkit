@@ -27,13 +27,18 @@ From the clauses of IS 456:2000 and the classical theory of earth pressure, by a
   * a water table (STR-054): the effective pressure and the water's by Simpson's rule in two pieces split at the water table, on
     the stem, the heel's plane and the soil in front (engine: closed forms over the pieces); the soil over the heel as a dry and a
     wet polygon by the shoelace formula; the uplift and its moment by Simpson's rule on its diagram under the base, and in the
-    strips of the heel and the toe (engine: a trapezoid and integrals in closed form).
+    strips of the heel and the toe (engine: a trapezoid and integrals in closed form);
+  * the earthquake (STR-061): C_a and C_p by the trial wedge, the thrust on the wedge's force polygon with the pseudo-static
+    accelerations maximised (active) or minimised (passive) over the failure plane's angle (engine: Mononobe and Okabe's closed
+    forms); the inertia from the centroids of the concrete's and the soil's outlines by the shoelace formula (engine: rectangles
+    and triangles); the increments and the inertia on the stem by Simpson's rule (engine: closed forms); both senses of alpha_v.
 
 Run:  python tests/handcheck/check_retaining_wall.py
 """
 
 from __future__ import annotations
 
+import functools
 import math
 import pathlib
 import sys
@@ -43,14 +48,16 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
 from app.modules.structural.domain.retaining_wall import RetainingWallInput, design_retaining_wall  # noqa: E402
 from app.modules.structural.domain.retaining_wall import heads as _HEADS  # noqa: E402
+from app.modules.structural.domain.retaining_wall import ka_rankine as _KA  # noqa: E402
 from app.modules.structural.domain.retaining_wall import key_actions as _KEY_ACTIONS  # noqa: E402  (to build faulty engines from)
+from app.modules.structural.domain.retaining_wall import kp_rankine as _KP  # noqa: E402
 
 BASE = dict(
     mark="RW1", length_mm=10000, retained_height_mm=4000, soil_unit_weight_kn_m3=18, phi_deg=30, backfill_slope_deg=0, surcharge_kn_m2=10,
     sbc_kn_m2=200, friction=0.5, founding_depth_mm=None, stem_top_mm=200, stem_base_mm=None, base_thickness_mm=None, toe_mm=None,
     heel_mm=None, load_factor=1.5, concrete_unit_weight_kn_m3=25, fck=25, fy=415, exposure="moderate", clear_cover_mm=None,
     max_aggregate_mm=20, stem_bar_dia_mm=None, base_bar_dia_mm=None, sliding_resistance="friction", key_depth_mm=None,
-    water="drained", water_table_mm=0, saturated_unit_weight_kn_m3=20,
+    water="drained", water_table_mm=0, saturated_unit_weight_kn_m3=20, earthquake="none", alpha_h=0.1, alpha_v=None, bearing_increase_pct=0,
 )
 
 # By hand for the defaults: K_a = 1/3; D_f,min = (200 / 18)(1/3)^2 = 1.235 m, so 1250; H = 5250 and, under a 350 base, h = 4900;
@@ -101,6 +108,17 @@ CASES: list[tuple[str, dict] | tuple[str, dict, set[str]]] = [
     ("water, shear key", dict(water="water_table", water_table_mm=1500, sliding_resistance="key")),
     ("water in front, shear key in wet soil", dict(water="water_table", water_table_mm=4400, sliding_resistance="key", friction=0.4)),
     ("water, Fe500 tall wall", dict(water="water_table", water_table_mm=3000, retained_height_mm=6000, stem_top_mm=250, fy=500, fck=30)),
+    ("earthquake", dict(earthquake="seismic")),
+    ("earthquake, bearing increased", dict(earthquake="seismic", bearing_increase_pct=25, sbc_kn_m2=150)),
+    ("earthquake, shear key", dict(earthquake="seismic", sliding_resistance="key")),
+    ("earthquake, passive pressure, alpha_v nought", dict(earthquake="seismic", sliding_resistance="passive", alpha_v=0.0)),
+    ("earthquake, sloping backfill", dict(earthquake="seismic", alpha_h=0.08, retained_height_mm=3000, backfill_slope_deg=10)),
+    ("earthquake, alpha_v entered, strong soil", dict(earthquake="seismic", alpha_h=0.16, alpha_v=0.05, phi_deg=36, soil_unit_weight_kn_m3=20,
+                                                      sbc_kn_m2=400, bearing_increase_pct=50, friction=0.6)),
+    ("earthquake, short wall, no surcharge", dict(earthquake="seismic", retained_height_mm=2000, surcharge_kn_m2=0, alpha_h=0.12)),
+    ("earthquake, Fe500 with a key", dict(earthquake="seismic", sliding_resistance="key", fy=500, fck=30, retained_height_mm=5000, stem_top_mm=250)),
+    ("earthquake, the static wall's base entered", dict(earthquake="seismic", toe_mm=300, heel_mm=2850),
+     {"sliding_eq", "middle_third_eq", "bearing_eq"}),
 ]
 
 STOPS: list[tuple[str, dict, str]] = [
@@ -242,12 +260,77 @@ def front_zw(s: dict) -> float:
 
 def shoelace(pts: list[tuple[float, float]]) -> tuple[float, float]:
     """(area, x of the centroid) of a polygon."""
-    a = cx = 0.0
+    a, cx, _ = centroid(pts)
+    return a, cx
+
+
+def centroid(pts: list[tuple[float, float]]) -> tuple[float, float, float]:
+    """(area, x and y of the centroid) of a polygon, by the shoelace formula."""
+    a = cx = cy = 0.0
     for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1], strict=True):
         cr = x1 * y2 - x2 * y1
         a += cr
         cx += (x1 + x2) * cr
-    return abs(a) / 2, cx / (3 * a)
+        cy += (y1 + y2) * cr
+    return abs(a) / 2, cx / (3 * a), cy / (3 * a)
+
+
+def _extreme(f, lo: float, hi: float, top: bool) -> float:
+    """The largest (or least) value of a one-humped f on (lo, hi): a scan in 4000 steps, then golden sections about the best."""
+    sgn = 1.0 if top else -1.0
+    xs = [lo + (hi - lo) * i / 4000 for i in range(1, 4000)]
+    k = max(range(len(xs)), key=lambda i: sgn * f(xs[i]))
+    a, b = xs[max(k - 1, 0)], xs[min(k + 1, len(xs) - 1)]
+    g = (math.sqrt(5) - 1) / 2
+    for _ in range(200):
+        c, d = b - g * (b - a), a + g * (b - a)
+        if sgn * f(c) > sgn * f(d):
+            b = d
+        else:
+            a = c
+    return f((a + b) / 2)
+
+
+@functools.cache
+def ca_wedge(phi: float, beta: float, ah: float, av: float) -> float:
+    """C_a by the trial wedge behind a vertical plane 1 high, the backfill rising at beta, the thrust inclined at delta = beta: the
+    wedge's weight W (1 + av) down and ah W towards the wall, the reaction on the failure plane (angle rho) at phi to its normal;
+    P = W (ah cos(rho - phi) + (1 + av) sin(rho - phi)) / cos(rho - phi - delta), the largest over rho; C_a = 2 P."""
+    p, b = math.radians(phi), math.radians(beta)
+
+    def thrust(rho: float) -> float:
+        w = 0.5 / (math.tan(rho) - math.tan(b))
+        return w * (ah * math.cos(rho - p) + (1 + av) * math.sin(rho - p)) / math.cos(rho - p - b)
+    return 2 * _extreme(thrust, b + 1e-7, math.pi / 2 - 1e-7, True)
+
+
+@functools.cache
+def cp_wedge(phi: float, ah: float, av: float) -> float:
+    """C_p by the trial wedge in front of a vertical face 1 deep without friction, the ground level: the wedge's weight W (1 + av)
+    down and ah W away from the wall, P = (1 + av) W tan(rho + phi) - ah W, the least over rho; C_p = 2 P."""
+    p = math.radians(phi)
+
+    def thrust(rho: float) -> float:
+        w = 0.5 / math.tan(rho)
+        return (1 + av) * w * math.tan(rho + p) - ah * w
+    return 2 * _extreme(thrust, 1e-7, math.pi / 2 - p - 1e-7, False)
+
+
+def alpha_v(s: dict) -> float:
+    """IS 1893 (Part 1): two-thirds of alpha_h where not entered."""
+    return s["alpha_v"] if s["alpha_v"] is not None else 2 / 3 * s["alpha_h"]
+
+
+def quake_signs(s: dict) -> tuple[int, ...]:
+    return (1, -1) if s["earthquake"] == "seismic" else ()
+
+
+def dk_stem(s: dict) -> float:
+    """The stem's increment of the coefficient, the larger of the two senses."""
+    if s["earthquake"] != "seismic":
+        return 0.0
+    ka = ka_coulomb(s["phi_deg"], s["backfill_slope_deg"])
+    return max(max(ca_wedge(s["phi_deg"], s["backfill_slope_deg"], s["alpha_h"], g * alpha_v(s)) for g in (1, -1)) - ka, 0.0)
 
 
 def ka_coulomb(phi: float, beta: float) -> float:
@@ -279,9 +362,11 @@ def founding(s: dict, db: float) -> float:
 
 # ------------------------------------------------------------------------------------------------------------ statics by hand
 
-def passive_thrust(s: dict, df: float, db: float, key: float) -> float:
-    """The passive thrust counted against sliding, kN: Simpson on K_p sigma'_v over the base's front face or the key's."""
-    kp, zf = kp_coulomb(s["phi_deg"]), front_zw(s)
+def passive_thrust(s: dict, df: float, db: float, key: float, sign: int = 0) -> float:
+    """The passive thrust counted against sliding, kN: Simpson on K_p sigma'_v (C_p in the earthquake) over the base's front face
+    or the key's."""
+    kp = kp_coulomb(s["phi_deg"]) if not sign else cp_wedge(s["phi_deg"], s["alpha_h"], sign * alpha_v(s))
+    zf = front_zw(s)
     if s["sliding_resistance"] == "passive":
         return simpson2(lambda z: kp * sigma(s, z, zf), (df - db) / 1000, df / 1000, zf, 8)
     if s["sliding_resistance"] == "key" and key > 0:
@@ -289,7 +374,9 @@ def passive_thrust(s: dict, df: float, db: float, key: float) -> float:
     return 0.0
 
 
-def statics(s: dict, df: float, db: float, tb: float, toe: float, heel: float, key: float = 0.0) -> dict:
+def statics(s: dict, df: float, db: float, tb: float, toe: float, heel: float, key: float = 0.0, sign: int = 0, quakes: bool = True) -> dict:
+    """One case's statics: the static (sign 0, carrying the earthquake's two under "quakes" unless told not to), or the earthquake's
+    with gravity times (1 + sign alpha_v)."""
     gc, gs, q = s["concrete_unit_weight_kn_m3"], s["soil_unit_weight_kn_m3"], s["surcharge_kn_m2"]
     beta = math.radians(s["backfill_slope_deg"])
     m = 1e-3
@@ -299,9 +386,14 @@ def statics(s: dict, df: float, db: float, tb: float, toe: float, heel: float, k
     rise = Lh * math.tan(beta)
     hv = H + rise
     ka = ka_coulomb(s["phi_deg"], s["backfill_slope_deg"])
+    ah = s["alpha_h"] if sign else 0.0
+    ca = ka if not sign else ca_wedge(s["phi_deg"], s["backfill_slope_deg"], s["alpha_h"], sign * alpha_v(s))
+    gv = 1 + sign * alpha_v(s) if sign else 1.0
     zw = hw_of(s) + rise  # the water's depth below the surface at the heel's plane
-    p_s = simpson2(lambda z: ka * sigma(s, z, zw), 0, hv, zw)
-    p_q = simpson(lambda z: ka * q, 0, hv)
+    p_s = simpson2(lambda z: ca * sigma(s, z, zw), 0, hv, zw)
+    p_q = simpson(lambda z: ca * q, 0, hv)
+    dp_s = p_s - simpson2(lambda z: ka * sigma(s, z, zw), 0, hv, zw)  # the dynamic increments: the thrusts less the static
+    dp_q = p_q - simpson(lambda z: ka * q, 0, hv)
     m_s = simpson2(lambda z: ka * sigma(s, z, zw) * (hv - z), 0, hv, zw)
     m_q = simpson(lambda z: ka * q * (hv - z), 0, hv)
     p_w = simpson2(lambda z: u_water(z, zw), 0, hv, zw)
@@ -309,8 +401,8 @@ def statics(s: dict, df: float, db: float, tb: float, toe: float, heel: float, k
     cb, sb = math.cos(beta), math.sin(beta)
     concrete = [(0, 0), (B, 0), (B, Db), (T + tb_, Db), (T + tb_, H), (T + tb_ - tt, H), (T, Db), (0, Db)]
     soil = [(T + tb_, Db), (B, Db), (B, H + rise), (T + tb_, H)]
-    ac, xc = shoelace(concrete)
-    asl, xs = shoelace(soil)
+    ac, xc, yc = centroid(concrete)
+    asl, xs, ys = centroid(soil)
     yw = H - hw_of(s)  # the water's level above the base's underside
     if Db < yw:  # the soil over the heel below it, saturated
         aw, xw = shoelace([(T + tb_, Db), (B, Db), (B, yw), (T + tb_, yw)])
@@ -319,8 +411,10 @@ def statics(s: dict, df: float, db: float, tb: float, toe: float, heel: float, k
     gsat = s["saturated_unit_weight_kn_m3"]
     w_soil = gs * (asl - aw) + gsat * aw
     m_soil = gs * (asl * xs - aw * xw) + gsat * aw * xw
-    w_d = gc * ac + w_soil + p_s * sb
-    mr_d = gc * ac * xc + m_soil + p_s * sb * B
+    w_d = gv * (gc * ac + w_soil) + p_s * sb
+    mr_d = gv * (gc * ac * xc + m_soil) + p_s * sb * B
+    pe = ah * (gc * ac + w_soil)  # the inertia, at the centroids (drained in the earthquake)
+    mo_e = (dp_s * hv / 2 + dp_q * 2 * hv / 3) * math.cos(beta) + ah * (gc * ac * yc + gs * asl * ys)
     # the uplift: the head over the base's underside behind, and in front the same level but not above the ground there
     hu = max(yw, 0.0)
     hf = min(hu, df / 1000)
@@ -329,17 +423,22 @@ def statics(s: dict, df: float, db: float, tb: float, toe: float, heel: float, k
         return GW * (hf + (hu - hf) * x / B)
     U = simpson(up, 0, B, 4)
     m_u = simpson(lambda x: up(x) * x, 0, B, 4)
-    w_q, pv_q = q * Lh, p_q * sb
+    w_q, pv_q = gv * q * Lh, p_q * sb
     mo_s, mo_q = m_s * cb, m_q * cb
-    mo = mo_s + mo_q + m_w + m_u
+    mo = mo_s + mo_q + m_w + m_u + mo_e
     cases = (pressure(w_d + w_q + pv_q - U, mr_d + w_q * (T + tb_ + Lh / 2) + pv_q * B - mo, B), pressure(w_d - U, mr_d - mo, B))
-    ph = (p_s + p_q) * cb + p_w
-    pp = passive_thrust(s, df, db, key)
+    ph = (p_s + p_q) * cb + p_w + pe
+    pp = passive_thrust(s, df, db, key, sign)
     resistance = s["friction"] * max(0.9 * w_d - U, 0.0) + 0.9 * pp
-    return dict(ka=ka, H=H * 1000, h=(H - Db) * 1000, B=B * 1000, hv=hv * 1000, p_s=p_s, p_q=p_q, ph=ph, mo_d=mo_s, mo_q=mo_q, mr_d=mr_d, w_d=w_d,
-                pv_s=p_s * sb, pv_q=pv_q, overturning=1.2 * (mo_s + m_w + m_u) + 1.4 * mo_q, restoring=0.9 * mr_d, resistance=resistance, pp=pp,
-                fs=resistance / ph if ph > 0 else math.inf, cases=cases, w_c=gc * ac, w_soil=w_soil, pw=p_w, mo_w=m_w, u=U, mo_u=m_u,
-                h_heel=hu * 1000, h_toe=hf * 1000, up=up)
+    out = dict(ka=ka, H=H * 1000, h=(H - Db) * 1000, B=B * 1000, hv=hv * 1000, p_s=p_s, p_q=p_q, ph=ph, mo_d=mo_s, mo_q=mo_q, mr_d=mr_d, w_d=w_d,
+               pv_s=p_s * sb, pv_q=pv_q, overturning=1.2 * (mo_s + m_w + m_u) + 1.4 * (mo_q + mo_e), restoring=0.9 * mr_d, resistance=resistance,
+               pp=pp, fs=resistance / ph if ph > 0 else math.inf, cases=cases, w_c=gc * ac, w_soil=w_soil, pw=p_w, mo_w=m_w, u=U, mo_u=m_u,
+               h_heel=hu * 1000, h_toe=hf * 1000, up=up, sign=sign, gv=gv, ca=ca, dp_s=dp_s, dp_q=dp_q, pe=pe, mo_e=mo_e,
+               allow=s["sbc_kn_m2"] * (1 + s["bearing_increase_pct"] / 100) if sign else s["sbc_kn_m2"],
+               cp=0.0 if s["sliding_resistance"] == "friction" else kp_coulomb(s["phi_deg"]) if not sign else
+               cp_wedge(s["phi_deg"], s["alpha_h"], sign * alpha_v(s)))
+    out["quakes"] = [statics(s, df, db, tb, toe, heel, key, g) for g in quake_signs(s)] if sign == 0 and quakes else []
+    return out
 
 
 def pressure(V: float, M: float, B: float) -> dict:
@@ -365,9 +464,29 @@ def pressure(V: float, M: float, B: float) -> dict:
     return dict(v=V, m=M, e=(B / 2 - M / V) * 1000, q_toe=q_toe, q_heel=q_heel, q_max=max(f(0), f(B)), f=f, full=full)
 
 
-def stable(s: dict, st: dict) -> bool:
+def stable_one(st: dict) -> bool:
     return (st["overturning"] <= st["restoring"] + 1e-9 and st["fs"] >= 1.4 - 1e-9
-            and all(c["full"] and c["q_max"] <= s["sbc_kn_m2"] + 1e-9 for c in st["cases"]))
+            and all(c["full"] and c["q_max"] <= st["allow"] + 1e-9 for c in st["cases"]))
+
+
+def stable(s: dict, st: dict) -> bool:
+    """Stable in the static case and in the earthquake's it carries."""
+    return all(stable_one(x) for x in (st, *st["quakes"]))
+
+
+def stable_at(s: dict, df: float, db: float, tb: float, toe: float, heel: float, key: float) -> dict | None:
+    """The statics where the wall is stable in every case, the earthquake's tried first (they fail first where they govern); None
+    where it is not."""
+    for g in quake_signs(s):
+        if not stable_one(statics(s, df, db, tb, toe, heel, key, g)):
+            return None
+    st = statics(s, df, db, tb, toe, heel, key)
+    return st if stable(s, st) else None
+
+
+def rank(st: dict) -> float:
+    """The largest pressure of every case, each scaled to the static safe bearing pressure (the engine's measure of the most even)."""
+    return max(max(c["q_max"] for c in x["cases"]) * st["allow"] / x["allow"] for x in (st, *st["quakes"]))
 
 
 def base_actions(s: dict, st: dict, db: float, tb: float, toe: float, heel: float) -> dict:
@@ -378,21 +497,24 @@ def base_actions(s: dict, st: dict, db: float, tb: float, toe: float, heel: floa
     gsat = s["saturated_unit_weight_kn_m3"]
     wet = min(max(h - hw_of(s), 0.0), h)  # the depth of saturated soil over the heel
     heel_m, heel_v, toe_m = [], [], []
-    for i, c in enumerate(st["cases"]):
-        dx, mm, vv = Lh / STRIPS, 0.0, 0.0
-        for j in range(STRIPS):
-            x = x0 + (j + 0.5) * dx
-            net = (gc * Db + gs * (h + (x - x0) * tanb) + (gsat - gs) * wet + (q if i == 0 else 0.0) - c["f"](x) - st["up"](x)) * dx
-            mm += net * (x - x0)
-            vv += net
-        pv = st["pv_s"] + (st["pv_q"] if i == 0 else 0.0)
-        heel_m.append(gf * (mm + pv * Lh))
-        heel_v.append(gf * (vv + pv))
-        dx, mt = T / STRIPS, 0.0
-        for j in range(STRIPS):
-            x = (j + 0.5) * dx
-            mt += (c["f"](x) + st["up"](x) - gc * Db) * dx * (T - x)
-        toe_m.append(gf * mt)
+    for sit in (st, *st["quakes"]):
+        gv = sit["gv"]
+        for i, c in enumerate(sit["cases"]):
+            dx, mm, vv = Lh / STRIPS, 0.0, 0.0
+            for j in range(STRIPS):
+                x = x0 + (j + 0.5) * dx
+                down = gv * (gc * Db + gs * (h + (x - x0) * tanb) + (gsat - gs) * wet + (q if i == 0 else 0.0))
+                net = (down - c["f"](x) - sit["up"](x)) * dx
+                mm += net * (x - x0)
+                vv += net
+            pv = sit["pv_s"] + (sit["pv_q"] if i == 0 else 0.0)
+            heel_m.append(gf * (mm + pv * Lh))
+            heel_v.append(gf * (vv + pv))
+            dx, mt = T / STRIPS, 0.0
+            for j in range(STRIPS):
+                x = (j + 0.5) * dx
+                mt += (c["f"](x) + sit["up"](x) - gv * gc * Db) * dx * (T - x)
+            toe_m.append(gf * mt)
     return dict(heel_m=heel_m, heel_v=max(abs(v) for v in heel_v), toe_m=toe_m, heel_hog=max(max(heel_m), 0.0), heel_sag=max(-min(heel_m), 0.0),
                 toe_sag=max(max(toe_m), 0.0), toe_hog=max(-min(toe_m), 0.0))
 
@@ -403,29 +525,34 @@ def toe_shear(s: dict, st: dict, db: float, toe: float, d: float) -> float:
         return 0.0
     gc, gf = s["concrete_unit_weight_kn_m3"], s["load_factor"]
     out = []
-    for c in st["cases"]:
-        dx = xs / STRIPS
-        out.append(gf * sum((c["f"]((j + 0.5) * dx) + st["up"]((j + 0.5) * dx) - gc * db / 1000) * dx for j in range(STRIPS)))
+    for sit in (st, *st["quakes"]):
+        for c in sit["cases"]:
+            dx = xs / STRIPS
+            out.append(gf * sum((c["f"]((j + 0.5) * dx) + sit["up"]((j + 0.5) * dx) - sit["gv"] * gc * db / 1000) * dx for j in range(STRIPS)))
     return max(max(out), 0.0)
 
 
 # ------------------------------------------------------------------------------------------------------------ members by hand
 
-def stem_forces(s: dict, h_mm: float, y: float = 0.0) -> tuple[float, float]:
-    """Factored moment and shear in the stem y mm above the base, Simpson on the horizontal pressure on its back face."""
+def stem_forces(s: dict, h_mm: float, tb: float, y: float = 0.0) -> tuple[float, float]:
+    """Factored moment and shear in the stem y mm above the base, Simpson on the horizontal pressure on its back face; in the
+    earthquake, the soil's increment spread evenly over the stem, the surcharge's a triangle from the top, and the stem's inertia."""
     ka = ka_coulomb(s["phi_deg"], s["backfill_slope_deg"])
     cb, q, gf = math.cos(math.radians(s["backfill_slope_deg"])), s["surcharge_kn_m2"], s["load_factor"]
     z = (h_mm - y) / 1000
     zw = hw_of(s)
+    dk, hs, tt = dk_stem(s), h_mm / 1000, s["stem_top_mm"] / 1000
+    ai = s["alpha_h"] * s["concrete_unit_weight_kn_m3"] if s["earthquake"] == "seismic" else 0.0
 
     def p(u: float) -> float:
-        return ka * cb * (sigma(s, u, zw) + q) + u_water(u, zw)
+        quake = dk * cb * (s["soil_unit_weight_kn_m3"] * hs / 2 + 2 * q * (1 - u / hs)) + ai * (tt + (tb / 1000 - tt) * u / hs)
+        return ka * cb * (sigma(s, u, zw) + q) + u_water(u, zw) + quake
     return gf * simpson2(lambda u: p(u) * (z - u), 0, z, zw, 8), gf * simpson2(p, 0, z, zw, 8)
 
 
 def stem_trial(s: dict, h: float, tb: float, dia: int, cover: float) -> dict:
     fck, fy, tt = float(s["fck"]), float(s["fy"]), s["stem_top_mm"]
-    mu, vu = stem_forces(s, h)
+    mu, vu = stem_forces(s, h, tb)
     d = tb - cover - dia / 2
     lim = mu_lim(fck, fy, 1000, d)
     out = dict(dia=dia, d=d, mu=mu, vu=vu, mu_lim=lim, k=k_slab(tb), ld=ld(dia, fck, fy), tb=tb, as_min=pct(fy) * 1000 * tb, ok=False)
@@ -463,7 +590,7 @@ def curtail(s: dict, h: float, tb: float, cover: float, t: dict) -> dict | None:
         return tt + (tb - tt) * (h - y) / h - cover - dia / 2
 
     def over(y: float) -> float:
-        return stem_forces(s, h, y)[0] - moment_of(half, d_at(y), fck, fy)
+        return stem_forces(s, h, tb, y)[0] - moment_of(half, d_at(y), fck, fy)
 
     if over(0) <= 0:
         theory = 0.0
@@ -481,7 +608,7 @@ def curtail(s: dict, h: float, tb: float, cover: float, t: dict) -> dict | None:
     def at(y: float) -> tuple[bool, float, float, float]:
         tz = tt + (tb - tt) * (h - y) / h
         d = tz - cover - dia / 2
-        v = stem_forces(s, h, y)[1]
+        v = stem_forces(s, h, tb, y)[1]
         vc = k_slab(tz) * table19(fck, 100 * half / (1000 * d)) * d
         amin = pct(fy) * 1000 * tz
         return v <= 2 / 3 * vc + 1e-9 and half >= amin - 1e-9, v, vc, amin
@@ -547,24 +674,30 @@ def key_depth(s: dict, df: float, db: float, tb: float, toe: float, heel: float)
     if s["key_depth_mm"] is not None:
         return float(s["key_depth_mm"]), float(s["key_depth_mm"])
     st0 = statics(s, df, db, tb, toe, heel, 0.0)
-    if st0["fs"] >= 1.4 - 1e-9:
+    sits = (st0, *st0["quakes"])
+    if min(x["fs"] for x in sits) >= 1.4 - 1e-9:
         return 0.0, 0.0
-    need = (1.4 * st0["ph"] - st0["resistance"]) / 0.9
-    D, c = df / 1000, kp_coulomb(s["phi_deg"]) * s["soil_unit_weight_kn_m3"]
-    if front_zw(s) < D + 0.6:  # the soil in front wet within the key's reach: bisection on the thrust
-        lo, hi = 0.0, 5.0
-        for _ in range(100):
-            mid = (lo + hi) / 2
-            lo, hi = (mid, hi) if passive_thrust(dict(s, sliding_resistance="key"), df, db, mid * 1000) < need else (lo, mid)
-        raw = (lo + hi) / 2 * 1000
-    else:
-        raw = (-D + math.sqrt(D * D + 2 * need / c)) * 1000
+    D, raw = df / 1000, 0.0
+    for x in sits:  # each case's passive thrust needed, on its own coefficient; the deepest key
+        need = (1.4 * x["ph"] - x["resistance"]) / 0.9
+        if need <= 0:
+            continue
+        if front_zw(s) < D + 0.6:  # the soil in front wet within the key's reach: bisection on the thrust
+            lo, hi = 0.0, 5.0
+            for _ in range(100):
+                mid = (lo + hi) / 2
+                lo, hi = (mid, hi) if passive_thrust(dict(s, sliding_resistance="key"), df, db, mid * 1000, x["sign"]) < need else (lo, mid)
+            raw = max(raw, (lo + hi) / 2 * 1000)
+        else:
+            c = x["cp"] * s["soil_unit_weight_kn_m3"]
+            raw = max(raw, (-D + math.sqrt(D * D + 2 * need / c)) * 1000)
     return min(max(ceil_to(raw, 50), 150.0), 600.0), raw
 
 
 def key_trial(s: dict, df: float, db: float, a: float, w: float, dia: int, top_dia: int, cover: float) -> dict:
     fck, fy, gf = float(s["fck"]), float(s["fy"]), s["load_factor"]
-    kp, zf, D, A = kp_coulomb(s["phi_deg"]), front_zw(s), df / 1000, a / 1000
+    kp = max([kp_coulomb(s["phi_deg"]), *(cp_wedge(s["phi_deg"], s["alpha_h"], g * alpha_v(s)) for g in quake_signs(s))])  # the largest
+    zf, D, A = front_zw(s), df / 1000, a / 1000
     mu = gf * simpson2(lambda y: kp * sigma(s, D + y, zf) * y, 0, A, zf - D, 8)
     vu = gf * simpson2(lambda y: kp * sigma(s, D + y, zf), 0, A, zf - D, 8)
     d = w - cover - dia / 2
@@ -600,9 +733,9 @@ def size_base(s: dict, df: float, db: float, tb: float) -> tuple[float, float] |
     while B <= 15000:
         best = None
         for toe in [300 + 50 * i for i in range(int((B - tb - 600) / 50 + 1e-9) + 1)]:
-            st = statics(s, df, db, tb, toe, B - tb - toe, trial_key(s))
-            if stable(s, st):
-                key = (round(max(c["q_max"] for c in st["cases"]), 9), toe)
+            st = stable_at(s, df, db, tb, toe, B - tb - toe, trial_key(s))
+            if st is not None:
+                key = (round(rank(st), 9), toe)
                 best = key if best is None or key < best else best
         if best is not None:
             return best[1], B - tb - best[1]
@@ -685,6 +818,26 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         bad.append(f"{name}: water without the water's option")
     if s["sliding_resistance"] != "friction":
         same("K_p", d["kp"], kp_coulomb(s["phi_deg"]))
+    if s["earthquake"] == "seismic":
+        eq = d["quake"]
+        same("alpha_v", eq["av"], alpha_v(s))
+        same("dK of the stem", eq["dk"], dk_stem(s))
+        same("safe bearing pressure in the earthquake", eq["bearing"], s["sbc_kn_m2"] * (1 + s["bearing_increase_pct"] / 100))
+        same("the inertia", sum(x["f"] for x in eq["inertia"]), st["quakes"][0]["pe"])
+        if len(eq["cases"]) != len(st["quakes"]):
+            bad.append(f"{name}: {len(eq['cases'])} earthquake cases, hand {len(st['quakes'])}")
+        for ec, hq in zip(eq["cases"], st["quakes"], strict=False):
+            g = ec["sign"]
+            same(f"earthquake {g:+d} lambda", ec["lambda"], math.degrees(math.atan(s["alpha_h"] / (1 + hq["sign"] * alpha_v(s)))))
+            for k in ("ca", "dp_s", "dp_q", "pe", "mo_e", "ph", "mr_d", "w_d", "pp", "overturning", "restoring", "resistance", "fs"):
+                same(f"earthquake {g:+d} {k}", ec[k], hq[k])
+            if s["sliding_resistance"] != "friction":
+                same(f"earthquake {g:+d} C_p", ec["cp"], hq["cp"])
+            for i, (ep, hp) in enumerate(zip(ec["pressure"], hq["cases"], strict=True)):
+                for k in ("v", "m", "q_toe", "q_heel", "q_max", "e"):
+                    same(f"earthquake {g:+d} case {i} {k}", ep[k], hp[k])
+    elif d["quake"] is not None:
+        bad.append(f"{name}: an earthquake without the earthquake's option")
     weights = {ld_["key"]: ld_["w"] for ld_ in d["loads"]}
     same("concrete's weight", sum(weights.get(k, 0.0) for k in ("stem", "stem_taper", "base")), st["w_c"])
     same("soil's weight", sum(weights.get(k, 0.0) for k in ("soil", "slope")), st["w_soil"])
@@ -725,7 +878,9 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
                 same("least steel at the cut", ec["as_min"], cut["as_min"])
     # the heel and the toe
     act = base_actions(s, st, db, tb, toe, heel)
-    for i in range(2):
+    if len(d["heel_actions"]["m"]) != len(act["heel_m"]):
+        bad.append(f"{name}: {len(d['heel_actions']['m'])} cases of the heel, hand {len(act['heel_m'])}")
+    for i in range(min(len(act["heel_m"]), len(d["heel_actions"]["m"]))):
         same(f"heel moment {i}", d["heel_actions"]["m"][i], act["heel_m"][i], 1e-5)
         same(f"toe moment {i}", d["toe_actions"]["m"][i], act["toe_m"][i], 1e-5)
     same("heel shear", d["heel_actions"]["v"], act["heel_v"], 1e-5)
@@ -799,6 +954,11 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     }
     if cut is not None:
         verdict |= {"cutoff_shear": True, "cutoff_steel": True}
+    if st["quakes"]:
+        qs = st["quakes"]
+        eqc = [c for x in qs for c in x["cases"]]
+        verdict |= {"overturning_eq": all(x["overturning"] <= x["restoring"] for x in qs), "sliding_eq": min(x["fs"] for x in qs) >= 1.4 - 1e-9,
+                    "middle_third_eq": all(c["full"] for c in eqc), "bearing_eq": max(c["q_max"] for c in eqc) <= qs[0]["allow"] + 1e-9}
     if hk is not None:
         verdict |= {"mulim_key": hk["flex"], "as_key": hk["flex"], "spacing_key": True, "bar_size_key": hk["dia"] <= hk["w"] / 8,
                     "shear_key": hk["flex"] and hk["tau"] <= hk["tc"], "anchorage_key": hk["flex"] and hk["need"] <= hk["room"] + 1e-9,
@@ -835,13 +995,13 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         if B - 50 >= tb + 600:
             for tq in range(300, int(B - 50 - tb - 300) + 1, 50):
                 n += 1
-                if stable(s, statics(s, d["df"], db, tb, tq, B - 50 - tb - tq, a_t)):
+                if stable_at(s, d["df"], db, tb, tq, B - 50 - tb - tq, a_t) is not None:
                     bad.append(f"{name}: a base {B - 50:.0f} wide with a toe of {tq} passes by hand")
-        q_here = max(c["q_max"] for c in st["cases"])
+        q_here = rank(statics(s, d["df"], db, tb, toe, heel, a_t))
         for tq in range(300, int(B - tb - 300) + 1, 50):
-            sq = statics(s, d["df"], db, tb, tq, B - tb - tq, a_t)
+            sq = stable_at(s, d["df"], db, tb, tq, B - tb - tq, a_t)
             n += 1
-            if stable(s, sq) and max(c["q_max"] for c in sq["cases"]) < q_here - 1e-6:
+            if sq is not None and rank(sq) < q_here - 1e-6:
                 bad.append(f"{name}: a toe of {tq} gives a smaller pressure by hand")
         for face in ("top", "bottom"):
             for dia in ([s["base_bar_dia_mm"]] if s["base_bar_dia_mm"] else DIAS):
@@ -946,6 +1106,11 @@ FAULTS = [
     ("gamma_sat in place of gamma' below the water table", f"{RW}.submerged", lambda inp: inp.saturated_unit_weight_kn_m3, "water table 2 m down"),
     ("the uplift uniform at the heel's head", f"{RW}.heads", lambda inp, geo: (_HEADS(inp, geo)[1], _HEADS(inp, geo)[1]), "water up to the top"),
     ("the soil in front dry below the water table", f"{RW}.front_water", lambda inp: math.inf, "water, passive pressure in front"),
+    ("Rankine's K_a in the earthquake, no dynamic increment", f"{RW}.ca_quake", lambda phi, beta, ah, av: _KA(phi, beta), "earthquake"),
+    ("the static K_p in front in the earthquake", f"{RW}.cp_quake", lambda phi, ah, av: _KP(phi), "earthquake, passive pressure, alpha_v nought"),
+    ("the stem without the earthquake", f"{RW}._stem_quake", lambda inp, ka, z, geo: (0.0, 0.0), "earthquake, short wall, no surcharge"),
+    ("only gravity times (1 + alpha_v) checked", f"{RW}.QUAKE_SIGNS", (1,), "earthquake"),
+    ("the key loaded by the static K_p in the earthquake", f"{RW}.key_coefficient", lambda inp: _KP(inp.phi_deg), "earthquake, shear key"),
 ]
 
 

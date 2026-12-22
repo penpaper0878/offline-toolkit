@@ -830,6 +830,9 @@ A cantilever retaining wall (`retaining_wall`): a stem on a base with a toe and 
 | Cl. 34.2.3.1 | the heel or the toe bending the other way in one case | warnings |
 | IS 875 (Part 1) | the unit weight of fresh water, 9.81 kN/m3, for a water table behind the wall (interpretation 199) | `WATER` |
 | Cl. 20.1, 20.2, Table 18 | a water table: the water's pressure and the uplift in overturning at 1.2, the uplift taken off the friction, both factored by 1.5 in the stem, the heel and the toe (interpretations 199, 200) | `stability`, `heel_toe`, `stem_moment` |
+| IS 1893 (Part 3), Mononobe and Okabe | the earthquake: the seismic inclination lambda, C_a on the heel's plane and C_p in front, the dynamic increments and their points of action, the inertia of the wall and the soil over the heel, both senses of alpha_v (interpretations 201, 202) | `quake_lambda`, `ca_quake`, `cp_quake`, `_statics`, the sheet's section 6 |
+| IS 1893 (Part 1) | alpha_v two-thirds of alpha_h where it is not entered; the safe bearing pressure increased in the earthquake by the percentage entered (interpretations 201, 202) | `quake_alpha_v`, `bearing_of` |
+| Cl. 20.1, 20.2, Table 18 | the earthquake: overturning at 1.2 on the earth's static moment and 1.4 on the surcharge's and the earthquake's; sliding at 1.4 on all the forces; the members at 1.5 with the increments and the stem's inertia (interpretations 202, 203) | checks `overturning_eq`, `sliding_eq`, `middle_third_eq`, `bearing_eq`; `_stem_quake`, `heel_toe` |
 
 ### Retaining wall engine: interpretations
 
@@ -912,6 +915,27 @@ A cantilever retaining wall (`retaining_wall`): a stem on a base with a toe and 
     * The passive pressure in front (interpretation 193) and the key's load (interpretation 195) are on the effective stress of the soil in front, gamma' below the water there. The water's pressure in front is not counted with them.
     * In the heel, the uplift under it acts up with the pressure; in the toe, the uplift under it bends it up with the pressure. The base's thickness and width are searched as before with these loads, and the founding depth by Rankine's formula on gamma, unchanged.
 
+### Retaining wall engine 1.3.0: the earthquake (STR-061)
+
+201. **The earthquake's pressures.**
+    * The designer chooses no earthquake (the default, as engine 1.2.0) or the seismic case, entering the horizontal seismic coefficient alpha_h for the site and the wall (from IS 1893 (Part 1)'s zone, importance and response factors, as the designer finds them; the engine does not derive it). The vertical coefficient alpha_v is entered, or blank for two-thirds of alpha_h (IS 1893 (Part 1), as commonly published). The method is the pseudo-static one of IS 1893 (Part 3), as commonly published: Mononobe and Okabe's active pressure, the horizontal acceleration towards the front.
+    * Both senses of the vertical acceleration are checked: one case with gravity times (1 + alpha_v), one with (1 - alpha_v). In each the seismic inclination is lambda = atan(alpha_h / (1 +- alpha_v)).
+    * C_a is on the vertical plane through the heel's end, as the static thrust is, with the wall's friction delta = beta, so the thrust is inclined at the backfill's slope as Rankine's is: C_a = (1 +- alpha_v) cos^2(phi - lambda) / (cos lambda cos(beta + lambda) (1 + sqrt(sin(phi + beta) sin(phi - beta - lambda) / (cos beta cos(beta + lambda))))^2). With alpha_h = alpha_v = 0 it is Rankine's K_a. The hand check finds the same C_a by the trial wedge, maximising the thrust over the failure plane.
+    * The total thrust C_a gamma H_v^2 / 2 is split into the static part, at H_v/3, and the dynamic increment dP_s = (C_a - K_a) gamma H_v^2 / 2, at H_v/2 (IS 1893 (Part 3) as commonly published). The surcharge's thrust is C_a q H_v, its static part at H_v/2 and its increment (C_a - K_a) q H_v at 2 H_v/3, rather than the published 0.66 H_v, which is slightly lower; 2/3 is a little on the safe side. Both increments are inclined at beta, like the static thrusts, and their vertical parts act at the heel's end. Of the two cases, each is checked with its own C_a.
+    * The passive pressure in front of the base or the key (interpretation 193) is taken by Mononobe and Okabe's passive form for level ground and no friction: C_p = (1 +- alpha_v) cos^2(phi - lambda) / (cos^2 lambda (1 - sqrt(sin phi sin(phi - lambda) / cos lambda))^2), each case on its own. With alpha_h = alpha_v = 0 it is Rankine's K_p; the horizontal acceleration lowers it, and (1 + alpha_v) can raise it a little above K_p (interpretation 203).
+    * The earthquake is designed for a drained backfill only: with a water table, the water's own dynamic pressure and the saturated soil's inertia need a treatment the engine does not have, so the two together are refused. beta + lambda must be less than phi in both cases, or the active wedge has no solution; the input is refused otherwise.
+202. **The checks in the earthquake.**
+    * The inertia is alpha_h times the weight of the stem, its taper, the base and the soil over the heel (with its sloping wedge), horizontal, at each one's centroid. The key's weight and the surcharge carry none; the surcharge is a load in the earth's thrust, not a mass on the wall. In each case every weight is multiplied by (1 +- alpha_v).
+    * Overturning (Cl. 20.1, interpretation 168): 1.2 times the earth's static moment, and 1.4 times the surcharge's moment and the earthquake's (the increments and the inertia), against 0.9 times the restoring moment of that case.
+    * Sliding (Cl. 20.2): the factor of 1.4 on all the forces, the full dynamic thrust and the full inertia together, with mu times 0.9 times that case's weights, and 0.9 times the passive thrust on C_p. That is the literal and conservative reading; codes elsewhere allow lower factors for the earthquake, or combine the thrust and the inertia at less than their sum.
+    * The resultant must lie within the middle third in every case of the earthquake, as in the static, and the contact pressure is within the safe bearing pressure increased by the percentage entered, nought by default (IS 1893 (Part 1) tabulates the increase by soil type and foundation, as commonly published; the designer enters it).
+    * The base is searched as before, the least width that passes every case, static and seismic, with the toe giving the most even pressure, each case's largest pressure scaled to its allowable. The key's least depth is that which every case needs, each on its own coefficient.
+203. **The members in the earthquake.**
+    * The members are designed at the factor of 1.5 (Table 18, the dead load with the earthquake), on the larger of the static and the seismic actions.
+    * In the stem, dK = C_a - K_a is the larger of the two cases'. The soil's increment dK gamma h^2 / 2 cos beta is spread uniformly over the stem's height, putting its resultant at h/2; the surcharge's dK q h cos beta as a triangle from 2 dK q cos beta at the top to nought at the base, putting it at 2h/3 above the base. The stem's own inertia, alpha_h gamma_c t(z), acts along its height. In closed form, z below the top: M = dK cos beta (gamma h z^2 / 4 + q (z^2 - z^3 / (3h))) + alpha_h gamma_c (t_t z^2 / 2 + (t_b - t_t) z^3 / (6h)), and V its derivative. The curtailment and the chart use the same.
+    * The heel and the toe are designed for all six cases: the static two and two in each sense of the earthquake, each with its pressure under the base, the soil and the base's own weight times (1 +- alpha_v). The heel's and the toe's inertia, horizontal, is not taken in their bending.
+    * The key is loaded as in interpretation 195 by the full passive pressure on its front face, on the largest of K_p and the two cases' C_p. With gravity times (1 + alpha_v), C_p can be a little above K_p (3.022 against 3 at phi 30 degrees, alpha_h 0.1 and alpha_v 0.0667), because the larger vertical stress outweighs the inclination. The key's inertia is not taken.
+
 ### Retaining wall engine: to cross-check against a printed copy
 
 * Cl. 20.1 and 20.2: the wording, and whether the earth's pressure counts as from a dead load (1.2) and the surcharge's as from an imposed load (1.4) (interpretation 168).
@@ -923,6 +947,10 @@ A cantilever retaining wall (`retaining_wall`): a stem on a base with a toe and 
 * IS 875 (Part 1): the unit weight of fresh water, 9.81 kN/m3 (interpretation 199).
 * Cl. 20.1 and 20.2: whether the water's pressure and the uplift count as from a dead load (1.2) in overturning, and whether the uplift is taken off the normal force unfactored (interpretation 200, where both are this engine's reading).
 * Whether a code or handbook states the water level in front of a wall, or the uplift's distribution under its base (interpretation 200, where a level table not above the ground in front, and a linear uplift, are this engine's choices).
+* IS 1893 (Part 3): the form of C_a and C_p, the wall's friction taken, and the points of action of the dynamic increments, 0.5 H for the soil's and 0.66 H for the surcharge's (interpretation 201, where delta = beta on the heel's plane and 2/3 are this engine's).
+* IS 1893 (Part 1): the vertical coefficient as two-thirds of the horizontal, and the table of increases in the safe bearing pressure in the earthquake (interpretations 201, 202).
+* Cl. 20.1, 20.2, and IS 1893: whether lower factors of safety are allowed in the earthquake, and whether the dynamic thrust and the inertia combine in full (interpretation 202, where 1.2, 1.4 and the full sum are this engine's reading).
+* Whether the middle third is required in the earthquake, or a part of the base may lift (interpretation 202, where it is required).
 
 ### Staircase engine 1.0.0: clauses taken (STR-022)
 
@@ -1184,6 +1212,14 @@ The provisions for the pile cap, as commonly published; the other sections of Pa
 * The pile projecting 50 mm into the cap. Check `embedment`: at least 50 mm.
 
 To cross-check against a printed copy: the clause numbers of each of the above (commonly given in the clause on the design of the pile cap and the one on spacing); whether the 2010 revision keeps 2.5 and 3 diameters; whether the projection is "50 mm" or "not less than 50 mm"; the cover of 60 mm.
+
+## IS 1893 (Part 1):2016, Criteria for earthquake resistant design of structures, Part 1: General provisions and buildings
+
+Cited as a whole, as commonly published, by the retaining wall (STR-061): the vertical seismic coefficient taken as two-thirds of the horizontal where it is not entered, and the increase in the safe bearing pressure in the earthquake, which the designer enters from its table (interpretations 201, 202). The engine does not compute the horizontal coefficient from the zone, importance and response factors; the designer enters it. To cross-check against a printed copy: the clause numbers of the vertical coefficient's two-thirds and of the bearing pressure's table.
+
+## IS 1893 (Part 3):2014, Criteria for earthquake resistant design of structures, Part 3: Bridges and retaining walls
+
+Cited as a whole, as commonly published, by the retaining wall (STR-061): the pseudo-static active and passive pressures of a cohesionless backfill in the earthquake by Mononobe and Okabe's forms, with the seismic inclination lambda = atan(alpha_h / (1 +- alpha_v)), both senses of the vertical acceleration, and the dynamic increments' points of action (interpretation 201). To cross-check against a printed copy: the forms of C_a and C_p as printed, the wall friction they assume, the points of action (0.5 H and 0.66 H), and the clause numbers.
 
 ## IS 1200, Method of measurement of building and civil engineering works; CPWD analysis of rates (estimation, EST-001 to EST-003)
 

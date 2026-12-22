@@ -303,6 +303,8 @@ def drawing(inp: RetainingWallInput, r: dict[str, Any]) -> dict[str, Any]:
           if r.get("water") is None else
           [f"The design takes a water table {r['water']:.0f} mm below the top of the backfill, with its pressure on the wall and the uplift "
            "under the base; weep holes and a filter would lower it."]),
+        *([f"The design takes the earthquake, alpha_h {r['quake']['ah']:g} and alpha_v {r['quake']['av']:g}: Mononobe and Okabe's pressure and "
+           "the inertia of the wall and the soil over the heel (IS 1893 (Part 3))."] if r.get("quake") else []),
         *({"passive": ["The design counts the passive pressure of the soil in front of the base: that soil must never be dug away."],
            "key": ["Cast the shear key against the undisturbed soil of its trench; the design counts the passive pressure in front of it, so the "
                    "soil in front must never be dug away."] if r.get("key") else []}.get(inp.sliding_resistance, [])),

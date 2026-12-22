@@ -99,6 +99,20 @@ BUILT_IN: tuple[BuiltIn, ...] = (
         used_for="The default unit weight of reinforced concrete, 25 kN/m3 (an input), for self-weight.",
     ),
     BuiltIn(
+        "IS 1893 (Part 1)", 2016, "Criteria for earthquake resistant design of structures, Part 1: General provisions and buildings",
+        "code_of_practice", "not_checked",
+        notes="Cited as a whole: its clause numbers were not compared with a printed copy (see the code register).",
+        used_for="The retaining wall in the earthquake: the vertical seismic coefficient two-thirds of the horizontal where it is not entered, "
+                 "and the increase in the safe bearing pressure the designer enters.",
+    ),
+    BuiltIn(
+        "IS 1893 (Part 3)", 2014, "Criteria for earthquake resistant design of structures, Part 3: Bridges and retaining walls",
+        "code_of_practice", "not_checked",
+        notes="Cited as a whole: its clause numbers were not compared with a printed copy (see the code register).",
+        used_for="The retaining wall in the earthquake: Mononobe and Okabe's coefficients of active and passive pressure, the dynamic "
+                 "increments and where they act, and the inertia of the wall.",
+    ),
+    BuiltIn(
         "IS 1200 (Part 1)", None, "Method of measurement of building and civil engineering works, Part 1: Earthwork",
         "method_of_measurement", "not_checked",
         notes="The edition was not checked: enter the year when you confirm it.",

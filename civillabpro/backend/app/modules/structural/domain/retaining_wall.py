@@ -36,8 +36,9 @@ tests/handcheck/check_retaining_wall.py reproduces the results independently.
 
 from __future__ import annotations
 
+import functools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, model_validator
@@ -53,8 +54,10 @@ from app.modules.structural.domain.slab import Bars, spacing_for
 _f, _n = iso._f, iso._n
 
 ELEMENT_TYPE = "retaining_wall"
-ENGINE_VERSION = "1.2.0"
-CODE_BASIS = ("IS 456:2000", "IS 875 (Part 1):1987", "IS 2502:1963")
+ENGINE_VERSION = "1.3.0"
+QUAKE = "IS 1893 (Part 3):2014"
+QUAKE_GENERAL = "IS 1893 (Part 1):2016"
+CODE_BASIS = ("IS 456:2000", "IS 875 (Part 1):1987", "IS 2502:1963", QUAKE, QUAKE_GENERAL)
 REF = is456.CODE
 RANKINE = "Rankine's theory"
 
@@ -74,6 +77,8 @@ MESH_FRACTION = 0.5  # the front face's vertical bars: half the minimum of Cl. 2
 KEY_MIN = 150.0  # the shallowest shear key tried, below the base (interpretation 194)
 KEY_MAX = 600.0  # and the deepest the engine chooses; an entered key may be deeper
 WATER = 9.81  # kN/m3, the unit weight of fresh water, IS 875 (Part 1)
+VERTICAL_FRACTION = 2.0 / 3.0  # IS 1893 (Part 1): the vertical seismic coefficient two-thirds of the horizontal, where not entered
+QUAKE_SIGNS = (1, -1)  # the earthquake's two cases: gravity times (1 + alpha_v) and (1 - alpha_v) (interpretation 201)
 
 
 class RetainingWallInput(BaseModel):
@@ -117,6 +122,18 @@ class RetainingWallInput(BaseModel):
                                     description="Below the underside of the base. Blank: the least in 50 mm steps up to 600 mm that makes "
                                                 "the wall safe against sliding, none where friction suffices")
 
+    earthquake: Literal["none", "seismic"] = _f(
+        "none", "Earthquake", "Earthquake",
+        labels={"none": "None: the static case alone", "seismic": "The earthquake's pressure and the wall's inertia (IS 1893 (Part 3))"},
+        description="The earthquake's case is checked as well as the static one: Mononobe and Okabe's pressure, for a drained backfill")
+    alpha_h: float = _f(0.1, "Horizontal seismic coefficient alpha_h", "Earthquake", "", show_if={"earthquake": ["seismic"]}, ge=0.01, le=0.5,
+                        description="The design coefficient for the wall, from IS 1893 for the site's zone")
+    alpha_v: float | None = _f(None, "Vertical seismic coefficient alpha_v", "Earthquake", "", show_if={"earthquake": ["seismic"]}, ge=0, le=0.5,
+                               description="Blank: two-thirds of alpha_h (IS 1893 (Part 1)). Both senses are checked")
+    bearing_increase_pct: float = _f(0, "Increase in the safe bearing pressure", "Earthquake", "%", show_if={"earthquake": ["seismic"]}, ge=0, le=50,
+                                     description="In the earthquake's case, where IS 1893 (Part 1) permits it for the soil and the foundation "
+                                                 "(commonly 25 or 50); 0: none")
+
     stem_top_mm: float = _f(200, "Stem thickness at the top", "Size", "mm", ge=150, le=1000)
     stem_base_mm: float | None = _f(None, "Stem thickness at the base", "Size", "mm", ge=150, le=2000, description="Blank: the least that passes")
     base_thickness_mm: float | None = _f(None, "Base thickness D_b", "Size", "mm", ge=200, le=2000, description="Blank: the least that passes")
@@ -141,6 +158,13 @@ class RetainingWallInput(BaseModel):
             raise ValueError("The slope of the backfill must be less than its angle of internal friction.")
         if self.water == "water_table" and self.saturated_unit_weight_kn_m3 < self.soil_unit_weight_kn_m3:
             raise ValueError("The soil's saturated unit weight must not be less than its unit weight above the water table.")
+        if self.earthquake == "seismic":
+            if self.water == "water_table":
+                raise ValueError("The earthquake's pressure is designed for a drained backfill only: drain the backfill, or design the wall with "
+                                 "the water table for the static case.")
+            if self.backfill_slope_deg + math.degrees(quake_lambda(self, -1)) >= self.phi_deg - 1e-9:
+                raise ValueError("The backfill's slope and the earthquake's inclination together reach the soil's angle of friction "
+                                 "(beta + lambda >= phi): the backfill would not stand in the earthquake; flatten it.")
         if self.stem_base_mm is not None and self.stem_base_mm < self.stem_top_mm:
             raise ValueError("The stem must be at least as thick at its base as at its top.")
         if (self.toe_mm is None) != (self.heel_mm is None):
@@ -151,6 +175,45 @@ class RetainingWallInput(BaseModel):
 
 
 # ---------------------------------------------------------------------------------------------------------------- earth pressure
+
+def quake_alpha_v(inp: RetainingWallInput) -> float:
+    """The vertical seismic coefficient: as entered, else two-thirds of the horizontal (IS 1893 (Part 1), interpretation 201)."""
+    return float(inp.alpha_v) if inp.alpha_v is not None else VERTICAL_FRACTION * inp.alpha_h
+
+
+def quake_lambda(inp: RetainingWallInput, sign: int) -> float:
+    """The seismic inclination lambda = atan(alpha_h / (1 + sign alpha_v)), radians (IS 1893 (Part 3), interpretation 201)."""
+    return math.atan(inp.alpha_h / (1.0 + sign * quake_alpha_v(inp)))
+
+
+@functools.lru_cache(maxsize=256)
+def ca_quake(phi_deg: float, beta_deg: float, ah: float, av: float) -> float:
+    """Mononobe and Okabe's coefficient of active pressure, (1 + av) included, av signed (IS 1893 (Part 3), as commonly published): on a
+    vertical plane, the backfill sloping at beta and the wall's friction delta = beta, as Rankine's thrust is inclined (interpretation 201).
+    With ah = av = 0 it is Rankine's K_a."""
+    lam = math.atan(ah / (1.0 + av))
+    p, b = math.radians(phi_deg), math.radians(beta_deg)
+    root = math.sqrt(max(math.sin(p + b) * math.sin(p - b - lam), 0.0) / (math.cos(b) * math.cos(b + lam)))
+    return (1.0 + av) * math.cos(p - lam) ** 2 / (math.cos(lam) * math.cos(b + lam) * (1.0 + root) ** 2)
+
+
+@functools.lru_cache(maxsize=256)
+def cp_quake(phi_deg: float, ah: float, av: float) -> float:
+    """Mononobe and Okabe's coefficient of passive pressure, (1 + av) included, for level ground on a vertical face without friction
+    (IS 1893 (Part 3), as commonly published; interpretation 201). With ah = av = 0 it is Rankine's K_p."""
+    lam = math.atan(ah / (1.0 + av))
+    p = math.radians(phi_deg)
+    root = math.sqrt(max(math.sin(p) * math.sin(p - lam), 0.0) / math.cos(lam))
+    return (1.0 + av) * math.cos(p - lam) ** 2 / (math.cos(lam) ** 2 * (1.0 - root) ** 2)
+
+
+def quake_dk(inp: RetainingWallInput, ka: float) -> float:
+    """The stem's dynamic increment of the coefficient, the larger of the two senses of alpha_v: C_a - K_a, nought without an earthquake."""
+    if inp.earthquake != "seismic":
+        return 0.0
+    av = quake_alpha_v(inp)
+    return max(max(ca_quake(inp.phi_deg, inp.backfill_slope_deg, inp.alpha_h, s * av) for s in QUAKE_SIGNS) - ka, 0.0)
+
 
 def ka_rankine(phi_deg: float, beta_deg: float) -> float:
     """Rankine's coefficient of active pressure for a backfill sloping at beta, on a vertical plane, parallel to the slope."""
@@ -251,11 +314,15 @@ def front_water(inp: RetainingWallInput) -> float:
     return max(water_depth(inp) - inp.retained_height_mm / 1000.0, 0.0)
 
 
-def passive(inp: RetainingWallInput, geo: Geometry) -> float:
+def passive(inp: RetainingWallInput, geo: Geometry, sign: int = 0) -> float:
     """The passive thrust of the soil in front counted against sliding, kN per metre (interpretation 193): K_p times the vertical
     effective stress below the ground in front (gamma' below the water table, interpretation 200), on the base's front face or on the
-    shear key's below the base; nought with friction alone."""
-    kp, m = kp_rankine(inp.phi_deg), 1e-3
+    shear key's below the base; nought with friction alone. In the earthquake's case (sign +1 or -1), Mononobe and Okabe's C_p in
+    place of K_p (interpretation 201)."""
+    if inp.sliding_resistance == "friction":
+        return 0.0
+    kp = kp_rankine(inp.phi_deg) if not sign else cp_quake(inp.phi_deg, inp.alpha_h, sign * quake_alpha_v(inp))
+    m = 1e-3
     df, db, a = geo.df * m, geo.db * m, geo.key * m
     if inp.sliding_resistance == "passive":
         return kp * overburden(inp, front_water(inp), df - db, df, 0.0)[0]
@@ -264,19 +331,36 @@ def passive(inp: RetainingWallInput, geo: Geometry) -> float:
     return 0.0
 
 
-def stem_moment(inp: RetainingWallInput, ka: float, z: float) -> float:
-    """Service moment in the stem z mm below its top, kN m per metre: the horizontal pressure K_a cos(beta) (sigma'_v + q), and the
-    water's gamma_w (z - h_w) below the water table."""
+def _stem_quake(inp: RetainingWallInput, ka: float, z: float, geo: Geometry | None) -> tuple[float, float]:
+    """(moment, shear) in the stem z mm below its top from the earthquake, kN m and kN per metre (interpretation 203): the soil's
+    dynamic increment dK gamma h^2/2 spread evenly over the stem's height h, the surcharge's dK q h as a triangle from 2 dK q at the
+    top to nought at the base, both times cos beta, and the stem's own inertia alpha_h gamma_c t along its height."""
+    if inp.earthquake != "seismic":
+        return 0.0, 0.0
+    if geo is None:
+        raise ValueError("The stem's shape is needed for its inertia in the earthquake.")
+    dk = quake_dk(inp, ka) * math.cos(math.radians(inp.backfill_slope_deg))
+    zm, h, tt, tb = z / 1000.0, geo.h / 1000.0, geo.tt / 1000.0, geo.tb / 1000.0
+    g, q, ai = inp.soil_unit_weight_kn_m3, inp.surcharge_kn_m2, inp.alpha_h * inp.concrete_unit_weight_kn_m3
+    m = dk * (g * h * zm ** 2 / 4.0 + q * (zm ** 2 - zm ** 3 / (3.0 * h))) + ai * (tt * zm ** 2 / 2.0 + (tb - tt) * zm ** 3 / (6.0 * h))
+    v = dk * (g * h * zm / 2.0 + q * (2.0 * zm - zm ** 2 / h)) + ai * (tt * zm + (tb - tt) * zm ** 2 / (2.0 * h))
+    return m, v
+
+
+def stem_moment(inp: RetainingWallInput, ka: float, z: float, geo: Geometry | None = None) -> float:
+    """Service moment in the stem z mm below its top, kN m per metre: the horizontal pressure K_a cos(beta) (sigma'_v + q), the
+    water's gamma_w (z - h_w) below the water table, and the earthquake's (the stem's shape ``geo`` needed for its inertia)."""
     zm, zw = z / 1000.0, water_depth(inp)
     soil = -overburden(inp, zw, 0.0, zm, zm)[1]
     return (ka * math.cos(math.radians(inp.backfill_slope_deg)) * (soil + inp.surcharge_kn_m2 * zm ** 2 / 2.0)
-            + WATER * max(zm - zw, 0.0) ** 3 / 6.0)
+            + WATER * max(zm - zw, 0.0) ** 3 / 6.0 + _stem_quake(inp, ka, z, geo)[0])
 
 
-def stem_shear(inp: RetainingWallInput, ka: float, z: float) -> float:
+def stem_shear(inp: RetainingWallInput, ka: float, z: float, geo: Geometry | None = None) -> float:
     zm, zw = z / 1000.0, water_depth(inp)
     soil = overburden(inp, zw, 0.0, zm, 0.0)[0]
-    return ka * math.cos(math.radians(inp.backfill_slope_deg)) * (soil + inp.surcharge_kn_m2 * zm) + WATER * max(zm - zw, 0.0) ** 2 / 2.0
+    return (ka * math.cos(math.radians(inp.backfill_slope_deg)) * (soil + inp.surcharge_kn_m2 * zm) + WATER * max(zm - zw, 0.0) ** 2 / 2.0
+            + _stem_quake(inp, ka, z, geo)[1])
 
 
 # ---------------------------------------------------------------------------------------------------------------- stability
@@ -374,15 +458,32 @@ class Stability:
     u_heel: float = 0.0
     u: float = 0.0  # kN, the uplift
     mo_u: float = 0.0  # its moment about the toe
+    sign: int = 0  # 0 static; +1 or -1 the earthquake's case with gravity times (1 + sign alpha_v) (interpretation 201)
+    gv: float = 1.0  # that factor on the weights
+    ca: float = 0.0  # the coefficient of the thrusts p_s, p_q: K_a, or C_a in the earthquake
+    cp: float = 0.0  # the passive coefficient used, C_p in the earthquake
+    dp_s: float = 0.0  # kN, the dynamic increments of the soil's and the surcharge's thrusts, inclined at beta
+    dp_q: float = 0.0
+    pe: float = 0.0  # kN, the inertia of the wall and the soil over the heel, horizontal (included in ph)
+    mo_e: float = 0.0  # kN m about the toe: the increments' and the inertia's
+    inertia: tuple[tuple[str, float, float], ...] = ()  # (key, alpha_h W kN, its height above the base's underside m)
+    bearing: float = 0.0  # kN/m2, the safe bearing pressure in this case
+    quakes: tuple[Stability, ...] = ()  # on the static case: the earthquake's two cases, where it is designed for
+
+    @property
+    def name(self) -> str:
+        return "" if not self.sign else f"in the earthquake, (1 {'+' if self.sign > 0 else '-'} alpha_v)"
 
     @property
     def mo(self) -> float:
-        """The service moment about the toe of the thrusts on the heel's plane and of the uplift."""
-        return self.mo_d + self.mo_q + self.mo_w + self.mo_u
+        """The service moment about the toe of the thrusts on the heel's plane, of the uplift and of the earthquake."""
+        return self.mo_d + self.mo_q + self.mo_w + self.mo_u + self.mo_e
 
     @property
     def overturning(self) -> float:
-        return OVERTURNING_DEAD * (self.mo_d + self.mo_w + self.mo_u) + OVERTURNING_IMPOSED * self.mo_q
+        """1.2 times the earth's, the water's and the uplift's moments; 1.4 times the surcharge's and the earthquake's (interpretations 168,
+        200, 202)."""
+        return OVERTURNING_DEAD * (self.mo_d + self.mo_w + self.mo_u) + OVERTURNING_IMPOSED * (self.mo_q + self.mo_e)
 
     @property
     def restoring(self) -> float:
@@ -404,8 +505,18 @@ class Stability:
         """With the surcharge's weight on the heel, and without it (its pressure on the wall in both); the uplift in both."""
         both = (sum(ld.w for ld in self.loads), sum(ld.w * ld.x for ld in self.loads))
         dead = (sum(ld.w for ld in self.loads if ld.dead), sum(ld.w * ld.x for ld in self.loads if ld.dead))
-        return (Pressure("with the surcharge's weight on the heel", both[0] - self.u, both[1] - self.mo, B),
-                Pressure("without the surcharge's weight", dead[0] - self.u, dead[1] - self.mo, B))
+        pre = f"{self.name}, " if self.sign else ""
+        return (Pressure(f"{pre}with the surcharge's weight on the heel", both[0] - self.u, both[1] - self.mo, B),
+                Pressure(f"{pre}without the surcharge's weight", dead[0] - self.u, dead[1] - self.mo, B))
+
+    @property
+    def situations(self) -> tuple[Stability, ...]:
+        """The static case and the earthquake's, where it is designed for."""
+        return (self, *self.quakes)
+
+    @property
+    def fs_least(self) -> float:
+        return min(s.fs for s in self.situations)
 
 
 _LABELS = {
@@ -415,32 +526,66 @@ _LABELS = {
 }
 
 
-def _statics(inp: RetainingWallInput, geo: Geometry, ka: float) -> tuple[tuple[tuple[str, float, float, bool, bool], ...], float, float, float, float]:
-    """The vertical loads (key, W kN, x m from the toe, dead, over the heel), the thrusts P_s, P_q on the vertical plane through the
-    heel's end, its height H_v in m, and the moment of K_a sigma'_v about the plane's foot (the soil's thrust's, before cos beta)."""
+@dataclass(frozen=True)
+class Statics:
+    """The loads and thrusts of one case (``_statics``)."""
+
+    rows: tuple[tuple[str, float, float, bool, bool], ...]  # (key, W kN, x m from the toe, dead, over the heel)
+    p_s: float  # kN, the soil's thrust on the vertical plane through the heel's end, inclined at beta: K_a, or C_a in the earthquake
+    p_q: float  # kN, the surcharge's
+    hv: float  # m, the plane's height
+    m_s: float  # kN m, the static K_a sigma'_v's moment about the plane's foot (before cos beta)
+    ca: float
+    dp_s: float  # kN, the dynamic increments, inclined at beta
+    dp_q: float
+    pe: float  # kN, the inertia, horizontal
+    mo_e: float  # kN m about the toe, the increments' and the inertia's
+    inertia: tuple[tuple[str, float, float], ...]
+    gv: float
+
+
+def _statics(inp: RetainingWallInput, geo: Geometry, ka: float, sign: int = 0) -> Statics:
+    """The vertical loads, the thrusts on the vertical plane through the heel's end and its height. In the earthquake's case (sign +1 or
+    -1; interpretations 201, 202) the weights times (1 + sign alpha_v), the thrusts by C_a, their dynamic increments at H_v/2 (the soil's)
+    and 2 H_v/3 (the surcharge's), and the inertia alpha_h W of the wall and the soil over the heel at their centroids."""
     gc, gs, q = inp.concrete_unit_weight_kn_m3, inp.soil_unit_weight_kn_m3, inp.surcharge_kn_m2
     m = 1e-3
     T, tb, tt, Lh, h, Db, B = geo.toe * m, geo.tb * m, geo.tt * m, geo.heel * m, geo.h * m, geo.db * m, geo.B * m
-    sb = math.sin(math.radians(inp.backfill_slope_deg))
+    beta = math.radians(inp.backfill_slope_deg)
+    sb, cb = math.sin(beta), math.cos(beta)
     rise = geo.rise * m
     hv = h + Db + rise
     zw = water_depth(inp)
     f_s, m_s = overburden(inp, zw + rise, 0.0, hv, hv)
-    p_s = ka * f_s
-    p_q = ka * q * hv
+    ca, gv = ka, 1.0
+    if sign:
+        av = sign * quake_alpha_v(inp)
+        ca, gv = ca_quake(inp.phi_deg, inp.backfill_slope_deg, inp.alpha_h, av), 1.0 + av
+    p_s = ca * f_s
+    p_q = ca * q * hv
     wet = min(max(h - zw, 0.0), h)  # the soil over the heel below the water table, saturated (interpretation 199)
     gsat = inp.saturated_unit_weight_kn_m3
+    masses = (  # (key, W, x, y above the base's underside, over the heel)
+        ("stem", gc * tt * h, T + tb - tt / 2.0, Db + h / 2.0, False),
+        ("stem_taper", gc * (tb - tt) * h / 2.0, T + 2.0 * (tb - tt) / 3.0, Db + h / 3.0, False),
+        ("base", gc * B * Db, B / 2.0, Db / 2.0, False),
+        ("soil", gs * Lh * (h - wet) + gsat * Lh * wet, T + tb + Lh / 2.0, Db + h / 2.0, True),
+        ("slope", gs * Lh * rise / 2.0, T + tb + 2.0 * Lh / 3.0, Db + h + rise / 3.0, True),
+    )
     rows = (
-        ("stem", gc * tt * h, T + tb - tt / 2.0, True, False),
-        ("stem_taper", gc * (tb - tt) * h / 2.0, T + 2.0 * (tb - tt) / 3.0, True, False),
-        ("base", gc * B * Db, B / 2.0, True, False),
-        ("soil", gs * Lh * (h - wet) + gsat * Lh * wet, T + tb + Lh / 2.0, True, True),
-        ("slope", gs * Lh * rise / 2.0, T + tb + 2.0 * Lh / 3.0, True, True),
+        *((key, gv * w, x, True, heel) for key, w, x, _, heel in masses),
         ("pv", p_s * sb, B, True, True),
-        ("surcharge", q * Lh, T + tb + Lh / 2.0, False, True),
+        ("surcharge", gv * q * Lh, T + tb + Lh / 2.0, False, True),
         ("pv_q", p_q * sb, B, False, True),
     )
-    return tuple(r for r in rows if r[1] > 0), p_s, p_q, hv, -ka * m_s
+    dp_s = dp_q = pe = mo_e = 0.0
+    inertia: tuple[tuple[str, float, float], ...] = ()
+    if sign:
+        dp_s, dp_q = (ca - ka) * f_s, (ca - ka) * q * hv
+        inertia = tuple((key, inp.alpha_h * w, y) for key, w, _, y, _ in masses if w > 0)
+        pe = sum(f for _, f, _ in inertia)
+        mo_e = (dp_s * hv / 2.0 + dp_q * 2.0 * hv / 3.0) * cb + sum(f * y for _, f, y in inertia)
+    return Statics(tuple(r for r in rows if r[1] > 0), p_s, p_q, hv, -ka * m_s, ca, dp_s, dp_q, pe, mo_e, inertia, gv)
 
 
 def _water_actions(inp: RetainingWallInput, geo: Geometry) -> tuple[float, float, float, float, float, float]:
@@ -454,43 +599,73 @@ def _water_actions(inp: RetainingWallInput, geo: Geometry) -> tuple[float, float
     return pw, pw * hu / 3.0, WATER * hf, WATER * hu, u, u * xu
 
 
-def stability(inp: RetainingWallInput, geo: Geometry, ka: float) -> Stability:
-    rows, p_s, p_q, hv, m_s = _statics(inp, geo, ka)
-    loads = tuple(Load(key, _LABELS[key], w, x, dead, heel) for key, w, x, dead, heel in rows)
+def signs(inp: RetainingWallInput) -> tuple[int, ...]:
+    """The cases checked: the static one (0), and the earthquake's two where it is designed for."""
+    return (0, *QUAKE_SIGNS) if inp.earthquake == "seismic" else (0,)
+
+
+def bearing_of(inp: RetainingWallInput, sign: int) -> float:
+    """The safe bearing pressure of a case: increased in the earthquake's by the percentage entered (interpretation 202)."""
+    return inp.sbc_kn_m2 * (1.0 + inp.bearing_increase_pct / 100.0) if sign else inp.sbc_kn_m2
+
+
+def stability(inp: RetainingWallInput, geo: Geometry, ka: float, sign: int = 0) -> Stability:
+    """The stability of a case: the static one, carrying the earthquake's two (``quakes``) where it is designed for; or (sign +1, -1) one
+    of the earthquake's."""
+    s = _statics(inp, geo, ka, sign)
+    loads = tuple(Load(key, _LABELS[key], w, x, dead, heel) for key, w, x, dead, heel in s.rows)
     cb = math.cos(math.radians(inp.backfill_slope_deg))
     pw, mo_w, u_toe, u_heel, u, mo_u = _water_actions(inp, geo)
-    return Stability(loads, ka, p_s, p_q, hv, (p_s + p_q) * cb + pw, m_s * cb, p_q * cb * hv / 2.0,
-                     sum(ld.w * ld.x for ld in loads if ld.dead), sum(ld.w for ld in loads if ld.dead), inp.friction, passive(inp, geo),
-                     pw, mo_w, u_toe, u_heel, u, mo_u)
+    p_q_static = ka * inp.surcharge_kn_m2 * s.hv
+    pp = passive(inp, geo, sign)
+    cp = 0.0 if inp.sliding_resistance == "friction" else kp_rankine(inp.phi_deg) if not sign else \
+        cp_quake(inp.phi_deg, inp.alpha_h, sign * quake_alpha_v(inp))
+    st = Stability(loads, ka, s.p_s, s.p_q, s.hv, (s.p_s + s.p_q) * cb + pw + s.pe, s.m_s * cb, p_q_static * cb * s.hv / 2.0,
+                   sum(ld.w * ld.x for ld in loads if ld.dead), sum(ld.w for ld in loads if ld.dead), inp.friction, pp,
+                   pw, mo_w, u_toe, u_heel, u, mo_u, sign, s.gv, s.ca, cp, s.dp_s, s.dp_q, s.pe, s.mo_e, s.inertia, bearing_of(inp, sign))
+    if sign == 0 and len(signs(inp)) > 1:
+        st = replace(st, quakes=tuple(stability(inp, geo, ka, g) for g in QUAKE_SIGNS))
+    return st
 
 
-def _verdict(inp: RetainingWallInput, overturning: float, restoring: float, fs: float, cases: tuple[Pressure, Pressure]) -> float | None:
-    """The largest pressure under the base when the wall is stable: overturning, sliding, the middle third and the bearing pressure."""
+def _verdict(inp: RetainingWallInput, overturning: float, restoring: float, fs: float, cases: tuple[Pressure, Pressure], allow: float) -> float | None:
+    """The largest pressure under the base, scaled to the static safe bearing pressure (q q_s / allow), when the wall is stable:
+    overturning, sliding, the middle third and the bearing pressure."""
     if overturning > restoring + 1e-9 or fs < SLIDING - 1e-9 or not all(c.full for c in cases):
         return None
     q = max(c.q_max for c in cases)
-    return q if q <= inp.sbc_kn_m2 + 1e-9 else None
+    return q * inp.sbc_kn_m2 / allow if q <= allow + 1e-9 else None
 
 
 def stable(inp: RetainingWallInput, st: Stability, B: float) -> bool:
-    return _verdict(inp, st.overturning, st.restoring, st.fs, st.cases(B)) is not None
+    """Whether the wall is stable in the case given and in the earthquake's cases it carries."""
+    return all(_verdict(inp, s.overturning, s.restoring, s.fs, s.cases(B), s.bearing) is not None for s in st.situations)
 
 
 def quick(inp: RetainingWallInput, geo: Geometry, ka: float) -> float | None:
-    """stable() and the largest pressure as the search needs them, from the same loads without building the Stability."""
-    rows, p_s, p_q, hv, m_s = _statics(inp, geo, ka)
+    """stable() and the largest pressure (the earthquake's scaled to the static safe bearing pressure) as the search needs them, from the
+    same loads without building the Stability."""
     cb = math.cos(math.radians(inp.backfill_slope_deg))
-    w_a = m_a = w_d = m_d = 0.0
-    for _, w, x, dead, _ in rows:
-        w_a, m_a = w_a + w, m_a + w * x
-        if dead:
-            w_d, m_d = w_d + w, m_d + w * x
     pw, mo_w, _, _, u, mo_u = _water_actions(inp, geo)
-    mo_d, mo_q, ph = m_s * cb, p_q * cb * hv / 2.0, (p_s + p_q) * cb + pw
-    B, mo = geo.B / 1000.0, mo_d + mo_q + mo_w + mo_u
-    fs = (inp.friction * max(DEAD_FACTOR * w_d - u, 0.0) + DEAD_FACTOR * passive(inp, geo)) / ph if ph > 0 else math.inf
-    return _verdict(inp, OVERTURNING_DEAD * (mo_d + mo_w + mo_u) + OVERTURNING_IMPOSED * mo_q, DEAD_FACTOR * m_d, fs,
-                    (Pressure("", w_a - u, m_a - mo, B), Pressure("", w_d - u, m_d - mo, B)))
+    B = geo.B / 1000.0
+    worst: float | None = None
+    for sign in reversed(signs(inp)):  # the earthquake's cases first: where they govern, a trial fails at the first
+        s = _statics(inp, geo, ka, sign)
+        w_a = m_a = w_d = m_d = 0.0
+        for _, w, x, dead, _ in s.rows:
+            w_a, m_a = w_a + w, m_a + w * x
+            if dead:
+                w_d, m_d = w_d + w, m_d + w * x
+        mo_d, mo_q = s.m_s * cb, ka * inp.surcharge_kn_m2 * s.hv * cb * s.hv / 2.0
+        ph = (s.p_s + s.p_q) * cb + pw + s.pe
+        mo = mo_d + mo_q + mo_w + mo_u + s.mo_e
+        fs = (inp.friction * max(DEAD_FACTOR * w_d - u, 0.0) + DEAD_FACTOR * passive(inp, geo, sign)) / ph if ph > 0 else math.inf
+        q = _verdict(inp, OVERTURNING_DEAD * (mo_d + mo_w + mo_u) + OVERTURNING_IMPOSED * (mo_q + s.mo_e), DEAD_FACTOR * m_d, fs,
+                     (Pressure("", w_a - u, m_a - mo, B), Pressure("", w_d - u, m_d - mo, B)), bearing_of(inp, sign))
+        if q is None:
+            return None
+        worst = q if worst is None else max(worst, q)
+    return worst
 
 
 def size_base(inp: RetainingWallInput, ka: float, hr: float, df: float, db: float, tt: float, tb: float, key: float = 0.0) -> tuple[float, float] | None:
@@ -591,7 +766,7 @@ def curtail(inp: RetainingWallInput, geo: Geometry, ka: float, cover: float, dia
         return geo.t(z) - cover - dia / 2.0
 
     def f(z: float) -> float:
-        return gf * stem_moment(inp, ka, z) - resistance(half, d_at(z), fck, fy)
+        return gf * stem_moment(inp, ka, z, geo) - resistance(half, d_at(z), fck, fy)
 
     if f(h) <= 0:
         z_t = h
@@ -608,7 +783,7 @@ def curtail(inp: RetainingWallInput, geo: Geometry, ka: float, cover: float, dia
     def cut_ok(y: float) -> tuple[bool, float, float, float]:
         z = h - y
         d = d_at(z)
-        v = gf * stem_shear(inp, ka, z)
+        v = gf * stem_shear(inp, ka, z, geo)
         vc = sl.shear_factor_k(geo.t(z)) * is456.tau_c(fck, 100.0 * half / (1000.0 * d)) * 1000.0 * d / 1e3
         as_min = sl.min_steel(1000.0, geo.t(z), fy)
         return v <= 2.0 / 3.0 * vc + 1e-9 and half >= as_min - 1e-9, v, vc, as_min
@@ -621,7 +796,7 @@ def curtail(inp: RetainingWallInput, geo: Geometry, ka: float, cover: float, dia
         return None, "every bar runs to the top: the bars stopped would end within 300 mm of it"
     if not ok:
         return None, "every bar runs to the top: where the bars could stop, the shear or the least steel does not allow it (Cl. 26.2.3.1)"
-    z_t_m = gf * stem_moment(inp, ka, z_t)
+    z_t_m = gf * stem_moment(inp, ka, z_t, geo)
     return Curtail(h - z_t, ext, need, height, z_t_m, resistance(half, d_at(z_t), fck, fy), v, vc, as_min), ""
 
 
@@ -629,8 +804,8 @@ def stem_trial(inp: RetainingWallInput, geo: Geometry, ka: float, cover: float, 
     fck, fy, gf = float(inp.fck), float(inp.fy), inp.load_factor
     tb, h = geo.tb, geo.h
     d = tb - cover - dia / 2.0
-    mu = gf * stem_moment(inp, ka, h)
-    vu = gf * stem_shear(inp, ka, h)
+    mu = gf * stem_moment(inp, ka, h, geo)
+    vu = gf * stem_shear(inp, ka, h, geo)
     mu_lim = is456.limiting_moment(fck, fy, 1000.0, d) / 1e6
     as_flex = is456.design_rectangular(mu * 1e6, fck, fy, 1000.0, d, 0).ast_req if mu <= mu_lim else math.inf
     as_min = sl.min_steel(1000.0, tb, fy)
@@ -691,8 +866,8 @@ class Actions:
     heel_v: float  # shear at the stem's back face
     toe_sag: float  # at the stem's front face, tension at the bottom
     toe_hog: float
-    heel_by_case: tuple[float, float]
-    toe_by_case: tuple[float, float]
+    heel_by_case: tuple[float, ...]  # by case: the static two, then the earthquake's four
+    toe_by_case: tuple[float, ...]
 
 
 def heel_toe(inp: RetainingWallInput, geo: Geometry, st: Stability) -> Actions:
@@ -701,19 +876,21 @@ def heel_toe(inp: RetainingWallInput, geo: Geometry, st: Stability) -> Actions:
     T, x0, B, Db = geo.toe * m, (geo.toe + geo.tb) * m, geo.B * m, geo.db * m
     Lh = B - x0
     heel, heel_v, toe = [], [], []
-    u0, ku = st.uplift(B)
-    w0, w1 = integrate(u0, ku, x0, B)  # the uplift under the heel and under the toe (interpretation 200)
-    v0, v1 = integrate(u0, ku, 0.0, T)
-    for i, case in enumerate(st.cases(B)):
-        q0, k = case.line()
-        on = [ld for ld in st.loads if ld.on_heel and (ld.dead or i == 0)]
-        f0, f1 = integrate(q0, k, x0, B)
-        heel.append(gf * (sum(ld.w * (ld.x - x0) for ld in on) + gc * Db * Lh ** 2 / 2.0 - (f1 - x0 * f0) - (w1 - x0 * w0)))
-        heel_v.append(gf * (sum(ld.w for ld in on) + gc * Db * Lh - f0 - w0))
-        g0, g1 = integrate(q0, k, 0.0, T)
-        toe.append(gf * (T * g0 - g1 + T * v0 - v1 - gc * Db * T ** 2 / 2.0))
+    for sit in st.situations:  # the static case and the earthquake's, the base's weight times (1 + sign alpha_v) (interpretation 203)
+        u0, ku = sit.uplift(B)
+        w0, w1 = integrate(u0, ku, x0, B)  # the uplift under the heel and under the toe (interpretation 200)
+        v0, v1 = integrate(u0, ku, 0.0, T)
+        gb = sit.gv * gc * Db
+        for i, case in enumerate(sit.cases(B)):
+            q0, k = case.line()
+            on = [ld for ld in sit.loads if ld.on_heel and (ld.dead or i == 0)]
+            f0, f1 = integrate(q0, k, x0, B)
+            heel.append(gf * (sum(ld.w * (ld.x - x0) for ld in on) + gb * Lh ** 2 / 2.0 - (f1 - x0 * f0) - (w1 - x0 * w0)))
+            heel_v.append(gf * (sum(ld.w for ld in on) + gb * Lh - f0 - w0))
+            g0, g1 = integrate(q0, k, 0.0, T)
+            toe.append(gf * (T * g0 - g1 + T * v0 - v1 - gb * T ** 2 / 2.0))
     return Actions(max(max(heel), 0.0), max(-min(heel), 0.0), max(abs(v) for v in heel_v), max(max(toe), 0.0), max(-min(toe), 0.0),
-                   (heel[0], heel[1]), (toe[0], toe[1]))
+                   tuple(heel), tuple(toe))
 
 
 def toe_shear(inp: RetainingWallInput, geo: Geometry, st: Stability, d: float) -> float:
@@ -722,12 +899,13 @@ def toe_shear(inp: RetainingWallInput, geo: Geometry, st: Stability, d: float) -
     if xs <= 0:
         return 0.0
     out = []
-    u0, ku = st.uplift(geo.B / 1000.0)
-    w0, _ = integrate(u0, ku, 0.0, xs)
-    for case in st.cases(geo.B / 1000.0):
-        q0, k = case.line()
-        f0, _ = integrate(q0, k, 0.0, xs)
-        out.append(inp.load_factor * (f0 + w0 - inp.concrete_unit_weight_kn_m3 * geo.db / 1000.0 * xs))
+    for sit in st.situations:
+        u0, ku = sit.uplift(geo.B / 1000.0)
+        w0, _ = integrate(u0, ku, 0.0, xs)
+        for case in sit.cases(geo.B / 1000.0):
+            q0, k = case.line()
+            f0, _ = integrate(q0, k, 0.0, xs)
+            out.append(inp.load_factor * (f0 + w0 - sit.gv * inp.concrete_unit_weight_kn_m3 * geo.db / 1000.0 * xs))
     return max(max(out), 0.0)
 
 
@@ -828,20 +1006,30 @@ def key_depth(inp: RetainingWallInput, geo: Geometry, ka: float) -> float:
     or the least in 50 mm steps from 150 mm that is, up to 600 mm (the deepest, to report, where none is)."""
     if inp.key_depth_mm is not None:
         return float(inp.key_depth_mm)
-    if stability(inp, _with(geo, key=0.0), ka).fs >= SLIDING - 1e-9:
+    if stability(inp, _with(geo, key=0.0), ka).fs_least >= SLIDING - 1e-9:
         return 0.0
     a = KEY_MIN
-    while a < KEY_MAX - 1e-9 and stability(inp, _with(geo, key=a), ka).fs < SLIDING - 1e-9:
+    while a < KEY_MAX - 1e-9 and stability(inp, _with(geo, key=a), ka).fs_least < SLIDING - 1e-9:
         a += STEP
     return a
 
 
+def key_coefficient(inp: RetainingWallInput) -> float:
+    """The coefficient of the passive pressure that loads the key: K_p, or in the earthquake the largest of K_p and the two cases' C_p
+    (interpretation 203)."""
+    kp = kp_rankine(inp.phi_deg)
+    if inp.earthquake != "seismic":
+        return kp
+    return max(kp, *(cp_quake(inp.phi_deg, inp.alpha_h, g * quake_alpha_v(inp)) for g in QUAKE_SIGNS))
+
+
 def key_actions(inp: RetainingWallInput, df: float, a: float) -> tuple[float, float]:
     """Factored moment (kN m) and shear (kN) at the key's root, the base's underside, per metre: gamma_f times the full passive pressure
-    K_p sigma'_v on its front face, from D_f to D_f + a below the ground in front (interpretations 195, 200)."""
+    K_p sigma'_v on its front face (the larger C_p in the earthquake), from D_f to D_f + a below the ground in front (interpretations 195,
+    200, 203)."""
     D, A = df / 1000.0, a / 1000.0
     f, m = overburden(inp, front_water(inp), D, D + A, D)
-    kp = kp_rankine(inp.phi_deg)
+    kp = key_coefficient(inp)
     return inp.load_factor * kp * m, inp.load_factor * kp * f
 
 
@@ -1186,8 +1374,82 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
     sheet.check("bearing", "Statics", f"Largest pressure under the base within the safe bearing pressure ({worst_q.name})", "q_max", worst_q.q_max, "<=",
                 "q_s", inp.sbc_kn_m2, "kN/m2", 2)
 
+    # ------------------------------------------------------------------ the earthquake
+    n = 6
+    quake = inp.earthquake == "seismic"
+    eq_cases: list[Pressure] = []
+    if quake:
+        sheet.section(f"{n}. Earthquake")
+        n += 1
+        ah, av = inp.alpha_h, quake_alpha_v(inp)
+        sheet.step("Input", "Horizontal seismic coefficient for the wall, from IS 1893 for the site", "alpha_h", "", ah, "", 3)
+        if inp.alpha_v is None:
+            sheet.step(QUAKE_GENERAL, "Vertical seismic coefficient, two-thirds of the horizontal (interpretation 201)", "alpha_v = (2/3) alpha_h",
+                       f"(2/3) x {_n(ah, 3)}", av, "", 4)
+        else:
+            sheet.step("Input", "Vertical seismic coefficient", "alpha_v", "", av, "", 3)
+        sheet.step(QUAKE, "The two cases: gravity times (1 + alpha_v) and (1 - alpha_v), each with the horizontal acceleration towards the front, "
+                   "and each checked (interpretation 201)", "", "", "", "")
+        for key, f, y in st.quakes[0].inertia:
+            sheet.step(QUAKE, f"Inertia of the {_LABELS[key][0].lower()}{_LABELS[key][1:]}, horizontal, at its centroid (interpretation 202)",
+                       "alpha_h W, at y above the base's underside", f"y = {_n(y, 3)} m", f, "kN", 2)
+        sheet.step("Statics", "Inertia of the wall and the soil over the heel", "P_I = sum alpha_h W", "", st.quakes[0].pe, "kN", 2)
+        for sit in st.quakes:
+            sg = "+" if sit.sign > 0 else "-"
+            lam = math.degrees(quake_lambda(inp, sit.sign))
+            sheet.step(QUAKE, f"Seismic inclination, (1 {sg} alpha_v)", f"lambda = atan(alpha_h / (1 {sg} alpha_v))",
+                       f"atan({_n(ah, 3)} / (1 {sg} {_n(av, 4)}))", lam, "deg", 3)
+            sheet.step(QUAKE, f"Coefficient of active pressure in the earthquake, (1 {sg} alpha_v), on the heel's plane with delta = beta "
+                       "(interpretation 201)", f"C_a = (1 {sg} alpha_v) cos^2(phi - lambda) / (cos lambda cos(beta + lambda) (1 + sqrt(sin(phi + beta) "
+                       "sin(phi - beta - lambda) / (cos beta cos(beta + lambda))))^2)", f"phi = {_n(phi, 1)}, beta = {_n(beta, 1)}, lambda = {_n(lam, 3)}",
+                       sit.ca, "", 4)
+            sheet.step(QUAKE, "Dynamic increment of the soil's thrust, inclined at beta, at H_v/2 (interpretation 201)", "dP_s = (C_a - K_a) gamma H_v^2 / 2",
+                       f"({_n(sit.ca, 4)} - {_n(ka, 4)}) x {_n(gs, 1)} x {_n(sit.hv, 3)}^2 / 2", sit.dp_s, "kN", 2)
+            if q:
+                sheet.step(QUAKE, "Dynamic increment of the surcharge's thrust, inclined at beta, at 2 H_v/3 (interpretation 201)", "dP_q = (C_a - K_a) q H_v",
+                           f"({_n(sit.ca, 4)} - {_n(ka, 4)}) x {_n(q, 1)} x {_n(sit.hv, 3)}", sit.dp_q, "kN", 2)
+            sheet.step("Statics", f"Horizontal force in the earthquake, (1 {sg} alpha_v)", "P_H,e = (P_s + P_q + dP_s + dP_q) cos beta + P_I", "",
+                       sit.ph, "kN", 2)
+            sheet.step("Statics", f"Overturning moment about the toe of the increments and the inertia, (1 {sg} alpha_v)",
+                       "M_o,e = (dP_s H_v/2 + dP_q 2 H_v/3) cos beta + sum alpha_h W y", "", sit.mo_e, "kN m", 2)
+            sheet.step(f"{REF}, Cl. 20.1", f"Restoring moment of the dead loads, the weights times (1 {sg} alpha_v)", "M_r = sum W x", "", sit.mr_d, "kN m", 2)
+            if mode == "friction":
+                sheet.step(f"{REF}, Cl. 20.2", f"Resistance to sliding, (1 {sg} alpha_v): friction on 0.9 times the dead loads", "R = mu 0.9 sum W_d",
+                           f"{_n(inp.friction, 2)} x 0.9 x {_n(sit.w_d, 2)}", sit.resistance, "kN", 2)
+            else:
+                sheet.step(QUAKE, f"Coefficient of passive pressure in the earthquake, (1 {sg} alpha_v), the ground in front level, delta = 0 "
+                           "(interpretation 201)", f"C_p = (1 {sg} alpha_v) cos^2(phi - lambda) / (cos^2 lambda (1 - sqrt(sin phi sin(phi - lambda) "
+                           "/ cos lambda))^2)", "", sit.cp, "", 4)
+                sheet.step(f"{REF}, Cl. 20.2", f"Resistance to sliding, (1 {sg} alpha_v): friction on 0.9 times the dead loads and 0.9 times the "
+                           "passive thrust on C_p", "R = mu 0.9 sum W_d + 0.9 P_p,e", f"P_p,e = {_n(sit.pp, 2)} kN", sit.resistance, "kN", 2)
+            for c in sit.cases(B_m):
+                eq_cases.append(c)
+                sheet.step("Statics", f"Resultant, {c.name}: its distance from the toe and its eccentricity", "x = (sum W x - M_o) / V, e = B/2 - x",
+                           f"V = {_n(c.v, 2)} kN, sum W x - M_o = {_n(c.m, 2)} kN m", f"{_n(c.xbar * 1000, 0)}, {_n(c.e * 1000, 0)}", "mm")
+                sheet.step("Statics", f"Pressure at the toe and at the heel, {c.name}", "q = V/B (1 +/- 6 e/B)", "",
+                           f"{_n(c.q_toe, 2)}, {_n(c.q_heel, 2)}", "kN/m2")
+        w_ot = max(st.quakes, key=lambda x: x.overturning / x.restoring)
+        sheet.check("overturning_eq", f"{REF}, Cl. 20.1", f"Overturning {w_ot.name}: 1.2 times the earth's static moment, 1.4 times the surcharge's and "
+                    "the earthquake's, against 0.9 times the restoring moment (interpretation 202)", "1.2 M_o,s + 1.4 (M_o,q + M_o,e)", w_ot.overturning,
+                    "<=", "0.9 M_r", w_ot.restoring, "kN m", 2)
+        w_fs = min(st.quakes, key=lambda x: x.fs)
+        sheet.check("sliding_eq", f"{REF}, Cl. 20.2", f"Factor of safety against sliding {w_fs.name}, on all the characteristic forces (interpretation 202)",
+                    "R / P_H,e", w_fs.fs, ">=", "1.4", SLIDING, "", 2)
+        w_e = max(eq_cases, key=lambda c: abs(c.e))
+        sheet.check("middle_third_eq", "Statics", f"Resultant within the middle third, {w_e.name} (interpretation 202)", "|e|", abs(w_e.e) * 1000.0, "<=",
+                    "B/6", geo.B / 6.0, "mm", 0)
+        allow = bearing_of(inp, 1)
+        if inp.bearing_increase_pct:
+            sheet.step(QUAKE_GENERAL, "Safe bearing pressure in the earthquake, increased by the percentage entered (interpretation 202)",
+                       "q_s,e = q_s (1 + p / 100)", f"{_n(inp.sbc_kn_m2, 0)} x (1 + {_n(inp.bearing_increase_pct, 0)} / 100)", allow, "kN/m2", 1)
+        w_q = max(eq_cases, key=lambda c: c.q_max)
+        sheet.check("bearing_eq", "Statics", f"Largest pressure under the base, {w_q.name}, within the safe bearing pressure"
+                    f"{' increased' if inp.bearing_increase_pct else ''}", "q_max", w_q.q_max, "<=", "q_s,e" if inp.bearing_increase_pct else "q_s",
+                    allow, "kN/m2", 2)
+
     # ------------------------------------------------------------------ the stem
-    sheet.section("6. Stem")
+    sheet.section(f"{n}. Stem")
+    n += 1
     if wet and geo.h > hw:
         sheet.step(f"{REF}, Table 18", "Factored moment at the base of the stem: the earth's effective pressure, gamma' below the water table, "
                    "the surcharge's and the water's on its back face (interpretation 199)",
@@ -1195,6 +1457,16 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
                    f"h = {_n(geo.h, 0)}, h_w = {_n(hw, 0)}", stem.mu, "kN m", 2)
         sheet.step(f"{REF}, Table 18", "Factored shear at the base of the stem", "V_u = gamma_f (K_a cos beta (int sigma'_v dz + q h) + "
                    "gamma_w (h - h_w)^2/2)", "", stem.vu, "kN", 2)
+    elif quake:
+        dk = quake_dk(inp, ka)
+        sheet.step(QUAKE, "Dynamic increment of the coefficient for the stem, the larger of the two cases", "dK = C_a - K_a",
+                   f"{_n(dk + ka, 4)} - {_n(ka, 4)}", dk, "", 4)
+        sheet.step(f"{REF}, Table 18", "Factored moment at the base of the stem: the static pressure, the soil's increment spread evenly over h, the "
+                   "surcharge's as a triangle from the top, and the stem's inertia (interpretation 203)",
+                   "M_u = gamma_f (K_a cos beta (gamma h^3/6 + q h^2/2) + dK cos beta (gamma h^3/4 + 2 q h^2/3) + alpha_h gamma_c (t_t h^2/2 + "
+                   "(t_b - t_t) h^2/6))", f"h = {_n(geo.h, 0)}", stem.mu, "kN m", 2)
+        sheet.step(f"{REF}, Table 18", "Factored shear at the base of the stem", "V_u = gamma_f (K_a cos beta (gamma h^2/2 + q h) + dK cos beta "
+                   "(gamma h^2/2 + q h) + alpha_h gamma_c (t_t + t_b) h/2)", "", stem.vu, "kN", 2)
     else:
         sheet.step(f"{REF}, Table 18", "Factored moment at the base of the stem, the earth's and the surcharge's pressure on its back face",
                    "M_u = gamma_f K_a cos beta (gamma h^3/6 + q h^2/2)", f"h = {_n(geo.h, 0)}", stem.mu, "kN m", 2)
@@ -1237,14 +1509,17 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
                "A_s,front", "", hm["front"].bars.area, "mm2", 0)
 
     # ------------------------------------------------------------------ the base
-    sheet.section("7. Heel and toe")
-    for i, c in enumerate(cases):
-        sheet.step(f"{REF}, Table 18", f"Heel, {c.name}: factored moment at the stem's back face, the soil{' and surcharge' if i == 0 and q else ''} "
-                   f"and the heel's weight down, the pressure under it{' and the uplift' if st.u > 0 else ''} up (interpretation 171)",
-                   "M_u,heel", "", act.heel_by_case[i], "kN m", 2)
-    for i, c in enumerate(cases):
+    sheet.section(f"{n}. Heel and toe")
+    n += 1
+    every = [(j, c) for sit in st.situations for j, c in enumerate(sit.cases(B_m))]
+    eqi = " (interpretation 203)" if quake else ""
+    for i, (j, c) in enumerate(every):
+        sheet.step(f"{REF}, Table 18", f"Heel, {c.name}: factored moment at the stem's back face, the soil{' and surcharge' if j == 0 and q else ''} "
+                   f"and the heel's weight down, the pressure under it{' and the uplift' if st.u > 0 else ''} up (interpretation 171)"
+                   + (", the weights times (1 +/- alpha_v)" if i >= 2 else ""), "M_u,heel", "", act.heel_by_case[i], "kN m", 2)
+    for i, (_, c) in enumerate(every):
         sheet.step(f"{REF}, Table 18", f"Toe, {c.name}: factored moment at the stem's front face, the pressure{' and the uplift' if st.u > 0 else ''} "
-                   "up, the toe's weight down, the soil over it left out", "M_u,toe", "", act.toe_by_case[i], "kN m", 2)
+                   "up, the toe's weight down, the soil over it left out" + (eqi if i >= 2 else ""), "M_u,toe", "", act.toe_by_case[i], "kN m", 2)
     for lay, what, face in ((top, "heel", "top"), (bottom, "toe", "bottom")):
         sheet.step("Geometry", f"Effective depth of the {face} bars, T{lay.dia}", "d = D_b - c - phi/2", f"{_n(geo.db, 0)} - {_n(cover, 0)} - {lay.dia}/2",
                    lay.d, "mm", 1)
@@ -1278,7 +1553,8 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
                 bm.bars.spacing, "<=", "s_max", bm.s_max, "mm", 0)
 
     # ------------------------------------------------------------------ development
-    sheet.section("8. Development of the bars")
+    sheet.section(f"{n}. Development of the bars")
+    n += 1
     need_s, down_s, leg_s, leg_max = dz.anchor
     sheet.step(f"{REF}, Cl. 26.2.1", f"Development length of the stem's T{stem.dia}", "L_d", "", stem.ld, "mm", 0)
     sheet.step("IS 2502:1963", "The stem's bars into the base: down to the bend, the bend's 8 phi, and a leg along the bottom towards the toe, at "
@@ -1293,11 +1569,14 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
 
     # ------------------------------------------------------------------ the shear key
     if key is not None:
-        sheet.section("9. Shear key")
-        kp = kp_rankine(phi)
+        sheet.section(f"{n}. Shear key")
+        kp = key_coefficient(inp)
         df_m, a_m = geo.df / 1000.0, key.a / 1000.0
         sheet.step("Geometry", "Key below the stem, its front face in line with the stem's at the base: width the least in 50 mm steps from t_b "
                    "at which its bars pass, and depth (interpretation 194)", "w x a", "", f"{_n(key.w, 0)} x {_n(key.a, 0)}", "mm")
+        if quake:
+            sheet.step(QUAKE, "Coefficient of the passive pressure loading the key in the earthquake, the largest of the static and the two "
+                       "cases' (interpretation 203)", "K_p = max(K_p, C_p)", "", kp, "", 4)
         if front_wet:
             sheet.step(f"{REF}, Table 18", "Factored moment at the key's root, the base's underside: the full passive pressure K_p sigma'_v on its "
                        "front face, gamma' below the water table (interpretations 195, 200)", "M_u = gamma_f K_p int sigma'_v y dy", "", key.mu, "kN m", 2)
@@ -1353,6 +1632,10 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
     else:
         sheet.flag("info", "Sliding is resisted by friction and the passive pressure on a shear key below the stem: the soil in front must never be "
                            "dug away (interpretation 193).")
+    if quake:
+        sheet.flag("info", f"The earthquake is designed for, alpha_h {inp.alpha_h:g} and alpha_v {quake_alpha_v(inp):.4g}: Mononobe and Okabe's pressure "
+                           "on the heel's plane and the inertia of the wall and the soil over the heel, both senses of alpha_v, at the factors of "
+                           "Cl. 20 (interpretations 201 to 203).")
     sheet.flag("info", "The span-to-depth rules of Cl. 23.2.1 are not applied to the stem: the active pressure assumes the wall yields "
                        "(interpretation 170).")
     if any(x is not None for x in (inp.stem_base_mm, inp.base_thickness_mm, inp.toe_mm)) and not dz.passes:
@@ -1376,6 +1659,9 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
           if key is not None else []),
         {"label": "Sliding factor", "sym": "R/P_H", "value": round(st.fs, 2), "unit": "", "dp": 2},
         {"label": "Largest pressure", "sym": "q_max", "value": round(worst_q.q_max, 1), "unit": "kN/m2", "dp": 1},
+        *([{"label": "Sliding factor in the earthquake", "sym": "R/P_H,e", "value": round(min(x.fs for x in st.quakes), 2), "unit": "", "dp": 2},
+           {"label": "Largest pressure in the earthquake", "sym": "q_max,e", "value": round(max(c.q_max for c in eq_cases), 1), "unit": "kN/m2", "dp": 1}]
+          if quake else []),
         {"label": "Steel", "sym": "", "value": quantities["steel_kg"], "unit": "kg", "dp": 1},
         {"label": "Concrete", "sym": "", "value": quantities["concrete_m3"], "unit": "m3", "dp": 3},
     ]
@@ -1397,6 +1683,16 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
                 "hw": hw, "gsat": inp.saturated_unit_weight_kn_m3, "gsub": round(submerged(inp), 6), "h_heel": round(hu * 1000.0, 3),
                 "h_toe": round(hf * 1000.0, 3), "front": round(front_water(inp) * 1000.0, 3), "pw": round(st.pw, 6), "mo_w": round(st.mo_w, 6),
                 "u": round(st.u, 6), "mo_u": round(st.mo_u, 6), "u_toe": round(st.u_toe, 6), "u_heel": round(st.u_heel, 6)},
+            "quake": None if not quake else {
+                "ah": inp.alpha_h, "av": round(quake_alpha_v(inp), 6), "dk": round(quake_dk(inp, ka), 6), "bearing": round(bearing_of(inp, 1), 6),
+                "cases": [{"sign": x.sign, "lambda": round(math.degrees(quake_lambda(inp, x.sign)), 6), "ca": round(x.ca, 6), "cp": round(x.cp, 6),
+                           "dp_s": round(x.dp_s, 6), "dp_q": round(x.dp_q, 6), "pe": round(x.pe, 6), "mo_e": round(x.mo_e, 6), "ph": round(x.ph, 6),
+                           "mr_d": round(x.mr_d, 6), "w_d": round(x.w_d, 6), "pp": round(x.pp, 6), "overturning": round(x.overturning, 6),
+                           "restoring": round(x.restoring, 6), "resistance": round(x.resistance, 6), "fs": round(x.fs, 6),
+                           "pressure": [{"v": round(c.v, 6), "m": round(c.m, 6), "e": round(c.e * 1000, 3), "q_toe": round(c.q_toe, 6),
+                                         "q_heel": round(c.q_heel, 6), "q_max": round(c.q_max, 6)} for c in x.cases(B_m)]}
+                          for x in st.quakes],
+                "inertia": [{"key": k, "f": round(f, 6), "y": round(y, 6)} for k, f, y in st.quakes[0].inertia]},
             "key": None if key is None else {
                 "w": key.w, "a": key.a, "dia": key.dia, "d": key.d, "mu": round(key.mu, 6), "vu": round(key.vu, 6), "mu_lim": round(key.mu_lim, 6),
                 "as_flex": round(key.as_flex, 4), "as_min": round(key.as_min, 4), "as_dev": round(key.as_dev, 4), "s": key.bars.spacing,
@@ -1450,6 +1746,7 @@ def reinforcement_of(inp: RetainingWallInput, dz: Design, cover: float) -> dict[
         "cover": cover, "df": geo.df, "hr": geo.hr, "H": geo.H, "h": geo.h, "db": geo.db, "tt": geo.tt, "tb": geo.tb, "toe": geo.toe, "heel": geo.heel,
         "B": geo.B, "beta": geo.beta, "length": inp.length_mm,
         "water": None if inp.water != "water_table" else inp.water_table_mm,
+        "quake": None if inp.earthquake != "seismic" else {"ah": inp.alpha_h, "av": round(quake_alpha_v(inp), 4)},
         "stem": {"dia": stem.dia, "spacing": stem.bars.spacing, "cut": cut.height if cut is not None else None, "leg": dz.anchor[2], "label": label},
         "top": {"dia": top.dia, "spacing": top.bars.spacing, "label": f"T{top.dia} @ {top.bars.spacing:.0f}"},
         "bottom": {"dia": bottom.dia, "spacing": bottom.bars.spacing, "label": f"T{bottom.dia} @ {bottom.bars.spacing:.0f}"},
@@ -1470,20 +1767,27 @@ def _charts(inp: RetainingWallInput, dz: Design, ka: float, cover: float) -> lis
     def d_at(y: float) -> float:
         return geo.t(h - y) - cover - stem.dia / 2.0
 
-    mu = [[round(y / 1000.0, 4), round(gf * stem_moment(inp, ka, h - y), 2)] for y in ys]
+    mu = [[round(y / 1000.0, 4), round(gf * stem_moment(inp, ka, h - y, geo), 2)] for y in ys]
     full = [[round(y / 1000.0, 4), round(resistance(stem.bars.area, d_at(y), fck, fy), 2)] for y in ys]
     series = [{"name": "Factored moment", "kind": "line", "points": mu}, {"name": "All the bars", "kind": "line", "points": full}]
     if stem.curtail is not None:
         half = [[round(y / 1000.0, 4), round(resistance(stem.bars.area / 2.0, d_at(y), fck, fy), 2)] for y in ys]
         series.append({"name": "Half the bars", "kind": "line", "points": half})
         series.append({"name": "Where the stopped bars end", "kind": "point",
-                       "points": [[round(stem.curtail.height / 1000.0, 4), round(gf * stem_moment(inp, ka, h - stem.curtail.height), 2)]]})
+                       "points": [[round(stem.curtail.height / 1000.0, 4), round(gf * stem_moment(inp, ka, h - stem.curtail.height, geo), 2)]]})
     B = geo.B / 1000.0
     xs = [B * i / 60.0 for i in range(61)]
     pressure = []
     for c in dz.st.cases(B):
         q0, k = c.line()
         pressure.append({"name": f"Pressure, {c.name}", "kind": "line", "points": [[round(x, 4), round(max(q0 + k * x, 0.0), 2)] for x in xs]})
+    if dz.st.quakes:
+        c = max((c for x in dz.st.quakes for c in x.cases(B)), key=lambda c: c.q_max)
+        q0, k = c.line()
+        pressure.append({"name": f"Pressure, {c.name}", "kind": "line", "points": [[round(x, 4), round(max(q0 + k * x, 0.0), 2)] for x in xs]})
+        if inp.bearing_increase_pct:
+            qe = bearing_of(inp, 1)
+            pressure.append({"name": "Safe bearing pressure in the earthquake", "kind": "line", "points": [[0.0, round(qe, 2)], [round(B, 4), round(qe, 2)]]})
     pressure.append({"name": "Safe bearing pressure", "kind": "line", "points": [[0.0, inp.sbc_kn_m2], [round(B, 4), inp.sbc_kn_m2]]})
     return [
         {"id": "stem", "title": "Stem: factored moment and moment of resistance", "x": {"label": "height above the base", "unit": "m"},
@@ -1491,7 +1795,8 @@ def _charts(inp: RetainingWallInput, dz: Design, ka: float, cover: float) -> lis
          "note": "Per metre of wall, from the top of the base to the top of the stem. The bars stopped end where half the bars carry the moment, "
                  "extended by d or 12 phi."},
         {"id": "pressure", "title": "Pressure under the base (service)", "x": {"label": "x from the toe", "unit": "m"}, "y": {"label": "q", "unit": "kN/m2"},
-         "series": pressure, "note": "With and without the surcharge's weight on the heel; the soil over the toe left out" +
+         "series": pressure, "note": "With and without the surcharge's weight on the heel" + ("; the earthquake's case with the largest pressure"
+                                                                                              if dz.st.quakes else "") + "; the soil over the toe left out" +
          ("; the contact pressure, the uplift apart." if dz.st.u > 0 else ".")},
     ]
 

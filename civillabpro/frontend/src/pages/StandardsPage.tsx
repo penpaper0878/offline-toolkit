@@ -117,7 +117,7 @@ export function StandardsPage() {
         </div>}>
           {list.length === 0 ? (
             <Empty title={standards.isLoading ? "Loading" : "The register is empty"}>
-              <span>Load the built-in register for the standards CivilLabPro's engines cite (IS 456, SP 16, IS 2502, IS 1786, IS 875 Part 1 and the IS 1200 parts), or add your own.</span>
+              <span>Load the built-in register for the standards CivilLabPro's engines cite (IS 456, SP 16, SP 24, IS 2502, IS 1786, IS 875 Part 1, IS 2911, IS 1893 Parts 1 and 3, and the IS 1200 parts), or add your own.</span>
               {can("standards:manage") && <Button variant="contained" startIcon={<LibraryAddOutlined />} onClick={load} disabled={loadBuiltIn.isPending}>Load the built-in register</Button>}
             </Empty>
           ) : (

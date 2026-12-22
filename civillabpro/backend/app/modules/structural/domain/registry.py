@@ -285,7 +285,9 @@ ELEMENTS: dict[str, ElementSpec] = {
         type=retaining_wall.ELEMENT_TYPE,
         title="RCC retaining wall",
         description="Cantilever wall of a stem on a base with a toe and a heel, retaining earth with a level or sloping backfill and a "
-                    "surcharge, drained or with a water table behind it: Rankine's pressure, the water's and the uplift, overturning and sliding by Cl. 20 (with friction alone, the passive pressure in front of the "
+                    "surcharge, drained or with a water table behind it, and in the earthquake: Rankine's pressure, the water's and the uplift, "
+                    "Mononobe and Okabe's pressure and the wall's inertia (IS 1893 (Part 3)), overturning and sliding by Cl. 20 (with friction "
+                    "alone, the passive pressure in front of the "
                     "base, or a shear key below the stem), the pressure under the base, the stem with every other bar stopped, the heel, the toe "
                     "and the key, and the bars developed; the least base, stem and key that pass, per metre run.",
         engine_version=retaining_wall.ENGINE_VERSION,
@@ -297,8 +299,11 @@ ELEMENTS: dict[str, ElementSpec] = {
             "covered.",
             "Rankine's active pressure of one cohesionless soil, drained or with a level water table: below it the soil's effective pressure "
             "and the water's full pressure, the water in front not above the ground there, and the uplift linear between the heads at the "
-            "heel's and the toe's ends (interpretations 199, 200). No cohesion, no layered soils, no flow through the soil and no earthquake "
-            "pressure (IS 1893).",
+            "heel's and the toe's ends (interpretations 199, 200). No cohesion, no layered soils and no flow through the soil.",
+            "The earthquake, as chosen, by the pseudo-static method for a drained backfill: Mononobe and Okabe's pressure on the heel's plane, "
+            "its increments at H_v/2 and 2 H_v/3, the inertia of the wall and the soil over the heel, both senses of the vertical "
+            "coefficient, at the factors of Cl. 20 and within the middle third (interpretations 201 to 203). The seismic coefficients are "
+            "entered from IS 1893 for the site; not with a water table.",
             "The passive pressure in front is Rankine's for level ground, on the base's front face or on a shear key below the stem, and "
             "counts only where the soil in front stays; it is left out of overturning and of the pressure under the base, and the key is not "
             "deeper than 600 mm unless entered (interpretations 193, 194).",

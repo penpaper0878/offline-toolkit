@@ -508,7 +508,7 @@ def test_retaining_wall_goes_through_the_same_life_cycle(client, team, project):
     assert props["sliding_resistance"]["labels"]["key"] == "Friction and a shear key below the stem"
     assert props["key_depth_mm"]["show_if"] == {"sliding_resistance": ["key"]} and props["key_depth_mm"]["group"] == "Foundation"
     keyed = client.post("/api/v1/structural/retaining_wall/calculate", headers=team["viewer"], json={"sliding_resistance": "key"}).json()
-    assert keyed["status"] == "ok" and keyed["engine_version"] == "1.2.0" and keyed["key_results"][0]["value"] == "3050 x 350"
+    assert keyed["status"] == "ok" and keyed["engine_version"] == "1.3.0" and keyed["key_results"][0]["value"] == "3050 x 350"
     assert keyed["key_results"][5] == {"label": "Shear key w x a", "sym": "", "value": "350 x 600, U-bars T10 @ 180", "unit": "mm", "dp": 0}
     assert keyed["sheet"]["sections"][-1]["title"] == "9. Shear key" and keyed["bbs"]["items"][-2]["shape"] == "U, legs up into the base"
 
@@ -525,6 +525,16 @@ def test_retaining_wall_goes_through_the_same_life_cycle(client, team, project):
     r = client.post("/api/v1/structural/retaining_wall/calculate", headers=team["viewer"],
                     json={"water": "water_table", "saturated_unit_weight_kn_m3": 17})
     assert r.status_code == 422 and "saturated unit weight" in r.json()["error"]["message"]
+    # the earthquake (STR-061): its coefficients and the bearing pressure's increase shown only with it; IS 1893 in the code basis
+    assert props["earthquake"]["group"] == "Earthquake" and props["earthquake"]["labels"]["none"] == "None: the static case alone"
+    assert props["alpha_h"]["show_if"] == {"earthquake": ["seismic"]} == props["alpha_v"]["show_if"] == props["bearing_increase_pct"]["show_if"]
+    assert {"IS 1893 (Part 1):2016", "IS 1893 (Part 3):2014"} <= set(rw["code_basis"])
+    eq = client.post("/api/v1/structural/retaining_wall/calculate", headers=team["viewer"], json={"earthquake": "seismic"}).json()
+    assert eq["status"] == "ok" and eq["key_results"][0]["value"] == "6000 x 500" and eq["sheet"]["sections"][5]["title"] == "6. Earthquake"
+    assert eq["key_results"][7] == {"label": "Sliding factor in the earthquake", "sym": "R/P_H,e", "value": 1.4, "unit": "", "dp": 2}
+    r = client.post("/api/v1/structural/retaining_wall/calculate", headers=team["viewer"],
+                    json={"earthquake": "seismic", "water": "water_table", "water_table_mm": 2000})
+    assert r.status_code == 422 and "drained backfill only" in r.json()["error"]["message"]
 
     d, revised, wb, doc = _life_cycle(client, team, project, "retaining_wall", "RW1", {"retained_height_mm": 5000})
     assert revised["result"]["data"]["B"] > d["result"]["data"]["B"]

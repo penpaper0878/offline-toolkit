@@ -1,6 +1,6 @@
 """Cantilever retaining wall engine (STR-023): Rankine's pressure, stability, the pressure under the base, the stem and its
 curtailment, the heel and the toe, development, the search for the sizes, entered sizes, stops and the outputs; the passive
-pressure in front and the shear key (STR-053); a water table behind the wall (STR-054)."""
+pressure in front and the shear key (STR-053); a water table behind the wall (STR-054); the earthquake (STR-061)."""
 
 import itertools
 import json
@@ -241,7 +241,7 @@ def _ids(r):
 def test_passive_pressure_in_front_of_the_base():
     r = design_retaining_wall(RetainingWallInput(sliding_resistance="passive"))
     d = r["data"]
-    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 27 and r["engine_version"] == "1.2.0"
+    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 27 and r["engine_version"] == "1.3.0"
     assert d["kp"] == pytest.approx(3.0) == pytest.approx(rw.kp_rankine(30)) and d["key"] is None and "key" not in d["mesh"]
     # on the base's front face, 350 deep, its underside 1.25 m below the ground in front
     assert d["pp"] == pytest.approx(3 * 18 * 0.35 * (2 * 1.25 - 0.35) / 2)
@@ -463,7 +463,7 @@ def test_water_validation_and_stop():
 def test_water_outputs():
     r = design_retaining_wall(RetainingWallInput(**WET, water_table_mm=4500, sliding_resistance="passive"))
     json.dumps(r, allow_nan=False)
-    assert r["engine_version"] == "1.2.0" and r["reinforcement"]["water"] == 4500
+    assert r["engine_version"] == "1.3.0" and r["reinforcement"]["water"] == 4500
     view = r["drawing"]["views"][0]
     marks = [i for i in view["items"] if i["t"] == "line" and i["layer"] == "centerline"]
     assert len(marks) == 2 and all(i["y1"] == i["y2"] == r["data"]["H"] - 4500 for i in marks)  # behind, and in front below the ground
@@ -491,3 +491,168 @@ def test_sweep_with_a_water_table():
         assert 0 <= w["h_toe"] <= w["h_heel"] and all(c["v"] > 0 and c["q_max"] <= 200 + 1e-6 for c in d["cases"])
         n_ok += 1
     assert n_ok >= 24
+
+
+QUAKE = dict(earthquake="seismic")
+
+
+def _wedge(phi, beta, ah, av):
+    """The active thrust's coefficient by scanning the trial wedge's failure plane (1 high, delta = beta), to 1e-6."""
+    p, b = math.radians(phi), math.radians(beta)
+    best = 0.0
+    for i in range(1, 200000):
+        rho = b + (math.pi / 2 - b) * i / 200000
+        w = 0.5 / (math.tan(rho) - math.tan(b))
+        best = max(best, w * (ah * math.cos(rho - p) + (1 + av) * math.sin(rho - p)) / math.cos(rho - p - b))
+    return 2 * best
+
+
+def test_mononobe_okabe_coefficients():
+    assert rw.ca_quake(30, 0, 0, 0) == pytest.approx(1 / 3) and rw.ca_quake(30, 20, 0, 0) == pytest.approx(rw.ka_rankine(30, 20))
+    assert rw.cp_quake(30, 0, 0) == pytest.approx(3.0)
+    for args in ((30, 0, 0.1, 0.0), (30, 0, 0.1, 2 / 30), (30, 15, 0.08, -0.05)):
+        assert rw.ca_quake(*args) == pytest.approx(_wedge(*args), rel=1e-6)
+    # phi 30, level, alpha_h 0.1, alpha_v nought: lambda = 5.711 deg, C_a = cos^2(24.289) / (cos^2 5.711 (1 + sqrt(sin 30 sin 24.289 / cos 5.711))^2)
+    assert rw.ca_quake(30, 0, 0.1, 0.0) == pytest.approx(0.39655, abs=1e-5)
+    cas = [rw.ca_quake(30, 0, ah, 0.0) for ah in (0, 0.05, 0.1, 0.2)]
+    cps = [rw.cp_quake(30, ah, 0.0) for ah in (0, 0.05, 0.1, 0.2)]
+    assert cas == sorted(cas) and cps == sorted(cps, reverse=True)  # the active grows and the passive falls with the acceleration
+    inp = RetainingWallInput(**QUAKE)
+    assert rw.quake_alpha_v(inp) == pytest.approx(0.1 * 2 / 3) and rw.quake_alpha_v(RetainingWallInput(**QUAKE, alpha_v=0.02)) == 0.02
+    assert math.degrees(rw.quake_lambda(inp, -1)) == pytest.approx(math.degrees(math.atan(0.1 / (1 - 0.2 / 3))))
+    assert rw.quake_dk(inp, 1 / 3) == pytest.approx(rw.ca_quake(30, 0, 0.1, 0.2 / 3) - 1 / 3) and rw.quake_dk(RetainingWallInput(), 1 / 3) == 0
+
+
+def test_the_earthquakes_cases_by_hand():
+    r = design_retaining_wall(RetainingWallInput(**QUAKE))
+    d, eq = r["data"], r["data"]["quake"]
+    assert r["status"] == "ok" and _failed(r) == [] and (d["B"], d["db"], d["tb"]) == (6000, 500, 400)
+    hv, h, B, db = 5.25, 4.75, 6.0, 0.5
+    w_c = 25 * (0.2 * h + 0.2 * h / 2 + B * db)
+    w_s = 18 * 5.3 * h
+    y_c = (25 * 0.2 * h * (db + h / 2) + 25 * 0.1 * h * (db + h / 3) + 25 * B * db * db / 2) / w_c
+    for c, g in zip(eq["cases"], (1, -1), strict=True):
+        av = g * 0.2 / 3
+        ca = rw.ca_quake(30, 0, 0.1, av)
+        assert c["sign"] == g and c["ca"] == pytest.approx(ca) and c["lambda"] == pytest.approx(math.degrees(math.atan(0.1 / (1 + av))))
+        assert c["dp_s"] == pytest.approx((ca - 1 / 3) * 18 * hv ** 2 / 2) and c["dp_q"] == pytest.approx((ca - 1 / 3) * 10 * hv)
+        assert c["pe"] == pytest.approx(0.1 * (w_c + w_s))
+        assert c["mo_e"] == pytest.approx(c["dp_s"] * hv / 2 + c["dp_q"] * 2 * hv / 3 + 0.1 * (w_c * y_c + w_s * (db + h / 2)))
+        assert c["ph"] == pytest.approx(ca * (18 * hv ** 2 / 2 + 10 * hv) + c["pe"])
+        assert c["w_d"] == pytest.approx((1 + av) * (w_c + w_s)) and c["resistance"] == pytest.approx(0.5 * 0.9 * c["w_d"])
+        assert c["overturning"] == pytest.approx(1.2 * d["mo_d"] + 1.4 * (d["mo_q"] + c["mo_e"]))
+        assert all(abs(p["e"]) <= B * 1000 / 6 + 1e-6 for p in c["pressure"])
+    assert min(c["fs"] for c in eq["cases"]) == pytest.approx(1.4, abs=0.01) and d["fs"] > 2  # sliding in the earthquake governs
+    # 50 mm narrower fails in the earthquake for every toe
+    inp, geo = RetainingWallInput(**QUAKE), _geo(r)
+    for toe in range(300, 5300 - 50 + 1, 50):
+        g = rw.Geometry(geo.hr, geo.df, geo.db, geo.tt, geo.tb, toe, 6000 - 50 - 400 - toe, 0.0)
+        assert not rw.stable(inp, rw.stability(inp, g, 1 / 3), g.B / 1000)
+
+
+def test_the_stem_in_the_earthquake():
+    r = design_retaining_wall(RetainingWallInput(**QUAKE))
+    d = r["data"]
+    h, tt, tb, dk = 4.75, 0.2, 0.4, d["quake"]["dk"]
+    static = (18 * h ** 3 / 6 + 10 * h ** 2 / 2) / 3
+    quake = dk * (18 * h ** 3 / 4 + 2 * 10 * h ** 2 / 3) + 0.1 * 25 * (tt * h ** 2 / 2 + (tb - tt) * h ** 2 / 6)
+    assert d["stem"]["mu"] == pytest.approx(1.5 * (static + quake))
+    v_static = (18 * h ** 2 / 2 + 10 * h) / 3
+    assert d["stem"]["vu"] == pytest.approx(1.5 * (v_static + dk * (18 * h ** 2 / 2 + 10 * h) + 0.1 * 25 * (tt + tb) * h / 2))
+    inp, geo = RetainingWallInput(**QUAKE), _geo(r)
+    with pytest.raises(ValueError):
+        rw.stem_moment(inp, 1 / 3, 1000)  # the stem's shape is needed for its inertia
+    # the moment at a section by Simpson's rule on the increments' and the inertia's pressures
+    z, n = 2.0, 200
+    def p(u):
+        return dk * (18 * h / 2 + 2 * 10 * (1 - u / h)) + 0.1 * 25 * (tt + (tb - tt) * u / h)
+    hs = z / n
+    by_simpson = hs / 3 * sum((1 if i in (0, n) else 4 if i % 2 else 2) * p(i * hs) * (z - i * hs) for i in range(n + 1))
+    assert rw.stem_moment(inp, 1 / 3, 2000, geo) == pytest.approx((18 * z ** 3 / 6 + 10 * z ** 2 / 2) / 3 + by_simpson)
+    cut = d["stem"]["cut"]
+    y = cut["theory"]
+    d_y = 200 + 200 * (4750 - y) / 4750 - 50 - 10  # the stem's thickness y above the base, less the cover and half a T20
+    assert 1.5 * rw.stem_moment(inp, 1 / 3, geo.h - y, geo) == pytest.approx(rw.resistance(d["stem"]["area"] / 2, d_y, 25, 415))
+
+
+def test_the_heel_and_toe_in_the_earthquake():
+    r = design_retaining_wall(RetainingWallInput(**QUAKE))
+    inp, geo = RetainingWallInput(**QUAKE), _geo(r)
+    st = rw.stability(inp, geo, 1 / 3)
+    act = rw.heel_toe(inp, geo, st)
+    assert len(act.heel_by_case) == len(act.toe_by_case) == 6 and len(r["data"]["heel_actions"]["m"]) == 6
+    up = st.quakes[1]  # (1 - alpha_v), without the surcharge's weight
+    case = up.cases(6.0)[1]
+    q0, k = case.line()
+    T, gv = 0.3, up.gv
+    toe_by_hand = 1.5 * (sum((q0 + k * x) * (T - x) * T / 1000 for x in [(i + 0.5) * T / 1000 for i in range(1000)]) - gv * 25 * 0.5 * T ** 2 / 2)
+    assert act.toe_by_case[5] == pytest.approx(toe_by_hand, rel=1e-5)
+    x0, B = 0.7, 6.0
+    soil = [ld for ld in up.loads if ld.on_heel and ld.dead]
+    heel_by_hand = 1.5 * (sum(ld.w * (ld.x - x0) for ld in soil) + gv * 25 * 0.5 * (B - x0) ** 2 / 2
+                          - sum((q0 + k * x) * (x - x0) * (B - x0) / 1000 for x in [x0 + (i + 0.5) * (B - x0) / 1000 for i in range(1000)]))
+    assert act.heel_by_case[5] == pytest.approx(heel_by_hand, rel=1e-5)
+    assert act.heel_hog == pytest.approx(max(act.heel_by_case))
+
+
+def test_earthquake_validation():
+    with pytest.raises(ValidationError, match="drained backfill only"):
+        RetainingWallInput(**QUAKE, water="water_table", water_table_mm=2000)
+    with pytest.raises(ValidationError, match="beta \\+ lambda"):
+        RetainingWallInput(**QUAKE, backfill_slope_deg=25)
+    RetainingWallInput(backfill_slope_deg=25)  # without the earthquake
+    RetainingWallInput(**QUAKE, backfill_slope_deg=20, alpha_h=0.08)  # 20 + 5.1 < 30
+    for bad in (dict(alpha_h=0.0), dict(alpha_h=0.6), dict(alpha_v=-0.1), dict(bearing_increase_pct=60)):
+        with pytest.raises(ValidationError):
+            RetainingWallInput(**QUAKE, **bad)
+
+
+def test_earthquake_outputs():
+    r = design_retaining_wall(RetainingWallInput(**QUAKE, sliding_resistance="key", bearing_increase_pct=25))
+    json.dumps(r, allow_nan=False)
+    assert r["status"] == "ok" and r["engine_version"] == "1.3.0" and "IS 1893 (Part 3):2014" in r["code_basis"]
+    titles = [s["title"] for s in r["sheet"]["sections"]]
+    assert titles[5:] == ["6. Earthquake", "7. Stem", "8. Heel and toe", "9. Development of the bars", "10. Shear key"]
+    ids = {i["id"] for s in r["sheet"]["sections"] for i in s["items"] if i["kind"] == "check"}
+    assert {"overturning_eq", "sliding_eq", "middle_third_eq", "bearing_eq"} <= ids and r["checks_total"] == 38
+    eq = r["data"]["quake"]
+    assert eq["bearing"] == 250 and [c["sign"] for c in eq["cases"]] == [1, -1] and eq["cases"][1]["cp"] < 3 < eq["cases"][0]["cp"]
+    # the key loaded by the larger C_p of the (1 + alpha_v) case: M_u = 1.5 C_p gamma (D_f a^2/2 + a^3/3)
+    k, df = r["data"]["key"], r["data"]["df"] / 1000
+    assert rw.key_coefficient(RetainingWallInput(**QUAKE)) == pytest.approx(eq["cases"][0]["cp"]) and rw.key_coefficient(RetainingWallInput()) == 3
+    assert k["mu"] == pytest.approx(1.5 * eq["cases"][0]["cp"] * 18 * (df * (k["a"] / 1000) ** 2 / 2 + (k["a"] / 1000) ** 3 / 3))
+    labels = {k["label"]: k["value"] for k in r["key_results"]}
+    assert labels["Sliding factor in the earthquake"] >= 1.4 and labels["Largest pressure in the earthquake"] <= 250
+    assert any("alpha_h 0.1 and alpha_v 0.0667" in n for n in r["drawing"]["notes"]) and r["reinforcement"]["quake"] == {"ah": 0.1, "av": 0.0667}
+    names = [x["name"] for x in r["charts"][1]["series"]]
+    assert any(n.startswith("Pressure, in the earthquake") for n in names) and "Safe bearing pressure in the earthquake" in names
+    flags = " ".join(f["message"] for f in r["sheet"]["flags"])
+    assert "The earthquake is designed for" in flags
+    # the key is deep enough for the earthquake's sliding, which governs
+    g = rw._with(_geo(r), key=r["data"]["key"]["a"])
+    st = rw.stability(RetainingWallInput(**QUAKE, sliding_resistance="key", bearing_increase_pct=25), g, 1 / 3)
+    assert st.fs_least >= 1.4 - 1e-9 and st.fs_least < st.fs
+    static = design_retaining_wall(RetainingWallInput())
+    assert static["data"]["quake"] is None and static["reinforcement"]["quake"] is None
+    assert not any(k["label"].endswith("in the earthquake") for k in static["key_results"])
+
+
+def test_sweep_with_the_earthquake():
+    grid = itertools.product((0.06, 0.12), (2000, 4000), ("friction", "key"), (0, 10))
+    n_ok = 0
+    for ah, hr, mode, beta in grid:
+        r = design_retaining_wall(RetainingWallInput(**QUAKE, alpha_h=ah, retained_height_mm=hr, sliding_resistance=mode, backfill_slope_deg=beta,
+                                                     bearing_increase_pct=25))
+        json.dumps(r, allow_nan=False)
+        if r["status"] == "stopped":
+            assert r["stop_message"].startswith("No base up to"), r["stop_message"]
+            continue
+        assert r["status"] == "ok", (ah, hr, mode, beta, _failed(r))
+        d, eq = r["data"], r["data"]["quake"]
+        for c in eq["cases"]:
+            assert c["fs"] >= 1.4 - 1e-9 and c["overturning"] <= c["restoring"] + 1e-9 and c["ph"] > d["ph"]
+            assert all(abs(p["e"]) <= d["B"] / 6 + 1e-6 and p["q_max"] <= 250 + 1e-6 for p in c["pressure"])
+        static = rw.stem_moment(RetainingWallInput(retained_height_mm=hr, backfill_slope_deg=beta), rw.ka_rankine(30, beta), d["h"])
+        assert d["stem"]["mu"] > 1.5 * static  # the increments and the inertia add to the stem's moment
+        n_ok += 1
+    assert n_ok >= 12
