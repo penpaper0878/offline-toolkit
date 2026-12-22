@@ -42,6 +42,31 @@ def along(length: float, spacing: float) -> int:
     return int(math.floor(length / spacing + 1e-9)) + 1
 
 
+def item(desc: str, shape: str, d: int, n: int, dims: dict[str, float], length: float, formula: str) -> dict[str, Any]:
+    """A row of the schedule, its mark given by the schedule: the cutting length rounded up to 5 mm, the weight from it."""
+    uw = bar_unit_weight(d)
+    length = _ceil5(length)
+    return {"mark": "", "description": desc, "shape": shape, "dia": d, "count": n, "dims": {k: round(v, 0) for k, v in dims.items()},
+            "cutting_length_mm": length, "total_length_m": round(n * length / 1000.0, 3), "unit_weight_kg_m": round(uw, 4),
+            "weight_kg": round(n * length / 1000.0 * uw, 2), "formula": formula}
+
+
+def lettered(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The rows marked a, b, c, ... in order."""
+    return [it | {"mark": chr(ord("a") + i)} for i, it in enumerate(items)]
+
+
+def summary(items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], float]:
+    """Length and weight of each bar size, and the total weight."""
+    by_dia: dict[int, list[float]] = {}
+    for it in items:
+        row = by_dia.setdefault(it["dia"], [0.0, 0.0])
+        row[0] += it["total_length_m"]
+        row[1] += it["weight_kg"]
+    return ([{"dia": d, "length_m": round(v[0], 2), "weight_kg": round(v[1], 2)} for d, v in sorted(by_dia.items())],
+            round(sum(i["weight_kg"] for i in items), 2))
+
+
 def geometry_of(rf: dict[str, Any]) -> Geometry:
     gd = dict(rf["geometry"])
     gd["segments"] = tuple(tuple(s) for s in gd["segments"])
@@ -78,7 +103,10 @@ def top_bar_lengths(g: Geometry, cover: float) -> tuple[float, float] | None:
     return (developed(g, g.x_start + cover, g.faces[0] + ext, g.tk1, g.tk2), developed(g, g.faces[1] - ext, g.x_end - cover, g.tk1, g.tk2))
 
 
-def bar_schedule(inp: StaircaseInput, rf: dict[str, Any]) -> dict[str, Any]:
+def bar_schedule(inp: StaircaseInput, rf: dict[str, Any], shared: tuple[str, float] | None = None) -> dict[str, Any]:
+    """The flight's bars. ``shared``: (end, length), the landing at that end ("bottom" or "top") shared with another flight; over the
+    length from the slab's end there its distribution bars, bottom and top, are scheduled with the stair, across the whole landing
+    (interpretation 182), and the flight's own stop a spacing short of them."""
     g = geometry_of(rf)
     c, dia, s, ld, bend = rf["cover"], rf["dia"], rf["spacing"], rf["ld"], rf["bend"]
     width = inp.width_mm + BUILT_IN_DEPTH * rf["sides"]  # the concrete's breadth, the built-in sides included
@@ -87,12 +115,7 @@ def bar_schedule(inp: StaircaseInput, rf: dict[str, Any]) -> dict[str, Any]:
     items: list[dict[str, Any]] = []
 
     def add(desc: str, shape: str, d: int, n: int, dims: dict[str, float], length: float, formula: str) -> None:
-        uw = bar_unit_weight(d)
-        length = _ceil5(length)
-        items.append({"mark": chr(ord("a") + len(items)), "description": desc, "shape": shape, "dia": d, "count": n,
-                      "dims": {k: round(v, 0) for k, v in dims.items()}, "cutting_length_mm": length,
-                      "total_length_m": round(n * length / 1000.0, 3), "unit_weight_kg_m": round(uw, 4),
-                      "weight_kg": round(n * length / 1000.0 * uw, 2), "formula": formula})
+        items.append(item(desc, shape, d, n, dims, length, formula))
 
     # the main bars: from the bottom end along the soffit, round the convex kink, to the crossing below the re-entrant kink and L_d past it
     kink = g.sk2 is not None
@@ -119,24 +142,31 @@ def bar_schedule(inp: StaircaseInput, rf: dict[str, Any]) -> dict[str, Any]:
                 length + leg - 2 * dia, "A + B - 2d; A = along the top from the far face's cover to 0.1 L past the face, B = t - 2 cover")
     dd, sd = rf["dist_dia"], rf["dist_spacing"]
     lo, hi = rf["extent"]
-    n_dist = along(developed(g, lo + c, hi - c, g.sk1, g.sk2), sd)
+    end, cut = (None, 0.0) if shared is None else (shared[0], hi - shared[1] if shared[0] == "top" else lo + shared[1])
+
+    def own(a: float, b: float, k1: float | None, k2: float | None) -> int:
+        """Distribution bars along [a, b] at sd, less those the shared landing's bars stand in for."""
+        if end == "top" and b > cut:
+            return along(developed(g, a, cut, k1, k2), sd) - 1 if cut > a else 0
+        if end == "bottom" and a < cut:
+            return along(developed(g, cut, b, k1, k2), sd) - 1 if b > cut else 0
+        return along(developed(g, a, b, k1, k2), sd)
+
+    n_dist = own(lo + c, hi - c, g.sk1, g.sk2)
     add(f"Distribution bars, bottom, across the flight, T{dd} at {sd:.0f}", "straight", dd, n_dist, {"A": width - 2 * c}, width - 2 * c,
         "A = breadth - 2 cover")
     if tops is not None:
         assert g.faces is not None
         ext = TOP_EXTENT * g.span
-        n_td = along(developed(g, lo + c, g.faces[0] + ext, g.tk1, g.tk2), sd) + along(developed(g, g.faces[1] - ext, hi - c, g.tk1, g.tk2), sd)
-        add(f"Distribution bars under the top bars, T{dd} at {sd:.0f}", "straight", dd, n_td, {"A": width - 2 * c}, width - 2 * c, "A = breadth - 2 cover")
+        n_td = own(lo + c, g.faces[0] + ext, g.tk1, g.tk2) + own(g.faces[1] - ext, hi - c, g.tk1, g.tk2)
+        if n_td:
+            add(f"Distribution bars under the top bars, T{dd} at {sd:.0f}", "straight", dd, n_td, {"A": width - 2 * c}, width - 2 * c,
+                "A = breadth - 2 cover")
 
-    by_dia: dict[int, list[float]] = {}
-    for it in items:
-        row = by_dia.setdefault(it["dia"], [0.0, 0.0])
-        row[0] += it["total_length_m"]
-        row[1] += it["weight_kg"]
+    items = lettered(items)
+    rows, total = summary(items)
     return {
-        "member": inp.mark, "members": 1, "items": items,
-        "summary": [{"dia": d, "length_m": round(v[0], 2), "weight_kg": round(v[1], 2)} for d, v in sorted(by_dia.items())],
-        "total_weight_kg": round(sum(i["weight_kg"] for i in items), 2), "stirrup_count": 0,
+        "member": inp.mark, "members": 1, "items": items, "summary": rows, "total_weight_kg": total, "stirrup_count": 0,
         "notes": [
             f"One flight, {width:.0f} mm broad" + (f", {BUILT_IN_DEPTH:.0f} mm built into each wall at its sides." if rf["sides"] else "."),
             "The main bars are outermost at the soffit; the distribution bars lie on them, and under the top bars.",
@@ -175,7 +205,8 @@ def quantities(inp: StaircaseInput, rf: dict[str, Any], bbs: dict[str, Any]) -> 
     }
 
 
-def _section(view: View, g: Geometry, rf: dict[str, Any]) -> None:
+def section_view(view: View, g: Geometry, rf: dict[str, Any]) -> None:
+    """The section along the flight: the concrete, the supports, the bars, the dimensions and the labels."""
     c, dia, ld = rf["cover"], rf["dia"], rf["ld"]
     lo, hi = rf["extent"]
     th = max(hi - lo, g.rise) / 45.0
@@ -305,7 +336,7 @@ def _across(view: View, g: Geometry, rf: dict[str, Any], inp: StaircaseInput) ->
 def drawing(inp: StaircaseInput, rf: dict[str, Any]) -> dict[str, Any]:
     g = geometry_of(rf)
     model = DrawingModel(f"Staircase {inp.mark}: reinforcement details")
-    _section(model.view("section", "Section along the flight", "to scale"), g, rf)
+    section_view(model.view("section", "Section along the flight", "to scale"), g, rf)
     _across(model.view("across", "Section across the waist", "to scale"), g, rf, inp)
     model.notes = [
         f"Concrete M{inp.fck}; bars Fe {inp.fy}. Clear cover {rf['cover']:.0f} mm.",

@@ -6,7 +6,7 @@ The titles are the engines' own step and check titles, not the code's text. The 
 
 CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
     "IS 2502:1963": {
-        "": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase"), (
+        "": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase", "dog_legged_stair"), (
             "Bend radius of T..., and the straight leg beyond the bend of the bars along L, up to the top cover",
             "The stem's bars into the base: down to the bend, the bend's 8 phi, and a leg along the bottom towards the toe, at least 12 phi, in 50 mm steps (interpretation 172)",
         )),
@@ -24,7 +24,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         )),
     },
     "IS 456:2000": {
-        "": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase"), ()),
+        "": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase", "dog_legged_stair"), ()),
         "Cl. 20.1": (("combined_footing", "retaining_wall"), (
             "Overturning about ...: the moments taken as imposed (interpretation 132)",
             "Overturning: 1.2 times the earth's moment and 1.4 times the surcharge's, against 0.9 times the restoring moment (interpretation 168)",
@@ -36,12 +36,13 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Resistance to sliding: friction on 0.9 times the dead load (interpretation 131)",
             "Resistance to sliding: friction on 0.9 times the dead loads; the passive pressure in front left out (interpretation 168)",
         )),
-        "Cl. 22.2": (("beam", "continuous_beam", "slab", "slab_panels"), (
+        "Cl. 22.2": (("beam", "continuous_beam", "slab", "slab_panels", "dog_legged_stair"), (
             "Effective length of the cantilever",
             "Effective span: clear span + d, or centre to centre of supports, whichever is less",
             "Effective spans, with the greatest effective depth the bars allow (one layer of T...), on the safe side: both supports narrow l_c + d, not more than centre to centre; wide supports the clear span, or for an end span l_c + min(d/2, w_s/2) with its end support",
             "Effective spans: clear span + d, or centre to centre of supports, whichever is less",
             "The ... at support ...: clear projection, and its length to the centre of the support (the end of a continuous beam)",
+            "The well's strip spans across the well between the flights' strips (interpretation 183): the clear span plus the effective depth",
         )),
         "Cl. 22.3.1": (("continuous_beam",), (
             "Relative stiffness of each span: the gross section of its web, constant along the span, the same definition for every span (the flange, common to all, left out); as a ratio to span 1",
@@ -56,7 +57,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Cl. 22.6.2": (("continuous_beam",), (
             "Monolithic construction: the support sections are designed for the moment at the faces of the supports, the greater of the two faces (design envelope; elastic envelope in brackets)",
         )),
-        "Cl. 22.6.2.1": (("beam", "continuous_beam", "slab", "slab_panels", "staircase"), (
+        "Cl. 22.6.2.1": (("beam", "continuous_beam", "slab", "slab_panels", "staircase", "dog_legged_stair"), (
             "Factored shear at d from the face of the support",
             "Shear along the spans, for the critical sections and the stirrups: the elastic envelope moved in each half by dV so that at the face it is that of Table 13 (...)",
             "Shear at d from the face of a long edge, as for a strip spanning the short way",
@@ -73,7 +74,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Distance between points of zero moment: the effective span",
             "Not more than the width available",
         )),
-        "Cl. 23.2.1": (("beam", "continuous_beam", "slab", "slab_panels", "staircase"), (
+        "Cl. 23.2.1": (("beam", "continuous_beam", "slab", "slab_panels", "staircase", "dog_legged_stair"), (
             "Basic ratio (... in the short span)",
             "Basic span to effective depth ratio (... in the short span)",
             "Basic span to effective depth ratio (...)",
@@ -126,7 +127,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Case ..., ...: design moments",
             "Minimum eccentricity about ...",
         )),
-        "Cl. 26.2.1": (("beam", "continuous_beam", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase"), (
+        "Cl. 26.2.1": (("beam", "continuous_beam", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase", "dog_legged_stair"), (
             "Band ...: bars developed beyond the column face, at the stress there",
             "Band ...: bars developed beyond the column face, with end bends (straight part to the start of the bend, r = ...)",
             "Bars along ... developed beyond the face of the step, an abrupt change of section, for the stress they carry there (interpretation 152)",
@@ -168,7 +169,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Stirrup spacing along the stopped bars",
             "That spacing is below 75 mm: no curtailment",
         )),
-        "Cl. 26.2.3.3": (("beam", "continuous_beam", "staircase"), (
+        "Cl. 26.2.3.3": (("beam", "continuous_beam", "staircase", "dog_legged_stair"), (
             "At least a third of the bottom steel runs into the supports",
             "At least a third of the tension steel runs to the support",
             "Bars beyond the end of the span, to the ... landing's far edge (interpretation 178)",
@@ -191,14 +192,14 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Span ...: hogging within the resistance of the top bars developed at each section (each set in proportion to its embedment, up to L_d; worst at ... from the left face)",
             "Span ...: the top bars from both supports meet; each runs past mid-span and they lap in tension by at least ... mm",
         )),
-        "Cl. 26.3.2": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "trapezoidal_footing", "staircase"), (
+        "Cl. 26.3.2": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "trapezoidal_footing", "staircase", "dog_legged_stair"), (
             "Clear distance between bars",
             "Clear distance between neighbouring bars",
             "Clear distance between the main bars",
             "Minimum clear distance between tension bars",
             "Minimum clear distance, ... bars",
         )),
-        "Cl. 26.3.3": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase"), (
+        "Cl. 26.3.3": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase", "dog_legged_stair"), (
             "Across, outside the bands: the minimum steel, T... at ...",
             "Band ...: spacing",
             "Bars along, ...: spacing",
@@ -254,7 +255,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Cl. 26.5.1.7": (("beam",), (
             "Hoop spacing limits with torsion",
         )),
-        "Cl. 26.5.2.1": (("slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase"), (
+        "Cl. 26.5.2.1": (("slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase", "dog_legged_stair"), (
             "Across, outside the bands: the minimum steel, T... at ...",
             "Band ...: ... T... at ...",
             "Band ...: steel for the moment, not less than the minimum",
@@ -264,7 +265,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Bars along, ...: steel provided",
             "Bars along, ...: steel required, not less than ... percent",
         )),
-        "Cl. 26.5.2.2": (("slab", "slab_panels", "retaining_wall", "staircase"), (
+        "Cl. 26.5.2.2": (("slab", "slab_panels", "retaining_wall", "staircase", "dog_legged_stair"), (
             "Bar diameter not more than one-eighth of the thickness",
             "Bar diameter not more than one-eighth of the waist",
             "Base: bar diameter not more than one-eighth of its thickness",
@@ -325,18 +326,20 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Allowable punching stress",
             "Punching shear round pile P..., k_s = 1 for a round pile",
         )),
-        "Cl. 33.1": (("staircase",), (
+        "Cl. 33.1": (("staircase", "dog_legged_stair"), (
+            "Each flight spans with its part of the mid landing as one slab, from the beam at its floor to the wall or beam at the landing's end",
             "Landings spanning with the flight: one slab, the span between the supports' centres",
             "On beams at the bottom and top risers: the span between the beams' centres",
             "On landings spanning across the flight: the going plus, at each end, half the landing or 1 m, whichever is less",
         )),
-        "Cl. 33.2": (("staircase",), (
+        "Cl. 33.2": (("staircase", "dog_legged_stair"), (
             "Built into walls: 150 mm off the loaded width and 75 mm on the effective breadth for each",
             "Load per metre of the effective breadth, as a fraction of the load per metre width",
             "Open well: the landings, common to two flights at right angles, carry half their load each way",
         )),
-        "Cl. 33.3": (("staircase",), (
+        "Cl. 33.3": (("staircase", "dog_legged_stair"), (
             "Effective depth, normal to the soffit",
+            "One waist for both flights and the landing (interpretation 181)",
             "Waist: the least thickness perpendicular to the soffit; the landings as thick (interpretation 173)",
         )),
         "Cl. 34.1.1": (("footing",), (
@@ -424,15 +427,15 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Support ...: no arrangement of top bars meets x_u/d + dM/100 <= 0.6 with the redistribution entered, so less is applied there",
             "Support ...: reduction not more than 30 percent of the largest elastic moment in the member",
         )),
-        "Cl. 38.1": (("beam", "continuous_beam", "footing"), (
+        "Cl. 38.1": (("beam", "continuous_beam", "footing", "dog_legged_stair"), (
             "Bars along ...: no compression steel needed ... (s = ...)",
             "Bars along ...: no compression steel needed, x_u,max on the section's own width",
             "Bars along ...: steel for that moment",
             "Bars along ...: steel for the moment, the stress block on the section's own width above the neutral axis (interpretation 148)",
+            "Bending across the well",
             "Limiting neutral-axis depth",
             "Moment of resistance as detailed",
-            "Moment of resistance of the continuing bars",
-            "Neutral-axis depth with the bars provided (equilibrium, compression steel stress from its strain)",
+            "Moment of resistance of the bars across",
         )),
         "Cl. 39.1": (("column", "circular_column"), (
             "Moment capacity about x at P_u (strain compatibility, x_u = ... mm)",
@@ -473,16 +476,18 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Axial load at balanced failure, bending about ... (strain compatibility, x_u = x_u,max)",
             "Reduction factor for the additional moment about ...",
         )),
-        "Cl. 40.1": (("beam", "continuous_beam", "slab", "slab_panels", "strap_footing", "staircase"), (
+        "Cl. 40.1": (("beam", "continuous_beam", "slab", "slab_panels", "strap_footing", "staircase", "dog_legged_stair"), (
             "Nominal shear stress",
             "Shear at d from the face of support ..., nominal stress",
             "Span ..., ... end: shear at",
             "Strap ...: design shear",
             "Tau_v = V_u/(b d); tau_c with the bottom steel of the short span",
         )),
-        "Cl. 40.2.1.1": (("slab", "slab_panels", "retaining_wall", "staircase"), (
+        "Cl. 40.2.1.1": (("slab", "slab_panels", "retaining_wall", "staircase", "dog_legged_stair"), (
             "Factor for solid slabs by overall depth",
             "Factor for solid slabs on tau_c, by the thickness at the base",
+            "Shear across the well",
+            "Shear strength of the slab across the well",
             "Shear without shear reinforcement",
             "Stem: shear at its base, the slab without shear reinforcement",
         )),
@@ -490,7 +495,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Shear at the column face within the most any section may carry (interpretation 162), bars along ...",
             "Strap: shear stress at the face of column 1 within tau_c,max",
         )),
-        "Cl. 40.2.3.1": (("slab", "slab_panels", "staircase"), (
+        "Cl. 40.2.3.1": (("slab", "slab_panels", "staircase", "dog_legged_stair"), (
             "Nominal shear stress in a slab not more than half of Table 20",
             "Nominal shear stress not more than half of Table 20",
         )),
@@ -525,7 +530,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Hoop spacing for the total transverse steel",
             "Hoop spacing for torsion with shear (outer two legs)",
         )),
-        "Table 5": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase"), (
+        "Table 5": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase", "dog_legged_stair"), (
             "Minimum grade for ... exposure",
         )),
         "Table 12": (("continuous_beam", "slab"), (
@@ -545,7 +550,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Maximum clear distance between tension bars (crack control)",
             "Maximum clear distance, ... bars",
         )),
-        "Table 16": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "staircase"), (
+        "Table 16": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "staircase", "dog_legged_stair"), (
             "Clear cover",
             "Clear cover: 50 mm for footings, and not less than Table 16",
             "Cover to stirrups",
@@ -554,17 +559,17 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Nominal cover",
             "Nominal cover to all reinforcement",
         )),
-        "Table 18": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase"), (
+        "Table 18": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase", "dog_legged_stair"), (
             "Column ...: factored moment across, with its horizontal shear across times D",
             "Design load",
             "Design load on the flight",
+            "Design load on the landing",
             "Design load on the landings",
             "Factored column loads",
             "Factored column moments along with the horizontal shears' moments about the underside (interpretation 130), clockwise positive",
             "Factored column moments along, clockwise positive",
-            "Factored dead load (fixed)",
         )),
-        "Table 19": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase"), (
+        "Table 19": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase", "dog_legged_stair"), (
             "Design shear strength of concrete (interpolated)",
             "Heel: shear at the stem's back face",
             "One-way shear ..., bars along ...",
@@ -587,7 +592,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Table 28": (("column", "circular_column"), (
             "End restraint about ...: ...",
         )),
-        "Fig. 4": (("beam", "continuous_beam", "slab", "slab_panels", "staircase"), (
+        "Fig. 4": (("beam", "continuous_beam", "slab", "slab_panels", "staircase", "dog_legged_stair"), (
             "Basic ratio (... in the short span)",
             "Modification factor for tension steel",
             "Span ...: allowable ratio, continuous (f_s = ... N/mm2, p_t = ... % on ... d)",
@@ -618,7 +623,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Top bars over a common edge extend 0.3 of each panel's span from the face of the beam",
             "Top steel over continuous edges extends 0.3 of the span from the face of the support",
         )),
-        "Annex D-1.6": (("slab", "slab_panels", "staircase"), (
+        "Annex D-1.6": (("slab", "slab_panels", "staircase", "dog_legged_stair"), (
             "Top bars at discontinuous edges: half the mid-span steel, extending 0.1 of the span",
             "Top bars at each support, the rule for slabs applied as practice: half the mid-span steel, 0.1 of the span from the face (interpretation 176)",
             "Top bars at the supports (applied as practice): steel provided",
@@ -650,7 +655,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Annex G-1": (("beam",), (
             "The flange is on the tension face (hogging): the section acts as a rectangle of the web width",
         )),
-        "Annex G-1.1": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase"), (
+        "Annex G-1.1": (("beam", "continuous_beam", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase", "dog_legged_stair"), (
             "Band ...: no compression steel",
             "Band ...: steel for the moment, not less than the minimum",
             "Bars along ...: no compression steel needed",
@@ -685,7 +690,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Annex G-2.2.2": (("beam",), ()),
     },
     "IS 875 (Part 1):1987": {
-        "": (("beam", "continuous_beam", "slab", "slab_panels", "combined_footing", "pile_cap", "retaining_wall", "staircase"), (
+        "": (("beam", "continuous_beam", "slab", "slab_panels", "combined_footing", "pile_cap", "retaining_wall", "staircase", "dog_legged_stair"), (
             "Landing, dead load",
             "Own weight of the cap",
             "Own weight of the footing, its concrete only (the backfill left out)",

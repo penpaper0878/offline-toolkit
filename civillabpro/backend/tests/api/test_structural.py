@@ -20,7 +20,7 @@ def design(client, team, project):
 def test_elements_registry_describes_the_beam(client, owner):
     elements = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=owner).json()}
     assert list(elements) == ["beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing",
-                              "strap_footing", "pile_cap", "retaining_wall", "staircase"]
+                              "strap_footing", "pile_cap", "retaining_wall", "staircase", "dog_legged_stair"]
     beam = elements["beam"]
     assert beam["type"] == "beam" and beam["code_basis"][0] == "IS 456:2000" and beam["limitations"]
     assert beam["defaults"]["clear_span_mm"] == 4000
@@ -529,6 +529,26 @@ def test_staircase_goes_through_the_same_life_cycle(client, team, project):
     d, revised, wb, doc = _life_cycle(client, team, project, "staircase", "ST1", {"risers": 12})
     assert revised["result"]["data"]["t"] > d["result"]["data"]["t"] and revised["result"]["data"]["span"] == 5930
     assert wb["BBS"]["B8"].value == "Main bars, bottom, T12 at 100: bottom landing and flight, L_d past the kink into the top landing"
+    assert {"CLP-REBAR", "CLP-CONCRETE", "CLP-SUPPORT"} <= {layer.dxf.name for layer in doc.layers}
+
+
+def test_dog_legged_stair_goes_through_the_same_life_cycle(client, team, project):
+    dl = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=team["viewer"]).json()}["dog_legged_stair"]
+    assert dl["title"] == "RCC dog-legged stair" and dl["defaults"]["risers"] == 20 and dl["defaults"]["first_flight_risers"] is None
+    assert "Cl. 33.1(c)" in dl["description"] and any("headroom" in x for x in dl["limitations"])
+    props = dl["input_schema"]["properties"]
+    assert props["sides_built_in"]["labels"]["outer"] == "The outer side of each flight" and props["gap_mm"]["group"] == "Member"
+    assert props["first_flight_risers"]["anyOf"][0]["type"] == "integer"
+
+    calc = client.post("/api/v1/structural/dog_legged_stair/calculate", headers=team["viewer"], json={}).json()
+    assert calc["status"] == "ok" and calc["key_results"][2]["value"] == 190 and calc["key_results"][5]["value"] == "T10 @ 110"
+    assert [v["id"] for v in calc["drawing"]["views"]] == ["plan", "section_1", "section_2", "across"]
+    r = client.post("/api/v1/structural/dog_legged_stair/calculate", headers=team["viewer"], json={"risers": 10})
+    assert r.status_code == 422 and "outside 100 to 250 mm" in r.json()["error"]["message"]
+
+    d, revised, wb, doc = _life_cycle(client, team, project, "dog_legged_stair", "DL1", {"risers": 22})
+    assert revised["result"]["data"]["t"] > d["result"]["data"]["t"] and revised["result"]["data"]["flights"][0]["span"] == 4430
+    assert wb["BBS"]["B8"].value == "Flight 1: main bars, bottom, T10 at 100: flight, L_d past the kink into the mid landing"
     assert {"CLP-REBAR", "CLP-CONCRETE", "CLP-SUPPORT"} <= {layer.dxf.name for layer in doc.layers}
 
 

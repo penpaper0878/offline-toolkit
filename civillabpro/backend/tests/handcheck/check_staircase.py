@@ -275,7 +275,12 @@ def loads(s: dict, f: dict) -> dict:
     rho = (W - 150 * ns) / (W + 75 * ns)
     share = 0.5 if (s["open_well"] and s["support"] == "landings_along") else 1.0
     q, gf = s["live_load_kn_m2"], s["load_factor"]
-    return dict(g_w=g_w, g_s=g_s, g_f=g_f, g_l=g_l, rho=rho, share=share, ns=ns, w_f=gf * (g_f + q) * rho, w_l=gf * (g_l + q) * share * rho)
+    w_l = gf * (g_l + q) * share * rho
+    extra = s.get("landing_extra_mm", 0.0)  # a dog-legged stair's landing beyond the flight: its load over the loaded width plus e
+    if extra:
+        share = (W - 150 * ns + extra) / (W - 150 * ns)
+        w_l = gf * (g_l + q) * (W - 150 * ns + extra) / (W + 75 * ns)
+    return dict(g_w=g_w, g_s=g_s, g_f=g_f, g_l=g_l, rho=rho, share=share, ns=ns, w_f=gf * (g_f + q) * rho, w_l=w_l)
 
 
 def statics(f: dict, ld_: dict) -> dict:
@@ -497,12 +502,11 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     return n, bad
 
 
-def take_off(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
-    """The schedule and the quantities from the flight's coordinates."""
-    d, f = res["data"], flight(s, res["data"]["t"])
-    h = hand(s, d["t"], d["dia"], d["spacing"])
-    assert h is not None
-    bad: list[str] = []
+def flight_bars(s: dict, d: dict, h: dict, shared: tuple[str, float] | None = None) -> list[tuple[int, int, float]]:
+    """The flight's schedule as (dia, count, cutting length) from its coordinates. ``shared``: (end, length), the landing at that end
+    shared with another flight, whose distribution bars over the length from the slab's end are counted with the stair, the flight's
+    own stopping a spacing short of them."""
+    f = flight(s, d["t"])
     c, dia, t, L_d = h["c"], d["dia"], d["t"], h["ld"]
     width = s["width_mm"] + 110 * h["ns"]
     leg = t - 2 * c
@@ -522,11 +526,32 @@ def take_off(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         for length in tops:
             want.append((dia, n_top, ceil5(length + leg - 2 * dia)))
     dd, sd = h["dd"], h["s_dist"]
-    want.append((dd, math.floor(length_on(f["soffit_line"], lo + c, hi - c) / sd + 1e-9) + 1, ceil5(width - 2 * c)))
+    cut = None if shared is None else (hi - shared[1] if shared[0] == "top" else lo + shared[1])
+
+    def bars(line: list[tuple[float, float]], a: float, b: float) -> int:
+        """At sd along the line from a to b, one at each end; short of the shared landing's bars."""
+        if cut is not None and shared is not None and shared[0] == "top" and b > cut:
+            return math.floor(length_on(line, a, cut) / sd + 1e-9) if cut > a else 0
+        if cut is not None and shared is not None and shared[0] == "bottom" and a < cut:
+            return math.floor(length_on(line, cut, b) / sd + 1e-9) if b > cut else 0
+        return math.floor(length_on(line, a, b) / sd + 1e-9) + 1
+
+    want.append((dd, bars(f["soffit_line"], lo + c, hi - c), ceil5(width - 2 * c)))
     if f["faces"]:
         e = 0.1 * f["L"]
-        n_td = sum(math.floor(length_on(f["top_line"], a, b) / sd + 1e-9) + 1 for a, b in ((lo + c, f["faces"][0] + e), (f["faces"][1] - e, hi - c)))
-        want.append((dd, n_td, ceil5(width - 2 * c)))
+        n_td = sum(bars(f["top_line"], a, b) for a, b in ((lo + c, f["faces"][0] + e), (f["faces"][1] - e, hi - c)))
+        if n_td:
+            want.append((dd, n_td, ceil5(width - 2 * c)))
+    return want
+
+
+def take_off(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
+    """The schedule and the quantities from the flight's coordinates."""
+    d, f = res["data"], flight(s, res["data"]["t"])
+    h = hand(s, d["t"], d["dia"], d["spacing"])
+    assert h is not None
+    bad: list[str] = []
+    want = flight_bars(s, d, h)
     items = res["bbs"]["items"]
     got = [(i["dia"], i["count"], i["cutting_length_mm"]) for i in items]
     if got != want:
@@ -541,7 +566,7 @@ def take_off(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
             bad.append(f"{name}: {what} engine {ev} hand {hv:.3f}")
     a0, a1 = (f["faces"] if f["faces"] else (f["x1"], f["x2"]))
     section = shoelace(clip(f["outline"], a0, a1))
-    concrete = section * width * 1e-9
+    concrete = section * (s["width_mm"] + 110 * h["ns"]) * 1e-9
     soffit = length_on(f["soffit_line"], a0, a1)
     formwork = (soffit * s["width_mm"] + f["n"] * f["R"] * s["width_mm"] + (2 - h["ns"]) * section) * 1e-6
     for what, ev, hv in (("concrete", q["concrete_m3"], concrete), ("formwork", q["formwork_m2"], formwork)):

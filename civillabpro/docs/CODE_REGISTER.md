@@ -915,6 +915,41 @@ One flight of a waist-slab stair spanning along its length (`staircase`), with i
 * Cl. 33.3: the depth of the section, normal to the soffit, and whether the landings may be designed thinner (interpretation 173).
 * Whether IS 456, SP 34 or a handbook states the shear section and the span for the deflection of a stair (interpretation 175), or the detailing at the soffit's kinks (interpretation 177).
 
+### Dog-legged stair engine 1.0.0: clauses taken (STR-057)
+
+A whole dog-legged stair from floor to floor (`dog_legged_stair`): two flights side by side, the second returning above the first, and the mid landing between them. Each flight spans with its part of the landing as one slab (Cl. 33.1(c)) and is designed by the staircase engine as it stands, so the clauses of the staircase above apply to each, its checks prefixed `f1_` and `f2_`. Besides them, the landing over the well is checked as a slab. The code text was not read (D53); the clauses are taken as commonly published.
+
+| Clause | Subject | Where |
+|---|---|---|
+| Cl. 33.1(c) | each flight with its part of the mid landing, from the beam at its floor to the wall or beam at the landing's end (interpretation 180) | `flight_input`, the sheet's section 2 |
+| Cl. 33.2 | the outer sides built in; the well's landing shared (interpretation 180) | `flight_input`; the staircase engine's loads |
+| Cl. 33.3 | one waist for both flights and the landing (interpretation 181) | `choose`, the sheet's section 2 |
+| Cl. 22.2(a) | the well's strip spanning across the well: the clear span plus the effective depth (interpretation 183) | `well_span`, the last section |
+| Cl. 38.1, Table 18 | the moment of resistance of the bars across the well; the factored load on the landing | check `well_flexure` |
+| Cl. 40.2.1.1, Table 19 | shear across the well, without shear reinforcement, with the factor k for slabs | check `well_shear` |
+| Cl. 26.3.3(b)(1) | the bars across the well as its main bars: 3d or 300 mm (interpretation 182) | check `well_spacing` |
+
+### Dog-legged stair engine: interpretations
+
+180. **The flights and the landing over the well.**
+    * The riser is H / n for the n risers of the storey. Flight 1 has n_1 of them, half of n rounded up unless entered, from the beam at the lower floor to the mid landing; flight 2 has the rest, from the mid landing to the beam at the upper floor. The treads are alike, so flight 2's first riser stands over flight 1's last, and with an odd n its last riser is a tread short of flight 1's first.
+    * Each flight spans with its part of the mid landing as one slab (Cl. 33.1(c)): flight 1 with the landing at its top, flight 2 with it at its bottom, both onto one wall or beam across the landing's far end. The beams at the floors and that support are of one width.
+    * The landing over the well, between the flights, is held by them along its sides and by the support at its end. Each flight carries half of it: its landing's load per metre is that over the loaded width plus half the well, spread over the effective breadth, w_l = gamma_f (g_l + q) (W_l + g / 2) / b_e. The flights' own loads are not changed. A dog-legged stair's landing is not an open well's area common to two spans at right angles, so Cl. 33.2's half each way does not apply.
+    * With the outer sides built in, each flight's outer side is built into the wall of the stair hall (Cl. 33.2 for one side); the sides at the well are free.
+181. **One waist.** The landing is one slab, so both flights and it have one waist. With the waist blank, it is the least, from 100 mm in 10 mm steps, at which each flight's smallest bar 100 mm apart or more, at the spacing its area needs, passes every check and the landing over the well passes too (the staircase engine's rule, interpretation 179, applied to the two together). With the waist entered, each flight is designed at it as the staircase engine designs it. Where no waist passes so, each flight is designed alone and the thinner again at the thicker one's waist, and the sheet says so. Each flight takes its own bars.
+182. **The landing's bars.**
+    * Each flight's bars are as the staircase engine details them. In the landing, flight 1's landing bars and flight 2's main bars are its bottom bars along, each over its flight's breadth, with the flights' top bars at the landing's end.
+    * Between the flights the landing has bars along, bottom and top, at the denser flight's bars and spacing, as many as keep the gap between the flights' bars nearest the well within that spacing; with no well there may still be one.
+    * The landing's distribution bars run across its whole breadth, 2B + g, over the part of it level in every strip: from its far end to flight 1's soffit kink, where flight 1's waist meets the landing. Nearer the risers each flight keeps its own. The bars across are the denser of the flights' distribution bars, on the larger of their main bars; over a well they are closed up to the main bars' spacing of Cl. 26.3.3(b)(1), being the main bars of the well's strip (interpretation 183).
+    * The take-off measures each flight between the faces of its supports and the landing over the well as a block L_m by g by t. It forms the flights' open sides, at the well up to the line of the risers, and the landing's edge at the well; it neglects the flight 1 waist's small triangle below the landing's level beside the well.
+183. **The well's strip.** The landing over the well is checked as a slab simply supported across the well between the flights' strips: span the well plus the effective depth of the bars across (Cl. 22.2(a)), under the landing's factored load. Its moment must be within the moment of resistance of the bars across (Cl. 38.1), its shear within k tau_c (Cl. 40.2.1.1), and the bars no further apart than 3d or 300 mm. The strip is also held by the support at the landing's end; that is neglected.
+
+### Dog-legged stair engine: to cross-check against a printed copy
+
+* Whether IS 456, SP 34 or a handbook states how the landing of a dog-legged stair over its well is shared between the flights (interpretation 180).
+* Cl. 33.2: whether the half each way of an open well's common area is meant to cover a dog-legged stair's landing as well (interpretation 180).
+* Cl. 22.2(a) for the well's strip, a slab supported by slabs rather than beams or walls (interpretation 183).
+
 ## SP 16:1980, Design aids for reinforced concrete to IS 456:1978
 
 Handbook, not a code; still the standard reference for IS 456:2000 flexure and shear aids. Used for: Table A (steel stress at strain, in both hand checks), Table E (limiting moment factors, in tests), Table F (compression steel stress, in tests), Cl. 2.3.2 (doubly reinforced sections), Cl. 4.1 (closed form behind Table 19, in tests and the hand check).
@@ -937,7 +972,7 @@ Used for nominal bar sizes and unit mass (7850 kg/m3).
 
 ## IS 875 (Part 1):1987, Dead loads
 
-Used for the default unit weight of reinforced concrete, 25 kN/m3 (an input in the beams, slabs, the pile cap's own weight on the piles, the retaining wall's weight and the staircase's waist and landings; a constant for the combined footing's own weight in sliding and overturning), and for the staircase's steps, 25 kN/m3 of concrete or about 20 of brickwork (an input).
+Used for the default unit weight of reinforced concrete, 25 kN/m3 (an input in the beams, slabs, the pile cap's own weight on the piles, the retaining wall's weight and the waist and landings of the staircase and the dog-legged stair; a constant for the combined footing's own weight in sliding and overturning), and for the stairs' steps, 25 kN/m3 of concrete or about 20 of brickwork (an input).
 
 ## IS 2911 (Part 1/Sec 2):2010, Design and construction of pile foundations, Part 1 Concrete piles, Section 2 Bored cast in-situ concrete piles
 

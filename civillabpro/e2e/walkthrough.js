@@ -282,6 +282,7 @@ let browser = null;
     { name: 'retaining-wall', link: /New RCC retaining wall/, key: '3500 x 350', first: 'Section through the wall',
       second: 'Elevation of the earth face' },
     { name: 'staircase', link: /New RCC staircase/, key: 'T12 @ 120', first: 'Section along the flight', second: 'Section across the waist' },
+    { name: 'dog-legged-stair', link: /New RCC dog-legged stair/, key: '20 x 150', first: 'Plan of the stair', second: 'Section across the landing' },
     { name: 'continuous', link: /New RCC continuous beam/, key: '10-T12 (6+4)', first: 'Span 1: support 1 to support 2',
       second: 'Sections A-A and B-B' },
   ]) {
@@ -325,6 +326,12 @@ let browser = null;
       await page.getByLabel('Support of the flight').selectOption('landings_along');
       await page.getByText(el.key).first().waitFor({ timeout: 10000 });
     }
+    if (el.name === 'dog-legged-stair') { // the second flight longer (STR-057): one waist for both, the first flight's bars lighter, then halves again
+      await page.getByLabel('Risers in the first flight n_1').fill('7');
+      await page.getByText('T8 @ 150').first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Risers in the first flight n_1').fill('');
+      await page.getByText('T10 @ 110').first().waitFor({ timeout: 10000 });
+    }
     if (el.name === 'strap-footing') { // one design for two members (STR-028): each bar's total number, the quantities for both
       await page.getByLabel('Number of members').fill('2');
       await page.getByLabel('Marks of the members').fill('S1, S2');
@@ -341,7 +348,7 @@ let browser = null;
       await dl.saveAs(`${out}/export-${el.name}${ext}`);
       console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-${el.name}${ext}`).size);
     }
-    if (el.name === 'continuous') { // an elevation of every span (STR-043): more views than panels, the panel's picker chooses
+    if (el.name === 'continuous' || el.name === 'dog-legged-stair') { // more views than panels (STR-043, STR-057): the panel's picker chooses
       await page.locator('select[id^="view-"]').first().selectOption({ label: el.second });
     } else {
       await page.getByText(el.second, { exact: true }).first().click();

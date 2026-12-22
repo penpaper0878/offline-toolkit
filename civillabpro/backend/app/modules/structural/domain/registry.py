@@ -20,6 +20,7 @@ from app.modules.structural.domain import (
     column,
     combined_footing,
     continuous_beam,
+    dog_legged_stair,
     footing,
     groups,
     pile_cap,
@@ -312,6 +313,25 @@ ELEMENTS: dict[str, ElementSpec] = {
             "cantilevered treads, folded-plate and helical stairs are not covered.",
             "The landings that span across the flight (Cl. 33.1(b)) are designed separately, as slabs carrying the flight's reactions.",
             "The steps are unreinforced and the landings as thick as the waist; the flight's load is uniform over the going.",
+            "Uniform imposed load on plan; a concentrated load on a tread, vibration and earthquake forces are not covered.",
+        ),
+    ),
+    dog_legged_stair.ELEMENT_TYPE: ElementSpec(
+        type=dog_legged_stair.ELEMENT_TYPE,
+        title="RCC dog-legged stair",
+        description="A whole dog-legged stair from floor to floor: the risers from the height, two flights side by side each spanning with "
+                    "its part of the mid landing (Cl. 33.1(c)), the landing over the well shared between them, one waist for the stair, "
+                    "and the landing reinforced across its whole breadth.",
+        engine_version=dog_legged_stair.ENGINE_VERSION,
+        code_basis=dog_legged_stair.CODE_BASIS,
+        input_model=dog_legged_stair.DogLeggedStairInput,
+        design=dog_legged_stair.design_dog_legged_stair,
+        limitations=(
+            "Two straight flights of one width, the second returning beside the first, on beams at the floors and one wall or beam across "
+            "the landing's end; the supports of one width. Open-well stairs and landings spanning across the flights are not covered.",
+            "Each flight is simply supported with its part of the landing, and carries half the landing over the well; the well's strip is "
+            "checked as a slab spanning across between the flights.",
+            "The steps are unreinforced and the landing as thick as the waist; headroom under the landing and the flights is not checked.",
             "Uniform imposed load on plan; a concentrated load on a tread, vibration and earthquake forces are not covered.",
         ),
     ),

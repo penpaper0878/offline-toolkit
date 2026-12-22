@@ -360,9 +360,11 @@ def main_bars(fy: float, as_req: float, dia: int, s_max: float, d: float, span: 
     return for_area, for_area
 
 
-def evaluate(inp: StaircaseInput, t: float, dia: int, floor: float = ABSOLUTE_MIN_SPACING, close_up: bool = True) -> Trial | None:
+def evaluate(inp: StaircaseInput, t: float, dia: int, floor: float = ABSOLUTE_MIN_SPACING, close_up: bool = True,
+             landing_extra_mm: float = 0.0) -> Trial | None:
     """The design with a waist t and main bars of dia, its sheet written; None where the moment needs compression steel or the area
-    needs the bars closer than ``floor``."""
+    needs the bars closer than ``floor``. ``landing_extra_mm``: a further width of the landings, beyond the flight's own, whose load
+    the flight carries (a dog-legged stair's well, interpretation 180)."""
     fck, fy = float(inp.fck), float(inp.fy)
     cover = effective_cover(inp)
     g = geometry(inp, t)
@@ -381,6 +383,8 @@ def evaluate(inp: StaircaseInput, t: float, dia: int, floor: float = ABSOLUTE_MI
     g_l = inp.unit_weight_kn_m3 * t / 1000.0 + inp.finishes_kn_m2
     q = inp.live_load_kn_m2
     share = OPEN_WELL_SHARE if (inp.open_well and inp.support == "landings_along") else 1.0
+    if landing_extra_mm > 0:
+        share = (loaded + landing_extra_mm) / loaded
     w_f = inp.load_factor * (g_f + q) * rho
     w_l = inp.load_factor * (g_l + q) * share * rho
     loads = tuple((a / 1000.0, b / 1000.0, w_f if kind == "flight" else w_l) for a, b, kind in g.segments if b > a)
@@ -487,8 +491,13 @@ def evaluate(inp: StaircaseInput, t: float, dia: int, floor: float = ABSOLUTE_MI
         if share < 1.0:
             sheet.step(f"{REF}, Cl. 33.2", "Open well: the landings, common to two flights at right angles, carry half their load each way",
                        "", "", share, "", 2)
-        sheet.step(f"{REF}, Table 18", "Design load on the landings", "w_l = gamma_f (g_l + q_k)" + (" x 0.5" if share < 1 else "") + (" rho" if ns else ""),
-                   f"{_n(inp.load_factor)} x ({_n(g_l, 3)} + {_n(q, 2)}){' x 0.5' if share < 1 else ''}{rho_s}", w_l, "kN/m2", 3)
+        elif share > 1.0:
+            sheet.step("Interpretation 180", "The landing is wider than the flight: the flight carries its own strip of it and a further e",
+                       "k_l = (W_l + e) / W_l", f"({_n(loaded, 0)} + {_n(landing_extra_mm, 0)}) / {_n(loaded, 0)}", share, "", 4)
+        factor_eq = " x 0.5" if share < 1 else (" k_l" if share > 1 else "")
+        factor_sub = " x 0.5" if share < 1 else (f" x {_n(share, 4)}" if share > 1 else "")
+        sheet.step(f"{REF}, Table 18", "Design load on the landings", "w_l = gamma_f (g_l + q_k)" + factor_eq + (" rho" if ns else ""),
+                   f"{_n(inp.load_factor)} x ({_n(g_l, 3)} + {_n(q, 2)}){factor_sub}{rho_s}", w_l, "kN/m2", 3)
 
     # ------------------------------------------------------------------ 4. analysis
     sheet.section("4. Moments and shears (simply supported)")
@@ -586,6 +595,12 @@ def _dias(inp: StaircaseInput, t: float) -> list[int]:
     return [inp.bar_dia_mm] if inp.bar_dia_mm else [d for d in SLAB_BAR_DIAMETERS if d <= sl.max_bar_diameter(t)]
 
 
+def first_fit(inp: StaircaseInput, t: float, landing_extra_mm: float = 0.0) -> Trial | None:
+    """At waist t, the smallest bar 100 mm apart or more at the spacing its area needs; None where none fits."""
+    trials = (evaluate(inp, t, dia, PRACTICAL_MIN_SPACING, close_up=False, landing_extra_mm=landing_extra_mm) for dia in _dias(inp, t))
+    return next((x for x in trials if x is not None), None)
+
+
 def waists(inp: StaircaseInput) -> list[float]:
     if inp.waist_mm is not None:
         return [inp.waist_mm]
@@ -593,7 +608,7 @@ def waists(inp: StaircaseInput) -> list[float]:
     return [MIN_WAIST + STEP * i for i in range(n + 1)]
 
 
-def select(inp: StaircaseInput) -> tuple[Trial | None, bool]:
+def select(inp: StaircaseInput, landing_extra_mm: float = 0.0) -> tuple[Trial | None, bool]:
     """The design shown, and whether it passes every check (interpretation 179).
 
     * Waist blank: the least, from 100 mm in 10 mm steps, at which the smallest bar 100 mm apart or more, at the spacing its area
@@ -604,14 +619,14 @@ def select(inp: StaircaseInput) -> tuple[Trial | None, bool]:
     """
     if inp.waist_mm is None:
         for t in waists(inp):
-            tr = next((x for x in (evaluate(inp, t, dia, PRACTICAL_MIN_SPACING, close_up=False) for dia in _dias(inp, t)) if x is not None), None)
+            tr = first_fit(inp, t, landing_extra_mm)
             if tr is not None and not tr.fails():
                 return tr, True
     tried: list[Trial] = []
     for floor in (PRACTICAL_MIN_SPACING, ABSOLUTE_MIN_SPACING):
         for t in waists(inp):
             for dia in _dias(inp, t):
-                tr = evaluate(inp, t, dia, floor)
+                tr = evaluate(inp, t, dia, floor, landing_extra_mm=landing_extra_mm)
                 if tr is None:
                     continue
                 if not tr.fails():
@@ -663,11 +678,7 @@ def design_staircase(inp: StaircaseInput) -> dict[str, Any]:
                         "or wall gives." if g.faces is not None else "The flight is designed as a slab simply supported on the landings.")
                + " The steps are unreinforced, cast on the waist.")
 
-    reinforcement = {
-        "geometry": asdict(g), "cover": r["cover"], "dia": r["dia"], "spacing": main.spacing, "area": round(main.area, 1),
-        "dist_dia": dist.dia, "dist_spacing": dist.spacing, "top_spacing": r["top"].spacing if r["top"] else None,
-        "ld": r["ld"], "bend": r["bend"], "width": inp.width_mm, "sides": r["ns"], "extent": slab_extent(g),
-    }
+    reinforcement = reinforcement_of(inp, r)
     bbs = staircase_detailing.bar_schedule(inp, reinforcement)
     quantities = staircase_detailing.quantities(inp, reinforcement, bbs)
     drawing = staircase_detailing.drawing(inp, reinforcement)
@@ -687,7 +698,6 @@ def design_staircase(inp: StaircaseInput) -> dict[str, Any]:
         {"label": "Steel", "sym": "", "value": quantities["steel_kg"], "unit": "kg", "dp": 1},
         {"label": "Concrete", "sym": "", "value": quantities["concrete_m3"], "unit": "m3", "dp": 3},
     ]
-    kinks = r["kinks"]
     return {
         "element_type": ELEMENT_TYPE,
         "engine_version": ENGINE_VERSION,
@@ -698,30 +708,53 @@ def design_staircase(inp: StaircaseInput) -> dict[str, Any]:
         "checks_total": len(checks),
         "max_utilisation": max(utils) if utils else None,
         "key_results": key_results,
-        "data": {
-            "t": g.t, "dia": r["dia"], "cover": r["cover"], "theta_deg": round(math.degrees(g.theta), 6), "going": g.going, "rise": g.rise,
-            "span": round(g.span, 3), "xk1": round(g.xk1, 3), "xk2": round(g.xk2, 3), "eb": round(g.eb, 3), "et": round(g.et, 3),
-            "rho": round(r["rho"], 6), "share": r["share"],
-            "g_w": round(r["g_w"], 6), "g_s": round(r["g_s"], 6), "g_f": round(r["g_f"], 6), "g_l": round(r["g_l"], 6),
-            "w_f": round(r["w_f"], 6), "w_l": round(r["w_l"], 6),
-            "ra": round(an.ra, 6), "rb": round(an.rb, 6), "x0": round(an.x0, 6), "mu": round(an.mu, 6), "mu_lim": round(r["mu_lim"], 6),
-            "va": round(r["va"], 6), "vb": round(r["vb"], 6), "vu": round(r["vu"], 6), "d": round(r["d"], 3), "d_dist": round(r["d_dist"], 3),
-            "as_flex": round(r["as_flex"], 4), "as_min": round(r["as_min"], 4), "as_req": round(r["as_req"], 4),
-            "spacing": main.spacing, "as_prov": round(main.area, 4), "s_max": r["s_max"],
-            "dist_dia": dist.dia, "dist_spacing": dist.spacing, "dist_area": round(dist.area, 4), "s_max_dist": r["s_max_dist"],
-            "as_top": round(r["as_top"], 4), "top_spacing": top_bars.spacing if top_bars else None,
-            "tau_v": round(r["tau_v"], 6), "pt": round(r["pt"], 6), "tau_c": round(r["tau_c"], 6), "k": round(r["k"], 6),
-            "fs": round(r["fs"], 6), "kt": round(r["kt"], 6), "defl_ratio": round(g.span / r["d"], 6), "defl_allow": round(r["allow"], 6),
-            "ld": round(r["ld"], 4), "anchor_need": round(r["need"], 4), "anchor_bottom": round(r["anchors"]["bottom"], 4),
-            "anchor_top": round(r["anchors"]["top"], 4), "bend": r["bend"],
-            "kink_flight": round(kinks[0], 4) if kinks else None, "kink_landing": round(kinks[1], 4) if kinks else None,
-        },
+        "data": data_of(r),
         "reinforcement": reinforcement,
         "sheet": sheet.to_dict(),
         "bbs": bbs,
         "quantities": quantities,
         "drawing": drawing,
         "charts": [],
+    }
+
+
+def reinforcement_of(inp: StaircaseInput, r: dict[str, Any]) -> dict[str, Any]:
+    """What the detailing reads: the geometry, cover and bars of a chosen design."""
+    g: Geometry = r["g"]
+    main: Bars = r["main"]
+    dist: Bars = r["dist"]
+    return {
+        "geometry": asdict(g), "cover": r["cover"], "dia": r["dia"], "spacing": main.spacing, "area": round(main.area, 1),
+        "dist_dia": dist.dia, "dist_spacing": dist.spacing, "top_spacing": r["top"].spacing if r["top"] else None,
+        "ld": r["ld"], "bend": r["bend"], "width": inp.width_mm, "sides": r["ns"], "extent": slab_extent(g),
+    }
+
+
+def data_of(r: dict[str, Any]) -> dict[str, Any]:
+    """The figures of a chosen design, for the result's data."""
+    g: Geometry = r["g"]
+    an: Analysis = r["an"]
+    main: Bars = r["main"]
+    dist: Bars = r["dist"]
+    top_bars: Bars | None = r["top"]
+    kinks = r["kinks"]
+    return {
+        "t": g.t, "dia": r["dia"], "cover": r["cover"], "theta_deg": round(math.degrees(g.theta), 6), "going": g.going, "rise": g.rise,
+        "span": round(g.span, 3), "xk1": round(g.xk1, 3), "xk2": round(g.xk2, 3), "eb": round(g.eb, 3), "et": round(g.et, 3),
+        "rho": round(r["rho"], 6), "share": r["share"],
+        "g_w": round(r["g_w"], 6), "g_s": round(r["g_s"], 6), "g_f": round(r["g_f"], 6), "g_l": round(r["g_l"], 6),
+        "w_f": round(r["w_f"], 6), "w_l": round(r["w_l"], 6),
+        "ra": round(an.ra, 6), "rb": round(an.rb, 6), "x0": round(an.x0, 6), "mu": round(an.mu, 6), "mu_lim": round(r["mu_lim"], 6),
+        "va": round(r["va"], 6), "vb": round(r["vb"], 6), "vu": round(r["vu"], 6), "d": round(r["d"], 3), "d_dist": round(r["d_dist"], 3),
+        "as_flex": round(r["as_flex"], 4), "as_min": round(r["as_min"], 4), "as_req": round(r["as_req"], 4),
+        "spacing": main.spacing, "as_prov": round(main.area, 4), "s_max": r["s_max"],
+        "dist_dia": dist.dia, "dist_spacing": dist.spacing, "dist_area": round(dist.area, 4), "s_max_dist": r["s_max_dist"],
+        "as_top": round(r["as_top"], 4), "top_spacing": top_bars.spacing if top_bars else None,
+        "tau_v": round(r["tau_v"], 6), "pt": round(r["pt"], 6), "tau_c": round(r["tau_c"], 6), "k": round(r["k"], 6),
+        "fs": round(r["fs"], 6), "kt": round(r["kt"], 6), "defl_ratio": round(g.span / r["d"], 6), "defl_allow": round(r["allow"], 6),
+        "ld": round(r["ld"], 4), "anchor_need": round(r["need"], 4), "anchor_bottom": round(r["anchors"]["bottom"], 4),
+        "anchor_top": round(r["anchors"]["top"], 4), "bend": r["bend"],
+        "kink_flight": round(kinks[0], 4) if kinks else None, "kink_landing": round(kinks[1], 4) if kinks else None,
     }
 
 
