@@ -21,8 +21,13 @@ From the clauses of IS 456:2000 and the classical theory of earth pressure, by a
   * K_p by Coulomb's passive formula for a vertical wall without friction on level ground, cos^2 phi / (1 - sin phi)^2 (engine:
     (1 + sin phi) / (1 - sin phi)); the passive thrust on the base's front face or the key's by Simpson's rule on its pressure;
   * the shear key's least depth by solving K_p gamma (D_f a + a^2/2) = P_p,needed for a, rounded up to 50 mm (engine: a search
-    in 50 mm steps); its moment and shear by Simpson's rule on the pressure times the arm; its bars as above, the area also
-    enough to develop them within the base; a key 50 mm narrower fails with every bar, and a smaller bar fails at its width.
+    in 50 mm steps), by bisection on the thrust where the soil in front is wet; its moment and shear by Simpson's rule on the
+    pressure times the arm; its bars as above, the area also enough to develop them within the base; a key 50 mm narrower fails
+    with every bar, and a smaller bar fails at its width;
+  * a water table (STR-054): the effective pressure and the water's by Simpson's rule in two pieces split at the water table, on
+    the stem, the heel's plane and the soil in front (engine: closed forms over the pieces); the soil over the heel as a dry and a
+    wet polygon by the shoelace formula; the uplift and its moment by Simpson's rule on its diagram under the base, and in the
+    strips of the heel and the toe (engine: a trapezoid and integrals in closed form).
 
 Run:  python tests/handcheck/check_retaining_wall.py
 """
@@ -37,13 +42,15 @@ from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
 from app.modules.structural.domain.retaining_wall import RetainingWallInput, design_retaining_wall  # noqa: E402
-from app.modules.structural.domain.retaining_wall import key_actions as _KEY_ACTIONS  # noqa: E402  (to build a faulty engine from)
+from app.modules.structural.domain.retaining_wall import heads as _HEADS  # noqa: E402
+from app.modules.structural.domain.retaining_wall import key_actions as _KEY_ACTIONS  # noqa: E402  (to build faulty engines from)
 
 BASE = dict(
     mark="RW1", length_mm=10000, retained_height_mm=4000, soil_unit_weight_kn_m3=18, phi_deg=30, backfill_slope_deg=0, surcharge_kn_m2=10,
     sbc_kn_m2=200, friction=0.5, founding_depth_mm=None, stem_top_mm=200, stem_base_mm=None, base_thickness_mm=None, toe_mm=None,
     heel_mm=None, load_factor=1.5, concrete_unit_weight_kn_m3=25, fck=25, fy=415, exposure="moderate", clear_cover_mm=None,
     max_aggregate_mm=20, stem_bar_dia_mm=None, base_bar_dia_mm=None, sliding_resistance="friction", key_depth_mm=None,
+    water="drained", water_table_mm=0, saturated_unit_weight_kn_m3=20,
 )
 
 # By hand for the defaults: K_a = 1/3; D_f,min = (200 / 18)(1/3)^2 = 1.235 m, so 1250; H = 5250 and, under a 350 base, h = 4900;
@@ -84,12 +91,24 @@ CASES: list[tuple[str, dict] | tuple[str, dict, set[str]]] = [
     ("shear key, Fe250 M20", dict(sliding_resistance="key", fy=250, fck=20, exposure="mild")),
     ("shear key, poor soil founded deep", dict(sliding_resistance="key", sbc_kn_m2=120, friction=0.4, phi_deg=26, founding_depth_mm=1800)),
     ("base too narrow entered", dict(toe_mm=300, heel_mm=1500), {"overturning", "sliding", "middle_third", "bearing"}),
+    ("water up to the top", dict(water="water_table", water_table_mm=0)),
+    ("water table 2 m down", dict(water="water_table", water_table_mm=2000)),
+    ("water table below the ground in front", dict(water="water_table", water_table_mm=4500)),
+    ("water table below the base", dict(water="water_table", water_table_mm=6000)),
+    ("water, sloping backfill", dict(water="water_table", water_table_mm=1500, retained_height_mm=3000, backfill_slope_deg=15)),
+    ("water, heavy saturated soil", dict(water="water_table", water_table_mm=1000, saturated_unit_weight_kn_m3=22, phi_deg=34)),
+    ("water, passive pressure in front", dict(water="water_table", water_table_mm=4500, sliding_resistance="passive")),
+    ("water, shear key", dict(water="water_table", water_table_mm=1500, sliding_resistance="key")),
+    ("water in front, shear key in wet soil", dict(water="water_table", water_table_mm=4400, sliding_resistance="key", friction=0.4)),
+    ("water, Fe500 tall wall", dict(water="water_table", water_table_mm=3000, retained_height_mm=6000, stem_top_mm=250, fy=500, fck=30)),
 ]
 
 STOPS: list[tuple[str, dict, str]] = [
     ("the stem entered far too thin", dict(retained_height_mm=6000, stem_base_mm=200), "The stem's thickness entered needs compression steel"),
     ("the base entered far too thin", dict(base_thickness_mm=200, toe_mm=300, heel_mm=4000), "The base's thickness entered needs compression steel"),
     ("soil too weak for any base", dict(retained_height_mm=8000, sbc_kn_m2=60), "No base up to 15 m wide"),
+    ("the uplift under a long toe more than the weight", dict(water="water_table", water_table_mm=0, retained_height_mm=1000, founding_depth_mm=3000,
+                                                             base_thickness_mm=1000, toe_mm=4000, heel_mm=300), "The uplift under the base is more"),
 ]
 
 # Table 19, tau_c in N/mm2, as commonly published
@@ -105,6 +124,7 @@ _BOND = {20: 1.2, 25: 1.4, 30: 1.5, 35: 1.7, 40: 1.9}  # Cl. 26.2.1.1, plain bar
 _COVER = {"mild": 20, "moderate": 30, "severe": 45, "very_severe": 50, "extreme": 75}  # Table 16
 _GRADE = {"mild": 20, "moderate": 25, "severe": 30, "very_severe": 35, "extreme": 40}  # Table 5
 DIAS = (10, 12, 16, 20, 25)
+GW = 9.81  # kN/m3, fresh water
 AS_TOL = 1e-3  # the closed form of Annex G-1.1(b) takes 4.6 for 4 / 0.87
 MESH = (8, 10, 12)
 STRIPS = 2000
@@ -193,6 +213,33 @@ def simpson(f, a: float, b: float, n: int = 20) -> float:
     return h / 3 * (f(a) + f(b) + sum((4 if i % 2 else 2) * f(a + i * h) for i in range(1, n)))
 
 
+def simpson2(f, a: float, b: float, kink: float, n: int = 20) -> float:
+    """Simpson's rule in two pieces, split where the integrand bends (the water table), each exact for a cubic."""
+    if kink <= a or kink >= b:
+        return simpson(f, a, b, n)
+    return simpson(f, a, kink, n) + simpson(f, kink, b, n)
+
+
+def hw_of(s: dict) -> float:
+    """The water table's depth below the top of the backfill at the wall, m; infinite when drained."""
+    return s["water_table_mm"] / 1000 if s["water"] == "water_table" else math.inf
+
+
+def sigma(s: dict, z: float, zw: float) -> float:
+    """The vertical effective stress z m below a surface with the water table zw m below it."""
+    g, gsub = s["soil_unit_weight_kn_m3"], s["saturated_unit_weight_kn_m3"] - GW
+    return g * z if z <= zw else g * zw + gsub * (z - zw)
+
+
+def u_water(z: float, zw: float) -> float:
+    return GW * max(z - zw, 0.0)
+
+
+def front_zw(s: dict) -> float:
+    """The water's depth below the ground in front: the same level as behind, or the ground where that is lower."""
+    return max(hw_of(s) - s["retained_height_mm"] / 1000, 0.0)
+
+
 def shoelace(pts: list[tuple[float, float]]) -> tuple[float, float]:
     """(area, x of the centroid) of a polygon."""
     a = cx = 0.0
@@ -233,12 +280,12 @@ def founding(s: dict, db: float) -> float:
 # ------------------------------------------------------------------------------------------------------------ statics by hand
 
 def passive_thrust(s: dict, df: float, db: float, key: float) -> float:
-    """The passive thrust counted against sliding, kN: Simpson on K_p gamma z over the base's front face or the key's."""
-    kp, gs = kp_coulomb(s["phi_deg"]), s["soil_unit_weight_kn_m3"]
+    """The passive thrust counted against sliding, kN: Simpson on K_p sigma'_v over the base's front face or the key's."""
+    kp, zf = kp_coulomb(s["phi_deg"]), front_zw(s)
     if s["sliding_resistance"] == "passive":
-        return simpson(lambda z: kp * gs * z, (df - db) / 1000, df / 1000, 8)
+        return simpson2(lambda z: kp * sigma(s, z, zf), (df - db) / 1000, df / 1000, zf, 8)
     if s["sliding_resistance"] == "key" and key > 0:
-        return simpson(lambda z: kp * gs * z, df / 1000, (df + key) / 1000, 8)
+        return simpson2(lambda z: kp * sigma(s, z, zf), df / 1000, (df + key) / 1000, zf, 8)
     return 0.0
 
 
@@ -252,31 +299,53 @@ def statics(s: dict, df: float, db: float, tb: float, toe: float, heel: float, k
     rise = Lh * math.tan(beta)
     hv = H + rise
     ka = ka_coulomb(s["phi_deg"], s["backfill_slope_deg"])
-    p_s = simpson(lambda z: ka * gs * z, 0, hv)
+    zw = hw_of(s) + rise  # the water's depth below the surface at the heel's plane
+    p_s = simpson2(lambda z: ka * sigma(s, z, zw), 0, hv, zw)
     p_q = simpson(lambda z: ka * q, 0, hv)
-    m_s = simpson(lambda z: ka * gs * z * (hv - z), 0, hv)
+    m_s = simpson2(lambda z: ka * sigma(s, z, zw) * (hv - z), 0, hv, zw)
     m_q = simpson(lambda z: ka * q * (hv - z), 0, hv)
+    p_w = simpson2(lambda z: u_water(z, zw), 0, hv, zw)
+    m_w = simpson2(lambda z: u_water(z, zw) * (hv - z), 0, hv, zw)
     cb, sb = math.cos(beta), math.sin(beta)
     concrete = [(0, 0), (B, 0), (B, Db), (T + tb_, Db), (T + tb_, H), (T + tb_ - tt, H), (T, Db), (0, Db)]
     soil = [(T + tb_, Db), (B, Db), (B, H + rise), (T + tb_, H)]
     ac, xc = shoelace(concrete)
     asl, xs = shoelace(soil)
-    w_d = gc * ac + gs * asl + p_s * sb
-    mr_d = gc * ac * xc + gs * asl * xs + p_s * sb * B
+    yw = H - hw_of(s)  # the water's level above the base's underside
+    if Db < yw:  # the soil over the heel below it, saturated
+        aw, xw = shoelace([(T + tb_, Db), (B, Db), (B, yw), (T + tb_, yw)])
+    else:
+        aw, xw = 0.0, 0.0
+    gsat = s["saturated_unit_weight_kn_m3"]
+    w_soil = gs * (asl - aw) + gsat * aw
+    m_soil = gs * (asl * xs - aw * xw) + gsat * aw * xw
+    w_d = gc * ac + w_soil + p_s * sb
+    mr_d = gc * ac * xc + m_soil + p_s * sb * B
+    # the uplift: the head over the base's underside behind, and in front the same level but not above the ground there
+    hu = max(yw, 0.0)
+    hf = min(hu, df / 1000)
+
+    def up(x: float) -> float:
+        return GW * (hf + (hu - hf) * x / B)
+    U = simpson(up, 0, B, 4)
+    m_u = simpson(lambda x: up(x) * x, 0, B, 4)
     w_q, pv_q = q * Lh, p_q * sb
     mo_s, mo_q = m_s * cb, m_q * cb
-    mo = mo_s + mo_q
-    cases = (pressure(w_d + w_q + pv_q, mr_d + w_q * (T + tb_ + Lh / 2) + pv_q * B - mo, B), pressure(w_d, mr_d - mo, B))
-    ph = (p_s + p_q) * cb
+    mo = mo_s + mo_q + m_w + m_u
+    cases = (pressure(w_d + w_q + pv_q - U, mr_d + w_q * (T + tb_ + Lh / 2) + pv_q * B - mo, B), pressure(w_d - U, mr_d - mo, B))
+    ph = (p_s + p_q) * cb + p_w
     pp = passive_thrust(s, df, db, key)
-    resistance = s["friction"] * 0.9 * w_d + 0.9 * pp
+    resistance = s["friction"] * max(0.9 * w_d - U, 0.0) + 0.9 * pp
     return dict(ka=ka, H=H * 1000, h=(H - Db) * 1000, B=B * 1000, hv=hv * 1000, p_s=p_s, p_q=p_q, ph=ph, mo_d=mo_s, mo_q=mo_q, mr_d=mr_d, w_d=w_d,
-                pv_s=p_s * sb, pv_q=pv_q, overturning=1.2 * mo_s + 1.4 * mo_q, restoring=0.9 * mr_d, resistance=resistance, pp=pp,
-                fs=resistance / ph if ph > 0 else math.inf, cases=cases, w_c=gc * ac, w_soil=gs * asl)
+                pv_s=p_s * sb, pv_q=pv_q, overturning=1.2 * (mo_s + m_w + m_u) + 1.4 * mo_q, restoring=0.9 * mr_d, resistance=resistance, pp=pp,
+                fs=resistance / ph if ph > 0 else math.inf, cases=cases, w_c=gc * ac, w_soil=w_soil, pw=p_w, mo_w=m_w, u=U, mo_u=m_u,
+                h_heel=hu * 1000, h_toe=hf * 1000, up=up)
 
 
 def pressure(V: float, M: float, B: float) -> dict:
     """The line a + b x over the base with force V and moment M about the toe: B a + B^2/2 b = V, B^2/2 a + B^3/3 b = M."""
+    if V <= 0:
+        return dict(v=V, m=M, e=0.0, q_toe=0.0, q_heel=0.0, q_max=0.0, f=lambda x: 0.0, full=False)
     det = B * B ** 3 / 3 - (B ** 2 / 2) ** 2
     a = (V * B ** 3 / 3 - M * B ** 2 / 2) / det
     b = (B * M - B ** 2 / 2 * V) / det
@@ -306,12 +375,14 @@ def base_actions(s: dict, st: dict, db: float, tb: float, toe: float, heel: floa
     gc, gs, q, gf = s["concrete_unit_weight_kn_m3"], s["soil_unit_weight_kn_m3"], s["surcharge_kn_m2"], s["load_factor"]
     tanb = math.tan(math.radians(s["backfill_slope_deg"]))
     T, x0, Lh, Db, h = toe / 1000, (toe + tb) / 1000, heel / 1000, db / 1000, st["h"] / 1000
+    gsat = s["saturated_unit_weight_kn_m3"]
+    wet = min(max(h - hw_of(s), 0.0), h)  # the depth of saturated soil over the heel
     heel_m, heel_v, toe_m = [], [], []
     for i, c in enumerate(st["cases"]):
         dx, mm, vv = Lh / STRIPS, 0.0, 0.0
         for j in range(STRIPS):
             x = x0 + (j + 0.5) * dx
-            net = (gc * Db + gs * (h + (x - x0) * tanb) + (q if i == 0 else 0.0) - c["f"](x)) * dx
+            net = (gc * Db + gs * (h + (x - x0) * tanb) + (gsat - gs) * wet + (q if i == 0 else 0.0) - c["f"](x) - st["up"](x)) * dx
             mm += net * (x - x0)
             vv += net
         pv = st["pv_s"] + (st["pv_q"] if i == 0 else 0.0)
@@ -320,7 +391,7 @@ def base_actions(s: dict, st: dict, db: float, tb: float, toe: float, heel: floa
         dx, mt = T / STRIPS, 0.0
         for j in range(STRIPS):
             x = (j + 0.5) * dx
-            mt += (c["f"](x) - gc * Db) * dx * (T - x)
+            mt += (c["f"](x) + st["up"](x) - gc * Db) * dx * (T - x)
         toe_m.append(gf * mt)
     return dict(heel_m=heel_m, heel_v=max(abs(v) for v in heel_v), toe_m=toe_m, heel_hog=max(max(heel_m), 0.0), heel_sag=max(-min(heel_m), 0.0),
                 toe_sag=max(max(toe_m), 0.0), toe_hog=max(-min(toe_m), 0.0))
@@ -334,7 +405,7 @@ def toe_shear(s: dict, st: dict, db: float, toe: float, d: float) -> float:
     out = []
     for c in st["cases"]:
         dx = xs / STRIPS
-        out.append(gf * sum((c["f"]((j + 0.5) * dx) - gc * db / 1000) * dx for j in range(STRIPS)))
+        out.append(gf * sum((c["f"]((j + 0.5) * dx) + st["up"]((j + 0.5) * dx) - gc * db / 1000) * dx for j in range(STRIPS)))
     return max(max(out), 0.0)
 
 
@@ -343,12 +414,13 @@ def toe_shear(s: dict, st: dict, db: float, toe: float, d: float) -> float:
 def stem_forces(s: dict, h_mm: float, y: float = 0.0) -> tuple[float, float]:
     """Factored moment and shear in the stem y mm above the base, Simpson on the horizontal pressure on its back face."""
     ka = ka_coulomb(s["phi_deg"], s["backfill_slope_deg"])
-    cb, gs, q, gf = math.cos(math.radians(s["backfill_slope_deg"])), s["soil_unit_weight_kn_m3"], s["surcharge_kn_m2"], s["load_factor"]
+    cb, q, gf = math.cos(math.radians(s["backfill_slope_deg"])), s["surcharge_kn_m2"], s["load_factor"]
     z = (h_mm - y) / 1000
+    zw = hw_of(s)
 
     def p(u: float) -> float:
-        return ka * cb * (gs * u + q)
-    return gf * simpson(lambda u: p(u) * (z - u), 0, z, 8), gf * simpson(p, 0, z, 8)
+        return ka * cb * (sigma(s, u, zw) + q) + u_water(u, zw)
+    return gf * simpson2(lambda u: p(u) * (z - u), 0, z, zw, 8), gf * simpson2(p, 0, z, zw, 8)
 
 
 def stem_trial(s: dict, h: float, tb: float, dia: int, cover: float) -> dict:
@@ -479,15 +551,22 @@ def key_depth(s: dict, df: float, db: float, tb: float, toe: float, heel: float)
         return 0.0, 0.0
     need = (1.4 * st0["ph"] - st0["resistance"]) / 0.9
     D, c = df / 1000, kp_coulomb(s["phi_deg"]) * s["soil_unit_weight_kn_m3"]
-    raw = (-D + math.sqrt(D * D + 2 * need / c)) * 1000
+    if front_zw(s) < D + 0.6:  # the soil in front wet within the key's reach: bisection on the thrust
+        lo, hi = 0.0, 5.0
+        for _ in range(100):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if passive_thrust(dict(s, sliding_resistance="key"), df, db, mid * 1000) < need else (lo, mid)
+        raw = (lo + hi) / 2 * 1000
+    else:
+        raw = (-D + math.sqrt(D * D + 2 * need / c)) * 1000
     return min(max(ceil_to(raw, 50), 150.0), 600.0), raw
 
 
 def key_trial(s: dict, df: float, db: float, a: float, w: float, dia: int, top_dia: int, cover: float) -> dict:
     fck, fy, gf = float(s["fck"]), float(s["fy"]), s["load_factor"]
-    kp, gs, D, A = kp_coulomb(s["phi_deg"]), s["soil_unit_weight_kn_m3"], df / 1000, a / 1000
-    mu = gf * simpson(lambda y: kp * gs * (D + y) * y, 0, A, 8)
-    vu = gf * simpson(lambda y: kp * gs * (D + y), 0, A, 8)
+    kp, zf, D, A = kp_coulomb(s["phi_deg"]), front_zw(s), df / 1000, a / 1000
+    mu = gf * simpson2(lambda y: kp * sigma(s, D + y, zf) * y, 0, A, zf - D, 8)
+    vu = gf * simpson2(lambda y: kp * sigma(s, D + y, zf), 0, A, zf - D, 8)
     d = w - cover - dia / 2
     lim = mu_lim(fck, fy, 1000, d)
     out = dict(w=w, a=a, dia=dia, d=d, mu=mu, vu=vu, mu_lim=lim, k=k_slab(w), ld=ld(dia, fck, fy), as_min=pct(fy) * 1000 * w,
@@ -596,6 +675,14 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     st = statics(s, d["df"], db, tb, toe, heel, a)
     for k in ("H", "h", "B", "hv", "p_s", "p_q", "ph", "mo_d", "mo_q", "mr_d", "w_d", "overturning", "restoring", "resistance", "fs", "pp"):
         same(k, d[k], st[k])
+    if s["water"] == "water_table":
+        ew = d["water"]
+        for k in ("pw", "mo_w", "u", "mo_u", "h_heel", "h_toe"):
+            same(f"water {k}", ew[k], st[k])
+        same("water in front", ew["front"], front_zw(s) * 1000)
+        same("gamma'", ew["gsub"], s["saturated_unit_weight_kn_m3"] - GW)
+    elif d["water"] is not None:
+        bad.append(f"{name}: water without the water's option")
     if s["sliding_resistance"] != "friction":
         same("K_p", d["kp"], kp_coulomb(s["phi_deg"]))
     weights = {ld_["key"]: ld_["w"] for ld_ in d["loads"]}
@@ -855,6 +942,10 @@ FAULTS = [
     ("the key's pressure from nought at the base's underside", f"{RW}.key_actions", lambda inp, df, a: _KEY_ACTIONS(inp, 0.0, a),
      "shear key, low friction"),
     ("a factor of 1.3 against sliding", f"{RW}.SLIDING", 1.3, "shear key, the least depth"),
+    ("the water's pressure and the uplift left out", f"{RW}.WATER", 0.0, "water table 2 m down"),
+    ("gamma_sat in place of gamma' below the water table", f"{RW}.submerged", lambda inp: inp.saturated_unit_weight_kn_m3, "water table 2 m down"),
+    ("the uplift uniform at the heel's head", f"{RW}.heads", lambda inp, geo: (_HEADS(inp, geo)[1], _HEADS(inp, geo)[1]), "water up to the top"),
+    ("the soil in front dry below the water table", f"{RW}.front_water", lambda inp: math.inf, "water, passive pressure in front"),
 ]
 
 
@@ -895,6 +986,11 @@ def main() -> int:
         warned = any("dimensions entered" in f["message"] for f in res["sheet"]["flags"])
         if warned != (entered and bool(failed - {"grade", "cover", "founding"})):
             bad.append(f"{name}: the warning on the dimensions entered {'given' if warned else 'missing'}")
+    # a water table below the base and the key changes nothing: the drained wall's design to the last value
+    deep = design_retaining_wall(RetainingWallInput(**dict(BASE, water="water_table", water_table_mm=6000)))
+    for k in ("key_results", "bbs", "quantities"):
+        if deep[k] != base[k]:
+            bad.append(f"water below the base: {k} differ from the drained wall's")
     for name, ov, want in STOPS:
         res = design_retaining_wall(RetainingWallInput(**dict(BASE, **ov)))
         if res["status"] != "stopped" or not (res["stop_message"] or "").startswith(want):

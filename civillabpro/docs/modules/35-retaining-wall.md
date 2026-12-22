@@ -1,22 +1,24 @@
 # Module note: RCC retaining wall (STR-023)
 
-Built 21 December 2026; released in 0.12.0 on 21 December 2026. A new structural element, the **RCC retaining wall** (`retaining_wall`, engine 1.0.0; 1.1.0 since 22 December 2026, STR-053). It designs a cantilever wall, a stem on a base with a toe and a heel, for one metre of its length:
+Built 21 December 2026; released in 0.12.0 on 21 December 2026. A new structural element, the **RCC retaining wall** (`retaining_wall`, engine 1.0.0; 1.1.0 since 22 December 2026, STR-053; 1.2.0 the same day, STR-054). It designs a cantilever wall, a stem on a base with a toe and a heel, for one metre of its length:
 
-* the earth pressure, level or sloping backfill with a surcharge;
+* the earth pressure, level or sloping backfill with a surcharge, drained or with a water table behind the wall;
 * overturning, sliding (by friction alone, with the passive pressure in front of the base, or with a shear key) and the pressure under the base;
 * the stem, with every other bar stopped;
 * the heel and the toe;
 * the bars developed;
 * the least sizes that pass.
 
-IS 456:2000 has no section on retaining walls. The wall is designed from its general clauses (Cl. 20 for stability, the rules for slabs and footings), with Rankine's earth pressure as in the textbooks (interpretations 166 to 172, and 193 to 195 for the passive pressure and the key).
+IS 456:2000 has no section on retaining walls. The wall is designed from its general clauses (Cl. 20 for stability, the rules for slabs and footings), with Rankine's earth pressure as in the textbooks (interpretations 166 to 172, 193 to 195 for the passive pressure and the key, and 199 and 200 for the water table).
 
 | Item | State |
 |---|---|
 | STR-023 retaining wall, the cantilever wall | done |
 | STR-052 the counterfort wall | later |
 | STR-053 a shear key and the passive pressure in front | done (engine 1.1.0, 22 December 2026) |
-| STR-054 water pressure, the earthquake's pressure, layered or cohesive soils | later |
+| STR-054 a water table behind the wall | done (engine 1.2.0, 22 December 2026) |
+| STR-061 the earthquake's pressure (IS 1893 (Part 3)) | later |
+| STR-062 layered or cohesive soils | later |
 
 ## What it does
 
@@ -26,7 +28,8 @@ IS 456:2000 has no section on retaining walls. The wall is designed from its gen
     * the retained height h_r, from the ground in front to the top of the backfill at the wall;
     * the soil's unit weight gamma and angle of internal friction phi;
     * the slope of the backfill beta, less than phi;
-    * the surcharge q on the backfill.
+    * the surcharge q on the backfill;
+    * the water behind the wall: drained (the default), or a water table h_w below the top of the backfill (0: water to the top), with the soil's saturated unit weight below it (STR-054).
   * **Foundation**: the safe bearing pressure, the coefficient of friction mu under the base, and the depth of the base D_f (blank: Rankine's least depth, and not less than the base's thickness). The resistance to sliding: friction on the base alone (the default), friction and the passive pressure in front of the base, or friction and a shear key below the stem; with a key, its depth below the base (blank: the least that makes the wall safe, up to 600 mm, none where friction suffices).
   * **Size**: the stem's thickness at the top; at the base (blank: the least that passes); the base's thickness D_b (blank: the least that passes); the toe and the heel (both blank, or both entered).
   * **Loading**: the load factor (1.5) and the unit weight of concrete.
@@ -153,6 +156,31 @@ Other cases:
 * **mu 0.6 at the friction design's base** (300 / 2850 entered): friction alone gives 1.70, so no key is provided; the sheet and a flag say so.
 * **7000 retained**, stem 250 at the top: with friction, 5600 x 600 and 68.0 m3; with the least key (600 x 600, T10 @ 100), 5150 x 650 and 69.4 m3, 124 kg less steel. A 1000 mm key entered narrows the base to 4800, but the heel's shear then makes it 1250 thick (93.5 m3). That is why the engine stops at 600 mm (interpretation 194).
 
+## A water table behind the wall (STR-054)
+
+The defaults again, the water table at four depths below the top of the backfill, gamma_sat 20 kN/m3, so gamma' = 10.19. With the 350 mm base the underside is H = 5250 below the top and D_f = 1250 below the ground in front; the 450 mm bases keep D_f = 1250.
+
+| h_w | 6000 (below the base) | 4500 (below the ground in front) | 2000 | 0 (to the top) |
+|---|---|---|---|---|
+| Heads h_u at the heel's end, h_f at the toe's | none | 750, 750 | 3250, 1250 | 5250, 1250 |
+| Base (toe / stem / heel) | 3500 x 350 (300 / 350 / 2850), as drained | 3850 x 350 (300 / 350 / 3200) | 5850 x 450 (300 / 350 / 5200) | 9200 x 450 (300 / 550 / 8350) |
+| P_s, the soil's effective thrust (kN) | 82.69 | 81.96 | 68.94 | 46.81 |
+| P_w = 9.81 h_u^2 / 2 (kN) | | 2.76 | 51.81 | 135.19 |
+| U = 9.81 (h_f + h_u) B / 2 (kN) | | 28.33 | 129.12 | 293.32 |
+| P_H (kN), factor against sliding | 100.19, 1.418 | 102.21, 1.412 | 138.25, 1.412 | 199.50, 1.408 |
+| M_u at the stem's base (kN m) | 236.50 | 236.61 | 263.04 | 422.74 |
+| Largest pressure (kN/m2) | 167.6 | 147.4 | 119.7 | 111.9 |
+| Steel, concrete (one 10 m panel) | 2152.5 kg, 25.725 m3 | 2350.2 kg, 26.950 m3 | 2961.0 kg, 39.525 m3 | 5348.7 kg, 59.400 m3 |
+
+By hand at h_w = 2000:
+* On the heel's plane, 5.25 m high, sigma'_v = 18 z for 2 m, then 36 + 10.19 (z - 2): P_s = (1/3)(18 x 2^2/2 + 36 x 3.25 + 10.19 x 3.25^2/2) = (36 + 117 + 53.81) / 3 = 68.94 kN, less than the drained 82.69, but the water's P_w = 9.81 x 3.25^2 / 2 = 51.81 kN more than makes up for it. With the surcharge's P_q = 10 x 5.25 / 3 = 17.50 kN, P_H = 68.94 + 17.50 + 51.81 = 138.25 kN.
+* The water in front stands at the ground, 1.25 m over the base's underside; behind, 3.25 m. U = 9.81 x (1.25 + 3.25) x 5.85 / 2 = 129.12 kN, at 5.85 x (1.25 + 6.5) / (3 x 4.5) = 3.358 m from the toe.
+* The friction is 0.5 x (0.9 sum W_d - U), so the uplift costs about as much resistance as the water's thrust adds load; sliding sets the width, and the base widens from 3.5 to 5.85 m.
+
+Water up to the top is the case of drainage failing altogether: the base is 9.2 m wide, with 2.5 times the steel. A shear key narrows it to 8.4 m (the key 550 x 600, U-bars T10 @ 110, 5161.6 kg). At h_w = 2000 the key gives 5100 x 450. With the water below the ground in front, the passive pressure there is on gamma' below 500 mm: at h_w = 4500 it is 15.60 kN against 20.32 dry, and the drained wall's base, 3500 x 350, still passes with it.
+
+The water table is drawn in the section, behind the wall and in front where it is below the ground there, and the drawing's note says the design takes it.
+
 ## How it is built
 
 * `structural/domain/retaining_wall.py`:
@@ -163,9 +191,10 @@ Other cases:
   * `stem_trial`, `curtail`, `with_curtail`, `select_stem`;
   * `heel_toe`, `toe_shear`, `layer_trial`, `select_layer`, `stem_anchorage`;
   * `kp_rankine`, `passive` (the passive thrust counted, by the option); `key_depth`, `key_actions`, `Key`, `key_trial`, `select_key` (STR-053);
+  * `water_depth`, `submerged`, `overburden` (the effective stress's integrals over the dry and wet pieces), `heads`, `front_water`, `_water_actions` (the water's thrust and the uplift) (STR-054);
   * `search` (the base's thickness), `design_retaining_wall`, `meshes_of`, `reinforcement_of`, `_charts`.
   It reuses `app/engineering` for flexure, Table 19, the factor k, development lengths and bend radii, and `spacing_for` from the slab.
-* `structural/domain/retaining_wall_detailing.py`: the bar schedule, the quantities (with `earthwork` from the footings) and the two drawings; `key_legs`, `key_along_count` and `_key` for the shear key.
+* `structural/domain/retaining_wall_detailing.py`: the bar schedule, the quantities (with `earthwork` from the footings) and the two drawings; `key_legs`, `key_along_count` and `_key` for the shear key; `_water` for the water table.
 * A registry entry, "RCC retaining wall". No endpoint, table, screen or migration. The desktop smoke test opens the new element.
 
 ## Tests
@@ -182,16 +211,17 @@ Other cases:
   * The schedule's counts and cutting lengths; the quantities.
   * The sizes searched again: a base 50 mm thinner fails whatever its stem, width and bars; a base 50 mm narrower fails for every toe; the toe has the least pressure; a stem 50 mm thinner fails; smaller bars fail.
   * K_p by Coulomb's passive formula for a vertical wall without friction, cos^2 phi / (1 - sin phi)^2; the passive thrust by Simpson's rule.
-  * The key's least depth by solving K_p gamma (D_f a + a^2/2) = (1.4 P_H - R_friction) / 0.9 for a (the engine searches in 50 mm steps); its moment and shear by Simpson's rule; its bars as the others'; a key 50 mm narrower fails with every bar, and a smaller bar fails; its schedule and take-off.
+  * The key's least depth by solving K_p gamma (D_f a + a^2/2) = (1.4 P_H - R_friction) / 0.9 for a (the engine searches in 50 mm steps), by bisection on the thrust where the soil in front is wet; its moment and shear by Simpson's rule; its bars as the others'; a key 50 mm narrower fails with every bar, and a smaller bar fails; its schedule and take-off.
+  * (STR-054) The effective pressure and the water's by Simpson's rule in two pieces split at the water table, on the stem, the heel's plane and the soil in front; the soil over the heel as a dry and a wet polygon by the shoelace formula; the uplift and its moment by Simpson's rule on its diagram, and in the heel's and toe's strips; a water table below the base gives the drained wall to the last value.
 
   The results:
   * 263 results of the worked example agree.
-  * 7595 values of 32 other walls agree, four of them failing as expected. Twelve choose the passive pressure or a key.
-  * 3 stop states.
-  * 7 faulty engines are caught: a level backfill's K_a on a slope, the whole dead load resisting, the pressure under the base left out of the heel and the toe, the stem's shear without k; and (STR-053) K_a in place of K_p in front, the key's pressure taken from nought at the base's underside, and a factor of 1.3 against sliding.
+  * 11068 values of 42 other walls agree, four of them failing as expected. Twelve choose the passive pressure or a key; ten have a water table (STR-054): to the top, 2 m down, below the ground in front, below the base, with a sloping backfill, heavy saturated soil, the passive pressure in front, a key, a key in wet soil, and a tall Fe 500 wall.
+  * 4 stop states, one of them the uplift under a long toe more than the wall's weight.
+  * 11 faulty engines are caught: a level backfill's K_a on a slope, the whole dead load resisting, the pressure under the base left out of the heel and the toe, the stem's shear without k; (STR-053) K_a in place of K_p in front, the key's pressure taken from nought at the base's underside, and a factor of 1.3 against sliding; and (STR-054) the water's pressure and the uplift left out, gamma_sat in place of gamma' below the water table, the uplift uniform at the heel's head, and the soil in front dry below the water table.
 
   The engine's closed form for the steel takes 4.6 for 4 / 0.87, so the steel areas agree within 0.1 percent.
-* Unit tests `tests/unit/test_retaining_wall.py` (18):
+* Unit tests `tests/unit/test_retaining_wall.py` (25):
   * the worked example; Rankine's K_a and least depth;
   * the pressure within and beyond the middle third; the stability cases; the sloping backfill;
   * the least base with the most even pressure, and the quick verdict equal to `stable`;
@@ -199,17 +229,19 @@ Other cases:
   * entered sizes; validation and stops; the outputs;
   * a sweep of 48 walls;
   * (STR-053) the passive pressure in front; the least key at the least base; the key's design by hand; a key entered, too shallow and not needed; the key's schedule, take-off and drawing; a sweep of 24 walls with the passive pressure or a key.
+  * (STR-054) water to the top by closed forms; the effective stress below the table, and a table below the base changing nothing; the water in front and the passive pressure on gamma'; the uplift in the heel and the toe; validation and the uplift's stop; the outputs and the drawing; a sweep of 32 walls with a water table.
 * API test `test_retaining_wall_goes_through_the_same_life_cycle`:
   * the schema and defaults; a calculation;
   * a slope not less than phi refused (422);
   * the shared life cycle: saving, revision, workbook, DXF;
-  * the resistance to sliding's labels, the key's depth shown only with a key, and a wall with a key (its key result, section and U-bars).
-* The browser walkthrough opens a new retaining wall and checks the key result "3500 x 350". It then enters a backfill sloping at 15 degrees, sees "4300 x 450", returns to a level backfill, and saves the wall's exports.
+  * the resistance to sliding's labels, the key's depth shown only with a key, and a wall with a key (its key result, section and U-bars);
+  * (STR-054) the water's depth and saturated weight shown only with a water table, a wall with the table 2 m down, and a saturated weight below the soil's refused (422).
+* The browser walkthrough opens a new retaining wall and checks the key result "3500 x 350". It then enters a backfill sloping at 15 degrees, sees "4300 x 450", returns to a level backfill; chooses a water table (to the top, "9200 x 450"), lowers it to 2 m ("5850 x 450"), drains it again, and saves the wall's exports.
 
 ## Limits
 
 * The cantilever wall only, with a vertical earth face. The counterfort wall is STR-052.
-* Rankine's pressure of one drained, cohesionless soil. Water pressure behind the wall, layered or cohesive soils and the earthquake's pressure (IS 1893) are STR-054. Provide weep holes and a filter.
+* Rankine's pressure of one cohesionless soil, drained or with a level water table (interpretations 199, 200): the pressures hydrostatic, no flow through the soil; the water in front not above the ground there and its pressure on the toe left out; the uplift linear between the heads, and under a key the base taken as flat. The earthquake's pressure (IS 1893 (Part 3)) is STR-061; layered or cohesive soils are STR-062.
 * The passive pressure is Rankine's for level ground in front, at 0.9 against sliding, and counts only where the soil in front stays. It is left out of overturning and the pressure under the base. A key lies below the stem, at most 600 mm deep unless entered; its weight is left out of the stability (interpretations 193 to 195).
 * The search takes the least base thickness first, then the least width at it. Where the width is set by overturning or bearing rather than sliding (a high mu, or a deep key), the base can come out thick; widening it before thickening it is STR-060.
 * One uniform surcharge; line and strip loads near the wall are not covered.

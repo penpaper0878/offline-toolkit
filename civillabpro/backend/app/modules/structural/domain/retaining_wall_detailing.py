@@ -173,6 +173,8 @@ def _section(view: View, r: dict[str, Any], inp: RetainingWallInput) -> None:
     view.polyline([(0, 0), (B, 0), (B, Db), (xb, Db), (xb, Db + h), (xb - tt, Db + h), (T, Db), (0, Db)], closed=True, layer="concrete")
     view.line(-0.25 * B, df, T, df, "support")  # the ground in front
     view.line(xb, Db + h, B + 0.25 * B, Db + h + rise * 1.25, "support")  # the backfill's surface
+    if r.get("water") is not None:
+        _water(view, r, th)
     # the stem's earth face bars: to the top, and the alternate bars stopped; the leg along the bottom towards the toe
     x = xb - c - st["dia"] / 2
     yb = c + st["dia"] / 2
@@ -219,11 +221,29 @@ def _section(view: View, r: dict[str, Any], inp: RetainingWallInput) -> None:
             ((xf + (tb - tt) * 0.3, Db + 0.4 * h), f"{fr['label']} front face"))):
         view.leader(px, py, tx, Db + h - (0.6 + 1.9 * k) * th, text, th)
     tb_x = xb + max(0.45 * heel, 3.0 * th)
+    y0 = Db + 2.8 * th  # the lowest of the base's labels; lifted above the water table where that would cross them
+    if r.get("water") is not None and y0 - 0.6 * th <= H - r["water"] <= y0 + 4.8 * th:
+        y0 = H - r["water"] + 0.9 * th
     for k, ((px, py), text) in enumerate((
             ((xb + 0.1 * heel, yt), f"{top['label']} top"),
             ((xb + 0.2 * heel, yl), f"{bot['label']} bottom"),
             ((xb + 0.3 * heel, yl + bot["dia"] + bs["dia"]), f"{bs['label']} along, top and bottom"))):
-        view.leader(px, py, tb_x, Db + (6.6 - 1.9 * k) * th, text, th)
+        view.leader(px, py, tb_x, y0 + (3.8 - 1.9 * k) * th, text, th)
+
+
+def _water(view: View, r: dict[str, Any], th: float) -> None:
+    """The water table: level behind the wall, and in front where it lies below the ground there; a triangle marks it."""
+    B, T, tb, df, H = r["B"], r["toe"], r["tb"], r["df"], r["H"]
+    y = H - r["water"]
+    if y <= -PCC_THICKNESS_MM:
+        return
+    xb, x1 = T + tb, B + 0.25 * B
+    view.line(xb, y, x1, y, "centerline")
+    if y < df:
+        view.line(-0.25 * B, y, T, y, "centerline")
+    xm = x1 - 0.6 * th  # the marker at the line's end and the words beyond it, clear of the bars' labels over the backfill
+    view.polyline([(xm - 0.5 * th, y + 0.9 * th), (xm + 0.5 * th, y + 0.9 * th), (xm, y)], closed=True, layer="support")
+    view.text(x1 + 0.3 * th, y - 0.3 * th, f"water table, {r['water']:.0f} below the top", 0.8 * th)
 
 
 def _key(view: View, r: dict[str, Any], th: float) -> None:
@@ -279,7 +299,10 @@ def drawing(inp: RetainingWallInput, r: dict[str, Any]) -> dict[str, Any]:
     model.notes = [
         f"Concrete M{inp.fck}; bars Fe {inp.fy}. Clear cover {r['cover']:.0f} mm on every face.",
         f"Panels {r['length']:.0f} mm long between contraction joints; the bars along the wall stop at the joints.",
-        "Backfill with free-draining material behind the stem, with weep holes through it and a filter; the design assumes no water pressure.",
+        *(["Backfill with free-draining material behind the stem, with weep holes through it and a filter; the design assumes no water pressure."]
+          if r.get("water") is None else
+          [f"The design takes a water table {r['water']:.0f} mm below the top of the backfill, with its pressure on the wall and the uplift "
+           "under the base; weep holes and a filter would lower it."]),
         *({"passive": ["The design counts the passive pressure of the soil in front of the base: that soil must never be dug away."],
            "key": ["Cast the shear key against the undisturbed soil of its trench; the design counts the passive pressure in front of it, so the "
                    "soil in front must never be dug away."] if r.get("key") else []}.get(inp.sliding_resistance, [])),

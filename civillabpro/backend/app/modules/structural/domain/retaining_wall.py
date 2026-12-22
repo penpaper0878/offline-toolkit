@@ -2,7 +2,10 @@
 
 The wall is designed for one metre of its length (interpretation 166). Its earth face is vertical and its front face battered,
 from the stem's thickness at the top to that at the base. The earth pressure is Rankine's for a level or sloping backfill,
-a surcharge on the backfill taken as an equivalent height of soil, q / gamma; the backfill is drained (no water pressure).
+a surcharge on the backfill taken as an equivalent height of soil, q / gamma. The backfill is drained (no water pressure), or
+holds a level water table: below it the soil is saturated, its effective pressure from gamma' = gamma_sat - gamma_w, and the
+water's full pressure is added; the water stands at the same level in front, but not above the ground there, and lifts the
+base, its head varying linearly from the heel's end to the toe's (interpretations 199, 200).
 
 * The stem takes the pressure on its own back face, from the top of the backfill down to the top of the base.
 * The stability takes the pressure on the vertical plane through the heel's end, from the backfill's surface down to the
@@ -50,7 +53,7 @@ from app.modules.structural.domain.slab import Bars, spacing_for
 _f, _n = iso._f, iso._n
 
 ELEMENT_TYPE = "retaining_wall"
-ENGINE_VERSION = "1.1.0"
+ENGINE_VERSION = "1.2.0"
 CODE_BASIS = ("IS 456:2000", "IS 875 (Part 1):1987", "IS 2502:1963")
 REF = is456.CODE
 RANKINE = "Rankine's theory"
@@ -70,6 +73,7 @@ SLIDING = 1.4  # Cl. 20.2
 MESH_FRACTION = 0.5  # the front face's vertical bars: half the minimum of Cl. 26.5.2.1 (interpretation 170)
 KEY_MIN = 150.0  # the shallowest shear key tried, below the base (interpretation 194)
 KEY_MAX = 600.0  # and the deepest the engine chooses; an entered key may be deeper
+WATER = 9.81  # kN/m3, the unit weight of fresh water, IS 875 (Part 1)
 
 
 class RetainingWallInput(BaseModel):
@@ -87,6 +91,16 @@ class RetainingWallInput(BaseModel):
     phi_deg: float = _f(30, "Angle of internal friction phi", "Earth", "deg", ge=20, le=45)
     backfill_slope_deg: float = _f(0, "Slope of the backfill beta", "Earth", "deg", ge=0, le=40, description="Rising from the top of the wall; less than phi")
     surcharge_kn_m2: float = _f(10, "Surcharge on the backfill q", "Earth", "kN/m2", ge=0, le=100, description="Imposed: traffic, stored material")
+    water: Literal["drained", "water_table"] = _f(
+        "drained", "Water behind the wall", "Earth",
+        labels={"drained": "Drained: weep holes and a filter, no water pressure", "water_table": "A water table behind the wall"},
+        description="A water table where the drainage may fail or the ground water is high: its pressure on the wall and the uplift "
+                    "under the base are designed for")
+    water_table_mm: float = _f(0, "Depth of the water table h_w", "Earth", "mm", show_if={"water": ["water_table"]}, ge=0, le=15000,
+                               description="Below the top of the backfill at the wall, level; 0 for water up to the top. In front of "
+                                           "the wall at the same level, but not above the ground there")
+    saturated_unit_weight_kn_m3: float = _f(20, "Saturated unit weight gamma_sat", "Earth", "kN/m3", show_if={"water": ["water_table"]},
+                                            ge=15, le=23, description="The soil below the water table, behind the wall and in front")
 
     sbc_kn_m2: float = _f(200, "Safe bearing pressure", "Foundation", "kN/m2", gt=0, le=2000,
                           description="Against the largest pressure under the base, the soil over the toe left out")
@@ -125,6 +139,8 @@ class RetainingWallInput(BaseModel):
     def _consistent(self) -> RetainingWallInput:
         if self.backfill_slope_deg >= self.phi_deg:
             raise ValueError("The slope of the backfill must be less than its angle of internal friction.")
+        if self.water == "water_table" and self.saturated_unit_weight_kn_m3 < self.soil_unit_weight_kn_m3:
+            raise ValueError("The soil's saturated unit weight must not be less than its unit weight above the water table.")
         if self.stem_base_mm is not None and self.stem_base_mm < self.stem_top_mm:
             raise ValueError("The stem must be at least as thick at its base as at its top.")
         if (self.toe_mm is None) != (self.heel_mm is None):
@@ -198,27 +214,69 @@ class Geometry:
         return self.tt + (self.tb - self.tt) * z / self.h
 
 
+# ---------------------------------------------------------------------------------------------------------------- the water table
+
+def water_depth(inp: RetainingWallInput) -> float:
+    """The water table's depth below the top of the backfill at the wall, m; infinite for a drained backfill."""
+    return inp.water_table_mm / 1000.0 if inp.water == "water_table" else math.inf
+
+
+def submerged(inp: RetainingWallInput) -> float:
+    """The soil's unit weight below the water table for its effective stress, gamma' = gamma_sat - gamma_w, kN/m3 (interpretation 199)."""
+    return inp.saturated_unit_weight_kn_m3 - WATER
+
+
+def overburden(inp: RetainingWallInput, zw: float, y1: float, y2: float, y0: float) -> tuple[float, float]:
+    """(the integral of sigma'_v dy, the integral of sigma'_v (y - y0) dy) over y1 to y2 m below a surface, the vertical effective
+    stress sigma'_v = gamma y down to the water table zw m below it and gamma zw + gamma' (y - zw) beyond (interpretation 199)."""
+    g, gw = inp.soil_unit_weight_kn_m3, submerged(inp)
+    f = mo = 0.0
+    for a, b, c0, c1 in ((y1, min(y2, zw), 0.0, g), (max(y1, zw), y2, (g - gw) * zw if math.isfinite(zw) else 0.0, gw)):
+        if b > a:
+            fi = c0 * (b - a) + c1 * (b * b - a * a) / 2.0
+            f += fi
+            mo += c0 * (b * b - a * a) / 2.0 + c1 * (b ** 3 - a ** 3) / 3.0 - y0 * fi
+    return f, mo
+
+
+def heads(inp: RetainingWallInput, geo: Geometry) -> tuple[float, float]:
+    """(the head of water over the base's underside at the toe's end, at the heel's end), m (interpretation 200): the level water table
+    behind, and in front the same level but not above the ground there."""
+    hu = max(geo.H / 1000.0 - water_depth(inp), 0.0)
+    return min(hu, geo.df / 1000.0), hu
+
+
+def front_water(inp: RetainingWallInput) -> float:
+    """The water table's depth below the ground in front, m: level with that behind, and at the ground where that is lower."""
+    return max(water_depth(inp) - inp.retained_height_mm / 1000.0, 0.0)
+
+
 def passive(inp: RetainingWallInput, geo: Geometry) -> float:
-    """The passive thrust of the soil in front counted against sliding, kN per metre (interpretation 193): K_p gamma times the depth
-    below the ground in front, on the base's front face or on the shear key's below the base; nought with friction alone."""
-    kp, gs, m = kp_rankine(inp.phi_deg), inp.soil_unit_weight_kn_m3, 1e-3
+    """The passive thrust of the soil in front counted against sliding, kN per metre (interpretation 193): K_p times the vertical
+    effective stress below the ground in front (gamma' below the water table, interpretation 200), on the base's front face or on the
+    shear key's below the base; nought with friction alone."""
+    kp, m = kp_rankine(inp.phi_deg), 1e-3
     df, db, a = geo.df * m, geo.db * m, geo.key * m
     if inp.sliding_resistance == "passive":
-        return kp * gs * db * (2.0 * df - db) / 2.0
+        return kp * overburden(inp, front_water(inp), df - db, df, 0.0)[0]
     if inp.sliding_resistance == "key":
-        return kp * gs * a * (2.0 * df + a) / 2.0
+        return kp * overburden(inp, front_water(inp), df, df + a, 0.0)[0]
     return 0.0
 
 
 def stem_moment(inp: RetainingWallInput, ka: float, z: float) -> float:
-    """Service moment in the stem z mm below its top, kN m per metre: the horizontal pressure ka cos(beta) gamma (z + q/gamma)."""
-    zm = z / 1000.0
-    return ka * math.cos(math.radians(inp.backfill_slope_deg)) * (inp.soil_unit_weight_kn_m3 * zm ** 3 / 6.0 + inp.surcharge_kn_m2 * zm ** 2 / 2.0)
+    """Service moment in the stem z mm below its top, kN m per metre: the horizontal pressure K_a cos(beta) (sigma'_v + q), and the
+    water's gamma_w (z - h_w) below the water table."""
+    zm, zw = z / 1000.0, water_depth(inp)
+    soil = -overburden(inp, zw, 0.0, zm, zm)[1]
+    return (ka * math.cos(math.radians(inp.backfill_slope_deg)) * (soil + inp.surcharge_kn_m2 * zm ** 2 / 2.0)
+            + WATER * max(zm - zw, 0.0) ** 3 / 6.0)
 
 
 def stem_shear(inp: RetainingWallInput, ka: float, z: float) -> float:
-    zm = z / 1000.0
-    return ka * math.cos(math.radians(inp.backfill_slope_deg)) * (inp.soil_unit_weight_kn_m3 * zm ** 2 / 2.0 + inp.surcharge_kn_m2 * zm)
+    zm, zw = z / 1000.0, water_depth(inp)
+    soil = overburden(inp, zw, 0.0, zm, 0.0)[0]
+    return ka * math.cos(math.radians(inp.backfill_slope_deg)) * (soil + inp.surcharge_kn_m2 * zm) + WATER * max(zm - zw, 0.0) ** 2 / 2.0
 
 
 # ---------------------------------------------------------------------------------------------------------------- stability
@@ -246,7 +304,7 @@ class Pressure:
 
     @property
     def xbar(self) -> float:
-        return self.m / self.v
+        return self.m / self.v if self.v > 0 else self.B / 2.0
 
     @property
     def e(self) -> float:  # towards the toe positive
@@ -254,7 +312,7 @@ class Pressure:
 
     @property
     def full(self) -> bool:
-        return abs(self.e) <= self.B / 6.0 + 1e-9
+        return self.v > 0 and abs(self.e) <= self.B / 6.0 + 1e-9
 
     @property
     def q_toe(self) -> float:
@@ -266,6 +324,8 @@ class Pressure:
 
     def line(self) -> tuple[float, float]:
         """(q0, k): the pressure at x m from the toe is max(0, q0 + k x); beyond the middle third, a triangle over 3a."""
+        if self.v <= 0:
+            return 0.0, 0.0
         if self.full:
             return self.q_toe, (self.q_heel - self.q_toe) / self.B
         if self.e > 0:
@@ -308,10 +368,21 @@ class Stability:
     w_d: float  # kN, the dead vertical loads
     friction: float
     pp: float = 0.0  # kN, the passive thrust of the soil in front counted against sliding (interpretation 193)
+    pw: float = 0.0  # kN, the water's thrust on the vertical plane through the heel's end, horizontal (interpretation 199)
+    mo_w: float = 0.0  # its moment about the toe
+    u_toe: float = 0.0  # kN/m2, the uplift under the base at the toe's end and at the heel's (interpretation 200)
+    u_heel: float = 0.0
+    u: float = 0.0  # kN, the uplift
+    mo_u: float = 0.0  # its moment about the toe
+
+    @property
+    def mo(self) -> float:
+        """The service moment about the toe of the thrusts on the heel's plane and of the uplift."""
+        return self.mo_d + self.mo_q + self.mo_w + self.mo_u
 
     @property
     def overturning(self) -> float:
-        return OVERTURNING_DEAD * self.mo_d + OVERTURNING_IMPOSED * self.mo_q
+        return OVERTURNING_DEAD * (self.mo_d + self.mo_w + self.mo_u) + OVERTURNING_IMPOSED * self.mo_q
 
     @property
     def restoring(self) -> float:
@@ -319,19 +390,22 @@ class Stability:
 
     @property
     def resistance(self) -> float:
-        return self.friction * DEAD_FACTOR * self.w_d + DEAD_FACTOR * self.pp
+        return self.friction * max(DEAD_FACTOR * self.w_d - self.u, 0.0) + DEAD_FACTOR * self.pp
 
     @property
     def fs(self) -> float:
         return self.resistance / self.ph if self.ph > 0 else math.inf
 
+    def uplift(self, B: float) -> tuple[float, float]:
+        """(u0, k): the uplift at x m from the toe is u0 + k x."""
+        return self.u_toe, (self.u_heel - self.u_toe) / B
+
     def cases(self, B: float) -> tuple[Pressure, Pressure]:
-        """With the surcharge's weight on the heel, and without it (its pressure on the wall in both)."""
-        mo = self.mo_d + self.mo_q
+        """With the surcharge's weight on the heel, and without it (its pressure on the wall in both); the uplift in both."""
         both = (sum(ld.w for ld in self.loads), sum(ld.w * ld.x for ld in self.loads))
         dead = (sum(ld.w for ld in self.loads if ld.dead), sum(ld.w * ld.x for ld in self.loads if ld.dead))
-        return (Pressure("with the surcharge's weight on the heel", both[0], both[1] - mo, B),
-                Pressure("without the surcharge's weight", dead[0], dead[1] - mo, B))
+        return (Pressure("with the surcharge's weight on the heel", both[0] - self.u, both[1] - self.mo, B),
+                Pressure("without the surcharge's weight", dead[0] - self.u, dead[1] - self.mo, B))
 
 
 _LABELS = {
@@ -341,36 +415,53 @@ _LABELS = {
 }
 
 
-def _statics(inp: RetainingWallInput, geo: Geometry, ka: float) -> tuple[tuple[tuple[str, float, float, bool, bool], ...], float, float, float]:
-    """The vertical loads (key, W kN, x m from the toe, dead, over the heel) and the thrusts P_s, P_q on the vertical plane through the
-    heel's end, with its height H_v in m."""
+def _statics(inp: RetainingWallInput, geo: Geometry, ka: float) -> tuple[tuple[tuple[str, float, float, bool, bool], ...], float, float, float, float]:
+    """The vertical loads (key, W kN, x m from the toe, dead, over the heel), the thrusts P_s, P_q on the vertical plane through the
+    heel's end, its height H_v in m, and the moment of K_a sigma'_v about the plane's foot (the soil's thrust's, before cos beta)."""
     gc, gs, q = inp.concrete_unit_weight_kn_m3, inp.soil_unit_weight_kn_m3, inp.surcharge_kn_m2
     m = 1e-3
     T, tb, tt, Lh, h, Db, B = geo.toe * m, geo.tb * m, geo.tt * m, geo.heel * m, geo.h * m, geo.db * m, geo.B * m
     sb = math.sin(math.radians(inp.backfill_slope_deg))
     rise = geo.rise * m
     hv = h + Db + rise
-    p_s = ka * gs * hv ** 2 / 2.0
+    zw = water_depth(inp)
+    f_s, m_s = overburden(inp, zw + rise, 0.0, hv, hv)
+    p_s = ka * f_s
     p_q = ka * q * hv
+    wet = min(max(h - zw, 0.0), h)  # the soil over the heel below the water table, saturated (interpretation 199)
+    gsat = inp.saturated_unit_weight_kn_m3
     rows = (
         ("stem", gc * tt * h, T + tb - tt / 2.0, True, False),
         ("stem_taper", gc * (tb - tt) * h / 2.0, T + 2.0 * (tb - tt) / 3.0, True, False),
         ("base", gc * B * Db, B / 2.0, True, False),
-        ("soil", gs * Lh * h, T + tb + Lh / 2.0, True, True),
+        ("soil", gs * Lh * (h - wet) + gsat * Lh * wet, T + tb + Lh / 2.0, True, True),
         ("slope", gs * Lh * rise / 2.0, T + tb + 2.0 * Lh / 3.0, True, True),
         ("pv", p_s * sb, B, True, True),
         ("surcharge", q * Lh, T + tb + Lh / 2.0, False, True),
         ("pv_q", p_q * sb, B, False, True),
     )
-    return tuple(r for r in rows if r[1] > 0), p_s, p_q, hv
+    return tuple(r for r in rows if r[1] > 0), p_s, p_q, hv, -ka * m_s
+
+
+def _water_actions(inp: RetainingWallInput, geo: Geometry) -> tuple[float, float, float, float, float, float]:
+    """(P_w, its moment about the toe, the uplift at the toe's end and the heel's, the uplift U, its moment about the toe): the water's
+    thrust gamma_w h_u^2 / 2 horizontal at h_u / 3 (interpretation 199); the uplift linear between the heads (interpretation 200)."""
+    hf, hu = heads(inp, geo)
+    B = geo.B / 1000.0
+    pw = WATER * hu ** 2 / 2.0
+    u = WATER * (hf + hu) * B / 2.0
+    xu = B * (hf + 2.0 * hu) / (3.0 * (hf + hu)) if hf + hu > 0 else 0.0
+    return pw, pw * hu / 3.0, WATER * hf, WATER * hu, u, u * xu
 
 
 def stability(inp: RetainingWallInput, geo: Geometry, ka: float) -> Stability:
-    rows, p_s, p_q, hv = _statics(inp, geo, ka)
+    rows, p_s, p_q, hv, m_s = _statics(inp, geo, ka)
     loads = tuple(Load(key, _LABELS[key], w, x, dead, heel) for key, w, x, dead, heel in rows)
     cb = math.cos(math.radians(inp.backfill_slope_deg))
-    return Stability(loads, ka, p_s, p_q, hv, (p_s + p_q) * cb, p_s * cb * hv / 3.0, p_q * cb * hv / 2.0,
-                     sum(ld.w * ld.x for ld in loads if ld.dead), sum(ld.w for ld in loads if ld.dead), inp.friction, passive(inp, geo))
+    pw, mo_w, u_toe, u_heel, u, mo_u = _water_actions(inp, geo)
+    return Stability(loads, ka, p_s, p_q, hv, (p_s + p_q) * cb + pw, m_s * cb, p_q * cb * hv / 2.0,
+                     sum(ld.w * ld.x for ld in loads if ld.dead), sum(ld.w for ld in loads if ld.dead), inp.friction, passive(inp, geo),
+                     pw, mo_w, u_toe, u_heel, u, mo_u)
 
 
 def _verdict(inp: RetainingWallInput, overturning: float, restoring: float, fs: float, cases: tuple[Pressure, Pressure]) -> float | None:
@@ -387,18 +478,19 @@ def stable(inp: RetainingWallInput, st: Stability, B: float) -> bool:
 
 def quick(inp: RetainingWallInput, geo: Geometry, ka: float) -> float | None:
     """stable() and the largest pressure as the search needs them, from the same loads without building the Stability."""
-    rows, p_s, p_q, hv = _statics(inp, geo, ka)
+    rows, p_s, p_q, hv, m_s = _statics(inp, geo, ka)
     cb = math.cos(math.radians(inp.backfill_slope_deg))
     w_a = m_a = w_d = m_d = 0.0
     for _, w, x, dead, _ in rows:
         w_a, m_a = w_a + w, m_a + w * x
         if dead:
             w_d, m_d = w_d + w, m_d + w * x
-    mo_d, mo_q, ph = p_s * cb * hv / 3.0, p_q * cb * hv / 2.0, (p_s + p_q) * cb
-    B, mo = geo.B / 1000.0, mo_d + mo_q
-    fs = (inp.friction * DEAD_FACTOR * w_d + DEAD_FACTOR * passive(inp, geo)) / ph if ph > 0 else math.inf
-    return _verdict(inp, OVERTURNING_DEAD * mo_d + OVERTURNING_IMPOSED * mo_q, DEAD_FACTOR * m_d, fs,
-                    (Pressure("", w_a, m_a - mo, B), Pressure("", w_d, m_d - mo, B)))
+    pw, mo_w, _, _, u, mo_u = _water_actions(inp, geo)
+    mo_d, mo_q, ph = m_s * cb, p_q * cb * hv / 2.0, (p_s + p_q) * cb + pw
+    B, mo = geo.B / 1000.0, mo_d + mo_q + mo_w + mo_u
+    fs = (inp.friction * max(DEAD_FACTOR * w_d - u, 0.0) + DEAD_FACTOR * passive(inp, geo)) / ph if ph > 0 else math.inf
+    return _verdict(inp, OVERTURNING_DEAD * (mo_d + mo_w + mo_u) + OVERTURNING_IMPOSED * mo_q, DEAD_FACTOR * m_d, fs,
+                    (Pressure("", w_a - u, m_a - mo, B), Pressure("", w_d - u, m_d - mo, B)))
 
 
 def size_base(inp: RetainingWallInput, ka: float, hr: float, df: float, db: float, tt: float, tb: float, key: float = 0.0) -> tuple[float, float] | None:
@@ -609,14 +701,17 @@ def heel_toe(inp: RetainingWallInput, geo: Geometry, st: Stability) -> Actions:
     T, x0, B, Db = geo.toe * m, (geo.toe + geo.tb) * m, geo.B * m, geo.db * m
     Lh = B - x0
     heel, heel_v, toe = [], [], []
+    u0, ku = st.uplift(B)
+    w0, w1 = integrate(u0, ku, x0, B)  # the uplift under the heel and under the toe (interpretation 200)
+    v0, v1 = integrate(u0, ku, 0.0, T)
     for i, case in enumerate(st.cases(B)):
         q0, k = case.line()
         on = [ld for ld in st.loads if ld.on_heel and (ld.dead or i == 0)]
         f0, f1 = integrate(q0, k, x0, B)
-        heel.append(gf * (sum(ld.w * (ld.x - x0) for ld in on) + gc * Db * Lh ** 2 / 2.0 - (f1 - x0 * f0)))
-        heel_v.append(gf * (sum(ld.w for ld in on) + gc * Db * Lh - f0))
+        heel.append(gf * (sum(ld.w * (ld.x - x0) for ld in on) + gc * Db * Lh ** 2 / 2.0 - (f1 - x0 * f0) - (w1 - x0 * w0)))
+        heel_v.append(gf * (sum(ld.w for ld in on) + gc * Db * Lh - f0 - w0))
         g0, g1 = integrate(q0, k, 0.0, T)
-        toe.append(gf * (T * g0 - g1 - gc * Db * T ** 2 / 2.0))
+        toe.append(gf * (T * g0 - g1 + T * v0 - v1 - gc * Db * T ** 2 / 2.0))
     return Actions(max(max(heel), 0.0), max(-min(heel), 0.0), max(abs(v) for v in heel_v), max(max(toe), 0.0), max(-min(toe), 0.0),
                    (heel[0], heel[1]), (toe[0], toe[1]))
 
@@ -627,10 +722,12 @@ def toe_shear(inp: RetainingWallInput, geo: Geometry, st: Stability, d: float) -
     if xs <= 0:
         return 0.0
     out = []
+    u0, ku = st.uplift(geo.B / 1000.0)
+    w0, _ = integrate(u0, ku, 0.0, xs)
     for case in st.cases(geo.B / 1000.0):
         q0, k = case.line()
         f0, _ = integrate(q0, k, 0.0, xs)
-        out.append(inp.load_factor * (f0 - inp.concrete_unit_weight_kn_m3 * geo.db / 1000.0 * xs))
+        out.append(inp.load_factor * (f0 + w0 - inp.concrete_unit_weight_kn_m3 * geo.db / 1000.0 * xs))
     return max(max(out), 0.0)
 
 
@@ -741,10 +838,11 @@ def key_depth(inp: RetainingWallInput, geo: Geometry, ka: float) -> float:
 
 def key_actions(inp: RetainingWallInput, df: float, a: float) -> tuple[float, float]:
     """Factored moment (kN m) and shear (kN) at the key's root, the base's underside, per metre: gamma_f times the full passive pressure
-    K_p gamma (D_f + y) on its front face, y below the root (interpretation 195)."""
-    kp, gs = kp_rankine(inp.phi_deg), inp.soil_unit_weight_kn_m3
+    K_p sigma'_v on its front face, from D_f to D_f + a below the ground in front (interpretations 195, 200)."""
     D, A = df / 1000.0, a / 1000.0
-    return (inp.load_factor * kp * gs * (D * A ** 2 / 2.0 + A ** 3 / 3.0), inp.load_factor * kp * gs * (D * A + A ** 2 / 2.0))
+    f, m = overburden(inp, front_water(inp), D, D + A, D)
+    kp = kp_rankine(inp.phi_deg)
+    return inp.load_factor * kp * m, inp.load_factor * kp * f
 
 
 @dataclass(frozen=True)
@@ -944,12 +1042,23 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
     if q:
         sheet.step(RANKINE, "Surcharge as an equivalent height of soil (interpretation 167)", "h_s = q / gamma", f"{_n(q, 1)} / {_n(gs, 1)}",
                    q / gs * 1000.0, "mm", 0)
+    wet = inp.water == "water_table"
+    hw = inp.water_table_mm
+    if wet:
+        sheet.step("Input", "Water table behind the wall, level, below the top of the backfill at the wall; the soil's unit weight below it",
+                   "h_w, gamma_sat", "", f"{_n(hw, 0)} mm, {_n(inp.saturated_unit_weight_kn_m3, 1)} kN/m3", "")
+        sheet.step("IS 875 (Part 1):1987", "Unit weight of water", "gamma_w", "", WATER, "kN/m3", 2)
+        sheet.step(RANKINE, "Submerged unit weight below the water table, for the soil's effective stress (interpretation 199)",
+                   "gamma' = gamma_sat - gamma_w", f"{_n(inp.saturated_unit_weight_kn_m3, 1)} - {_n(WATER, 2)}", submerged(inp), "kN/m3", 2)
     found = search(inp)
     if isinstance(found, str):
         return _stopped(sheet, found)
     dz = found
     geo, st, stem, act, top, bottom = dz.geo, dz.st, dz.stem, dz.act, dz.top, dz.bottom
     B_m = geo.B / 1000.0
+    if any(c.v <= 0 for c in st.cases(B_m)):
+        return _stopped(sheet, "The uplift under the base is more than the weight of the wall and the soil over its heel: lengthen the heel, thicken the "
+                               "base, or lower the water table.")
     s_phi = math.sin(math.radians(phi))
     sheet.step(RANKINE, "Least depth of the base below the ground in front", "D_f,min = (q_s / gamma) ((1 - sin phi) / (1 + sin phi))^2",
                f"({_n(inp.sbc_kn_m2, 0)} / {_n(gs, 1)}) x ((1 - {_n(s_phi, 4)}) / (1 + {_n(s_phi, 4)}))^2", dz.df_min, "mm", 0)
@@ -981,30 +1090,67 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
     sheet.section("4. Stability")
     sheet.step(RANKINE, "Height of the vertical plane through the heel's end, from the underside of the base to the backfill (interpretation 167)",
                "H_v = H + heel tan beta", f"{_n(geo.H, 0)} + {_n(geo.heel, 0)} x tan {_n(beta, 1)}", geo.hv, "mm", 0)
-    sheet.step(RANKINE, "Thrust of the soil on that plane, inclined at beta, at H_v/3", "P_s = K_a gamma H_v^2 / 2",
-               f"{_n(ka, 4)} x {_n(gs, 1)} x {_n(st.hv, 3)}^2 / 2", st.p_s, "kN", 2)
+    hf, hu = heads(inp, geo)
+    zv = hw / 1000.0 + geo.rise / 1000.0
+    if wet and hu > 0:
+        dw = st.hv - zv
+        sheet.step(RANKINE, "Effective thrust of the soil on that plane, inclined at beta: gamma above the water table, z_w below the "
+                   "surface there, and gamma' below it (interpretation 199)", "P_s = K_a (gamma z_w^2/2 + gamma z_w d_w + gamma' d_w^2/2)",
+                   f"z_w = {_n(zv, 3)}, d_w = {_n(dw, 3)}", st.p_s, "kN", 2)
+    else:
+        sheet.step(RANKINE, "Thrust of the soil on that plane, inclined at beta, at H_v/3", "P_s = K_a gamma H_v^2 / 2",
+                   f"{_n(ka, 4)} x {_n(gs, 1)} x {_n(st.hv, 3)}^2 / 2", st.p_s, "kN", 2)
     if q:
         sheet.step(RANKINE, "Thrust of the surcharge, inclined at beta, at H_v/2", "P_q = K_a q H_v", f"{_n(ka, 4)} x {_n(q, 1)} x {_n(st.hv, 3)}",
                    st.p_q, "kN", 2)
-    sheet.step("Statics", "Horizontal thrust", "P_H = (P_s + P_q) cos beta", "", st.ph, "kN", 2)
+    if wet:
+        sheet.step("Statics", "Head of water over the base's underside at the heel's end; at the toe's end the same, but not above the ground "
+                   "in front (interpretation 200)", "h_u = H - h_w, h_f = min(h_u, D_f)", f"{_n(geo.H, 0)} - {_n(hw, 0)}",
+                   f"{_n(hu * 1000, 0)}, {_n(hf * 1000, 0)}", "mm")
+        sheet.step("Statics", "Thrust of the water on that plane, horizontal, at h_u/3 (interpretation 199)", "P_w = gamma_w h_u^2 / 2",
+                   f"{_n(WATER, 2)} x {_n(hu, 3)}^2 / 2", st.pw, "kN", 2)
+    sheet.step("Statics", "Horizontal thrust", "P_H = (P_s + P_q) cos beta" + (" + P_w" if wet else ""), "", st.ph, "kN", 2)
     for ld in st.loads:
         sheet.step("IS 875 (Part 1):1987" if ld.key in ("stem", "stem_taper", "base", "soil", "slope") else "Statics",
                    f"{ld.label}{'' if ld.dead else ' (imposed)'}", "W, at x from the toe", f"x = {_n(ld.x, 3)} m", ld.w, "kN", 2)
-    sheet.step("Statics", "Overturning moments about the toe: of the soil's thrust and of the surcharge's", "M_o,s = P_s cos beta H_v/3, M_o,q = P_q cos beta H_v/2",
-               "", f"{_n(st.mo_d, 2)}, {_n(st.mo_q, 2)}", "kN m")
+    if wet:
+        sheet.step("Statics", "Uplift under the base, linear from h_f at the toe's end to h_u at the heel's (interpretation 200)",
+                   "U = gamma_w (h_f + h_u) B / 2", f"{_n(WATER, 2)} x ({_n(hf, 3)} + {_n(hu, 3)}) x {_n(B_m, 3)} / 2", st.u, "kN", 2)
+        sheet.step("Statics", "Its distance from the toe", "x_u = B (h_f + 2 h_u) / (3 (h_f + h_u))", "",
+                   st.mo_u / st.u * 1000.0 if st.u > 0 else 0.0, "mm", 0)
+        sheet.step("Statics", "Overturning moments about the toe: of the soil's thrust, the surcharge's, the water's and the uplift",
+                   "M_o,s, M_o,q, M_o,w = P_w h_u/3, M_o,u = U x_u", "",
+                   f"{_n(st.mo_d, 2)}, {_n(st.mo_q, 2)}, {_n(st.mo_w, 2)}, {_n(st.mo_u, 2)}", "kN m")
+    else:
+        sheet.step("Statics", "Overturning moments about the toe: of the soil's thrust and of the surcharge's",
+                   "M_o,s = P_s cos beta H_v/3, M_o,q = P_q cos beta H_v/2", "", f"{_n(st.mo_d, 2)}, {_n(st.mo_q, 2)}", "kN m")
     sheet.step(f"{REF}, Cl. 20.1", "Restoring moment of the dead loads about the toe; the surcharge's weight left out", "M_r = sum W x", "", st.mr_d, "kN m", 2)
-    sheet.check("overturning", f"{REF}, Cl. 20.1", "Overturning: 1.2 times the earth's moment and 1.4 times the surcharge's, against 0.9 times the "
-                "restoring moment (interpretation 168)", "1.2 M_o,s + 1.4 M_o,q", st.overturning, "<=", "0.9 M_r", st.restoring, "kN m", 2)
+    if wet:
+        sheet.check("overturning", f"{REF}, Cl. 20.1", "Overturning: 1.2 times the moments of the earth, the water and the uplift, and 1.4 times "
+                    "the surcharge's, against 0.9 times the restoring moment (interpretations 168, 200)", "1.2 (M_o,s + M_o,w + M_o,u) + 1.4 M_o,q",
+                    st.overturning, "<=", "0.9 M_r", st.restoring, "kN m", 2)
+    else:
+        sheet.check("overturning", f"{REF}, Cl. 20.1", "Overturning: 1.2 times the earth's moment and 1.4 times the surcharge's, against 0.9 times "
+                    "the restoring moment (interpretation 168)", "1.2 M_o,s + 1.4 M_o,q", st.overturning, "<=", "0.9 M_r", st.restoring, "kN m", 2)
     mode = inp.sliding_resistance
+    normal, normal_sub = ("(0.9 sum W_d - U)", f"({_n(0.9 * st.w_d, 2)} - {_n(st.u, 2)})") if wet else ("0.9 sum W_d", f"0.9 x {_n(st.w_d, 2)}")
+    front_wet = wet and front_water(inp) < (geo.df + geo.key) / 1000.0
     if mode == "friction":
-        sheet.step(f"{REF}, Cl. 20.2", "Resistance to sliding: friction on 0.9 times the dead loads; the passive pressure in front left out "
-                   "(interpretation 168)", "R = mu 0.9 sum W_d", f"{_n(inp.friction, 2)} x 0.9 x {_n(st.w_d, 2)}", st.resistance, "kN", 2)
+        sheet.step(f"{REF}, Cl. 20.2", "Resistance to sliding: friction on 0.9 times the dead loads" + (", less the uplift" if wet else "") +
+                   "; the passive pressure in front left out (interpretation 168" + (", 200)" if wet else ")"), f"R = mu {normal}",
+                   f"{_n(inp.friction, 2)} x {normal_sub}", st.resistance, "kN", 2)
     else:
         kp = kp_rankine(phi)
         df_m, db_m, a_m = geo.df / 1000.0, geo.db / 1000.0, geo.key / 1000.0
         sheet.step(RANKINE, "Coefficient of passive pressure, the ground in front level", "K_p = (1 + sin phi) / (1 - sin phi)",
                    f"(1 + {_n(s_phi, 4)}) / (1 - {_n(s_phi, 4)})", kp, "", 4)
-        if mode == "passive":
+        if front_wet:
+            sheet.step("Statics", "Water table in front, below the ground there: level with that behind, and not above the ground "
+                       "(interpretation 200)", "z_f = max(h_w - h_r, 0)", "", front_water(inp) * 1000.0, "mm", 0)
+        if mode == "passive" and front_wet:
+            sheet.step(RANKINE, "Passive thrust of the soil in front on the base's front face, from D_f - D_b to D_f below the ground, on its "
+                       "effective stress, gamma' below the water table (interpretations 193, 200)", "P_p = K_p int sigma'_v dz", "", st.pp, "kN", 2)
+        elif mode == "passive":
             sheet.step(RANKINE, "Passive thrust of the soil in front on the base's front face, from D_f - D_b to D_f below the ground "
                        "(interpretation 193)", "P_p = K_p gamma D_b (2 D_f - D_b) / 2",
                        f"{_n(kp, 4)} x {_n(gs, 1)} x {_n(db_m, 3)} x (2 x {_n(df_m, 3)} - {_n(db_m, 3)}) / 2", st.pp, "kN", 2)
@@ -1014,18 +1160,23 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
             sheet.step("Input" if inp.key_depth_mm is not None else "Selected", "Shear key below the stem: its depth below the base" +
                        ("" if inp.key_depth_mm is not None else ", the least in 50 mm steps from 150 to 600 mm that makes the wall safe against sliding") +
                        " (interpretation 194)", "a", "", geo.key, "mm", 0)
-            sheet.step(RANKINE, "Passive thrust of the soil in front on the key's front face, from D_f to D_f + a below the ground "
-                       "(interpretation 193)", "P_p = K_p gamma a (2 D_f + a) / 2",
-                       f"{_n(kp, 4)} x {_n(gs, 1)} x {_n(a_m, 3)} x (2 x {_n(df_m, 3)} + {_n(a_m, 3)}) / 2", st.pp, "kN", 2)
-        sheet.step(f"{REF}, Cl. 20.2", "Resistance to sliding: friction on 0.9 times the dead loads, and 0.9 times the passive thrust "
-                   "(interpretation 193)", "R = mu 0.9 sum W_d + 0.9 P_p", f"{_n(inp.friction, 2)} x 0.9 x {_n(st.w_d, 2)} + 0.9 x {_n(st.pp, 2)}",
-                   st.resistance, "kN", 2)
+            if front_wet:
+                sheet.step(RANKINE, "Passive thrust of the soil in front on the key's front face, from D_f to D_f + a below the ground, on its "
+                           "effective stress, gamma' below the water table (interpretations 193, 200)", "P_p = K_p int sigma'_v dz", "", st.pp, "kN", 2)
+            else:
+                sheet.step(RANKINE, "Passive thrust of the soil in front on the key's front face, from D_f to D_f + a below the ground "
+                           "(interpretation 193)", "P_p = K_p gamma a (2 D_f + a) / 2",
+                           f"{_n(kp, 4)} x {_n(gs, 1)} x {_n(a_m, 3)} x (2 x {_n(df_m, 3)} + {_n(a_m, 3)}) / 2", st.pp, "kN", 2)
+        sheet.step(f"{REF}, Cl. 20.2", "Resistance to sliding: friction on 0.9 times the dead loads" + (", less the uplift," if wet else ",") +
+                   " and 0.9 times the passive thrust (interpretation 193" + (", 200)" if wet else ")"), f"R = mu {normal} + 0.9 P_p",
+                   f"{_n(inp.friction, 2)} x {normal_sub} + 0.9 x {_n(st.pp, 2)}", st.resistance, "kN", 2)
     sheet.check("sliding", f"{REF}, Cl. 20.2", "Factor of safety against sliding", "R / P_H", st.fs, ">=", "1.4", SLIDING, "", 2)
 
     sheet.section("5. Pressure under the base")
     cases = st.cases(B_m)
     for c in cases:
-        sheet.step("Statics", f"Resultant, {c.name}: its distance from the toe and its eccentricity", "x = (sum W x - M_o) / V, e = B/2 - x",
+        sheet.step("Statics", f"Resultant, {c.name}: its distance from the toe and its eccentricity",
+                   "V = sum W - U, x = (sum W x - M_o) / V, e = B/2 - x" if wet else "x = (sum W x - M_o) / V, e = B/2 - x",
                    f"V = {_n(c.v, 2)} kN, sum W x - M_o = {_n(c.m, 2)} kN m", f"{_n(c.xbar * 1000, 0)}, {_n(c.e * 1000, 0)}", "mm")
         sheet.step("Statics", f"Pressure at the toe and at the heel, {c.name}", "q = V/B (1 +/- 6 e/B)", "", f"{_n(c.q_toe, 2)}, {_n(c.q_heel, 2)}", "kN/m2")
     worst_e = max(cases, key=lambda c: abs(c.e))
@@ -1037,9 +1188,17 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
 
     # ------------------------------------------------------------------ the stem
     sheet.section("6. Stem")
-    sheet.step(f"{REF}, Table 18", "Factored moment at the base of the stem, the earth's and the surcharge's pressure on its back face",
-               "M_u = gamma_f K_a cos beta (gamma h^3/6 + q h^2/2)", f"h = {_n(geo.h, 0)}", stem.mu, "kN m", 2)
-    sheet.step(f"{REF}, Table 18", "Factored shear at the base of the stem", "V_u = gamma_f K_a cos beta (gamma h^2/2 + q h)", "", stem.vu, "kN", 2)
+    if wet and geo.h > hw:
+        sheet.step(f"{REF}, Table 18", "Factored moment at the base of the stem: the earth's effective pressure, gamma' below the water table, "
+                   "the surcharge's and the water's on its back face (interpretation 199)",
+                   "M_u = gamma_f (K_a cos beta (int sigma'_v (h - z) dz + q h^2/2) + gamma_w (h - h_w)^3/6)",
+                   f"h = {_n(geo.h, 0)}, h_w = {_n(hw, 0)}", stem.mu, "kN m", 2)
+        sheet.step(f"{REF}, Table 18", "Factored shear at the base of the stem", "V_u = gamma_f (K_a cos beta (int sigma'_v dz + q h) + "
+                   "gamma_w (h - h_w)^2/2)", "", stem.vu, "kN", 2)
+    else:
+        sheet.step(f"{REF}, Table 18", "Factored moment at the base of the stem, the earth's and the surcharge's pressure on its back face",
+                   "M_u = gamma_f K_a cos beta (gamma h^3/6 + q h^2/2)", f"h = {_n(geo.h, 0)}", stem.mu, "kN m", 2)
+        sheet.step(f"{REF}, Table 18", "Factored shear at the base of the stem", "V_u = gamma_f K_a cos beta (gamma h^2/2 + q h)", "", stem.vu, "kN", 2)
     sheet.step("Geometry", f"Effective depth at the base with T{stem.dia} on the earth face", "d = t_b - c - phi/2",
                f"{_n(geo.tb, 0)} - {_n(cover, 0)} - {stem.dia}/2", stem.d, "mm", 1)
     sheet.check("mulim_stem", f"{REF}, Annex G-1.1(c)", "Stem: no compression steel needed", "M_u", stem.mu, "<=", "M_u,lim", stem.mu_lim, "kN m", 2)
@@ -1081,10 +1240,11 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
     sheet.section("7. Heel and toe")
     for i, c in enumerate(cases):
         sheet.step(f"{REF}, Table 18", f"Heel, {c.name}: factored moment at the stem's back face, the soil{' and surcharge' if i == 0 and q else ''} "
-                   "and the heel's weight down, the pressure under it up (interpretation 171)", "M_u,heel", "", act.heel_by_case[i], "kN m", 2)
+                   f"and the heel's weight down, the pressure under it{' and the uplift' if st.u > 0 else ''} up (interpretation 171)",
+                   "M_u,heel", "", act.heel_by_case[i], "kN m", 2)
     for i, c in enumerate(cases):
-        sheet.step(f"{REF}, Table 18", f"Toe, {c.name}: factored moment at the stem's front face, the pressure up, the toe's weight down, the soil "
-                   "over it left out", "M_u,toe", "", act.toe_by_case[i], "kN m", 2)
+        sheet.step(f"{REF}, Table 18", f"Toe, {c.name}: factored moment at the stem's front face, the pressure{' and the uplift' if st.u > 0 else ''} "
+                   "up, the toe's weight down, the soil over it left out", "M_u,toe", "", act.toe_by_case[i], "kN m", 2)
     for lay, what, face in ((top, "heel", "top"), (bottom, "toe", "bottom")):
         sheet.step("Geometry", f"Effective depth of the {face} bars, T{lay.dia}", "d = D_b - c - phi/2", f"{_n(geo.db, 0)} - {_n(cover, 0)} - {lay.dia}/2",
                    lay.d, "mm", 1)
@@ -1138,10 +1298,15 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
         df_m, a_m = geo.df / 1000.0, key.a / 1000.0
         sheet.step("Geometry", "Key below the stem, its front face in line with the stem's at the base: width the least in 50 mm steps from t_b "
                    "at which its bars pass, and depth (interpretation 194)", "w x a", "", f"{_n(key.w, 0)} x {_n(key.a, 0)}", "mm")
-        sheet.step(f"{REF}, Table 18", "Factored moment at the key's root, the base's underside: the full passive pressure K_p gamma (D_f + y) on "
-                   "its front face (interpretation 195)", "M_u = gamma_f K_p gamma (D_f a^2/2 + a^3/3)",
-                   f"{_n(inp.load_factor, 2)} x {_n(kp, 4)} x {_n(gs, 1)} x ({_n(df_m, 3)} x {_n(a_m, 3)}^2/2 + {_n(a_m, 3)}^3/3)", key.mu, "kN m", 2)
-        sheet.step(f"{REF}, Table 18", "Factored shear at the key's root", "V_u = gamma_f K_p gamma (D_f a + a^2/2)", "", key.vu, "kN", 2)
+        if front_wet:
+            sheet.step(f"{REF}, Table 18", "Factored moment at the key's root, the base's underside: the full passive pressure K_p sigma'_v on its "
+                       "front face, gamma' below the water table (interpretations 195, 200)", "M_u = gamma_f K_p int sigma'_v y dy", "", key.mu, "kN m", 2)
+            sheet.step(f"{REF}, Table 18", "Factored shear at the key's root", "V_u = gamma_f K_p int sigma'_v dy", "", key.vu, "kN", 2)
+        else:
+            sheet.step(f"{REF}, Table 18", "Factored moment at the key's root, the base's underside: the full passive pressure K_p gamma (D_f + y) on "
+                       "its front face (interpretation 195)", "M_u = gamma_f K_p gamma (D_f a^2/2 + a^3/3)",
+                       f"{_n(inp.load_factor, 2)} x {_n(kp, 4)} x {_n(gs, 1)} x ({_n(df_m, 3)} x {_n(a_m, 3)}^2/2 + {_n(a_m, 3)}^3/3)", key.mu, "kN m", 2)
+            sheet.step(f"{REF}, Table 18", "Factored shear at the key's root", "V_u = gamma_f K_p gamma (D_f a + a^2/2)", "", key.vu, "kN", 2)
         sheet.step("Geometry", f"Effective depth with T{key.dia} on the front face", "d = w - c - phi/2",
                    f"{_n(key.w, 0)} - {_n(cover, 0)} - {key.dia}/2", key.d, "mm", 1)
         sheet.check("mulim_key", f"{REF}, Annex G-1.1(c)", "Key: no compression steel needed", "M_u", key.mu, "<=", "M_u,lim", key.mu_lim, "kN m", 2)
@@ -1170,8 +1335,13 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
                     km.bars.spacing, "<=", "s_max", km.s_max, "mm", 0)
 
     # ------------------------------------------------------------------ flags and outputs
-    sheet.flag("info", "One metre of wall is designed (interpretation 166); the earth pressure is Rankine's for a drained backfill, without water "
-                       "pressure: provide weep holes and a filter behind the wall.")
+    if wet:
+        sheet.flag("info", f"One metre of wall is designed (interpretation 166) with a water table {hw:.0f} mm below the top of the backfill: the "
+                           "water's pressure on the wall and the uplift under the base are designed for, and the soil below it is saturated "
+                           "(interpretations 199, 200).")
+    else:
+        sheet.flag("info", "One metre of wall is designed (interpretation 166); the earth pressure is Rankine's for a drained backfill, without "
+                           "water pressure: provide weep holes and a filter behind the wall.")
     if mode == "friction":
         sheet.flag("info", "Sliding is resisted by friction on the base alone; a shear key and the passive pressure of the soil in front are not "
                            "counted (interpretation 168).")
@@ -1223,6 +1393,10 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
             "mr_d": round(st.mr_d, 6), "w_d": round(st.w_d, 6), "overturning": round(st.overturning, 6), "restoring": round(st.restoring, 6),
             "resistance": round(st.resistance, 6), "fs": round(st.fs, 6), "sliding_resistance": mode,
             "kp": None if mode == "friction" else round(kp_rankine(phi), 6), "pp": round(st.pp, 6),
+            "water": None if not wet else {
+                "hw": hw, "gsat": inp.saturated_unit_weight_kn_m3, "gsub": round(submerged(inp), 6), "h_heel": round(hu * 1000.0, 3),
+                "h_toe": round(hf * 1000.0, 3), "front": round(front_water(inp) * 1000.0, 3), "pw": round(st.pw, 6), "mo_w": round(st.mo_w, 6),
+                "u": round(st.u, 6), "mo_u": round(st.mo_u, 6), "u_toe": round(st.u_toe, 6), "u_heel": round(st.u_heel, 6)},
             "key": None if key is None else {
                 "w": key.w, "a": key.a, "dia": key.dia, "d": key.d, "mu": round(key.mu, 6), "vu": round(key.vu, 6), "mu_lim": round(key.mu_lim, 6),
                 "as_flex": round(key.as_flex, 4), "as_min": round(key.as_min, 4), "as_dev": round(key.as_dev, 4), "s": key.bars.spacing,
@@ -1275,6 +1449,7 @@ def reinforcement_of(inp: RetainingWallInput, dz: Design, cover: float) -> dict[
     return {
         "cover": cover, "df": geo.df, "hr": geo.hr, "H": geo.H, "h": geo.h, "db": geo.db, "tt": geo.tt, "tb": geo.tb, "toe": geo.toe, "heel": geo.heel,
         "B": geo.B, "beta": geo.beta, "length": inp.length_mm,
+        "water": None if inp.water != "water_table" else inp.water_table_mm,
         "stem": {"dia": stem.dia, "spacing": stem.bars.spacing, "cut": cut.height if cut is not None else None, "leg": dz.anchor[2], "label": label},
         "top": {"dia": top.dia, "spacing": top.bars.spacing, "label": f"T{top.dia} @ {top.bars.spacing:.0f}"},
         "bottom": {"dia": bottom.dia, "spacing": bottom.bars.spacing, "label": f"T{bottom.dia} @ {bottom.bars.spacing:.0f}"},
@@ -1316,7 +1491,8 @@ def _charts(inp: RetainingWallInput, dz: Design, ka: float, cover: float) -> lis
          "note": "Per metre of wall, from the top of the base to the top of the stem. The bars stopped end where half the bars carry the moment, "
                  "extended by d or 12 phi."},
         {"id": "pressure", "title": "Pressure under the base (service)", "x": {"label": "x from the toe", "unit": "m"}, "y": {"label": "q", "unit": "kN/m2"},
-         "series": pressure, "note": "With and without the surcharge's weight on the heel; the soil over the toe left out."},
+         "series": pressure, "note": "With and without the surcharge's weight on the heel; the soil over the toe left out" +
+         ("; the contact pressure, the uplift apart." if dz.st.u > 0 else ".")},
     ]
 
 

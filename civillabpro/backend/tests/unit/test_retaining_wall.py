@@ -1,6 +1,6 @@
 """Cantilever retaining wall engine (STR-023): Rankine's pressure, stability, the pressure under the base, the stem and its
 curtailment, the heel and the toe, development, the search for the sizes, entered sizes, stops and the outputs; the passive
-pressure in front and the shear key (STR-053)."""
+pressure in front and the shear key (STR-053); a water table behind the wall (STR-054)."""
 
 import itertools
 import json
@@ -241,7 +241,7 @@ def _ids(r):
 def test_passive_pressure_in_front_of_the_base():
     r = design_retaining_wall(RetainingWallInput(sliding_resistance="passive"))
     d = r["data"]
-    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 27 and r["engine_version"] == "1.1.0"
+    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 27 and r["engine_version"] == "1.2.0"
     assert d["kp"] == pytest.approx(3.0) == pytest.approx(rw.kp_rankine(30)) and d["key"] is None and "key" not in d["mesh"]
     # on the base's front face, 350 deep, its underside 1.25 m below the ground in front
     assert d["pp"] == pytest.approx(3 * 18 * 0.35 * (2 * 1.25 - 0.35) / 2)
@@ -369,3 +369,125 @@ def test_sweep_with_passive_pressure_and_a_key():
             assert k["s"] <= min(3 * k["d"], 300) + 1e-9 and k["dia"] <= k["w"] / 8
         n_ok += 1
     assert n_ok >= 20
+
+
+WET = dict(water="water_table")
+GW = rw.WATER
+
+
+def test_water_up_to_the_top_by_closed_forms():
+    """Water at the top of the backfill: gamma' all the way down, the water's full triangle, the uplift from D_f to H."""
+    inp = RetainingWallInput(**WET, water_table_mm=0, surcharge_kn_m2=0)
+    r = design_retaining_wall(inp)
+    d, w = r["data"], r["data"]["water"]
+    H, h, B, df = d["H"] / 1000, d["h"] / 1000, d["B"] / 1000, d["df"] / 1000
+    gsub = 20 - GW
+    assert w["gsub"] == pytest.approx(gsub) and w["h_heel"] == pytest.approx(H * 1000) and w["h_toe"] == pytest.approx(df * 1000)
+    assert d["p_s"] == pytest.approx(gsub * H ** 2 / 6) and w["pw"] == pytest.approx(GW * H ** 2 / 2)
+    assert d["ph"] == pytest.approx(d["p_s"] + w["pw"]) and w["mo_w"] == pytest.approx(GW * H ** 3 / 6)
+    assert w["u"] == pytest.approx(GW * (df + H) * B / 2) and w["mo_u"] == pytest.approx(GW * (df * B ** 2 / 2 + (H - df) * B ** 2 / 3))
+    assert d["stem"]["mu"] == pytest.approx(1.5 * (gsub * h ** 3 / 18 + GW * h ** 3 / 6))
+    assert d["stem"]["vu"] == pytest.approx(1.5 * (gsub * h ** 2 / 6 + GW * h ** 2 / 2))
+    soil = next(ld for ld in d["loads"] if ld["key"] == "soil")
+    assert soil["w"] == pytest.approx(20 * d["heel"] / 1000 * h)  # all of it saturated
+    assert d["resistance"] == pytest.approx(0.5 * (0.9 * d["w_d"] - w["u"]))
+    assert d["overturning"] == pytest.approx(1.2 * (d["mo_d"] + w["mo_w"] + w["mo_u"]))
+    assert r["status"] == "ok" and d["fs"] >= 1.4 - 1e-9
+
+
+def test_effective_stress_below_the_water_table():
+    inp = RetainingWallInput(**WET, water_table_mm=2000, surcharge_kn_m2=0)
+    # 1 m below the water table: sigma' = 18 x 2 + (20 - 9.81) x 1, and the water's 9.81 x 1
+    assert rw.overburden(inp, 2.0, 0.0, 3.0, 0.0)[0] == pytest.approx(18 * 4 / 2 + 18 * 2 * 1 + (20 - GW) / 2)
+    m3 = rw.stem_moment(inp, 1 / 3, 3000)
+    assert m3 == pytest.approx((18 * 4 / 2 * (1 + 2 / 3) + 36 * 0.5 + (20 - GW) / 6) / 3 + GW / 6)
+    assert rw.stem_shear(inp, 1 / 3, 3000) == pytest.approx((36 + 36 + (20 - GW) / 2) / 3 + GW / 2)
+    # above the water table nothing changes
+    dry = RetainingWallInput(surcharge_kn_m2=0)
+    assert rw.stem_moment(inp, 1 / 3, 1500) == pytest.approx(rw.stem_moment(dry, 1 / 3, 1500))
+    # a water table below the base and below a key's reach changes nothing at all
+    base, deep = design_retaining_wall(RetainingWallInput()), design_retaining_wall(RetainingWallInput(**WET, water_table_mm=6000))
+    assert deep["key_results"] == base["key_results"] and deep["bbs"] == base["bbs"]
+    assert deep["data"]["water"]["u"] == 0 and deep["data"]["water"]["pw"] == 0
+
+
+def test_water_in_front_at_the_ground_or_level_with_that_behind():
+    geo = rw.Geometry(4000, 1250, 350, 200, 350, 300, 2850, 0.0)
+    assert rw.heads(RetainingWallInput(**WET, water_table_mm=2000), geo) == pytest.approx((1.25, 3.25))  # above the ground in front
+    assert rw.heads(RetainingWallInput(**WET, water_table_mm=4500), geo) == pytest.approx((0.75, 0.75))  # below it: level both sides
+    assert rw.heads(RetainingWallInput(**WET, water_table_mm=5500), geo) == (0.0, 0.0)
+    assert rw.front_water(RetainingWallInput(**WET, water_table_mm=4500)) == pytest.approx(0.5)
+    assert rw.front_water(RetainingWallInput(**WET, water_table_mm=1000)) == 0.0
+    # the passive pressure in front on the effective stress: 0.5 m dry, then gamma'
+    inp = RetainingWallInput(**WET, water_table_mm=4500, sliding_resistance="passive")
+    kp = rw.kp_rankine(30)
+    def to(y: float) -> float:  # the integral of sigma' from the ground in front down to y, the water 0.5 m below it
+        return 18 * 0.5 ** 2 / 2 + 18 * 0.5 * (y - 0.5) + (20 - GW) * (y - 0.5) ** 2 / 2
+    by_hand = kp * (to(1.25) - to(0.9))  # the base's front face, from 0.9 to 1.25 m below the ground
+    assert rw.passive(inp, geo) == pytest.approx(by_hand)
+
+
+def test_the_uplift_in_the_heel_and_the_toe():
+    inp = RetainingWallInput(**WET, water_table_mm=2000)
+    r = design_retaining_wall(inp)
+    d = r["data"]
+    geo = _geo(r)
+    st = rw.stability(inp, geo, 1 / 3)
+    act = rw.heel_toe(inp, geo, st)
+    B, T, Db = geo.B / 1000, geo.toe / 1000, geo.db / 1000
+    u0, ku = st.uplift(B)
+    assert (u0, u0 + ku * B) == pytest.approx((GW * 1.25, GW * 3.25))
+    case = st.cases(B)[1]
+    q0, k = case.line()
+    toe_by_hand = 1.5 * ((q0 + u0) * T ** 2 / 2 + (k + ku) * T ** 3 / 6 - 25 * Db * T ** 2 / 2)
+    assert act.toe_by_case[1] == pytest.approx(toe_by_hand)
+    # the base in equilibrium: the loads less the contact pressure and the uplift, nought
+    loads = sum(ld.w for ld in st.loads if ld.dead)
+    assert case.v + st.u == pytest.approx(loads)
+    assert d["cases"][1]["v"] == pytest.approx(loads - d["water"]["u"])
+    flags = " ".join(f["message"] for f in r["sheet"]["flags"])
+    assert "water table 2000 mm below the top" in flags and "weep holes" not in flags
+
+
+def test_water_validation_and_stop():
+    with pytest.raises(ValidationError):
+        RetainingWallInput(**WET, saturated_unit_weight_kn_m3=17)
+    RetainingWallInput(saturated_unit_weight_kn_m3=17)  # not read when drained
+    with pytest.raises(ValidationError):
+        RetainingWallInput(**WET, water_table_mm=-1)
+    r = design_retaining_wall(RetainingWallInput(**WET, water_table_mm=0, retained_height_mm=1000, founding_depth_mm=3000, base_thickness_mm=1000,
+                                                 toe_mm=4000, heel_mm=300))
+    assert r["status"] == "stopped" and r["stop_message"].startswith("The uplift under the base is more than the weight")
+
+
+def test_water_outputs():
+    r = design_retaining_wall(RetainingWallInput(**WET, water_table_mm=4500, sliding_resistance="passive"))
+    json.dumps(r, allow_nan=False)
+    assert r["engine_version"] == "1.2.0" and r["reinforcement"]["water"] == 4500
+    view = r["drawing"]["views"][0]
+    marks = [i for i in view["items"] if i["t"] == "line" and i["layer"] == "centerline"]
+    assert len(marks) == 2 and all(i["y1"] == i["y2"] == r["data"]["H"] - 4500 for i in marks)  # behind, and in front below the ground
+    assert any(i["t"] == "text" and i["text"].startswith("water table, 4500") for i in view["items"])
+    assert any("water table 4500 mm" in n for n in r["drawing"]["notes"])
+    ids = [i["title"] for s in r["sheet"]["sections"] for i in s["items"]]
+    assert any(t.startswith("Uplift under the base") for t in ids) and any(t.startswith("Water table in front") for t in ids)
+    dry = design_retaining_wall(RetainingWallInput())
+    assert all(v["layer"] != "centerline" for v in dry["drawing"]["views"][0]["items"]) and dry["data"]["water"] is None
+
+
+def test_sweep_with_a_water_table():
+    grid = itertools.product((0, 1500, 3500, 5000), (2000, 4500), ("friction", "key"), (0, 15))
+    n_ok = 0
+    for hw, hr, mode, beta in grid:
+        r = design_retaining_wall(RetainingWallInput(**WET, water_table_mm=hw, retained_height_mm=hr, sliding_resistance=mode, backfill_slope_deg=beta))
+        json.dumps(r, allow_nan=False)
+        if r["status"] == "stopped":
+            assert r["stop_message"].startswith("No base up to"), r["stop_message"]
+            continue
+        assert r["status"] == "ok", (hw, hr, mode, beta, _failed(r))
+        d, w = r["data"], r["data"]["water"]
+        assert d["fs"] >= 1.4 - 1e-9 and d["overturning"] <= d["restoring"] + 1e-9
+        assert d["resistance"] == pytest.approx(0.5 * max(0.9 * d["w_d"] - w["u"], 0) + 0.9 * d["pp"])
+        assert 0 <= w["h_toe"] <= w["h_heel"] and all(c["v"] > 0 and c["q_max"] <= 200 + 1e-6 for c in d["cases"])
+        n_ok += 1
+    assert n_ok >= 24

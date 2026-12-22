@@ -29,14 +29,14 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Cl. 20.1": (("combined_footing", "retaining_wall"), (
             "Overturning about ...: the moments taken as imposed (interpretation 132)",
             "Overturning: 1.2 times the earth's moment and 1.4 times the surcharge's, against 0.9 times the restoring moment (interpretation 168)",
+            "Overturning: 1.2 times the moments of the earth, the water and the uplift, and 1.4 times the surcharge's, against 0.9 times the restoring moment (interpretations 168, 200)",
             "Restoring moment of the dead loads about the toe; the surcharge's weight left out",
             "Restoring moment of the dead loads and the footing about ...",
         )),
         "Cl. 20.2": (("combined_footing", "retaining_wall"), (
             "Factor of safety against sliding",
             "Resistance to sliding: friction on 0.9 times the dead load (interpretation 131)",
-            "Resistance to sliding: friction on 0.9 times the dead loads, and 0.9 times the passive thrust (interpretation 193)",
-            "Resistance to sliding: friction on 0.9 times the dead loads; the passive pressure in front left out (interpretation 168)",
+            "Resistance to sliding: friction on 0.9 times the dead loads",
         )),
         "Cl. 22.2": (("beam", "continuous_beam", "slab", "slab_panels", "staircase", "dog_legged_stair", "stair_across"), (
             "Effective length of the cantilever",

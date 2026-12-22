@@ -828,6 +828,8 @@ A cantilever retaining wall (`retaining_wall`): a stem on a base with a toe and 
 | Cl. 26.2.1, 26.2.1.1, 26.2.2.1(b) | development of the stem's bars into the base and of the base's bars beyond the stem's faces, with their bends (interpretation 172); of the shear key's bars straight up into the base (interpretation 195) | checks `anchorage_stem`, `anchorage_heel`, `anchorage_toe`, `anchorage_key` |
 | Table 18, Annex G-1.1, Cl. 26.5.2.1, 26.5.2.2, 26.3.3(b), 40.2.1.1, Table 19 | the shear key as a cantilever slab from the base: bending, the least steel, the bars' size and spacing, shear with the factor k, the bars along the wall (interpretation 195) | checks `mulim_key`, `as_key`, `spacing_key`, `bar_size_key`, `shear_key`, `mesh_key` |
 | Cl. 34.2.3.1 | the heel or the toe bending the other way in one case | warnings |
+| IS 875 (Part 1) | the unit weight of fresh water, 9.81 kN/m3, for a water table behind the wall (interpretation 199) | `WATER` |
+| Cl. 20.1, 20.2, Table 18 | a water table: the water's pressure and the uplift in overturning at 1.2, the uplift taken off the friction, both factored by 1.5 in the stem, the heel and the toe (interpretations 199, 200) | `stability`, `heel_toe`, `stem_moment` |
 
 ### Retaining wall engine: interpretations
 
@@ -839,7 +841,7 @@ A cantilever retaining wall (`retaining_wall`): a stem on a base with a toe and 
     * A uniform surcharge q on the backfill is an equivalent height of soil q / gamma. Its pressure K_a q is uniform with depth and, on a slope, parallel to it as well; q is per square metre on plan.
     * The stem takes the horizontal part of the pressure on its own back face, from its top, where the backfill meets it, down to the top of the base.
     * The stability takes the thrust on the vertical plane through the heel's end, H_v = H + heel tan beta high, from the backfill's surface to the underside of the base. The soil over the heel moves with the wall and adds to its weight. The thrusts' vertical parts, P sin beta, act down at the heel's end.
-    * Rankine's theory counts no friction on the wall. The backfill is drained, with no water pressure, and the soil is cohesionless, of one unit weight above and below the ground in front.
+    * Rankine's theory counts no friction on the wall. The soil is cohesionless, of one unit weight above and below the ground in front. The backfill is drained, with no water pressure, unless a water table is entered (engine 1.2.0, interpretations 199 and 200).
 168. **Overturning and sliding.**
     * Cl. 20.1 asks that 0.9 times the restoring moment of the dead loads be at least 1.2 times the overturning moment from the dead loads and 1.4 times that from the imposed loads. The earth's pressure is taken as from a dead load and the surcharge's as from an imposed load. The dead loads restoring are the concrete, the soil over the heel and the vertical part of the soil's thrust.
     * The surcharge's weight on the heel, and the vertical part of its thrust, are left out of the restoring moment and of the friction: the surcharge may lie beyond the heel while its pressure still reaches the wall.
@@ -894,6 +896,22 @@ A cantilever retaining wall (`retaining_wall`): a stem on a base with a toe and 
     * The bars along the wall are 0.12 percent of the key's width (0.15 for mild steel), half on each face, at most 5d or 450 mm apart, at least two on each face.
     * The key is cast against the undisturbed soil of its trench. The take-off adds its concrete and the trench below the levelling course, which its concrete fills. The levelling course is less by the key's width.
 
+### Retaining wall engine 1.2.0: a water table behind the wall (STR-054)
+
+199. **The water table and the pressures.**
+    * The designer chooses a drained backfill (the default, as engine 1.1.0) or a water table behind the wall, for a site where the ground water is high or the drainage may fail. The table is level, h_w below the top of the backfill at the wall; 0 puts the water at the top. Water flowing through the soil is not considered: the pressures are hydrostatic.
+    * Below the table the soil is saturated, of unit weight gamma_sat, entered (20 kN/m3 by default, and not less than the soil's gamma above the table). Its pressure is Rankine's on the effective stress: sigma'_v = gamma z above the table and gamma z_w + gamma' (z - z_w) below, with gamma' = gamma_sat - gamma_w and gamma_w = 9.81 kN/m3 (IS 875 (Part 1), as commonly published). The coefficient K_a is the same, the soil's angle of friction being taken as unchanged when wet.
+    * The water's own pressure, gamma_w (z - z_w), is added in full, horizontal, on the stem's back face and on the vertical plane through the heel's end. On a sloping backfill, z is measured on each plane from the backfill's surface there, and the table stays level, so it lies deeper below the surface at the heel's plane by the rise over the heel.
+    * The soil over the heel weighs gamma above the table and gamma_sat below it. With the uplift taken apart (interpretation 200), total weights are used throughout and the concrete keeps its full weight.
+    * In the stem, the heel and the toe, the water's pressure and the uplift are factored by 1.5, like the earth's (Table 18). In overturning, the water's moment is taken with the earth's at 1.2 (Cl. 20.1, interpretation 168). In sliding, the water's thrust adds to the horizontal thrust P_H.
+200. **The water in front, the uplift and the passive pressure.**
+    * In front of the wall the water stands at the same level, but not above the ground there: where the table behind is higher, the water in front is taken at the ground. The head over the base's underside is h_u = H - h_w at the heel's end, and h_f = min(h_u, D_f) at the toe's end, neither less than nought.
+    * The uplift under the base varies linearly from gamma_w h_f at the toe's end to gamma_w h_u at the heel's: U = gamma_w (h_f + h_u) B / 2, at B (h_f + 2 h_u) / (3 (h_f + h_u)) from the toe. Where the levels are equal it is uniform. Under a shear key the base's underside is taken as flat; the longer path round the key is not counted.
+    * The uplift is an overturning action, its moment about the toe taken at 1.2 with the earth's. It reduces the normal force on the base, so the friction is mu (0.9 sum W_d - U), not less than nought. The pressure under the base is the contact pressure, V = sum W - U, checked against the safe bearing pressure. Where the uplift is more than the weight in either case, the engine stops.
+    * The water's pressure in front of the toe is left out, as the soil over the toe is (interpretation 169). Where the levels are equal this leaves a net horizontal thrust of gamma_w h_u^2 / 2 that a hydrostatic balance would cancel; it is small, and on the safe side.
+    * The passive pressure in front (interpretation 193) and the key's load (interpretation 195) are on the effective stress of the soil in front, gamma' below the water there. The water's pressure in front is not counted with them.
+    * In the heel, the uplift under it acts up with the pressure; in the toe, the uplift under it bends it up with the pressure. The base's thickness and width are searched as before with these loads, and the founding depth by Rankine's formula on gamma, unchanged.
+
 ### Retaining wall engine: to cross-check against a printed copy
 
 * Cl. 20.1 and 20.2: the wording, and whether the earth's pressure counts as from a dead load (1.2) and the surcharge's as from an imposed load (1.4) (interpretation 168).
@@ -902,6 +920,9 @@ A cantilever retaining wall (`retaining_wall`): a stem on a base with a toe and 
 * Whether IS 456 or SP 34 states the cover of a retaining wall (interpretation 166) or the bars on the front face (interpretation 170).
 * Cl. 20.2: whether the passive pressure in front may be counted against sliding, and at what factor (interpretation 193, where 0.9 times it is this engine's reading).
 * Whether a code or handbook limits a shear key's depth, or states where the key should lie and how its bars are developed (interpretations 194, 195, where 600 mm and a key below the stem are this engine's choices).
+* IS 875 (Part 1): the unit weight of fresh water, 9.81 kN/m3 (interpretation 199).
+* Cl. 20.1 and 20.2: whether the water's pressure and the uplift count as from a dead load (1.2) in overturning, and whether the uplift is taken off the normal force unfactored (interpretation 200, where both are this engine's reading).
+* Whether a code or handbook states the water level in front of a wall, or the uplift's distribution under its base (interpretation 200, where a level table not above the ground in front, and a linear uplift, are this engine's choices).
 
 ### Staircase engine 1.0.0: clauses taken (STR-022)
 

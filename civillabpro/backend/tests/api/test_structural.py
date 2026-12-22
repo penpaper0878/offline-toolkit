@@ -508,7 +508,7 @@ def test_retaining_wall_goes_through_the_same_life_cycle(client, team, project):
     assert props["sliding_resistance"]["labels"]["key"] == "Friction and a shear key below the stem"
     assert props["key_depth_mm"]["show_if"] == {"sliding_resistance": ["key"]} and props["key_depth_mm"]["group"] == "Foundation"
     keyed = client.post("/api/v1/structural/retaining_wall/calculate", headers=team["viewer"], json={"sliding_resistance": "key"}).json()
-    assert keyed["status"] == "ok" and keyed["engine_version"] == "1.1.0" and keyed["key_results"][0]["value"] == "3050 x 350"
+    assert keyed["status"] == "ok" and keyed["engine_version"] == "1.2.0" and keyed["key_results"][0]["value"] == "3050 x 350"
     assert keyed["key_results"][5] == {"label": "Shear key w x a", "sym": "", "value": "350 x 600, U-bars T10 @ 180", "unit": "mm", "dp": 0}
     assert keyed["sheet"]["sections"][-1]["title"] == "9. Shear key" and keyed["bbs"]["items"][-2]["shape"] == "U, legs up into the base"
 
@@ -517,6 +517,14 @@ def test_retaining_wall_goes_through_the_same_life_cycle(client, team, project):
     assert [v["id"] for v in calc["drawing"]["views"]] == ["section", "elevation"] and [c["id"] for c in calc["charts"]] == ["stem", "pressure"]
     r = client.post("/api/v1/structural/retaining_wall/calculate", headers=team["viewer"], json={"backfill_slope_deg": 35, "phi_deg": 30})
     assert r.status_code == 422 and "less than its angle of internal friction" in r.json()["error"]["message"]
+    # a water table 2 m down (STR-054): its depth and the saturated soil shown only with it; a wider base
+    assert props["water"]["labels"]["water_table"] == "A water table behind the wall" and props["water"]["group"] == "Earth"
+    assert props["water_table_mm"]["show_if"] == {"water": ["water_table"]} == props["saturated_unit_weight_kn_m3"]["show_if"]
+    wet = client.post("/api/v1/structural/retaining_wall/calculate", headers=team["viewer"], json={"water": "water_table", "water_table_mm": 2000}).json()
+    assert wet["status"] == "ok" and wet["key_results"][0]["value"] == "5850 x 450" and wet["data"]["water"]["h_heel"] == 3250
+    r = client.post("/api/v1/structural/retaining_wall/calculate", headers=team["viewer"],
+                    json={"water": "water_table", "saturated_unit_weight_kn_m3": 17})
+    assert r.status_code == 422 and "saturated unit weight" in r.json()["error"]["message"]
 
     d, revised, wb, doc = _life_cycle(client, team, project, "retaining_wall", "RW1", {"retained_height_mm": 5000})
     assert revised["result"]["data"]["B"] > d["result"]["data"]["B"]

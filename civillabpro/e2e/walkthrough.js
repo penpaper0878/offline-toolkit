@@ -323,6 +323,12 @@ let browser = null;
       await page.getByText('4300 x 450').first().waitFor({ timeout: 10000 });
       await page.getByLabel('Slope of the backfill beta').fill('0');
       await page.getByText(el.key).first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Water behind the wall').selectOption('water_table'); // water up to the top (STR-054), then 2 m down
+      await page.getByText('9200 x 450').first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Depth of the water table h_w').fill('2000');
+      await page.getByText('5850 x 450').first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Water behind the wall').selectOption('drained');
+      await page.getByText(el.key).first().waitFor({ timeout: 10000 });
     }
     if (el.name === 'staircase') { // the flight on beams at its risers (STR-022), on landings across designed as slabs (STR-056), then along again
       await page.getByLabel('Support of the flight').selectOption('beams');
