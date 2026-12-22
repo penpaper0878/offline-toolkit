@@ -212,6 +212,7 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * Tests: hand check `check_open_well_stair.py` generalised to N flights, with worked examples of two and four flights, 16 new cases, 2 new stops and a fault (the bars crossing in landings 1 and 2 only, as of three flights): 334 results, 11993 values of 43 cases, 5 stops, 5 faulty engines caught. Unit: `test_open_well_stair.py` 12 (a quarter-turn stair; four flights; a sweep of 32 more). API: the schema's flights and `show_if`, a quarter-turn calculation, the fourth flight past the hall refused, the life cycle revised to four flights. The walkthrough picks two flights, four and three again.
 * Backlog: STR-059 done.
 * Checks: ruff clean; every hand check passing; pytest 1001 passed and 1 skipped; client typecheck, lint, 97 tests and build; the walkthrough with ERRORS 0; the plans of two and four flights, the short last flights' sections (four flights of W 600 and 1200, a quarter-turn's 3-riser flight, the staircase's 3-riser flight on to a beam) and the four-flight report (18 pages) looked at; the dog-legged and three-flight sections unchanged.
+* **CI green** on cc4c5f4: backend (SQLite and PostgreSQL), frontend and walkthrough (the desktop workflow is not triggered: no desktop file changed).
 
 ### Since 0.12.0 (22 December 2026): STR-058 an open-well stair
 
