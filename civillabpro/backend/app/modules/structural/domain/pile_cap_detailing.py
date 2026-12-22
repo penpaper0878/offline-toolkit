@@ -1,15 +1,17 @@
 """Pile cap detailing: bar bending schedule, quantities, plan and two sections. Top bars, where piles in tension bend the cap
 upward, lie inside the bottom bars' legs and are bent down at both ends to the bottom mats; side-face bars run straight along each
-face between the legs (interpretations 191 and 192)."""
+face between the legs (interpretations 191 and 192). On three piles in a triangle: three bands of bars over the pairs of piles and
+a mesh above them, cut to the cap's outline (interpretation 206)."""
 
 from __future__ import annotations
 
 import math
 from typing import TYPE_CHECKING, Any
 
+from app.engineering import polygon as pg
 from app.engineering.drawing import DrawingModel, View
 from app.engineering.rebar import bar_unit_weight
-from app.modules.structural.domain.earthwork import PCC_THICKNESS_MM, basis, earthwork
+from app.modules.structural.domain.earthwork import PCC_MARGIN_MM, PCC_THICKNESS_MM, basis, earthwork
 
 if TYPE_CHECKING:
     from app.modules.structural.domain.pile_cap import PileCapInput
@@ -211,6 +213,235 @@ def drawing(inp: PileCapInput, reinf: dict[str, Any]) -> dict[str, Any]:
         *(["Top bars inside the bottom bars' legs, along L the top layer and along B under them, bent down at both ends to the bottom mats."]
           if reinf.get("top_l") or reinf.get("top_b") else []),
         *([f"Side-face bars {reinf['side']['label']}, straight along each face between the bottom bars' legs."] if reinf.get("side") else []),
+        f"Cast the cap on a {PCC_THICKNESS_MM:.0f} mm levelling course.",
+        "All dimensions in millimetres. Do not scale from the drawing.",
+    ]
+    return model.to_dict()
+
+
+# ---------------------------------------------------------------------- three piles in a triangle (interpretation 206)
+
+def _poly(reinf: dict[str, Any]) -> pg.Polygon:
+    return tuple((float(nx), float(ny), float(d)) for nx, ny, d in reinf["outline"])
+
+
+def _piles(reinf: dict[str, Any]) -> list[tuple[float, float]]:
+    return [(float(x), float(y)) for x, y in reinf["piles"]]
+
+
+def band_leg(reinf: dict[str, Any], k: int) -> float:
+    """The outside height of the legs of band k: the lowest band from the bottom cover to the top cover, each above it one bar
+    less."""
+    return reinf["D"] - 2.0 * reinf["cover"] - k * reinf["dia"]
+
+
+def mesh_positions(lo: float, hi: float, cover: float, dia: float, s: float) -> list[float]:
+    """The mesh bars across an extent lo to hi, at the spacing, centred within the cover."""
+    usable = hi - lo - 2.0 * cover - dia
+    if usable < 0:
+        return []
+    n = math.floor(usable / s + 1e-9) + 1
+    first = lo + cover + dia / 2.0 + (usable - (n - 1) * s) / 2.0
+    return [first + i * s for i in range(n)]
+
+
+def mesh_runs(reinf: dict[str, Any], along: str) -> list[float]:
+    """Straight lengths of the mesh bars along L (or B), each cut to the cap's outline less the cover; bars that would be shorter
+    than 300 mm are left out."""
+    poly, c, m = _poly(reinf), reinf["cover"], reinf["mesh"]
+    inner = pg.inset(poly, c)
+    x0, x1, y0, y1 = pg.extent(poly)
+    lo, hi, (ux, uy) = (y0, y1, (0.0, 1.0)) if along == "L" else (x0, x1, (1.0, 0.0))
+    runs = [pg.chord(inner, ux, uy, at) for at in mesh_positions(lo, hi, c, m["dia"], m["spacing"])]
+    return [r for r in runs if r >= 300.0]
+
+
+def _rows(items: list[dict[str, Any]], desc: str, dia: int, runs: list[float], leg: float | None, rule: str, which: str = "up") -> None:
+    """A row of the schedule for a set of bars, of varying length scheduled at its mean (as the trapezoidal footing's)."""
+    if not runs:
+        return
+    count = len(runs)
+    lengths = [r + 2 * leg - 4 * dia if leg is not None else r for r in runs]
+    length = _ceil5(sum(lengths) / count)
+    lo, hi = min(runs), max(runs)
+    varying = hi - lo > 0.5
+    dims: dict[str, float] = {"A": round(sum(runs) / count, 0)}
+    if varying:
+        dims |= {"A1": round(lo, 0), "A2": round(hi, 0)}
+    if leg is not None:
+        dims["B"] = round(leg, 0)
+    uw = bar_unit_weight(dia)
+    shape = (f"bent {which} 90 deg both ends" if leg is not None else "straight") + (", varying length" if varying else "")
+    items.append({"mark": chr(ord("a") + len(items)), "description": desc, "shape": shape, "dia": dia, "count": count, "dims": dims,
+                  "cutting_length_mm": length, "total_length_m": round(count * length / 1000.0, 3), "unit_weight_kg_m": round(uw, 4),
+                  "weight_kg": round(count * length / 1000.0 * uw, 2),
+                  "formula": rule + ("; the set's mean" if varying else "") + ("; cutting length A + 2B - 2 x 2d (two 90 deg bends)" if leg is not None else "")})
+
+
+def triangle_bar_schedule(inp: PileCapInput, reinf: dict[str, Any]) -> dict[str, Any]:
+    from app.modules.structural.domain import pile_cap_triangle as tri
+
+    poly, ps, c, dia = _poly(reinf), _piles(reinf), reinf["cover"], reinf["dia"]
+    bands, mesh, sf = reinf["bands"], reinf["mesh"], reinf.get("side")
+    items: list[dict[str, Any]] = []
+    layers = ("the lowest layer", "on it", "the highest")
+    for k in range(3):
+        runs = [hi - lo for lo, hi in tri.band_runs(poly, ps, k, bands["count"], bands["spacing"], c)]
+        _rows(items, f"Band over {tri.SIDE_NAMES[k]}, {layers[k]}, T{dia} at {bands['spacing']:.0f}", dia, runs, band_leg(reinf, k),
+              "A = the bar's length within the cap's outline less the cover; B = leg to the top cover")
+    for along in ("L", "B"):
+        _rows(items, f"Mesh along {along}, above the bands, T{mesh['dia']} at {mesh['spacing']:.0f}", mesh["dia"], mesh_runs(reinf, along), None,
+              "A = the cap's width at the bar less the cover each end")
+    if sf:
+        lengths = pg.edge_lengths(pg.inset(poly, c + dia))
+        _rows(items, f"Side-face bars, {sf['per_face']} on each of the three long faces, T{sf['dia']}", sf["dia"], [lengths[i] for i in (0, 2, 4)
+              for _ in range(sf["per_face"])], None, "A = the face less (cover + phi) at each end")
+        _rows(items, f"Side-face bars, {sf['per_face']} on each of the three cut corners, T{sf['dia']}", sf["dia"], [lengths[i] for i in (1, 3, 5)
+              for _ in range(sf["per_face"])], None, "A = the face less (cover + phi) at each end")
+    total = round(sum(i["weight_kg"] for i in items), 2)
+    dias = sorted({i["dia"] for i in items})
+    summary = [{"dia": d, "length_m": round(sum(i["total_length_m"] for i in items if i["dia"] == d), 2),
+                "weight_kg": round(sum(i["weight_kg"] for i in items if i["dia"] == d), 2)} for d in dias]
+    return {
+        "member": inp.mark, "members": 1, "items": items, "summary": summary, "total_weight_kg": total, "stirrup_count": 0,
+        "notes": [
+            "Three bands of bars, one over each pair of piles and alike: over P1-P2 the lowest layer, on the pile heads; over P2-P3 on it; over "
+            "P3-P1 the highest. Each bar is parallel to its side, bent up at the ends to the top cover, and cut to the cap's outline.",
+            "The mesh lies above the bands, the bars along L under those along B, straight and cut to the outline. A set of varying length is "
+            "scheduled at its mean length A, from A1 to A2.",
+            *([f"Side-face bars: {sf['per_face']} T{sf['dia']} on each of the six faces, spaced {sf['spacing']:.0f} up it (IS 456 Cl. 26.5.1.3)."]
+              if sf else []),
+            "Column bars or dowels into the cap are scheduled with the column; at least 0.5 percent of the column area (IS 456 Cl. 34.4.3).",
+            "The piles' bars, continued into the cap, are scheduled with the piles.",
+            "Cutting lengths to IS 2502:1963 practice, rounded up to 5 mm. Unit mass from 7850 kg/m3; no wastage.",
+        ],
+    }
+
+
+def triangle_quantities(inp: PileCapInput, reinf: dict[str, Any], bbs: dict[str, Any], founding_mm: float | None = None) -> dict[str, Any]:
+    """The take-off of the cap on three piles: its plan's area and perimeter; the levelling course 150 mm beyond its six sides."""
+    poly, D = _poly(reinf), reinf["D"]
+    concrete = pg.area(poly) * D * 1e-9
+    steel = bbs["total_weight_kg"]
+    ew = earthwork([], [], concrete, [(inp.column_width_mm, inp.column_depth_mm, D)], founding_mm, plans=(pg.area(pg.inset(poly, -PCC_MARGIN_MM)),))
+    return {
+        "length_m": round(reinf["L"] / 1000.0, 3),
+        "concrete_m3": round(concrete, 3),
+        "formwork_m2": round(pg.perimeter(poly) * D * 1e-6, 3),
+        "steel_kg": round(steel, 1),
+        "steel_kg_per_m3": round(steel / concrete, 1) if concrete > 0 else None,
+        **ew.quantities(),
+        "basis": ["Reinforced concrete of the cap, a triangle with its corners cut, the pile heads within it not deducted; formwork to its six sides.",
+                  *basis(ew, founding_mm, "the cap"),
+                  "The piles, cutting their heads to level and their bars are measured with the piles."],
+    }
+
+
+def triangle_drawing(inp: PileCapInput, reinf: dict[str, Any]) -> dict[str, Any]:
+    from app.modules.structural.domain import pile_cap_triangle as tri
+
+    poly, ps = _poly(reinf), _piles(reinf)
+    D, c, dia, dp = reinf["D"], reinf["cover"], reinf["dia"], reinf["pile_dia"]
+    bc, dc = inp.column_width_mm, inp.column_depth_mm
+    bands, mesh = reinf["bands"], reinf["mesh"]
+    md = mesh["dia"]
+    x0, x1, y0, y1 = pg.extent(poly)
+    L, B = x1 - x0, y1 - y0
+    ox, oy = -x0, -y0  # the column's centre in the plan's frame, its origin at the outline's lower left
+    inner = pg.inset(poly, c)
+    model = DrawingModel(f"Pile cap {inp.mark}: reinforcement details")
+
+    plan = model.view("plan", "Plan", "to scale")
+    th = max(L, B) / 28.0
+    plan.polyline([(x + ox, y + oy) for x, y in pg.vertices(poly)], closed=True, layer="concrete")
+    for k, (x, y) in enumerate(ps):
+        plan.circle(x + ox, y + oy, dp / 2, "support", filled=False)
+        plan.text(x + ox, y + oy - 0.3 * th, f"P{k + 1}", 0.8 * th, "middle")
+    plan.rect(ox - dc / 2, oy - bc / 2, dc, bc, "support")
+    plan.line(-0.3 * th, oy, L + 0.3 * th, oy, "centerline")
+    plan.line(ox, -0.3 * th, ox, B + 0.3 * th, "centerline")
+    for k in range(3):  # the outer bars and the middle of each band
+        a, e, nrm = tri.frame(ps, k)
+        offs = tri.offsets(bands["count"], bands["spacing"])
+        for o in (offs[0], 0.0, offs[-1]):
+            got = pg.span(inner, a[0] + o * nrm[0], a[1] + o * nrm[1], e[0], e[1])
+            if got is not None:
+                qx, qy = a[0] + o * nrm[0] + ox, a[1] + o * nrm[1] + oy
+                plan.line(qx + got[0] * e[0], qy + got[0] * e[1], qx + got[1] * e[0], qy + got[1] * e[1], "rebar")
+    mid = ((ps[0][0] + ps[1][0]) / 2 + ox, ps[0][1] + oy)
+    plan.leader(mid[0] + 0.15 * L, mid[1], mid[0] + 0.3 * L, -1.4 * th, f"{bands['label']} in each of three bands, bent up at the ends", th)
+    for along in ("L", "B"):  # a bar of the mesh each way, through the column
+        got = pg.span(inner, 0.0, 0.0, 1.0, 0.0) if along == "L" else pg.span(inner, 0.0, 0.0, 0.0, 1.0)
+        if got is not None:
+            if along == "L":
+                plan.line(ox + got[0], oy, ox + got[1], oy, "stirrup")
+            else:
+                plan.line(ox, oy + got[0], ox, oy + got[1], "stirrup")
+    plan.leader(ox - 0.3 * L, oy, -0.05 * L, B + 1.0 * th, f"mesh {mesh['label']} each way, above the bands", th)
+    plan.leader(ox + dc / 2, oy + bc / 2, ox + dc / 2 + 0.15 * L, oy + bc / 2 + 0.12 * B, f"column {bc:.0f} x {dc:.0f}", th)
+    plan.dim(0, 0, L, 0, -2.6 * th, f"{L:.0f}", th)
+    plan.dim(0, 0, 0, B, -2.6 * th, f"{B:.0f}", th)
+    plan.dim(ps[0][0] + ox, ps[0][1] + oy, ps[1][0] + ox, ps[1][1] + oy, -(ps[0][1] - y0) - 1.2 * th, f"{reinf['spacing']:.0f}", th)
+
+    def section(view: View, lo: float, hi: float, piles: list[float], k_along: int | None, ends: list[float], mesh_along: list[float],
+                y_mesh_along: float, y_mesh_ends: float, col: float | None) -> None:
+        span = hi - lo
+        ths = max(span / 32.0, 0.12 * D)
+        view.rect(-150, -PCC_THICKNESS_MM, span + 300, PCC_THICKNESS_MM, "support")
+        view.rect(0, 0, span, D, "concrete")
+        below = max(1.2 * dp, 600.0)
+        for p in piles:
+            xp = p - lo - dp / 2
+            view.polyline([(xp, -PCC_THICKNESS_MM - below), (xp, reinf["embedment"]), (xp + dp, reinf["embedment"]), (xp + dp, -PCC_THICKNESS_MM - below)],
+                          closed=False, layer="support")
+            view.line(p - lo, -PCC_THICKNESS_MM - below, p - lo, D + 0.3 * ths, "centerline")
+        if k_along is not None:  # the middle bar of the band along the section, bent up at both ends
+            a, e, _ = tri.frame(ps, k_along)
+            got = pg.span(inner, a[0], a[1], e[0], e[1])
+            if got is not None:
+                s0, s1 = a[0] + got[0] * e[0] - lo + dia / 2, a[0] + got[1] * e[0] - lo - dia / 2
+                yb, top = c + dia / 2, c + band_leg(reinf, k_along) - dia / 2
+                view.polyline([(s0, top), (s0, yb), (s1, yb), (s1, top)], closed=False, layer="rebar")
+        for p in ends:  # bars of a band seen end on
+            if c < p - lo < span - c:
+                view.circle(p - lo, c + dia / 2, dia / 2, "rebar")
+        if mesh_along:
+            view.line(mesh_along[0] - lo, y_mesh_along, mesh_along[1] - lo, y_mesh_along, "rebar")
+        for p in mesh_positions(lo, hi, c, md, mesh["spacing"]):
+            view.circle(p - lo, y_mesh_ends, md / 2, "rebar")
+        if col is not None:
+            stub = max(1.0 * D, 600.0)
+            xa, xb = col - lo - (dc if k_along is not None else bc) / 2, col - lo + (dc if k_along is not None else bc) / 2
+            view.polyline([(xa, D), (xa, D + stub), (xb, D + stub), (xb, D)], closed=False, layer="concrete")
+            for x in (xa + 50, xb - 50):
+                view.polyline([(x, D + stub), (x, c + 3 * dia + 2 * md), (x + (-1 if x < col - lo else 1) * 250, c + 3 * dia + 2 * md)], closed=False,
+                              layer="stirrup")
+            view.leader(xb - 50, D + 0.6 * stub, xb + 0.15 * span, D + 0.75 * stub, "column bars (with the column)", ths)
+        view.dim(0, -PCC_THICKNESS_MM, span, -PCC_THICKNESS_MM, -1.6 * ths - below, f"{span:.0f}", ths)
+        view.dim(span, 0, span, D, 1.6 * ths, f"D = {D:.0f}", ths)
+        view.leader(piles[-1] - lo + dp / 2, reinf["embedment"] / 2, piles[-1] - lo + dp / 2 + 0.12 * span, -0.6 * below,
+                    f"pile {dp:.0f} dia, {reinf['embedment']:.0f} into the cap", ths)
+
+    y12 = ps[0][1]
+    got_a = pg.span(poly, 0.0, y12, 1.0, 0.0)
+    m_a = pg.span(inner, 0.0, y12, 1.0, 0.0)
+    if got_a is not None:
+        sec_a = model.view("section_a", "Section A-A, through P1 and P2", "to scale")
+        section(sec_a, got_a[0], got_a[1], [ps[0][0], ps[1][0]], 0, [], list(m_a) if m_a else [], c + 3 * dia + md / 2, c + 3 * dia + 1.5 * md, None)
+    got_b = pg.span(poly, 0.0, 0.0, 0.0, 1.0)
+    m_b = pg.span(inner, 0.0, 0.0, 0.0, 1.0)
+    if got_b is not None:
+        sec_b = model.view("section_b", "Section B-B, through the column and P3", "to scale")
+        ends = [y12 + o for o in tri.offsets(bands["count"], bands["spacing"])]
+        section(sec_b, got_b[0], got_b[1], [ps[2][1]], None, ends, list(m_b) if m_b else [], c + 3 * dia + 1.5 * md, c + 3 * dia + md / 2, 0.0)
+    model.notes = [
+        f"Concrete M{inp.fck}; bars Fe {inp.fy}. Clear cover {c:.0f} mm.",
+        f"Piles {dp:.0f} mm in diameter at {reinf['spacing']:.0f} centres in a triangle, embedded {reinf['embedment']:.0f} mm in the cap; cut their "
+        "heads to level and clean them before casting.",
+        f"Bands of {bands['label']} over each pair of piles: over P1-P2 the lowest, over P2-P3 on it, over P3-P1 the highest; bent up at the ends to "
+        "the top cover.",
+        f"Mesh {mesh['label']} each way above the bands, straight, cut to the outline.",
+        *([f"Side-face bars {reinf['side']['label']}, straight along each of the six faces."] if reinf.get("side") else []),
         f"Cast the cap on a {PCC_THICKNESS_MM:.0f} mm levelling course.",
         "All dimensions in millimetres. Do not scale from the drawing.",
     ]

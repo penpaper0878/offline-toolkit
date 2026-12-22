@@ -20,7 +20,8 @@ From the clauses of IS 456:2000 and IS 2911 (Part 1/Sec 2):2010, by a different 
   * side-face bars (Cl. 26.5.1.3; interpretation 192): 0.1 percent of a web as thick as the cap's least side up to 500 mm, by
     trying each size of 10 to 16 mm, at most 300 mm apart;
   * the depth, the bar and the layout searched again with all of the above: the engine's depth passes by hand and 50 mm less
-    fails with every bar; a smaller bar fails at its depth; under "fewest piles", every layout with fewer piles fails.
+    fails with every bar; a smaller bar fails at its depth; under "fewest piles", every layout with fewer piles fails, three in a
+    triangle by its own hand check (check_pile_cap_triangle.py).
 
 Run:  python tests/handcheck/check_pile_cap.py
 """
@@ -33,6 +34,7 @@ import sys
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 from app.modules.structural.domain.pile_cap import PileCapInput, design_pile_cap  # noqa: E402
 
@@ -96,7 +98,7 @@ _TC_MAX = {20: 2.8, 25: 3.1, 30: 3.5, 35: 3.7, 40: 4.0}  # Table 20
 _BOND = {20: 1.2, 25: 1.4, 30: 1.5, 35: 1.7, 40: 1.9}  # Cl. 26.2.1.1, plain bars in tension
 _COVER = {"mild": 20, "moderate": 30, "severe": 45, "very_severe": 50, "extreme": 75}  # Table 16
 _ROWS = {"2x1": (2, 1), "3x1": (3, 1), "2x2": (2, 2), "3x2": (3, 2), "3x3": (3, 3), "4x3": (4, 3), "4x4": (4, 4)}
-ORDER = ("2x1", "2x2", "five", "3x2", "3x3", "4x3", "4x4")
+ORDER = ("2x1", "triangle", "2x2", "five", "3x2", "3x3", "4x3", "4x4")
 DIAS = (12, 16, 20, 25, 32)
 
 
@@ -531,6 +533,16 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         if s["layout"] == "auto":
             for k in ORDER[:ORDER.index(key)]:
                 n += 1
+                if k == "triangle":  # by its own hand check (STR-050); passed by where a pile would be in tension
+                    import check_pile_cap_triangle as tri_hand
+
+                    least = math.ceil((s["embedment_mm"] + 300) / 50 - 1e-9) * 50
+                    if tri_hand.in_tension(s) or not tri_hand.carries(s, least)[0]:
+                        continue
+                    ht = tri_hand.hand_depth(s)
+                    if ht is not None and tri_hand.carries(s, ht["D"])[0]:
+                        bad.append(f"{name}: three piles in a triangle carry the load by hand at {ht['D']:.0f}")
+                    continue
                 pk, _, _, _ = layout(s, k)
                 if s["m_b_service_knm"] and all(y == 0 for _, y in pk):
                     continue

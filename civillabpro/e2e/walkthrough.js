@@ -312,9 +312,13 @@ let browser = null;
       await page.getByLabel('Unequal support moments of adjacent panels').selectOption('distributed');
       await page.getByText(/^10\.86\s/).first().waitFor({ timeout: 10000 });
     }
-    if (el.name === 'pile-cap') { // the fewest piles that carry the load (STR-021): two for a lighter column, four again for the default
+    if (el.name === 'pile-cap') { // the fewest piles that carry the load (STR-021): two for a lighter column, three, four again for the default
       await page.getByLabel('Service axial load').fill('1200');
       await page.getByText('2 (2 x 1) at 1500').first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Service axial load').fill('2000'); // three in a triangle (STR-050), its corners cut, bands over the piles
+      await page.getByText('3 (triangle) at 1500').first().waitFor({ timeout: 10000 });
+      await page.getByText('6-T20 @ 120 in each of three').first().waitFor({ timeout: 10000 });
+      await shot('pile-cap-1b-triangle');
       await page.getByLabel('Service axial load').fill('3000');
       await page.getByText(el.key).first().waitFor({ timeout: 10000 });
     }

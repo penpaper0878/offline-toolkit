@@ -27,6 +27,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase", "dog_legged_stair", "open_well_stair", "stair_across"), (
             "Bars into the support to its far face less the cover, bent down there with a leg of at least 12 phi, in 50 mm steps (interpretation 198)",
             "Bend radius of T..., and the straight leg beyond the bend of the bars along L, up to the top cover",
+            "Bend radius of T..., and the straight leg beyond the bend of the lowest band, up to the top cover",
             "The stem's bars into the base: down to the bend, the bend's 8 phi, and a leg along the bottom towards the toe, at least 12 phi, in 50 mm steps (interpretation 172)",
         )),
     },

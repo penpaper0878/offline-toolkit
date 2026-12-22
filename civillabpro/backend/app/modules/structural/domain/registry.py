@@ -262,17 +262,21 @@ ELEMENTS: dict[str, ElementSpec] = {
     pile_cap.ELEMENT_TYPE: ElementSpec(
         type=pile_cap.ELEMENT_TYPE,
         title="RCC pile cap",
-        description="Rectangular cap on 2 to 16 piles under one column: the fewest piles that carry the load, the least depth, bending at the column "
-                    "faces and, on two and four piles, the truss's ties; top bars where piles in tension bend the cap upward, and side-face bars "
-                    "in a cap deeper than 750 mm; one-way shear with the piles shared by Cl. 34.2.4.2, punching round the column and the most "
-                    "loaded pile, and the column's and piles' bars anchored in the cap.",
+        description="Cap on 2 to 16 piles under one column, rectangular, or on three piles in a triangle with its corners cut: the fewest piles "
+                    "that carry the load, the least depth, bending at the column faces and the truss's ties; on three piles, bands of bars over "
+                    "each pair of piles and a mesh above them, the cap checked on sections every 30 degrees; top bars where piles in tension "
+                    "bend the cap upward, and side-face bars in a cap deeper than 750 mm; one-way shear with the piles shared by Cl. 34.2.4.2, "
+                    "punching round the column and the most loaded pile, and the column's and piles' bars anchored in the cap.",
         engine_version=pile_cap.ENGINE_VERSION,
         code_basis=pile_cap.CODE_BASIS,
         input_model=pile_cap.PileCapInput,
         design=pile_cap.design_pile_cap,
         limitations=(
-            "One rectangular column at the centre of a rectangular cap of uniform depth; layouts of 2 or 3 piles in a row, 2 x 2, five, "
-            "3 x 2, 3 x 3, 4 x 3 and 4 x 4 at one spacing. Three piles in a triangle are not covered.",
+            "One rectangular column at the centre of a cap of uniform depth; layouts of 2 or 3 piles in a row, 3 in a triangle, 2 x 2, "
+            "five, 3 x 2, 3 x 3, 4 x 3 and 4 x 4 at one spacing. Caps for two or more columns are not covered.",
+            "Three piles in a triangle (interpretation 206): an equilateral triangle with P3 on the column's B axis, one orientation; "
+            "the three bands alike and sized for the worst of them; bending and shear on sections every 30 degrees, a band counted at "
+            "the cosine of its angle to the section; no top bars, so a pile in tension is refused.",
             "Rigid cap: each pile takes P/n and its share of the moments. Service axial load and moments, one load case; lateral loads, "
             "negative skin friction and the group's settlement are not covered.",
             "Bars uniform across the cap: the bottom bars bent up at the ends; top bars only where piles in tension bend the cap upward, "

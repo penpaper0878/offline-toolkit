@@ -1,11 +1,13 @@
-# Module note: RCC pile cap (STR-021, STR-051)
+# Module note: RCC pile cap (STR-021, STR-051, STR-050)
 
-Built 17 December 2026; released in 0.12.0 on 21 December 2026. Top bars and side-face bars added on 22 December 2026 (STR-051, engine 1.1.0). A new structural element, the **RCC pile cap** (`pile_cap`, engine 1.1.0). It designs a rectangular cap on 2 to 16 piles under one column: the layout, the plan and the depth; the piles' reactions under a rigid cap; bending at the column faces and, on two and four piles, the ties of a truss; one-way shear, the shear at the faces, and punching round the column and round each pile; and the development of the cap's, the column's and the piles' bars. The cap is designed to IS 456:2000 (Section 34, footings on piles). The provisions of IS 2911 (Part 1/Sec 2):2010 for the cap are cited to that standard as a whole (interpretation 165).
+Built 17 December 2026; released in 0.12.0 on 21 December 2026. Top bars and side-face bars added on 22 December 2026 (STR-051, engine 1.1.0); three piles in a triangle on 22 December 2026 (STR-050, engine 1.2.0). A new structural element, the **RCC pile cap** (`pile_cap`, engine 1.2.0). It designs a rectangular cap on 2 to 16 piles under one column: the layout, the plan and the depth; the piles' reactions under a rigid cap; bending at the column faces and, on two and four piles, the ties of a truss; one-way shear, the shear at the faces, and punching round the column and round each pile; and the development of the cap's, the column's and the piles' bars. The cap is designed to IS 456:2000 (Section 34, footings on piles). The provisions of IS 2911 (Part 1/Sec 2):2010 for the cap are cited to that standard as a whole (interpretation 165).
 
 | Item | State |
 |---|---|
 | STR-021 pile cap (truss and bending methods) | done |
 | STR-051 top bars where piles in tension bend the cap upward; side-face bars in deep caps | done |
+| STR-050 three piles in a triangle, the cap's corners cut | done |
+| STR-065 caps for two or more columns | open |
 
 ## What it does
 
@@ -13,7 +15,7 @@ Built 17 December 2026; released in 0.12.0 on 21 December 2026. Top bars and sid
   * **Column**: its width b_c (in the plane of B) and depth D_c (in the plane of L), and its bar size.
   * **Loading**: the service axial load, the service moments in the planes of L and B, the load factor, and the unit weight of the cap.
   * **Piles**:
-    * **Pile layout**: "Fewest piles that carry the load" (the default), or one of two or three in a row, 2 x 2, five (a square's corners and its centre), 3 x 2, 3 x 3, 4 x 3 and 4 x 4.
+    * **Pile layout**: "Fewest piles that carry the load" (the default), or one of two or three in a row, three in a triangle, 2 x 2, five (a square's corners and its centre), 3 x 2, 3 x 3, 4 x 3 and 4 x 4.
     * The pile diameter; friction or end-bearing piles; the spacing (blank: 3 diameters for friction piles, 2.5 for end-bearing).
     * The safe load in compression and the safe uplift (nought: no pile may be in tension).
     * How far the piles are embedded in the cap, and the piles' bar size.
@@ -107,6 +109,29 @@ Other cases:
 * **Moments both ways** (1300 kN m each, 1200 kN, uplift 600, safe load 1400): one corner pile takes -850 kN factored. Both faces hog by 200 kN m, so there are top bars both ways, 9-T12 @ 260 along L (d 819) and under them along B (d 807). The cap deepens to 900, with 16-T25 @ 140 below and 2-T12 on each face; 44 checks pass.
 * **Two piles pulled apart** (600 kN, 700 kN m, 2 x 1, depth 1100 entered): the pile in tension gets top bars along L. Engine 1.0.0 also gave the bars along B a small tie from that pile, its negative reaction times a negative arm. Engine 1.1.0 gives a strut only to a pile in compression beyond a quarter of the column (interpretation 161).
 
+## Three piles in a triangle (STR-050)
+
+Three piles stand at the corners of an equilateral triangle, P1 and P2 along L and P3 on the B axis, the column at the centroid (interpretation 206). "Fewest piles" tries the triangle after two piles. The cap's outline is the practice one: the piles' triangle with its sides moved out by t = D_p/2 + the overhang, and its corners cut square to the medians t beyond the piles, a hexagon. The bottom bars are three bands, one over each pair of piles, bent up at both ends; a mesh at the minimum for slabs lies above them. The truss's ties, and bending on twelve sections every 30 degrees, size the bands; shear is checked on the same twelve sections.
+
+Worked example: the defaults with 2500 kN and three piles in a triangle.
+* s = 1500, h = 1299.0; the piles at (-750, -433.0), (750, -433.0) and (0, 866.0). t = 250 + 150 = 400, so the long sides are 1962, the cuts 462, and the cap 2424 x 2099, 3.3285 m2.
+* With its own weight, 74.9 kN at 900 deep, each pile takes 858.3 kN in service. Factored, each takes 1250 kN.
+* d = 900 - 75 - 2.5 x 20 = 775, to the highest band. Each band is within w = min(1.5 x 500, 400 - 75 - 10) = 315 of its piles' line.
+* The truss: at P1 the strut's thrust is 1250 (-625, -308) / 775 kN; resolved onto the sides there, 721.2 kN on P1-P2 and 573.6 kN on P3-P1. At P3 it is radial: 690.1 kN on each side. The largest tie, 721.2 kN on P1-P2, needs 1998 mm2.
+* Bending: the section square to 90 degrees, at the column toward P3, carries 1250 x (866.0 - 250) = 770.0 kN m across a chord of 1635. That is 2861 mm2, carried by the bands P2-P3 and P3-P1 at cos 30 degrees each, 1652 mm2 a band. The tie governs.
+* The bands are 7-T20 @ 100 (2199 mm2, utilisation 0.91). The mesh is T12 @ 100 each way, 1131 mm2/m against 0.12 percent of 900 (1080).
+* One-way shear sets the depth. At 850 it fails on the section square to 90 degrees: P3's reaction lies beyond the section at d, and only the two bands to it cross the section. At 900 that section, 1025 from the centre and 740 long, carries 227.6 kN: 0.397 against 0.542 N/mm2.
+* Punching round the column is 0.799 against 1.250 N/mm2, and round a pile 1.053 (0.84). The bands are developed beyond the piles' centres in 732 of the 872 available.
+* 25 checks pass; the largest utilisation is 0.995 (the side-face bars, 2-T12 on each of the six faces).
+* 239.9 kg of steel and 2.996 m3 of concrete, against 279.4 kg and 4.232 m3 on four piles (2300 x 2300 x 800). Founded at 1500, the levelling course is 0.337 m3 and the excavation 7.083 m3.
+
+Other cases:
+* **2000 kN, fewest piles**: three, 850 deep, 6-T20 @ 120 bands and T12 @ 110 mesh; 204.8 kg and 2.829 m3, against 228.0 kg and 4.232 m3 on four.
+* **1200 kN with 50 kN m across** (fewest piles): two in a row cannot take a moment across, and four were taken before; now three, 800 deep.
+* **A moment loads P2** (1800 kN, 600 kN m along L, safe load 1300): sections square to 0 degrees govern, 1000 deep.
+* **A column 1500 x 1500**: t grows so that the column and 100 mm lie within; the cap is 3181 x 2755 x 800.
+* **A pile in tension** (1500 kN, 900 kN m, uplift 300): the triangle is refused where chosen; under "fewest piles" four piles are taken.
+
 ## How it is built
 
 * `structural/domain/pile_cap.py`:
@@ -116,7 +141,10 @@ Other cases:
   * `bar_positions` and `bars_on_lines` (the bars in each tie);
   * `trial` (one depth and bar: every check), `least_depth`, `select_section`, `design_pile_cap`;
   * `hogging` (the top bars' moment), `Top` (the top bars of a direction, at one bar size), `side_face_bars` and `Side` (STR-051, engine 1.1.0).
+  * The triangle's layout and outline in `make_layout`, and `finish` handed to the triangle's module once the reactions are known (engine 1.2.0).
   It reuses `app/engineering` for flexure, Table 19, development lengths and punching (`punching.py`, with the moment share of interpretation 133).
+* `structural/domain/pile_cap_triangle.py` (STR-050): `piles`, `outline` and `offset` (the plan); `thrust` and `node_ties` (the truss); `crossing` (the bands between piles either side of a section, for bending) and `bands_across` (the bands whose bars cross it, for shear); `trial` (one depth and bar), `plan_step` and `finish` (the sheet, reinforcement, data and outputs).
+* `app/engineering/polygon.py` (STR-050): a convex polygon as half-planes, with its corners, area, perimeter, a line's chord, a segment clipped to it, the arc of a circle within it, and the largest rectangle like a column within it.
 * `structural/domain/pile_cap_detailing.py`: the bar schedule (summed by bar size), the quantities (with `earthwork` from the footings) and the three drawings. The sections draw the top bars and the side-face bars where there are any.
 * A registry entry, "RCC pile cap", and IS 2911 (Part 1/Sec 2):2010 in the standards catalogue. The clause index (`cited.py`) now reads a module's constants naming a standard, so the steps cited to `PILES` are indexed under IS 2911.
 * No endpoint, table, screen or migration.
@@ -140,7 +168,7 @@ Other cases:
   * 2445 values of 24 other caps agree. Six of them have piles in tension and top bars, and one fails as expected (a cover less than the embedment).
   * 36 take-off values of 4 caps, the schedule's top and side-face bars and the steel included, and 3 stop states.
   * 6 faulty engines are caught: the piles shared by their centres alone, every bar counted in the ties, the whole circle round a corner pile, the moments left out of the reactions, no top bars where a face hogs (engine 1.0.0), and the side-face bars from the cap's whole width.
-* Unit tests `tests/unit/test_pile_cap.py` (17):
+* Unit tests `tests/unit/test_pile_cap.py` (17 before STR-050):
   * the worked example; the layouts and plans; the reactions balancing the load and moments;
   * the share and the distance beyond the perimeter; the arc within the cap; the bars in each tie;
   * "fewest piles"; moments; piles in tension and their top bars (the moment, the bar, the development and shear by hand, both ways, no tie from a pile in tension); side-face bars only in deep caps, and a narrow cap's web; one-way shear governing a 3 x 3 cap; wide spacing;
@@ -151,12 +179,18 @@ Other cases:
   * the spacing refused where it is not more than the pile diameter (422);
   * the shared life cycle: saving, revision, workbook, DXF.
 * The browser walkthrough opens a new pile cap and checks the key result "4 (2 x 2) at 1500". It then enters 1200 kN, sees "2 (2 x 1) at 1500", and returns to 3000.
+* The triangle (STR-050):
+  * Hand check `tests/handcheck/check_pile_cap_triangle.py`, by its own routes: the piles on their circle; the outline built corner by corner from each pile, its area and perimeter in closed form, t for a large column by bisection; a chord by intersecting the six edges; the ties by the sine rule; the bands crossing a section by sampling them; the moments, steel, Table 19, arcs and side-face bars as the rectangular check. 266 results of the worked example agree; 5601 values of 22 other caps (two fail as expected); 39 take-off values of 3 caps; 2 stop states; 5 faulty engines caught: the corners not cut, every band counted on every section, the strut from the column's centre, the column's four faces only, and for shear only the bands between piles either side.
+  * `check_pile_cap.py` now tries the triangle, by this check, before four piles under "fewest piles".
+  * Unit tests (22 in all): the plan, the worked example by hand (the ties at P1 and P3, the moments and the bands counted on sections at 0, 90 and 270 degrees, the mesh, the schedule, the views), the search and the refusals, the bands crossing a section, and the polygon helpers. The sweep of 96 caps now includes triangles.
+  * The API test calculates a triangle and saves one with its PDF, workbook and DXF. The browser walkthrough enters 2000 kN and sees "3 (triangle) at 1500".
 * `tests/api/test_transfer.py` used `pile_cap` as its example of an element with no designer; it now uses `raft`.
 
 ## Limits
 
-* One column at the cap's centre. The piles are in rows and columns at one spacing, or five; the cap is rectangular.
-* Three piles in a triangle are not covered, nor are caps for two or more columns.
+* One column at the cap's centre. The piles are in rows and columns at one spacing, or five, under a rectangular cap; or three in an equilateral triangle, P3 on the B axis, under a cap with its corners cut.
+* Caps for two or more columns are not covered (STR-065).
+* On three piles the bands are alike, sized for the worst, and there are no top bars: a pile in tension is refused (interpretation 206).
 * Vertical load and moments only. Lateral loads on the piles, and the piles themselves, are not designed.
 * The bars are uniform across the cap. Top bars are given only where a face hogs, and the punching round a pile in tension is not checked (interpretation 191).
 * Side-face bars take the web as at most 500 mm thick (interpretation 192); IS 456 asks them of beams.

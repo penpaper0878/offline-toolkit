@@ -1,9 +1,11 @@
 """Pile cap: a rectangular RCC cap on a group of piles under one rectangular column, to IS 456:2000 and IS 2911 (Part 1/Sec 2):2010.
 
-The piles are set out in a layout (two or three in a row along L, 2 x 2, five with one at the centre, 3 x 2, 3 x 3, 4 x 3 or
-4 x 4), at the spacing entered or the code's least spacing for the piles' action, with the overhang beyond the outer piles'
-faces. "Fewest piles" tries the layouts in order of their number of piles and takes the first whose piles carry the service
-loads with the cap's own weight and whose cap passes.
+The piles are set out in a layout (two or three in a row along L, three in a triangle, 2 x 2, five with one at the centre,
+3 x 2, 3 x 3, 4 x 3 or 4 x 4), at the spacing entered or the code's least spacing for the piles' action, with the overhang
+beyond the outer piles' faces. "Fewest piles" tries the layouts in order of their number of piles and takes the first whose
+piles carry the service loads with the cap's own weight and whose cap passes. Three piles in a triangle stand under a cap with
+its corners cut, designed with bands of bars over each pair of piles (pile_cap_triangle; interpretation 206); the rest under a
+rectangular cap, as below.
 
 The cap is rigid (interpretation 160): a pile's reaction is P/n plus the share of each moment, M x_i / sum x^2. The factored
 reactions come from the column's load and moments only. The cap is designed as a footing on piles, as IS 2911 directs:
@@ -43,6 +45,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 
 from app.engineering import is456, punching
 from app.engineering import is456_slabs as sl
+from app.engineering import polygon as pg
 from app.engineering.rebar import bar_area, bend_radius
 from app.engineering.trace import CalcSheet
 from app.modules.structural.domain import footing as iso
@@ -51,7 +54,7 @@ from app.modules.structural.domain.footing import BEND_90_VALUE, FOOTING_MIN_COV
 _f, _n = iso._f, iso._n
 
 ELEMENT_TYPE = "pile_cap"
-ENGINE_VERSION = "1.1.0"
+ENGINE_VERSION = "1.2.0"
 PILES = "IS 2911 (Part 1/Sec 2):2010"
 CODE_BASIS = ("IS 456:2000", PILES, "IS 875 (Part 1):1987", "IS 2502:1963")
 REF = is456.CODE
@@ -71,15 +74,16 @@ SIDE_STRIP = 500.0  # the web's thickness taken for the side-face bars' area, at
 SIDE_SPACING = 300.0  # Cl. 26.5.1.3: their spacing, at most
 SIDE_DIAMETERS = (10, 12, 16)
 
-LAYOUTS = ("2x1", "3x1", "2x2", "five", "3x2", "3x3", "4x3", "4x4")
-AUTO_ORDER = ("2x1", "2x2", "five", "3x2", "3x3", "4x3", "4x4")
-LAYOUT_NAMES = {"2x1": "2 piles in a row along L", "3x1": "3 piles in a row along L", "2x2": "4 piles, 2 x 2", "five": "5 piles, 2 x 2 and one at the centre",
+LAYOUTS = ("2x1", "3x1", "triangle", "2x2", "five", "3x2", "3x3", "4x3", "4x4")
+AUTO_ORDER = ("2x1", "triangle", "2x2", "five", "3x2", "3x3", "4x3", "4x4")
+LAYOUT_NAMES = {"2x1": "2 piles in a row along L", "3x1": "3 piles in a row along L", "triangle": "3 piles in a triangle",
+                "2x2": "4 piles, 2 x 2", "five": "5 piles, 2 x 2 and one at the centre",
                 "3x2": "6 piles, 3 along L by 2", "3x3": "9 piles, 3 x 3", "4x3": "12 piles, 4 along L by 3", "4x4": "16 piles, 4 x 4"}
-LAYOUT_SHORT = {"2x1": "2 x 1", "3x1": "3 x 1", "2x2": "2 x 2", "five": "2 x 2 and centre", "3x2": "3 x 2", "3x3": "3 x 3", "4x3": "4 x 3", "4x4": "4 x 4"}
+LAYOUT_SHORT = {"2x1": "2 x 1", "3x1": "3 x 1", "triangle": "triangle", "2x2": "2 x 2", "five": "2 x 2 and centre", "3x2": "3 x 2", "3x3": "3 x 3", "4x3": "4 x 3", "4x4": "4 x 4"}
 _ROWS = {"2x1": (2, 1), "3x1": (3, 1), "2x2": (2, 2), "3x2": (3, 2), "3x3": (3, 3), "4x3": (4, 3), "4x4": (4, 4)}
 TRUSS_LAYOUTS = ("2x1", "2x2")
 
-LayoutKey = Literal["auto", "2x1", "3x1", "2x2", "five", "3x2", "3x3", "4x3", "4x4"]
+LayoutKey = Literal["auto", "2x1", "3x1", "triangle", "2x2", "five", "3x2", "3x3", "4x3", "4x4"]
 
 
 class PileCapInput(BaseModel):
@@ -101,7 +105,7 @@ class PileCapInput(BaseModel):
                                   description="IS 875 (Part 1); the cap's own weight is added to the service load on the piles")
 
     layout: LayoutKey = _f("auto", "Pile layout", "Piles", labels={"auto": "Fewest piles that carry the load", **LAYOUT_NAMES},
-                           description="x along L, y along B. Fewest piles tries 2, 4, 5, 6, 9, 12 and 16 piles in turn")
+                           description="x along L, y along B. Fewest piles tries 2, 3 (a triangle), 4, 5, 6, 9, 12 and 16 piles in turn")
     pile_dia_mm: float = _f(500, "Pile diameter", "Piles", "mm", ge=250, le=2000)
     pile_action: Literal["friction", "end_bearing"] = _f(
         "friction", "Piles carry their load", "Piles", labels={"friction": "Mainly by friction", "end_bearing": "Mainly in end bearing"},
@@ -142,8 +146,15 @@ class Layout:
     xs: tuple[float, ...]
     ys: tuple[float, ...]
     s: float  # the spacing set out
-    L: float
-    B: float
+    L: float  # over all, along x
+    B: float  # over all, along y
+    outline: pg.Polygon | None = None  # the plan where it is not an L x B rectangle centred on the column (the triangle)
+    offset: float = 0.0  # the triangle's sides and corners beyond the piles' centres, mm
+
+    @property
+    def area(self) -> float:
+        """The cap's plan area, mm2."""
+        return pg.area(self.outline) if self.outline is not None else self.L * self.B
 
     @property
     def n(self) -> int:
@@ -183,6 +194,14 @@ def make_layout(inp: PileCapInput, key: str) -> Layout:
     less than the column with COLUMN_MARGIN beyond each face. Five piles stand at the corners of a square and its centre,
     the square's side rounded up to 50 mm so that every corner is at least the spacing from the centre."""
     s = float(inp.pile_spacing_mm) if inp.pile_spacing_mm is not None else default_spacing(inp)
+    if key == "triangle":
+        from app.modules.structural.domain import pile_cap_triangle as tri
+
+        t = tri.offset(s, inp.pile_dia_mm, inp.overhang_mm, inp.column_width_mm, inp.column_depth_mm)
+        poly = tri.outline(s, t)
+        x0, x1, y0, y1 = pg.extent(poly)
+        pts3 = tri.piles(s)
+        return Layout(key, tuple(p[0] for p in pts3), tuple(p[1] for p in pts3), s, x1 - x0, y1 - y0, poly, t)
     if key == "five":
         a = math.ceil(s * math.sqrt(2.0) / STEP - 1e-9) * STEP / 2.0
         pts = [(-a, -a), (a, -a), (-a, a), (a, a), (0.0, 0.0)]
@@ -390,16 +409,16 @@ def hogging(sides: list[float]) -> float:
     return max(0.0, -min(sides))
 
 
-def side_face_bars(L: float, B: float, D: float, cover: float, dia: int, top_mats: float) -> Side | None:
+def side_face_bars(L: float, B: float, D: float, cover: float, dia: int, top_mats: float, mats: float | None = None) -> Side | None:
     """Cl. 26.5.1.3 (interpretation 192): 0.1 percent of the web's area, half on each face, the web's thickness taken as the
-    cap's least side up to 500 mm; the bars between the bottom mats (2 dia) and the top cover less the top mats' thickness, at
-    most 300 mm apart;
+    cap's least side up to 500 mm; the bars between the bottom mats (2 dia, or ``mats``) and the top cover less the top mats'
+    thickness, at most 300 mm apart;
     the bar of 10 to 16 mm that gives the least area, the smaller where two tie."""
     if D <= SIDE_DEPTH + 1e-9:
         return None
     t = min(SIDE_STRIP, L, B)
     need = 0.0005 * t * D
-    low, high = cover + 2.0 * dia, D - cover - top_mats
+    low, high = cover + (2.0 * dia if mats is None else mats), D - cover - top_mats
     gaps = math.ceil((high - low) / SIDE_SPACING - 1e-9)
     best: Side | None = None
     for sd in SIDE_DIAMETERS:
@@ -578,14 +597,21 @@ def least_depth(inp: PileCapInput) -> float:
     return math.ceil((inp.embedment_mm + EDGE_ABOVE_PILES) / STEP - 1e-9) * STEP
 
 
-def select_section(inp: PileCapInput, lay: Layout, cover: float, ru: list[float]) -> tuple[Trial | None, Trial | None]:
+def select_section(inp: PileCapInput, lay: Layout, cover: float, ru: list[float]) -> tuple[Any, Any]:
     """The least depth in 50 mm steps, then the smallest bar, that passes; an entered depth is checked as it is: the smallest bar
-    that passes, or else (as the second value) the first that needs no compression steel and whose bars fit, to report."""
+    that passes, or else (as the second value) the first that needs no compression steel and whose bars fit, to report. Three
+    piles in a triangle are tried by their own trial (interpretation 206)."""
+    if lay.key == "triangle":
+        from app.modules.structural.domain import pile_cap_triangle as tri
+
+        run: Any = tri.trial
+    else:
+        run = trial
     dias = [inp.bar_dia_mm] if inp.bar_dia_mm else list(CAP_BAR_DIAMETERS)
     if inp.depth_mm:
         report = None
         for dia in dias:
-            t = trial(inp, lay, float(inp.depth_mm), dia, cover, ru)
+            t = run(inp, lay, float(inp.depth_mm), dia, cover, ru)
             if t.passes:
                 return t, None
             if report is None and t.ok_flexure and t.ok_spacing:
@@ -594,7 +620,7 @@ def select_section(inp: PileCapInput, lay: Layout, cover: float, ru: list[float]
     D = least_depth(inp)
     while D <= MAX_DEPTH + 1e-9:
         for dia in dias:
-            t = trial(inp, lay, D, dia, cover, ru)
+            t = run(inp, lay, D, dia, cover, ru)
             if t.passes:
                 return t, None
         D += STEP
@@ -603,7 +629,7 @@ def select_section(inp: PileCapInput, lay: Layout, cover: float, ru: list[float]
 
 def own_weight(inp: PileCapInput, lay: Layout, D: float) -> float:
     """IS 875 (Part 1): the cap's own weight, kN."""
-    return inp.unit_weight_kn_m3 * lay.L * lay.B * D * 1e-9
+    return inp.unit_weight_kn_m3 * lay.area * D * 1e-9
 
 
 def _carries(inp: PileCapInput, rs: list[float]) -> bool:
@@ -650,6 +676,12 @@ def design_pile_cap(inp: PileCapInput) -> dict[str, Any]:
                 return _stopped(sheet, "Piles in a row along L cannot resist a moment in the plane of B: choose a layout with piles across B.")
             continue
         ru = [gf * r for r in reactions(lay, inp.p_service_kn, inp.m_l_service_knm, inp.m_b_service_knm)]
+        if key == "triangle" and min(ru) < 0:
+            from app.modules.structural.domain import pile_cap_triangle as tri
+
+            if inp.layout != "auto":
+                return _stopped(sheet, tri.TENSION)
+            continue
         t, report = select_section(inp, lay, cover, ru)
         got = t or report
         if got is None:
@@ -677,8 +709,8 @@ def design_pile_cap(inp: PileCapInput) -> dict[str, Any]:
     assert t is not None
     L, B, D = lay.L, lay.B, t.D
     if inp.layout == "auto":
-        sheet.step("Selected", "Layout: the fewest piles, tried in the order 2, 4, 5, 6, 9, 12, 16, whose piles carry the service loads and whose cap "
-                   "passes", "n", lay.label(), lay.n, "", 0)
+        sheet.step("Selected", "Layout: the fewest piles, tried in the order 2, 3 (a triangle), 4, 5, 6, 9, 12, 16, whose piles carry the service "
+                   "loads and whose cap passes", "n", lay.label(), lay.n, "", 0)
     else:
         sheet.step("Input", f"Layout: {lay.label()}", "n", "", lay.n, "", 0)
     sheet.check("spacing_piles", PILES, f"Least spacing of the piles, centre to centre, for piles in {action}", "s_min", lay.least_spacing, ">=",
@@ -687,15 +719,24 @@ def design_pile_cap(inp: PileCapInput) -> dict[str, Any]:
                 MIN_OVERHANG, "mm", 0, ratio=False)
     sheet.check("embedment", PILES, "Pile heads embedded in the cap", "e_p", inp.embedment_mm, ">=", "e_p,min", MIN_EMBEDMENT, "mm", 0, ratio=False)
     ext_x, ext_y = max(lay.xs) - min(lay.xs), max(lay.ys) - min(lay.ys)
-    sheet.step("Geometry", f"Plan: the piles' extent, one diameter and the overhang each side, and not less than the column and {COLUMN_MARGIN:.0f} mm "
-               "each side (interpretation 160)", "L = max(x_ext + D_p + 2 e, D_c + 200), B = max(y_ext + D_p + 2 e, b_c + 200)",
-               f"x_ext = {_n(ext_x, 0)}, y_ext = {_n(ext_y, 0)}", f"{_n(L, 0)} x {_n(B, 0)}", "mm")
+    if lay.outline is not None:
+        from app.modules.structural.domain import pile_cap_triangle as tri
+
+        tri.plan_step(sheet, inp, lay)
+    else:
+        sheet.step("Geometry", f"Plan: the piles' extent, one diameter and the overhang each side, and not less than the column and {COLUMN_MARGIN:.0f} mm "
+                   "each side (interpretation 160)", "L = max(x_ext + D_p + 2 e, D_c + 200), B = max(y_ext + D_p + 2 e, b_c + 200)",
+                   f"x_ext = {_n(ext_x, 0)}, y_ext = {_n(ext_y, 0)}", f"{_n(L, 0)} x {_n(B, 0)}", "mm")
 
     # ------------------------------------------------------------------ pile loads
     sheet.section("3. Loads on the piles")
     sx2, sy2 = lay.sum_x2, lay.sum_y2
-    sheet.step("IS 875 (Part 1):1987", "Own weight of the cap",
-               "W = gamma L B D", f"{_n(inp.unit_weight_kn_m3, 0)} x {_n(L / 1000, 3)} x {_n(B / 1000, 3)} x {_n(D / 1000, 3)}", w, "kN", 1)
+    if lay.outline is not None:
+        sheet.step("IS 875 (Part 1):1987", "Own weight of the cap", "W = gamma A D",
+                   f"{_n(inp.unit_weight_kn_m3, 0)} x {_n(lay.area / 1e6, 3)} x {_n(D / 1000, 3)}", w, "kN", 1)
+    else:
+        sheet.step("IS 875 (Part 1):1987", "Own weight of the cap",
+                   "W = gamma L B D", f"{_n(inp.unit_weight_kn_m3, 0)} x {_n(L / 1000, 3)} x {_n(B / 1000, 3)} x {_n(D / 1000, 3)}", w, "kN", 1)
     sheet.step("Statics", "Rigid cap (interpretation 160): the service load on each pile", "R_i = (P + W)/n + M_L x_i / sum x^2 + M_B y_i / sum y^2",
                f"sum x^2 = {_n(sx2 / 1e6, 3)} m2, sum y^2 = {_n(sy2 / 1e6, 3)} m2", f"{_n(max(rs), 1)}, {_n(min(rs), 1)}", "kN")
     sheet.check("pile_load", PILES, "Largest load on a pile within its safe load", "R_max", max(rs), "<=", "Q_safe", inp.safe_load_kn, "kN", 1)
@@ -706,6 +747,8 @@ def design_pile_cap(inp: PileCapInput) -> dict[str, Any]:
         sheet.check("uplift", PILES, "No pile in tension", "R_min", min(rs), ">=", "0", 0.0, "kN", 1, ratio=False)
     sheet.step(f"{REF}, Table 18", "Factored reactions from the column's load and moments only, the cap's own weight bearing on the piles directly",
                "R_u,i = gamma_f (P/n + M_L x_i / sum x^2 + M_B y_i / sum y^2)", f"gamma_f = {_n(gf)}", f"{_n(max(ru), 1)}, {_n(min(ru), 1)}", "kN")
+    if lay.outline is not None:
+        return tri.finish(sheet, inp, lay, t, ru, rs, w, cover, t_ok)
 
     # ------------------------------------------------------------------ bending and ties
     sheet.section("4. Bending at the column faces" + (" and the truss" if lay.truss else ""))

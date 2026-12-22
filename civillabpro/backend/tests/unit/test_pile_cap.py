@@ -1,6 +1,6 @@
-"""Pile cap engine (STR-021, STR-051): layouts, rigid-cap reactions, bending and the truss's ties, top bars where piles in tension
-bend the cap upward, side-face bars in deep caps, shear shared by Cl. 34.2.4.2, punching, development, the search for the layout
-and depth, and the outputs."""
+"""Pile cap engine (STR-021, STR-051, STR-050): layouts, rigid-cap reactions, bending and the truss's ties, top bars where piles in
+tension bend the cap upward, side-face bars in deep caps, shear shared by Cl. 34.2.4.2, punching, development, the search for the
+layout and depth, the outputs, and three piles in a triangle under a cap with its corners cut."""
 
 import itertools
 import json
@@ -41,7 +41,7 @@ def test_worked_example():
 
 def test_layouts_and_plans():
     inp = PileCapInput()
-    for key, n in (("2x1", 2), ("3x1", 3), ("2x2", 4), ("five", 5), ("3x2", 6), ("3x3", 9), ("4x3", 12), ("4x4", 16)):
+    for key, n in (("2x1", 2), ("3x1", 3), ("2x2", 4), ("five", 5), ("3x2", 6), ("3x3", 9), ("4x3", 12), ("4x4", 16)):  # the triangle: below
         lay = pc.make_layout(inp, key)
         assert lay.n == n and sum(lay.xs) == pytest.approx(0) and sum(lay.ys) == pytest.approx(0)
         assert lay.least_spacing >= 1500 - 1e-9
@@ -95,7 +95,7 @@ def test_auto_takes_the_fewest_piles_that_carry_the_load():
     m = design_pile_cap(PileCapInput(column_width_mm=600, column_depth_mm=600, m_l_service_knm=1500))
     assert m["data"]["layout"] == "five"  # the moment overloads the corner piles of 2 x 2
     across = design_pile_cap(PileCapInput(p_service_kn=1200, m_b_service_knm=50))
-    assert across["data"]["layout"] == "2x2"  # a row along L cannot take a moment across
+    assert across["data"]["layout"] == "triangle"  # a row along L cannot take a moment across; three in a triangle can (STR-050)
 
 
 def test_moments_add_the_punching_share_and_load_one_side():
@@ -243,7 +243,7 @@ def test_outputs():
 def test_sweep_never_breaks_and_ok_results_are_self_consistent():
     grid = itertools.product(((400, 400), (600, 750)), (800, 2500, 6000), ((0, 0), (300, 150)), (400, 600), ("friction", "end_bearing"),
                              ((25, 415), (30, 500)))
-    n = n_ok = 0
+    n = n_ok = n_tri = 0
     for (b, dcol), p, (ml, mb), dp, action, (fck, fy) in grid:
         inp = PileCapInput(column_width_mm=b, column_depth_mm=dcol, p_service_kn=p, m_l_service_knm=ml, m_b_service_knm=mb, pile_dia_mm=dp,
                            pile_action=action, safe_load_kn=dp * dp / 250, fck=fck, fy=fy)
@@ -257,6 +257,13 @@ def test_sweep_never_breaks_and_ok_results_are_self_consistent():
         if r["status"] == "not_ok":
             assert set(_failed(r)) <= {"bearing"}, _failed(r)
         assert d["r_max"] <= inp.safe_load_kn + 1e-6 and d["r_min"] >= -1e-6 or r["status"] == "not_ok"
+        if d["layout"] == "triangle":
+            tr = d["triangle"]
+            n_tri += 1
+            assert tr["area"] >= tr["as_req"] - 1e-6 and tr["s"] <= min(3 * d["d"], 300) + 1e-9 and tr["need"] <= tr["room"] + 1e-9
+            assert min(p["r_u"] for p in d["piles"]) >= 0 and (d["side"] is not None) == (d["D"] > 750)
+            n_ok += r["status"] == "ok"
+            continue
         for dr in d["directions"].values():
             assert dr["area"] >= dr["as_req"] - 1e-6 and dr["s"] <= min(3 * dr["d"], 300) + 1e-9
             assert (dr["top"] is not None) == (dr["m_light"] < 0)
@@ -265,4 +272,102 @@ def test_sweep_never_breaks_and_ok_results_are_self_consistent():
         assert (d["side"] is not None) == (d["D"] > 750)
         assert d["D"] - 75 >= 300
         n_ok += r["status"] == "ok"
-    assert n == 96 and n_ok >= 60
+    assert n == 96 and n_ok >= 60 and n_tri >= 4
+
+
+# ---------------------------------------------------------------------- three piles in a triangle (STR-050, interpretation 206)
+
+TRI = dict(layout="triangle", p_service_kn=2500)
+
+
+def test_the_triangle_s_plan():
+    from app.engineering import polygon as pg
+    from app.modules.structural.domain import pile_cap_triangle as tri
+
+    lay = pc.make_layout(PileCapInput(**TRI), "triangle")
+    h = 1500 * math.sqrt(3) / 2
+    assert lay.n == 3 and (lay.xs, lay.ys) == (pytest.approx([-750, 750, 0]), pytest.approx([-h / 3, -h / 3, 2 * h / 3]))
+    assert lay.least_spacing == pytest.approx(1500) and lay.sum_x2 == pytest.approx(lay.sum_y2) == pytest.approx(1500 ** 2 / 2)
+    r, t = 1500 / (2 * math.sqrt(3)), 400.0  # t = 500/2 + 150
+    assert lay.offset == t and lay.area == pytest.approx(3 * math.sqrt(3) * (r + t) ** 2 - math.sqrt(3) * t * t)
+    assert pg.perimeter(lay.outline) == pytest.approx(3 * 1500 + 4 * math.sqrt(3) * t)
+    assert pg.edge_lengths(lay.outline)[:2] == pytest.approx([2 * math.sqrt(3) * (r + t) - 4 * t / math.sqrt(3), 2 * t / math.sqrt(3)])
+    assert (lay.L, lay.B) == pytest.approx((1500 + 4 * t / math.sqrt(3), h + 2 * t))
+    for x, y in zip(lay.xs, lay.ys, strict=True):  # every pile's face e = 150 within the cap, all round
+        assert pg.arc_within(lay.outline, x, y, 250 + 150 - 1e-6) == pytest.approx(2 * math.pi * (400 - 1e-6))
+        assert pg.arc_within(lay.outline, x, y, 401) < 2 * math.pi * 401
+    big = pc.make_layout(PileCapInput(column_width_mm=1500, column_depth_mm=1500), "triangle")
+    assert big.offset > 400 and pg.fit(big.outline, 850, 850) == pytest.approx(1.0)  # just holds the column and 100 mm
+    assert tri.least_width(lay.outline) == pytest.approx(h + 2 * t)
+
+
+def test_the_triangle_s_worked_example():
+    r = design_pile_cap(PileCapInput(**TRI))
+    d, tr = r["data"], r["data"]["triangle"]
+    assert r["status"] == "ok" and _failed(r) == [] and (d["layout"], d["n"], d["D"], d["dia"], d["cover"]) == ("triangle", 3, 900, 20, 75)
+    assert all(p["r_u"] == pytest.approx(1250) for p in d["piles"])
+    dd = 900 - 75 - 2.5 * 20
+    h = 1500 * math.sqrt(3) / 2
+    # at P3 the thrust is radial: each side takes H / sqrt(3), H = R_u (2h/3 - b_c/4) / d
+    assert tr["nodes"][2] == pytest.approx({"P2-P3": 1250 * (2 * h / 3 - 125) / dd / math.sqrt(3), "P3-P1": 1250 * (2 * h / 3 - 125) / dd / math.sqrt(3)})
+    # at P1 the thrust (-625, -h/3 + 125) R_u / d balanced by T_12 (1, 0) + T_31 (1/2, sqrt(3)/2)
+    t31 = 1250 * (h / 3 - 125) / dd / (math.sqrt(3) / 2)
+    assert tr["nodes"][0] == pytest.approx({"P1-P2": 1250 * 625 / dd - t31 / 2, "P3-P1": t31})
+    assert tr["ties"] == pytest.approx([1250 * 625 / dd - t31 / 2, 1250 * (2 * h / 3 - 125) / dd / math.sqrt(3)] + [max(t31, 1250 * (2 * h / 3 - 125) / dd / math.sqrt(3))])
+    assert tr["as_tie"] == pytest.approx(max(tr["ties"]) * 1e3 / (0.87 * 415))
+    by = {c["theta"]: c for c in tr["cuts"]}
+    assert by[90.0]["m"] == pytest.approx(1250 * (2 * h / 3 - 250) / 1e3) and by[90.0]["factor"] == pytest.approx(math.sqrt(3))
+    assert by[0.0]["m"] == pytest.approx(1250 * (750 - 250) / 1e3) and by[0.0]["factor"] == pytest.approx(1.5)  # band P1-P2 and half of P2-P3
+    assert by[270.0]["m"] == pytest.approx(2 * 1250 * (h / 3 - 250) / 1e3)  # both of P1 and P2 beyond
+    assert tr["as_req"] == pytest.approx(tr["as_tie"]) and (tr["n"], tr["s"]) == (7, 100) and d["w"] == 315
+    assert tr["mesh"] == {"dia": 12, "s": 100, "min": pytest.approx(1080), "s_max": 300}  # 0.12 % of 900: 1.08 mm2/mm, T12 at 100
+    kr = {k["label"]: k["value"] for k in r["key_results"]}
+    assert kr["Piles"] == "3 (triangle) at 1500" and kr["Size L x B x D"] == "2424 x 2099 x 900" and kr["Sides of the cap"] == "1962, cut 462 at the corners"
+    assert kr["Bands over the piles"] == "7-T20 @ 100 in each of three" and kr["Mesh"] == "T12 @ 100 each way" and kr["Side-face bars"] == "2-T12 each face"
+    q = r["quantities"]
+    assert q["concrete_m3"] == pytest.approx(d["area"] * 900 / 1e9, abs=5e-4) and q["formwork_m2"] == pytest.approx(d["perimeter"] * 900 / 1e6, abs=5e-4)
+    assert [i["description"][:14] for i in r["bbs"]["items"]] == ["Band over P1-P", "Band over P2-P", "Band over P3-P", "Mesh along L, ", "Mesh along B, ",
+                                                                   "Side-face bars", "Side-face bars"]
+    assert [i["count"] for i in r["bbs"]["items"][:3]] == [7, 7, 7] and [i["dims"]["B"] for i in r["bbs"]["items"][:3]] == [750, 730, 710]
+    assert [v["id"] for v in r["drawing"]["views"]] == ["plan", "section_a", "section_b"]
+    json.dumps(r, allow_nan=False)
+
+
+def test_the_triangle_in_the_search_and_its_refusals():
+    three = design_pile_cap(PileCapInput(p_service_kn=2000))
+    assert three["data"]["layout"] == "triangle" and three["status"] == "ok"
+    assert design_pile_cap(PileCapInput(p_service_kn=3000))["data"]["layout"] == "2x2"  # (3000 + W) / 3 > 1000
+    pulled = dict(p_service_kn=1500, m_l_service_knm=900, uplift_kn=300)
+    stop = design_pile_cap(PileCapInput(layout="triangle", **pulled))
+    assert stop["status"] == "stopped" and stop["stop_message"].startswith("Three piles in a triangle with a pile in tension")
+    assert design_pile_cap(PileCapInput(safe_load_kn=1300, **pulled))["data"]["layout"] != "triangle"  # passed by for the next layout
+    big = design_pile_cap(PileCapInput(layout="triangle", column_width_mm=1500, column_depth_mm=1500, p_service_kn=2000))
+    assert big["status"] == "ok" and big["data"]["punching_inside"] in (True, False)
+    thin = design_pile_cap(PileCapInput(layout="triangle", p_service_kn=2500, depth_mm=700))
+    assert thin["status"] == "not_ok" and "shear" in _failed(thin)
+
+
+def test_the_triangle_s_sections_count_the_bands_crossing_them():
+    from app.modules.structural.domain import pile_cap_triangle as tri
+
+    lay = pc.make_layout(PileCapInput(**TRI), "triangle")
+    ps = list(zip(lay.xs, lay.ys, strict=True))
+    assert tri.crossing(ps, 90.0, 250.0) == pytest.approx(math.sqrt(3))  # both bands at P3, each at 30 degrees
+    assert tri.crossing(ps, 0.0, 250.0) == pytest.approx(1.5)  # P1-P2 along, P2-P3 at 60 degrees; P3-P1 lies wholly behind
+    assert tri.crossing(ps, 90.0, 1000.0) == 0.0  # beyond every pile
+    ends = [tri.band_ends(lay.outline, ps, k, 75.0) for k in range(3)]
+    assert tri.bands_across(ends, ps, 90.0, 1000.0) == pytest.approx(math.sqrt(3))  # but the bands pass P3 and are anchored beyond it
+    nd = tri.node_ties(ps, 2, (0.0, 1000.0))
+    assert nd == pytest.approx({1: 1000 / math.sqrt(3), 2: 1000 / math.sqrt(3)})
+
+
+def test_polygons():
+    from app.engineering import polygon as pg
+
+    rect = pg.rectangle(1150, 400)
+    assert pg.area(rect) == pytest.approx(2300 * 800) and pg.perimeter(rect) == pytest.approx(2 * (2300 + 800))
+    assert pg.chord(rect, 1.0, 0.0, 500) == pytest.approx(800) and pg.chord(rect, 1.0, 0.0, 1200) == 0.0
+    for cx, cy, r in ((750, 0, 400), (1000, 300, 250), (0, 0, 300)):
+        assert pg.arc_within(rect, cx, cy, r) == pytest.approx(pc.arc_within(cx, cy, r, 1150, 400))
+    assert pg.clip(rect, (-2000, 0), (2000, 0)) == ((-1150, 0), (1150, 0)) and pg.clip(rect, (0, 500), (10, 500)) is None
+    assert pg.fit(rect, 250, 250) == pytest.approx(1.6) and pg.extent(pg.inset(rect, 100)) == pytest.approx((-1050, 1050, -300, 300))

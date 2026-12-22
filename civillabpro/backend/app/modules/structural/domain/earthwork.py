@@ -31,11 +31,12 @@ class Earthwork:
 
 
 def earthwork(pads: list[tuple[float, float]], trenches: list[tuple[float, float]], concrete_m3: float,
-              columns: list[tuple[float, float, float]], founding_mm: float | None) -> Earthwork:
+              columns: list[tuple[float, float, float]], founding_mm: float | None, plans: tuple[float, ...] = ()) -> Earthwork:
     """pads: (length, width) of each pad on a levelling course; trenches: (width, length) of each trench dug to the founding
     level without one; concrete_m3: the footing's concrete, all below the ground; columns: (width, depth, height of the
-    concrete under it above the founding level)."""
-    plan = sum((L + 2 * PCC_MARGIN_MM) * (B + 2 * PCC_MARGIN_MM) for L, B in pads)
+    concrete under it above the founding level); plans: the areas (mm2) of levelling courses of other shapes, each already
+    PCC_MARGIN_MM wider all round than what it carries."""
+    plan = sum((L + 2 * PCC_MARGIN_MM) * (B + 2 * PCC_MARGIN_MM) for L, B in pads) + sum(plans)
     pcc = plan * PCC_THICKNESS_MM * 1e-9
     if founding_mm is None:
         return Earthwork(pcc, None, None)

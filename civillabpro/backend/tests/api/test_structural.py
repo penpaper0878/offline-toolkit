@@ -475,10 +475,11 @@ def test_strap_footing_goes_through_the_same_life_cycle(client, team, project):
 def test_pile_cap_goes_through_the_same_life_cycle(client, team, project):
     pc = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=team["viewer"]).json()}["pile_cap"]
     assert pc["title"] == "RCC pile cap" and pc["defaults"]["layout"] == "auto" and pc["defaults"]["pile_spacing_mm"] is None
-    assert "IS 2911 (Part 1/Sec 2):2010" in pc["code_basis"] and any("triangle" in x for x in pc["limitations"])
-    assert any("top bars only where piles in tension" in x for x in pc["limitations"]) and pc["engine_version"] == "1.1.0"
+    assert "IS 2911 (Part 1/Sec 2):2010" in pc["code_basis"] and any("interpretation 206" in x for x in pc["limitations"])
+    assert any("top bars only where piles in tension" in x for x in pc["limitations"]) and pc["engine_version"] == "1.2.0"
     props = pc["input_schema"]["properties"]
     assert props["layout"]["group"] == "Piles" and props["layout"]["labels"]["five"] == "5 piles, 2 x 2 and one at the centre"
+    assert props["layout"]["labels"]["triangle"] == "3 piles in a triangle" and "triangle" in props["layout"]["enum"]
 
     calc = client.post("/api/v1/structural/pile_cap/calculate", headers=team["viewer"], json={}).json()
     assert calc["status"] == "ok" and calc["key_results"][0]["value"] == "4 (2 x 2) at 1500" and calc["key_results"][1]["value"] == "2300 x 2300 x 800"
@@ -497,6 +498,20 @@ def test_pile_cap_goes_through_the_same_life_cycle(client, team, project):
     assert wb["BBS"]["B8"].value.startswith("Bars along L, bottom layer, T20")
     assert {"CLP-REBAR", "CLP-SUPPORT", "CLP-CONCRETE"} <= {layer.dxf.name for layer in doc.layers}
     assert any(e.dxftype() == "CIRCLE" for e in doc.modelspace())
+
+    # three piles in a triangle (STR-050): the same endpoints, the same exports
+    tri = client.post("/api/v1/structural/pile_cap/calculate", headers=team["viewer"], json={"p_service_kn": 2000}).json()
+    assert tri["status"] == "ok" and tri["data"]["layout"] == "triangle" and tri["key_results"][0]["value"] == "3 (triangle) at 1500"
+    assert [v["id"] for v in tri["drawing"]["views"]] == ["plan", "section_a", "section_b"]
+    r = client.post(f"/api/v1/projects/{project['id']}/designs", headers=team["engineer"],
+                    json={"element_type": "pile_cap", "name": "PC2", "inputs": {"layout": "triangle", "p_service_kn": 2500}})
+    assert r.status_code == 201 and r.json()["status"] == "ok"
+    url = f"/api/v1/designs/{r.json()['id']}"
+    assert client.get(f"{url}/report.pdf", headers=team["viewer"]).content.startswith(b"%PDF-")
+    wb = openpyxl.load_workbook(io.BytesIO(client.get(f"{url}/bbs.xlsx", headers=team["viewer"]).content))
+    assert wb["BBS"]["B8"].value.startswith("Band over P1-P2, the lowest layer, T20")
+    doc = ezdxf.read(io.StringIO(client.get(f"{url}/drawing.dxf", headers=team["viewer"]).content.decode()))
+    assert not doc.audit().errors and sum(e.dxftype() == "CIRCLE" for e in doc.modelspace()) >= 3
 
 
 def test_retaining_wall_goes_through_the_same_life_cycle(client, team, project):
