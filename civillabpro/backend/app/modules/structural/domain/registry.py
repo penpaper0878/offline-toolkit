@@ -290,7 +290,8 @@ ELEMENTS: dict[str, ElementSpec] = {
                     "Mononobe and Okabe's pressure and the wall's inertia (IS 1893 (Part 3)), overturning and sliding by Cl. 20 (with friction "
                     "alone, the passive pressure in front of the "
                     "base, or a shear key below the stem), the pressure under the base, the stem with every other bar stopped, the heel, the toe "
-                    "and the key, and the bars developed; the least base, stem and key that pass, per metre run.",
+                    "and the key, and the bars developed; the least base, stem and key that pass, or a thinner, wider base where it costs less "
+                    "with the steel weighed against the concrete at a ratio of rates entered, per metre run.",
         engine_version=retaining_wall.ENGINE_VERSION,
         code_basis=retaining_wall.CODE_BASIS,
         input_model=retaining_wall.RetainingWallInput,

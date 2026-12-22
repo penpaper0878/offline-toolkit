@@ -1,6 +1,6 @@
 # Module note: RCC retaining wall (STR-023)
 
-Built 21 December 2026; released in 0.12.0 on 21 December 2026. A new structural element, the **RCC retaining wall** (`retaining_wall`, engine 1.0.0; 1.1.0 since 22 December 2026, STR-053; 1.2.0 the same day, STR-054; 1.3.0 the same day, STR-061; 1.4.0 the same day, STR-062). It designs a cantilever wall, a stem on a base with a toe and a heel, for one metre of its length:
+Built 21 December 2026; released in 0.12.0 on 21 December 2026. A new structural element, the **RCC retaining wall** (`retaining_wall`, engine 1.0.0; 1.1.0 since 22 December 2026, STR-053; 1.2.0 the same day, STR-054; 1.3.0 the same day, STR-061; 1.4.0 the same day, STR-062; 1.5.0 the same day, STR-060). It designs a cantilever wall, a stem on a base with a toe and a heel, for one metre of its length:
 
 * the earth pressure, level or sloping backfill with a surcharge, of one soil or level layers, cohesive or not, drained or with a water table behind the wall;
 * the earthquake: Mononobe and Okabe's pressure and the inertia of the wall and the soil over the heel (IS 1893 (Part 3));
@@ -10,7 +10,7 @@ Built 21 December 2026; released in 0.12.0 on 21 December 2026. A new structural
 * the bars developed;
 * the least sizes that pass.
 
-IS 456:2000 has no section on retaining walls. The wall is designed from its general clauses (Cl. 20 for stability, the rules for slabs and footings), with Rankine's earth pressure as in the textbooks (interpretations 166 to 172, 193 to 195 for the passive pressure and the key, 199 and 200 for the water table, 201 to 203 for the earthquake, and 204 for layered or cohesive soils).
+IS 456:2000 has no section on retaining walls. The wall is designed from its general clauses (Cl. 20 for stability, the rules for slabs and footings), with Rankine's earth pressure as in the textbooks (interpretations 166 to 172, 193 to 195 for the passive pressure and the key, 199 and 200 for the water table, 201 to 203 for the earthquake, 204 for layered or cohesive soils, and 205 for the base's search).
 
 | Item | State |
 |---|---|
@@ -20,6 +20,7 @@ IS 456:2000 has no section on retaining walls. The wall is designed from its gen
 | STR-054 a water table behind the wall | done (engine 1.2.0, 22 December 2026) |
 | STR-061 the earthquake's pressure (IS 1893 (Part 3)) | done (engine 1.3.0, 22 December 2026) |
 | STR-062 layered or cohesive soils | done (engine 1.4.0, 22 December 2026) |
+| STR-060 a thinner, wider base where it costs less | done (engine 1.5.0, 22 December 2026) |
 | STR-063 the earthquake with a water table | later |
 | STR-064 a sloping layered or cohesive backfill, and the earthquake with one | later |
 
@@ -215,7 +216,7 @@ By hand for the seismic default (phi 30, H = H_v = 5.25 m, h = 4.75 m):
 * Sliding, (1 - alpha_v): P_H,e = 0.3748 x (18 x 5.25^2 / 2 + 10 x 5.25) + 56.38 = 112.65 + 56.38 = 169.02 kN. The weights 0.9333 x 563.78 = 526.19 kN; R = 0.5 x 0.9 x 526.19 = 236.79 kN; 236.79 / 169.02 = 1.401.
 * The stem, z = h: M = 0.0851 (18 x 4.75^3 / 4 + 10 x 2 x 4.75^2 / 3) + 0.1 x 25 (0.2 x 4.75^2 / 2 + 0.2 x 4.75^2 / 6) = 0.0851 x 632.69 + 7.52 = 61.34 kN m on top of the static (18 x 4.75^3 / 6 + 10 x 4.75^2 / 2) / 3 = 144.78; M_u = 1.5 x 206.12 = 309.18 kN m (the 400 mm stem).
 
-The soil over the heel carries inertia in proportion to its width, so widening the base adds load as well as resistance. Friction alone then needs a wide base: 6.0 m against the static 3.5 m at the default, and 12.4 m at alpha_h 0.18. A key is the economical choice: 4600 x 450 at the default, and 10100 x 800 with a key 400 x 600 at alpha_h 0.18. The base's search takes its thickness first (STR-060), so with a sloping backfill the earthquake can give a thick base: 11000 x 1450 at 15 degrees, 8850 x 1100 with a key.
+The soil over the heel carries inertia in proportion to its width, so widening the base adds load as well as resistance. Friction alone then needs a wide base: 6.0 m against the static 3.5 m at the default, and 12.4 m at alpha_h 0.18. A key is the economical choice: 4600 x 450 at the default, and 10100 x 800 with a key 400 x 600 at alpha_h 0.18. The base's search took its thickness first, so with a sloping backfill the earthquake gave a thick base: 11000 x 1450 at 15 degrees, 8850 x 1100 with a key. Engine 1.5.0 (STR-060, below) widens these as it thins them: 12950 x 1000 and 10450 x 850; and at alpha_h 0.18 with 50 %, 13600 x 750 (10900 x 700 with a key).
 
 The section's notes and the drawing say the design takes the earthquake, with alpha_h and alpha_v. The pressure chart adds the worst earthquake case and, with an increase, the earthquake's safe bearing pressure.
 
@@ -244,7 +245,33 @@ By hand:
 * Two layers, H = 4.95 m (D_f 950 by the second layer's phi of 33 degrees, K_a2 = 0.2948): P_s = (1/3) 18 x 2^2 / 2 + 0.2948 (36 x 2.95 + 19 x 2.95^2 / 2) = 12.00 + 55.68 = 67.68 kN; the pressure drops from 12.00 to 10.61 kN/m2 at the boundary. P_q = 10 x 2 / 3 + 0.2948 x 10 x 2.95 = 15.36 kN.
 * A weak deep layer, 17 kN/m3 and 24 degrees from 3 m, raises the pressure below it (K_a 0.4217) and deepens the base by Rankine's formula to 2.1 m, making the wall 5.65 m high from its underside: 4650 x 500.
 
+Under engine 1.5.0 (STR-060) two of these walls are widened as they are thinned, each a little cheaper at the default ratio: two layers 3100 x 300 (400 / 300 / 2400), 1874.0 kg and 20.925 m3; three layers below the water 3850 x 300 (350 / 300 / 3200), 1842.8 kg and 22.550 m3. The rest are unchanged.
+
 The section draws the boundaries behind the wall and writes each layer's gamma, phi and c'; the drawing's note asks for the layers and the soil's strength to be checked on site. The sheet's flag recommends a free-draining granular backfill where the soil is cohesive.
+
+## A thinner, wider base (STR-060)
+
+The search takes the least base thickness at which everything passes, at the least width that keeps the wall stable, with the toe of the most even pressure. Where that width is set by overturning or the bearing pressure rather than by sliding (a high mu, a key, a tall wall, the earthquake), the toe of the most even pressure is long, and its bending and shear set the thickness. The bases came out far thicker than practice.
+
+Engine 1.5.0 then walks down from that wall in 50 mm steps, widening the base as it thins (interpretation 205):
+* At each thickness, it starts from the width found at the one above and adds 50 mm steps, up to a quarter wider than the first wall.
+* It takes the first width at which a toe, tried in order of the most even pressure, gives a wall that is stable and whose bars pass.
+* It stops at the first thickness with none.
+
+Of the first wall and these, it takes the cheapest. A panel's cost is counted in cubic metres of concrete: the concrete plus the steel in tonnes times the ratio entered, "the cost of a tonne of steel in m3 of concrete" (default 10, a round market figure; enter your own rates' ratio). At 10, ordinary walls keep their base: the default, the passive pressure, the key, the water tables, the earthquake at the default and the sloping backfill without it. At 0 the least concrete is taken.
+
+| | First wall | Taken | Steel, concrete (first) | Steel, concrete (taken) | Cost at 10 (first, taken) |
+|---|---|---|---|---|---|
+| Retaining 6 m, mu 0.7 | 4050 x 950 (toe 1300) | 4250 x 550 (toe 1000) | 3749.9 kg, 58.950 m3 | 3816.4 kg, 46.825 m3 | 96.449, 84.989 |
+| The same at a ratio of 30 | 4050 x 950 | 4250 x 700 (toe 1050) | 3749.9 kg, 58.950 m3 | 3563.7 kg, 52.675 m3 | 171.447, 159.586 (at 30) |
+| Retaining 7 m, mu 0.8 | 4600 x 1250 (toe 2100) | 5150 x 650 (toe 1200) | 4706.4 kg, 83.750 m3 | 5225.8 kg, 63.875 m3 | 130.814, 116.133 |
+| Retaining 8 m, a key | 6150 x 1450 (toe 1900) | 6250 x 700 (toe 1300) | 6978.1 kg, 129.375 m3 | 7001.7 kg, 88.900 m3 | 199.156, 158.917 |
+| The default at a ratio of 0 | 3500 x 350 (toe 300) | 3950 x 300 (toe 800) | 2152.5 kg, 25.725 m3 | 2321.4 kg, 25.463 m3 | 25.725, 25.463 (at 0) |
+| The default at 10 | 3500 x 350 | 3500 x 350 | 2152.5 kg, 25.725 m3 | the same | 47.250 |
+
+By hand, the 6 m wall: 46.825 + 10 x 3.8164 = 84.989 against 58.950 + 10 x 3.7499 = 96.449 m3 of concrete. The 550 mm base is 200 mm wider than the first, with its toe shortened from 1300 to 1000: the pressure under the toe is less even, but the shorter toe bends less, and the base is 400 mm thinner.
+
+A thinner base nearly always needs more steel. In trials of ten ordinary walls, the thinnest base that passed at any width cost more at 10 than the first wall in every case but the tall high-friction ones. The walls that needed a much wider base (2 m and more) to thin by 50 mm cost much more in steel. The quarter bounds the walk there, and bounds the search's time. The sheet gives the first wall, its steel and concrete, and the two costs; the data carries them under "widened".
 
 ## How it is built
 
@@ -259,6 +286,7 @@ The section draws the boundaries behind the wall and writes each layer's gamma, 
   * `water_depth`, `submerged`, `overburden` (the effective stress's integrals over the dry and wet pieces), `heads`, `front_water`, `_water_actions` (the water's thrust and the uplift) (STR-054);
   * `quake_alpha_v`, `quake_lambda`, `ca_quake`, `cp_quake` (cached), `quake_dk`, `_stem_quake`, `signs`, `bearing_of`, `key_coefficient`, `Statics` and the earthquake's cases in `Stability.quakes` (STR-061);
   * `Soil`, `soils`, `profiled`, `founding_soil`, `_pieces`, `_clipped`, `active_at`, `earth` (the diagram's integrals, exact), `tension_crack`, `pressure_points`, `soil_weight` (STR-062);
+  * `toe_at`, `complete`, `take_off`, `trial_key_depth`, `passing_toe`, `wall_cost`, `thinner` and `Design.widened` (STR-060);
   * `search` (the base's thickness), `design_retaining_wall`, `meshes_of`, `reinforcement_of`, `_charts`.
   It reuses `app/engineering` for flexure, Table 19, the factor k, development lengths and bend radii, and `spacing_for` from the slab.
 * `structural/domain/retaining_wall_detailing.py`: the bar schedule, the quantities (with `earthwork` from the footings) and the two drawings; `key_legs`, `key_along_count` and `_key` for the shear key; `_water` for the water table.
@@ -282,16 +310,17 @@ The section draws the boundaries behind the wall and writes each layer's gamma, 
   * The key's least depth by solving K_p gamma (D_f a + a^2/2) = (1.4 P_H - R_friction) / 0.9 for a (the engine searches in 50 mm steps), by bisection on the thrust where the soil in front is wet; its moment and shear by Simpson's rule; its bars as the others'; a key 50 mm narrower fails with every bar, and a smaller bar fails; its schedule and take-off.
   * (STR-054) The effective pressure and the water's by Simpson's rule in two pieces split at the water table, on the stem, the heel's plane and the soil in front; the soil over the heel as a dry and a wet polygon by the shoelace formula; the uplift and its moment by Simpson's rule on its diagram, and in the heel's and toe's strips; a water table below the base gives the drained wall to the last value.
   * (STR-061) C_a and C_p by the trial wedge: the thrust from the wedge's force polygon with the pseudo-static forces, maximised (active) or minimised (passive) over the failure plane's angle by a scan and golden sections, which agree with Mononobe and Okabe's closed forms to 1e-15; the inertia's moment from the centroids of the concrete's and the soil's outlines by the shoelace formula; the increments as the total thrust less the static by Simpson's rule; the stem's increments and inertia by Simpson's rule; each case's statics, pressure, heel and toe strips; the key's depth on each case's coefficient; the base searched again over every case.
+  * (STR-060) The walk written apart: from the first wall (verified as the least thickness at its least width, by hand), down in 50 mm steps, the toes ranked by the hand's pressure and each tried by the hand's statics, base actions and bars; the cost of each wall on the walk from the engine's take-off with that base entered (the take-off itself checked by hand in the entered cases); no wall on it cheaper than the engine's, and the engine's own on it. The base's actions are now integrated by Simpson's rule in pieces split at the kink of a base partly lifted (exact, as the loads are linear), not by 2000 strips, and the thrusts are cached per soil and height.
   * (STR-062) The vertical stress by summing each layer above, wet and dry; Bell's pressure, its crossings with nought and the floor found by scanning and bisection; Simpson's rule between the boundaries, the water table and the crossings (the engine: the crossings and the trapezoids in closed form); the soil over the heel by Simpson's rule on its unit weight; the tension crack's depth by bisection; every point of the engine's listed diagram against the hand's pressure; the soil in front the deepest layer.
 
   The results:
   * 263 results of the worked example agree.
-  * 18080 values of 64 other walls agree, six of them failing as expected. Twelve choose the passive pressure or a key; ten have a water table (STR-054): to the top, 2 m down, below the ground in front, below the base, with a sloping backfill, heavy saturated soil, the passive pressure in front, a key, a key in wet soil, and a tall Fe 500 wall. Nine take the earthquake (STR-061): the default, with the bearing pressure increased, with a key, the passive pressure with alpha_v nought, a sloping backfill, alpha_v entered on a strong soil, a short wall without a surcharge, a Fe 500 wall with a key, and the static wall's base entered (failing sliding, the middle third and the bearing pressure in the earthquake). Thirteen have layers or cohesion (STR-062): c' 5; c' 15, the floor throughout; c' 3 without a surcharge; c' 4 under a heavy surcharge with the passive pressure; c' 6 with a water table; two layers; a weak deep layer; two layers with the passive pressure; a cohesive deep layer with water to the top; three layers with a cohesive middle and a water table; three layers with a key; a cohesive top layer on a tall Fe 500 wall; and three weak layers on the drained wall's base, failing sliding, the middle third and the bearing pressure.
+  * 17624 values of 68 other walls agree, six of them failing as expected. Twelve choose the passive pressure or a key; ten have a water table (STR-054): to the top, 2 m down, below the ground in front, below the base, with a sloping backfill, heavy saturated soil, the passive pressure in front, a key, a key in wet soil, and a tall Fe 500 wall. Nine take the earthquake (STR-061): the default, with the bearing pressure increased, with a key, the passive pressure with alpha_v nought, a sloping backfill, alpha_v entered on a strong soil, a short wall without a surcharge, a Fe 500 wall with a key, and the static wall's base entered (failing sliding, the middle third and the bearing pressure in the earthquake). Four test the base's search (STR-060): the 6 m high-friction wall at 10 and at 30, the default at 0, and a key at 0. The high-friction key case now uses mu 0.7 (at 0.8 the widened base needs no key). Thirteen have layers or cohesion (STR-062): c' 5; c' 15, the floor throughout; c' 3 without a surcharge; c' 4 under a heavy surcharge with the passive pressure; c' 6 with a water table; two layers; a weak deep layer; two layers with the passive pressure; a cohesive deep layer with water to the top; three layers with a cohesive middle and a water table; three layers with a key; a cohesive top layer on a tall Fe 500 wall; and three weak layers on the drained wall's base, failing sliding, the middle third and the bearing pressure.
   * 4 stop states, one of them the uplift under a long toe more than the wall's weight.
-  * 21 faulty engines are caught: a level backfill's K_a on a slope, the whole dead load resisting, the pressure under the base left out of the heel and the toe, the stem's shear without k; (STR-053) K_a in place of K_p in front, the key's pressure taken from nought at the base's underside, and a factor of 1.3 against sliding; (STR-054) the water's pressure and the uplift left out, gamma_sat in place of gamma' below the water table, the uplift uniform at the heel's head, and the soil in front dry below the water table; and (STR-061) Rankine's K_a in the earthquake, the static K_p in front, the stem without the earthquake, only the (1 + alpha_v) case checked, and the key loaded by the static K_p; and (STR-062) no least pressure in a cohesive layer, the tension crack's negative pressure counted, the top layer's soil throughout, the top layer taken as the soil in front, and the soil over the heel at the top layer's weight.
+  * 25 faulty engines are caught: a level backfill's K_a on a slope, the whole dead load resisting, the pressure under the base left out of the heel and the toe, the stem's shear without k; (STR-053) K_a in place of K_p in front, the key's pressure taken from nought at the base's underside, and a factor of 1.3 against sliding; (STR-054) the water's pressure and the uplift left out, gamma_sat in place of gamma' below the water table, the uplift uniform at the heel's head, and the soil in front dry below the water table; and (STR-061) Rankine's K_a in the earthquake, the static K_p in front, the stem without the earthquake, only the (1 + alpha_v) case checked, and the key loaded by the static K_p; and (STR-062) no least pressure in a cohesive layer, the tension crack's negative pressure counted, the top layer's soil throughout, the top layer taken as the soil in front, and the soil over the heel at the top layer's weight; and (STR-060) the base never widened, no width beyond the first, the steel left out of the cost, and only the toe of the most even pressure tried.
 
   The engine's closed form for the steel takes 4.6 for 4 / 0.87, so the steel areas agree within 0.1 percent.
-* Unit tests `tests/unit/test_retaining_wall.py` (39):
+* Unit tests `tests/unit/test_retaining_wall.py` (44):
   * the worked example; Rankine's K_a and least depth;
   * the pressure within and beyond the middle third; the stability cases; the sloping backfill;
   * the least base with the most even pressure, and the quick verdict equal to `stable`;
@@ -301,6 +330,7 @@ The section draws the boundaries behind the wall and writes each layer's gamma, 
   * (STR-053) the passive pressure in front; the least key at the least base; the key's design by hand; a key entered, too shallow and not needed; the key's schedule, take-off and drawing; a sweep of 24 walls with the passive pressure or a key.
   * (STR-054) water to the top by closed forms; the effective stress below the table, and a table below the base changing nothing; the water in front and the passive pressure on gamma'; the uplift in the heel and the toe; validation and the uplift's stop; the outputs and the drawing; a sweep of 32 walls with a water table.
   * (STR-061) Mononobe and Okabe's coefficients reducing to Rankine's and against a scanned trial wedge; the earthquake's cases by hand, and a base 50 mm narrower failing for every toe; the stem's moment and shear in closed form and by Simpson's rule, and the cut-off; the heel and the toe in the (1 - alpha_v) case by strips; validation; the outputs, the sheet's sections, the key's load on C_p, the drawing's note and the chart; a sweep of 16 walls.
+  * (STR-060) the 6 m high-friction wall (the first wall re-entered gives its steel and concrete, the taken wall re-entered is the same wall, the sheet's steps); the ratio at 30 and 0, ordinary walls unchanged, its bounds; bases entered never widened; the walk by its parts, never narrower as it thins; a sweep of 24 walls.
   * (STR-062) two equal layers giving the one soil's design to the last value; a cohesive soil by hand (the crack, the floor, the surcharge's triangle, the stem); two layers by hand (the depth and K_p by the deeper, the thrusts, the diagram, the moment, the soil's weight); the pieces and the effective stress of three layers below a water table; validation; the outputs, the sheet, the drawing's boundaries and labels, and the note; a sweep of 20 walls with the stem's moment by trapezoids on the listed diagram.
 * API test `test_retaining_wall_goes_through_the_same_life_cycle`:
   * the schema and defaults; a calculation;
@@ -309,8 +339,9 @@ The section draws the boundaries behind the wall and writes each layer's gamma, 
   * the resistance to sliding's labels, the key's depth shown only with a key, and a wall with a key (its key result, section and U-bars);
   * (STR-054) the water's depth and saturated weight shown only with a water table, a wall with the table 2 m down, and a saturated weight below the soil's refused (422).
   * (STR-061) the earthquake's group, its coefficients and the bearing increase shown only with it, IS 1893 in the code basis, a seismic wall ("6000 x 500", the section "6. Earthquake", the sliding factor 1.40), and the earthquake with a water table refused (422).
+  * (STR-060) the ratio's field in the Size group; the 6 m high-friction wall "4250 x 550", widened from 4050 x 950.
   * (STR-062) the layers' fields shown by their number, the saturated weights only with a water table too; two layers ("3000 x 350") and a cohesive soil ("2600 x 350", the crack 406.695 mm); a cohesive soil on a slope refused (422).
-* The browser walkthrough opens a new retaining wall and checks the key result "3500 x 350". It then enters a backfill sloping at 15 degrees, sees "4300 x 450", returns to a level backfill; chooses a water table (to the top, "9200 x 450"), lowers it to 2 m ("5850 x 450"), drains it again; chooses the earthquake ("6000 x 500" and the section "6. Earthquake"), returns to none; chooses two layers ("3000 x 350") and one again, enters a cohesion of 5 ("2600 x 350") and nought again, and saves the wall's exports.
+* The browser walkthrough opens a new retaining wall and checks the key result "3500 x 350". It then enters a backfill sloping at 15 degrees, sees "4300 x 450", returns to a level backfill; chooses a water table (to the top, "9200 x 450"), lowers it to 2 m ("5850 x 450"), drains it again; chooses the earthquake ("6000 x 500" and the section "6. Earthquake"), returns to none; chooses two layers ("3100 x 300") and one again, enters a cohesion of 5 ("2600 x 350") and nought again, enters mu 0.7 and 6 m ("4250 x 550") and back, and saves the wall's exports.
 
 ## Limits
 
@@ -319,7 +350,7 @@ The section draws the boundaries behind the wall and writes each layer's gamma, 
 * Layered or cohesive soils (interpretation 204): up to three level layers, the backfill level and the static case only (a slope or the earthquake with them is STR-064); the upper layers end at or above the ground in front; the pressure nought above a dry tension crack and not less than 5 kN/m3 of equivalent fluid in a cohesive layer; the soil in front without its cohesion.
 * The earthquake by the pseudo-static method, for a drained backfill only (interpretations 201 to 203): alpha_h entered, not derived from the zone; the wall rigid and the soil's amplification not taken; full factors of safety, the thrust and the inertia combined in full, and the middle third kept. The earthquake with a water table is STR-063.
 * The passive pressure is Rankine's for level ground in front, at 0.9 against sliding, and counts only where the soil in front stays. It is left out of overturning and the pressure under the base. A key lies below the stem, at most 600 mm deep unless entered; its weight is left out of the stability (interpretations 193 to 195).
-* The search takes the least base thickness first, then the least width at it. Where the width is set by overturning or bearing rather than sliding (a high mu, or a deep key), the base can come out thick; widening it before thickening it is STR-060.
+* The search (interpretation 205) finds the least thickness at the least stable width, then walks down widening the base by up to a quarter, the toe in order of the most even pressure; it takes the cheapest by a ratio of rates entered (default 10, a market figure). It is not a full optimisation: the toe at each width is the first that passes, a narrower base at a thinner thickness is not tried, and the formwork, excavation and backfill are not in the cost. Some earthquake walls with a sloping backfill take 5 to 10 s.
 * One uniform surcharge; line and strip loads near the wall are not covered.
 * Per metre of a straight wall. The panel's ends, the joints and crack widths (Cl. 35.3.2) are not designed.
 * Cl. 20, 26.2.3.1 and 34.2.4.1 are as commonly published, pending a printed copy (see the code register).

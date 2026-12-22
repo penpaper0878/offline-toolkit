@@ -335,13 +335,19 @@ let browser = null;
       await page.getByLabel('Earthquake', { exact: true }).selectOption('none');
       await page.getByText(el.key).first().waitFor({ timeout: 10000 });
       await page.getByLabel('Layers of the soil').selectOption('two'); // two level layers (STR-062), then a cohesive soil, then one cohesionless again
-      await page.getByText('3000 x 350').first().waitFor({ timeout: 10000 });
+      await page.getByText('3100 x 300').first().waitFor({ timeout: 10000 });
       await page.getByLabel('Layers of the soil').selectOption('one');
       await page.getByText(el.key).first().waitFor({ timeout: 10000 });
       await page.getByLabel("Effective cohesion c'").fill('5');
       await page.getByText('2600 x 350').first().waitFor({ timeout: 10000 });
       await page.getByLabel("Effective cohesion c'").fill('0');
       await page.getByText(el.key).first().waitFor({ timeout: 10000 });
+      await page.getByLabel('Coefficient of friction mu').fill('0.7'); // a high-friction tall wall: a thinner, wider base (STR-060), then back
+      await page.getByLabel('Retained height h_r').fill('6000');
+      await page.getByText('4250 x 550').first().waitFor({ timeout: 15000 });
+      await page.getByLabel('Coefficient of friction mu').fill('0.5');
+      await page.getByLabel('Retained height h_r').fill('4000');
+      await page.getByText(el.key).first().waitFor({ timeout: 15000 });
     }
     if (el.name === 'staircase') { // the flight on beams at its risers (STR-022), on landings across designed as slabs (STR-056), then along again
       await page.getByLabel('Support of the flight').selectOption('beams');

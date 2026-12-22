@@ -54,7 +54,7 @@ from app.modules.structural.domain.slab import Bars, spacing_for
 _f, _n = iso._f, iso._n
 
 ELEMENT_TYPE = "retaining_wall"
-ENGINE_VERSION = "1.4.0"
+ENGINE_VERSION = "1.5.0"
 QUAKE = "IS 1893 (Part 3):2014"
 QUAKE_GENERAL = "IS 1893 (Part 1):2016"
 CODE_BASIS = ("IS 456:2000", "IS 875 (Part 1):1987", "IS 2502:1963", QUAKE, QUAKE_GENERAL)
@@ -68,6 +68,7 @@ MIN_BASE = 300.0  # the thinnest base tried
 MAX_THICKNESS = 2000.0
 MIN_PROJECTION = 300.0  # the shortest toe or heel
 MAX_WIDTH = 15000.0
+WIDEN = 0.25  # a thinner base widened up to a quarter more than the least thickness's (interpretation 205)
 TOP_CLEAR = 300.0  # curtailed bars that would stop within this of the top run to the top instead
 DEAD_FACTOR = 0.9  # Cl. 20.1, 20.2: only 0.9 times the dead load resists
 OVERTURNING_DEAD = 1.2  # Cl. 20.1
@@ -158,8 +159,12 @@ class RetainingWallInput(BaseModel):
     stem_top_mm: float = _f(200, "Stem thickness at the top", "Size", "mm", ge=150, le=1000)
     stem_base_mm: float | None = _f(None, "Stem thickness at the base", "Size", "mm", ge=150, le=2000, description="Blank: the least that passes")
     base_thickness_mm: float | None = _f(None, "Base thickness D_b", "Size", "mm", ge=200, le=2000, description="Blank: the least that passes")
-    toe_mm: float | None = _f(None, "Toe length", "Size", "mm", ge=300, le=10000, description="From the stem's front face. Blank: by the engine")
-    heel_mm: float | None = _f(None, "Heel length", "Size", "mm", ge=300, le=10000, description="From the stem's back face. Blank: by the engine")
+    toe_mm: float | None = _f(None, "Toe length", "Size", "mm", ge=300, le=15000, description="From the stem's front face. Blank: by the engine")
+    heel_mm: float | None = _f(None, "Heel length", "Size", "mm", ge=300, le=15000, description="From the stem's back face. Blank: by the engine")
+    steel_cost_ratio: float = _f(10, "Cost of a tonne of steel in m3 of concrete", "Size", "m3/t", ge=0, le=50,
+                                 description="To weigh a thinner, wider base against the thinnest at its least width: the cubic metres of "
+                                             "concrete, placed with its formwork, that cost as much as a tonne of steel fixed. From your "
+                                             "own rates; 0: the least concrete")
 
     load_factor: float = _f(1.5, "Load factor", "Loading", "", ge=1.0, le=2.0, description="For design of the concrete, Table 18")
     concrete_unit_weight_kn_m3: float = _f(25, "Unit weight of concrete", "Loading", "kN/m3", ge=20, le=30, description="IS 875 (Part 1)")
@@ -862,20 +867,27 @@ def quick(inp: RetainingWallInput, geo: Geometry, ka: float) -> float | None:
     return worst
 
 
+def toe_at(inp: RetainingWallInput, ka: float, hr: float, df: float, db: float, tt: float, tb: float, B: float, key: float = 0.0) -> float | None:
+    """At this base width, the toe in 50 mm steps (both projections at least 300 mm) with the least pressure among those that keep the
+    wall from overturning and sliding with the pressure under it within the safe pressure; None where none does."""
+    best: tuple[float, float] | None = None
+    toe = MIN_PROJECTION
+    while toe <= B - tb - MIN_PROJECTION + 1e-9:
+        q = quick(inp, Geometry(hr, df, db, tt, tb, toe, B - tb - toe, inp.backfill_slope_deg, key), ka)
+        if q is not None and (best is None or (round(q, 9), toe) < best):
+            best = (round(q, 9), toe)
+        toe += STEP
+    return None if best is None else best[1]
+
+
 def size_base(inp: RetainingWallInput, ka: float, hr: float, df: float, db: float, tt: float, tb: float, key: float = 0.0) -> tuple[float, float] | None:
     """The least base width in 50 mm steps, and at it the toe (both projections at least 300 mm) with the least pressure; with a shear
     key of the depth given (interpretation 194)."""
     B = tb + 2.0 * MIN_PROJECTION
     while B <= MAX_WIDTH + 1e-9:
-        best: tuple[float, float] | None = None
-        toe = MIN_PROJECTION
-        while toe <= B - tb - MIN_PROJECTION + 1e-9:
-            q = quick(inp, Geometry(hr, df, db, tt, tb, toe, B - tb - toe, inp.backfill_slope_deg, key), ka)
-            if q is not None and (best is None or (round(q, 9), toe) < best):
-                best = (round(q, 9), toe)
-            toe += STEP
-        if best is not None:
-            return best[1], B - tb - best[1]
+        toe = toe_at(inp, ka, hr, df, db, tt, tb, B, key)
+        if toe is not None:
+            return toe, B - tb - toe
         B += STEP
     return None
 
@@ -1318,6 +1330,9 @@ class Design:
     anchor: tuple[float, float, float, float]
     key: Key | None
     passes: bool
+    # where a thinner, wider base replaced the least thickness's (interpretation 205): that base's width, thickness and toe (mm), and
+    # its steel (kg) and concrete (m3) a panel, against this one's
+    widened: tuple[float, float, float, float, float, float, float] | None = None
 
 
 def effective_cover(inp: RetainingWallInput) -> float:
@@ -1333,9 +1348,100 @@ def founding(inp: RetainingWallInput, db: float) -> float:
     return max(ceil_step(rankine_depth(inp.sbc_kn_m2, front.gamma, front.phi)), db)
 
 
+def complete(inp: RetainingWallInput, ka: float, cover: float, geo: Geometry, stem_ok: Stem | None, stem: Stem, df_min: float
+             ) -> tuple[Design, bool] | None:
+    """The wall of this geometry, its stem, toe and heel set: the key's depth, the stability, the heel's and the toe's bars, the stem's
+    anchorage and the key; with whether its members all pass. None where the heel or the toe needs compression steel or its bars do not
+    fit."""
+    if inp.sliding_resistance == "key":
+        geo = _with(geo, key=key_depth(inp, geo, ka))
+    st = stability(inp, geo, ka)
+    act = heel_toe(inp, geo, st)
+    top_ok, top_report = select_layer(inp, geo, st, act, cover, "top")
+    bot_ok, bot_report = select_layer(inp, geo, st, act, cover, "bottom")
+    top, bottom = top_ok or top_report, bot_ok or bot_report
+    if top is None or bottom is None:
+        return None
+    anchor = stem_anchorage(inp, geo, stem, cover)
+    key = select_key(inp, geo, cover, top.dia) if geo.key > 0 else None
+    structural = (stem_ok is not None and top_ok is not None and bot_ok is not None and anchor[0] <= anchor[1] + anchor[2] + 1e-9
+                  and (key is None or key.passes))
+    return Design(geo, df_min, st, stem, act, top, bottom, anchor, key, structural and stable(inp, st, geo.B / 1000.0)), structural
+
+
+def take_off(inp: RetainingWallInput, dz: Design, cover: float) -> tuple[float, float]:
+    """The steel (kg) and the concrete (m3) of one panel of this wall, as its schedule and quantities give them."""
+    from app.modules.structural.domain import retaining_wall_detailing as det
+
+    r = reinforcement_of(inp, dz, cover)
+    q = det.quantities(inp, r, det.bar_schedule(inp, r))
+    return q["steel_kg"], q["concrete_m3"]
+
+
+def trial_key_depth(inp: RetainingWallInput) -> float:
+    """The key's depth with which the base is sized: the deepest, or that entered (interpretation 194)."""
+    return 0.0 if inp.sliding_resistance != "key" else float(inp.key_depth_mm) if inp.key_depth_mm is not None else KEY_MAX
+
+
+def passing_toe(inp: RetainingWallInput, ka: float, cover: float, geo: Geometry, stem: Stem, B: float, df_min: float) -> Design | None:
+    """At this width, the toes in 50 mm steps that keep the wall from overturning and sliding with the pressure under it within the safe
+    pressure, in order of the least pressure, and the first at which the wall and its bars all pass; None where none does."""
+    key = trial_key_depth(inp)
+    ranked: list[tuple[float, float]] = []
+    toe = MIN_PROJECTION
+    while toe <= B - stem.tb - MIN_PROJECTION + 1e-9:
+        q = quick(inp, _with(geo, toe=toe, heel=B - stem.tb - toe, key=key), ka)
+        if q is not None:
+            ranked.append((round(q, 9), toe))
+        toe += STEP
+    for _, toe in sorted(ranked):
+        done = complete(inp, ka, cover, _with(geo, toe=toe, heel=B - stem.tb - toe), stem, stem, df_min)
+        if done is not None and done[0].passes:
+            return done[0]
+    return None
+
+
+def wall_cost(inp: RetainingWallInput, steel_kg: float, concrete_m3: float) -> float:
+    """A panel's cost in cubic metres of concrete: its concrete and its steel at the ratio entered (interpretation 205)."""
+    return concrete_m3 + inp.steel_cost_ratio * steel_kg / 1000.0
+
+
+def thinner(inp: RetainingWallInput, ka: float, cover: float, d0: Design) -> Design:
+    """Down from d0's thickness in 50 mm steps, the base widened as it thins: at each thickness, from the width found at the one above
+    (d0's at first) in 50 mm steps up to a quarter wider than d0, the first width at which a toe, tried in order of the least pressure,
+    gives a wall that is stable and whose bars all pass; stopping at the first thickness with none. Of d0 and these walls, the one that
+    costs least, its steel weighed against its concrete at the ratio entered; d0 at a tie (interpretation 205)."""
+    s0, c0 = take_off(inp, d0, cover)
+    best, least_cost = d0, wall_cost(inp, s0, c0)
+    hr, tt = inp.retained_height_mm, inp.stem_top_mm
+    widest = min(MAX_WIDTH, d0.geo.B * (1.0 + WIDEN))
+    B, db = d0.geo.B, d0.geo.db - STEP
+    while db >= MIN_BASE - 1e-9:
+        df = founding(inp, db)
+        if df < db - 1e-9:
+            break
+        geo = Geometry(hr, df, db, tt, tt, MIN_PROJECTION, MIN_PROJECTION, inp.backfill_slope_deg)
+        stem = select_stem(inp, geo, ka, cover)[0]
+        if stem is None:
+            break
+        geo, found = _with(geo, tb=stem.tb), None
+        while B <= widest + 1e-9:
+            found = passing_toe(inp, ka, cover, geo, stem, B, d0.df_min)
+            if found is not None:
+                break
+            B += STEP
+        if found is None:
+            break
+        s, c = take_off(inp, found, cover)
+        if wall_cost(inp, s, c) < least_cost - 1e-9:
+            best, least_cost = replace(found, widened=(d0.geo.B, d0.geo.db, d0.geo.toe, s0, c0, s, c)), wall_cost(inp, s, c)
+        db -= STEP
+    return best
+
+
 def search(inp: RetainingWallInput) -> Design | str:
-    """The least base thickness at which the stem, the least base and its bars all pass; with an entered thickness, its design as it is.
-    A string is the reason it stops."""
+    """The least base thickness at which the stem, the least base and its bars all pass, or a thinner, wider base that needs less steel
+    and concrete (interpretation 205); with an entered thickness, its design as it is. A string is the reason it stops."""
     ka = ka_rankine(inp.phi_deg, inp.backfill_slope_deg)
     cover = effective_cover(inp)
     df_min = rankine_depth(inp.sbc_kn_m2, founding_soil(inp).gamma, founding_soil(inp).phi)
@@ -1360,33 +1466,24 @@ def search(inp: RetainingWallInput) -> Design | str:
         if inp.toe_mm is not None and inp.heel_mm is not None:
             toe, heel = float(inp.toe_mm), float(inp.heel_mm)
         else:
-            trial_key = 0.0 if inp.sliding_resistance != "key" else float(inp.key_depth_mm) if inp.key_depth_mm is not None else KEY_MAX
-            sized = size_base(inp, ka, inp.retained_height_mm, df, db, inp.stem_top_mm, stem.tb, trial_key)
+            sized = size_base(inp, ka, inp.retained_height_mm, df, db, inp.stem_top_mm, stem.tb, trial_key_depth(inp))
             if sized is None:
                 return (f"No base up to {MAX_WIDTH / 1000:.0f} m wide keeps the wall from overturning and sliding with the pressure under it "
                         "within the safe bearing pressure: check the soil's friction and bearing pressure, or enter the base.")
             toe, heel = sized
-        geo = _with(geo, tb=stem.tb, toe=toe, heel=heel)
-        if inp.sliding_resistance == "key":
-            geo = _with(geo, key=key_depth(inp, geo, ka))
-        st = stability(inp, geo, ka)
-        act = heel_toe(inp, geo, st)
-        top_ok, top_report = select_layer(inp, geo, st, act, cover, "top")
-        bot_ok, bot_report = select_layer(inp, geo, st, act, cover, "bottom")
-        top, bottom = top_ok or top_report, bot_ok or bot_report
-        if top is None or bottom is None:
+        done = complete(inp, ka, cover, _with(geo, tb=stem.tb, toe=toe, heel=heel), stem_ok, stem, df_min)
+        if done is None:
             reason = "The base's thickness entered needs compression steel at a face of the stem, or its bars do not fit: increase it or leave it blank."
             if entered:
                 return reason
             db += STEP
             continue
-        anchor = stem_anchorage(inp, geo, stem, cover)
-        key = select_key(inp, geo, cover, top.dia) if geo.key > 0 else None
-        structural = (stem_ok is not None and top_ok is not None and bot_ok is not None and anchor[0] <= anchor[1] + anchor[2] + 1e-9
-                      and (key is None or key.passes))
-        design = Design(geo, df_min, st, stem, act, top, bottom, anchor, key, structural and stable(inp, st, geo.B / 1000.0))
-        if structural or entered:
+        design, structural = done
+        if entered:
             return design
+        if structural:
+            free = inp.toe_mm is None and inp.heel_mm is None and design.passes
+            return thinner(inp, ka, cover, design) if free else design
         if reported is None:
             reported = design
         db += STEP
@@ -1489,12 +1586,30 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
     # ------------------------------------------------------------------ dimensions
     sheet.section("3. Dimensions")
     how = "Input" if inp.base_thickness_mm is not None else "Selected"
-    sheet.step(how, "Base thickness: the least in 50 mm steps from 300 mm at which the stem, the base and its bars pass" if how == "Selected"
-               else "Base thickness", "D_b", "", geo.db, "mm", 0)
+    wd = dz.widened
+    if wd is not None:
+        b0, t0, _, s0, c0, s1, c1 = wd
+        sheet.step("Selected", "The least base thickness at which the stem, the base and its bars pass, from 300 mm in 50 mm steps, at "
+                   "the least width that keeps the wall stable with the toe of the most even pressure: its steel and concrete a panel",
+                   "D_b,0, B_0; W_s,0, V_c,0", "",
+                   f"{_n(t0, 0)}, {_n(b0, 0)} mm; {_n(s0, 1)} kg, {_n(c0, 3)} m3", "")
+        sheet.step("Selected", "Base thickness: each 50 mm thinner while a wall passes, the base widened as it thins up to a quarter wider "
+                   "than that, the cheapest with the steel weighed at the ratio entered, r m3 of concrete to the tonne (interpretation "
+                   "205)", "V_c + r W_s < V_c,0 + r W_s,0",
+                   f"{_n(c1, 3)} + {_n(inp.steel_cost_ratio, 1)} x {_n(s1 / 1000.0, 4)} = {_n(wall_cost(inp, s1, c1), 3)} < "
+                   f"{_n(c0, 3)} + {_n(inp.steel_cost_ratio, 1)} x {_n(s0 / 1000.0, 4)} = {_n(wall_cost(inp, s0, c0), 3)}", geo.db, "mm", 0)
+    else:
+        sheet.step(how, "Base thickness: the least in 50 mm steps from 300 mm at which the stem, the base and its bars pass" if how == "Selected"
+                   else "Base thickness", "D_b", "", geo.db, "mm", 0)
     sheet.step("Input", "Stem thickness at the top", "t_t", "", geo.tt, "mm", 0)
     sheet.step("Input" if inp.stem_base_mm is not None else "Selected", "Stem thickness at the base: the least in 50 mm steps that passes at "
                "its base, then the smallest bar" if inp.stem_base_mm is None else "Stem thickness at the base", "t_b", "", geo.tb, "mm", 0)
-    if inp.toe_mm is None:
+    if inp.toe_mm is None and wd is not None:
+        sheet.step("Selected", "Base: the first width in 50 mm steps, from that found at the thickness above, at which a toe (toe and heel "
+                   "at least 300 mm), tried in order of the most even pressure among those that pass overturning, sliding and the pressure "
+                   "under the base, gives bars that pass (interpretation 205)", "B = toe + t_b + heel",
+                   f"{_n(geo.toe, 0)} + {_n(geo.tb, 0)} + {_n(geo.heel, 0)}", geo.B, "mm", 0)
+    elif inp.toe_mm is None:
         sheet.step("Selected", "Base: the least width in 50 mm steps that passes overturning, sliding and the pressure under it, and the toe "
                    "(toe and heel at least 300 mm) with the most even pressure", "B = toe + t_b + heel",
                    f"{_n(geo.toe, 0)} + {_n(geo.tb, 0)} + {_n(geo.heel, 0)}", geo.B, "mm", 0)
@@ -1930,6 +2045,8 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
         "data": {
             "ka": round(ka, 6), "df_min": round(dz.df_min, 3), "df": geo.df, "H": geo.H, "h": geo.h, "db": geo.db, "tt": geo.tt, "tb": geo.tb,
             "toe": geo.toe, "heel": geo.heel, "B": geo.B, "hv": round(geo.hv, 3), "cover": cover,
+            "widened": None if dz.widened is None else dict(zip(("B0", "db0", "toe0", "steel0", "concrete0", "steel", "concrete"), dz.widened,
+                                                                strict=True)) | {"ratio": inp.steel_cost_ratio},
             "loads": [{"key": ld.key, "w": round(ld.w, 6), "x": round(ld.x, 6), "dead": ld.dead} for ld in st.loads],
             "p_s": round(st.p_s, 6), "p_q": round(st.p_q, 6), "ph": round(st.ph, 6), "mo_d": round(st.mo_d, 6), "mo_q": round(st.mo_q, 6),
             "mr_d": round(st.mr_d, 6), "w_d": round(st.w_d, 6), "overturning": round(st.overturning, 6), "restoring": round(st.restoring, 6),

@@ -508,7 +508,7 @@ def test_retaining_wall_goes_through_the_same_life_cycle(client, team, project):
     assert props["sliding_resistance"]["labels"]["key"] == "Friction and a shear key below the stem"
     assert props["key_depth_mm"]["show_if"] == {"sliding_resistance": ["key"]} and props["key_depth_mm"]["group"] == "Foundation"
     keyed = client.post("/api/v1/structural/retaining_wall/calculate", headers=team["viewer"], json={"sliding_resistance": "key"}).json()
-    assert keyed["status"] == "ok" and keyed["engine_version"] == "1.4.0" and keyed["key_results"][0]["value"] == "3050 x 350"
+    assert keyed["status"] == "ok" and keyed["engine_version"] == "1.5.0" and keyed["key_results"][0]["value"] == "3050 x 350"
     assert keyed["key_results"][5] == {"label": "Shear key w x a", "sym": "", "value": "350 x 600, U-bars T10 @ 180", "unit": "mm", "dp": 0}
     assert keyed["sheet"]["sections"][-1]["title"] == "9. Shear key" and keyed["bbs"]["items"][-2]["shape"] == "U, legs up into the base"
 
@@ -540,12 +540,18 @@ def test_retaining_wall_goes_through_the_same_life_cycle(client, team, project):
     assert props["layer1_mm"]["show_if"] == {"layers": ["two", "three"]} and props["layer3_phi_deg"]["show_if"] == {"layers": ["three"]}
     assert props["layer2_saturated_unit_weight_kn_m3"]["show_if"] == {"layers": ["two", "three"], "water": ["water_table"]}
     two = client.post("/api/v1/structural/retaining_wall/calculate", headers=team["viewer"], json={"layers": "two"}).json()
-    assert two["status"] == "ok" and two["engine_version"] == "1.4.0" and two["key_results"][0]["value"] == "3000 x 350"
+    assert two["status"] == "ok" and two["engine_version"] == "1.5.0" and two["key_results"][0]["value"] == "3100 x 300"
     assert [ly["top"] for ly in two["data"]["soil"]["layers"]] == [0.0, 2000.0]
     clay = client.post("/api/v1/structural/retaining_wall/calculate", headers=team["viewer"], json={"cohesion_kn_m2": 5}).json()
     assert clay["status"] == "ok" and clay["key_results"][0]["value"] == "2600 x 350" and clay["data"]["soil"]["crack"] == 406.695
     r = client.post("/api/v1/structural/retaining_wall/calculate", headers=team["viewer"], json={"cohesion_kn_m2": 5, "backfill_slope_deg": 10})
     assert r.status_code == 422 and "level only" in r.json()["error"]["message"]
+    # a thinner, wider base where it costs less (STR-060): the ratio of the rates in the Size group, and a high-friction tall wall
+    assert props["steel_cost_ratio"]["group"] == "Size" and props["steel_cost_ratio"]["default"] == 10 and props["steel_cost_ratio"]["unit"] == "m3/t"
+    tall = client.post("/api/v1/structural/retaining_wall/calculate", headers=team["viewer"],
+                       json={"friction": 0.7, "retained_height_mm": 6000}).json()
+    assert tall["status"] == "ok" and tall["key_results"][0]["value"] == "4250 x 550"
+    assert tall["data"]["widened"]["B0"] == 4050 and tall["data"]["widened"]["db0"] == 950
 
     d, revised, wb, doc = _life_cycle(client, team, project, "retaining_wall", "RW1", {"retained_height_mm": 5000})
     assert revised["result"]["data"]["B"] > d["result"]["data"]["B"]

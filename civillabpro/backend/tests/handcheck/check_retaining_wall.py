@@ -50,16 +50,20 @@ from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
 from app.modules.structural.domain.retaining_wall import RetainingWallInput, design_retaining_wall  # noqa: E402
+from app.modules.structural.domain.retaining_wall import _with as _WITH  # noqa: E402
+from app.modules.structural.domain.retaining_wall import complete as _COMPLETE  # noqa: E402
 from app.modules.structural.domain.retaining_wall import heads as _HEADS  # noqa: E402
 from app.modules.structural.domain.retaining_wall import ka_rankine as _KA  # noqa: E402
 from app.modules.structural.domain.retaining_wall import key_actions as _KEY_ACTIONS  # noqa: E402  (to build faulty engines from)
 from app.modules.structural.domain.retaining_wall import kp_rankine as _KP  # noqa: E402
 from app.modules.structural.domain.retaining_wall import soils as _SOILS  # noqa: E402
+from app.modules.structural.domain.retaining_wall import toe_at as _TOE_AT  # noqa: E402
+from app.modules.structural.domain.retaining_wall import trial_key_depth as _TKD  # noqa: E402
 
 BASE = dict(
     mark="RW1", length_mm=10000, retained_height_mm=4000, soil_unit_weight_kn_m3=18, phi_deg=30, backfill_slope_deg=0, surcharge_kn_m2=10,
     sbc_kn_m2=200, friction=0.5, founding_depth_mm=None, stem_top_mm=200, stem_base_mm=None, base_thickness_mm=None, toe_mm=None,
-    heel_mm=None, load_factor=1.5, concrete_unit_weight_kn_m3=25, fck=25, fy=415, exposure="moderate", clear_cover_mm=None,
+    heel_mm=None, steel_cost_ratio=10, load_factor=1.5, concrete_unit_weight_kn_m3=25, fck=25, fy=415, exposure="moderate", clear_cover_mm=None,
     max_aggregate_mm=20, stem_bar_dia_mm=None, base_bar_dia_mm=None, sliding_resistance="friction", key_depth_mm=None,
     water="drained", water_table_mm=0, saturated_unit_weight_kn_m3=20, earthquake="none", alpha_h=0.1, alpha_v=None, bearing_increase_pct=0,
     cohesion_kn_m2=0, layers="one", layer1_mm=2000, layer2_mm=1000, layer2_unit_weight_kn_m3=19, layer2_phi_deg=33, layer2_cohesion_kn_m2=0,
@@ -96,7 +100,7 @@ CASES: list[tuple[str, dict] | tuple[str, dict, set[str]]] = [
     ("shear key, the least depth", dict(sliding_resistance="key")),
     ("shear key entered, 300 deep", dict(sliding_resistance="key", key_depth_mm=300)),
     ("shear key, low friction", dict(sliding_resistance="key", friction=0.4)),
-    ("shear key, high friction: the shallowest", dict(sliding_resistance="key", friction=0.8)),
+    ("shear key, high friction: the shallowest", dict(sliding_resistance="key", friction=0.7)),
     ("shear key not needed", dict(sliding_resistance="key", friction=0.6, toe_mm=300, heel_mm=2850)),
     ("shear key, toe and heel entered", dict(sliding_resistance="key", toe_mm=1000, heel_mm=2500)),
     ("shear key entered too shallow", dict(sliding_resistance="key", key_depth_mm=150, toe_mm=1000, heel_mm=2500), {"sliding"}),
@@ -141,6 +145,11 @@ CASES: list[tuple[str, dict] | tuple[str, dict, set[str]]] = [
     ("three layers, the drained wall's base entered", dict(layers="three", layer2_phi_deg=26, layer3_phi_deg=25, layer2_unit_weight_kn_m3=20,
                                                           layer3_unit_weight_kn_m3=20, toe_mm=300, heel_mm=2850),
      {"sliding", "middle_third", "bearing"}),
+    # STR-060: a thinner, wider base where it costs less
+    ("high friction, tall wall: a thinner, wider base", dict(friction=0.7, retained_height_mm=6000)),
+    ("high friction, tall wall, steel dear: widened less", dict(friction=0.7, retained_height_mm=6000, steel_cost_ratio=30)),
+    ("the least concrete", dict(steel_cost_ratio=0)),
+    ("the least concrete, with a key", dict(steel_cost_ratio=0, sliding_resistance="key")),
 ]
 
 STOPS: list[tuple[str, dict, str]] = [
@@ -167,7 +176,6 @@ DIAS = (10, 12, 16, 20, 25)
 GW = 9.81  # kN/m3, fresh water
 AS_TOL = 1e-3  # the closed form of Annex G-1.1(b) takes 4.6 for 4 / 0.87
 MESH = (8, 10, 12)
-STRIPS = 2000
 
 
 def table19(fck: float, pt: float) -> float:
@@ -364,6 +372,25 @@ def integ(f, pts: list[float], n: int = 8) -> float:
 
 
 @functools.cache
+def _earth(items: tuple, ka: float, ca: float, zw: float, hv: float) -> tuple[float, ...]:
+    """The thrusts on the heel's plane hv m high and their moments about its foot, by Simpson's rule (cached: they do not depend on the
+    toe or the heel but through hv): the soil's and the surcharge's at the coefficient ca, their increments over the static, the soil's
+    and the surcharge's static moments, and the water's thrust and moment."""
+    s, q = dict(items), dict(items)["surcharge_kn_m2"]
+    p_s = simpson2(lambda z: ca * sigma(s, z, zw), 0, hv, zw)
+    p_q = simpson(lambda z: ca * q, 0, hv)
+    dp_s = p_s - simpson2(lambda z: ka * sigma(s, z, zw), 0, hv, zw)  # the dynamic increments: the thrusts less the static
+    dp_q = p_q - simpson(lambda z: ka * q, 0, hv)
+    m_s = simpson2(lambda z: ka * sigma(s, z, zw) * (hv - z), 0, hv, zw)
+    m_q = simpson(lambda z: ka * q * (hv - z), 0, hv)
+    p_w = simpson2(lambda z: u_water(z, zw), 0, hv, zw)
+    m_w = simpson2(lambda z: u_water(z, zw) * (hv - z), 0, hv, zw)
+    if profiled_h(s):  # layer by layer; the surcharge's share the thrust with it less that without
+        p_s, m_s, p_q, m_q = _thrusts(tuple((k, s[k]) for k in SOIL_KEYS), zw, q, hv)
+    return p_s, p_q, dp_s, dp_q, m_s, m_q, p_w, m_w
+
+
+@functools.cache
 def _thrusts(soil: tuple, zw: float, q: float, hv: float) -> tuple[float, float, float, float]:
     """(P_s, its moment about the plane's foot, P_q, its moment) of a layered or cohesive soil on a plane hv m high, by Simpson's
     rule between the breaks; the surcharge's the thrust with it less that without."""
@@ -371,6 +398,11 @@ def _thrusts(soil: tuple, zw: float, q: float, hv: float) -> tuple[float, float,
     b0, b1 = breaks(s, zw, 0.0, 0, hv), breaks(s, zw, q, 0, hv)
     p_s, m_s = integ(lambda z: pa(s, z, zw, 0.0), b0), integ(lambda z: pa(s, z, zw, 0.0) * (hv - z), b0)
     return p_s, m_s, integ(lambda z: pa(s, z, zw, q), b1) - p_s, integ(lambda z: pa(s, z, zw, q) * (hv - z), b1) - m_s
+
+
+@functools.cache
+def _column(items: tuple, h: float) -> float:
+    return column(dict(items), h)
 
 
 def column(s: dict, h: float) -> float:
@@ -526,16 +558,7 @@ def statics(s: dict, df: float, db: float, tb: float, toe: float, heel: float, k
     ca = ka if not sign else ca_wedge(s["phi_deg"], s["backfill_slope_deg"], s["alpha_h"], sign * alpha_v(s))
     gv = 1 + sign * alpha_v(s) if sign else 1.0
     zw = hw_of(s) + rise  # the water's depth below the surface at the heel's plane
-    p_s = simpson2(lambda z: ca * sigma(s, z, zw), 0, hv, zw)
-    p_q = simpson(lambda z: ca * q, 0, hv)
-    dp_s = p_s - simpson2(lambda z: ka * sigma(s, z, zw), 0, hv, zw)  # the dynamic increments: the thrusts less the static
-    dp_q = p_q - simpson(lambda z: ka * q, 0, hv)
-    m_s = simpson2(lambda z: ka * sigma(s, z, zw) * (hv - z), 0, hv, zw)
-    m_q = simpson(lambda z: ka * q * (hv - z), 0, hv)
-    p_w = simpson2(lambda z: u_water(z, zw), 0, hv, zw)
-    m_w = simpson2(lambda z: u_water(z, zw) * (hv - z), 0, hv, zw)
-    if profiled_h(s):  # layer by layer; the surcharge's share the thrust with it less that without
-        p_s, m_s, p_q, m_q = _thrusts(tuple((k, s[k]) for k in SOIL_KEYS), zw, q, hv)
+    p_s, p_q, dp_s, dp_q, m_s, m_q, p_w, m_w = _earth(tuple(sorted(s.items())), ka, ca, zw, hv)
     cb, sb = math.cos(beta), math.sin(beta)
     concrete = [(0, 0), (B, 0), (B, Db), (T + tb_, Db), (T + tb_, H), (T + tb_ - tt, H), (T, Db), (0, Db)]
     soil = [(T + tb_, Db), (B, Db), (B, H + rise), (T + tb_, H)]
@@ -550,7 +573,7 @@ def statics(s: dict, df: float, db: float, tb: float, toe: float, heel: float, k
     w_soil = gs * (asl - aw) + gsat * aw
     m_soil = gs * (asl * xs - aw * xw) + gsat * aw * xw
     if profiled_h(s):  # a level backfill: the column's weight over the heel's width, at its middle
-        w_soil = Lh * column(s, H - Db)
+        w_soil = Lh * _column(tuple(sorted(s.items())), H - Db)
         m_soil = w_soil * xs
     w_d = gv * (gc * ac + w_soil) + p_s * sb
     mr_d = gv * (gc * ac * xc + m_soil) + p_s * sb * B
@@ -585,12 +608,13 @@ def statics(s: dict, df: float, db: float, tb: float, toe: float, heel: float, k
 def pressure(V: float, M: float, B: float) -> dict:
     """The line a + b x over the base with force V and moment M about the toe: B a + B^2/2 b = V, B^2/2 a + B^3/3 b = M."""
     if V <= 0:
-        return dict(v=V, m=M, e=0.0, q_toe=0.0, q_heel=0.0, q_max=0.0, f=lambda x: 0.0, full=False)
+        return dict(v=V, m=M, e=0.0, q_toe=0.0, q_heel=0.0, q_max=0.0, f=lambda x: 0.0, full=False, kink=None)
     det = B * B ** 3 / 3 - (B ** 2 / 2) ** 2
     a = (V * B ** 3 / 3 - M * B ** 2 / 2) / det
     b = (B * M - B ** 2 / 2 * V) / det
     q_toe, q_heel = a, a + b * B
     full = min(q_toe, q_heel) >= -1e-9
+    kink = None  # where the pressure under a base partly lifted falls to nought
     if full:
         def f(x: float) -> float:
             return a + b * x
@@ -602,7 +626,15 @@ def pressure(V: float, M: float, B: float) -> dict:
         def f(x: float) -> float:
             u = x if q_heel < 0 else B - x
             return max(qm * (1 - u / L), 0.0)
-    return dict(v=V, m=M, e=(B / 2 - M / V) * 1000, q_toe=q_toe, q_heel=q_heel, q_max=max(f(0), f(B)), f=f, full=full)
+        kink = L if q_heel < 0 else B - L
+    return dict(v=V, m=M, e=(B / 2 - M / V) * 1000, q_toe=q_toe, q_heel=q_heel, q_max=max(f(0), f(B)), f=f, full=full, kink=kink)
+
+
+def pieces(g, a: float, b: float, kink: float | None) -> float:
+    """The integral of g from a to b by Simpson's rule in two pieces, split at the kink: exact where g is a quadratic in each."""
+    if kink is None or not a < kink < b:
+        return simpson(g, a, b, 2)
+    return simpson(g, a, kink, 2) + simpson(g, kink, b, 2)
 
 
 def stable_one(st: dict) -> bool:
@@ -639,24 +671,18 @@ def base_actions(s: dict, st: dict, db: float, tb: float, toe: float, heel: floa
     wet = min(max(h - hw_of(s), 0.0), h)  # the depth of saturated soil over the heel
     col = column(s, h) if profiled_h(s) else None  # a layered or cohesive soil's column over the heel
     heel_m, heel_v, toe_m = [], [], []
-    for sit in (st, *st["quakes"]):
+    for sit in (st, *st["quakes"]):  # the net loads are linear but for the kink of a base partly lifted: Simpson's rule exact
         gv = sit["gv"]
         for i, c in enumerate(sit["cases"]):
-            dx, mm, vv = Lh / STRIPS, 0.0, 0.0
-            for j in range(STRIPS):
-                x = x0 + (j + 0.5) * dx
+            def net(x: float, c: dict = c, i: int = i, sit: dict = sit, gv: float = gv) -> float:
                 soil = col if col is not None else gs * (h + (x - x0) * tanb) + (gsat - gs) * wet
-                down = gv * (gc * Db + soil + (q if i == 0 else 0.0))
-                net = (down - c["f"](x) - sit["up"](x)) * dx
-                mm += net * (x - x0)
-                vv += net
+                return gv * (gc * Db + soil + (q if i == 0 else 0.0)) - c["f"](x) - sit["up"](x)
+            mm = pieces(lambda x, net=net: net(x) * (x - x0), x0, x0 + Lh, c["kink"])
+            vv = pieces(net, x0, x0 + Lh, c["kink"])
             pv = sit["pv_s"] + (sit["pv_q"] if i == 0 else 0.0)
             heel_m.append(gf * (mm + pv * Lh))
             heel_v.append(gf * (vv + pv))
-            dx, mt = T / STRIPS, 0.0
-            for j in range(STRIPS):
-                x = (j + 0.5) * dx
-                mt += (c["f"](x) + sit["up"](x) - gv * gc * Db) * dx * (T - x)
+            mt = pieces(lambda x, c=c, sit=sit, gv=gv: (c["f"](x) + sit["up"](x) - gv * gc * Db) * (T - x), 0.0, T, c["kink"])
             toe_m.append(gf * mt)
     return dict(heel_m=heel_m, heel_v=max(abs(v) for v in heel_v), toe_m=toe_m, heel_hog=max(max(heel_m), 0.0), heel_sag=max(-min(heel_m), 0.0),
                 toe_sag=max(max(toe_m), 0.0), toe_hog=max(-min(toe_m), 0.0))
@@ -670,8 +696,7 @@ def toe_shear(s: dict, st: dict, db: float, toe: float, d: float) -> float:
     out = []
     for sit in (st, *st["quakes"]):
         for c in sit["cases"]:
-            dx = xs / STRIPS
-            out.append(gf * sum((c["f"]((j + 0.5) * dx) + sit["up"]((j + 0.5) * dx) - sit["gv"] * gc * db / 1000) * dx for j in range(STRIPS)))
+            out.append(gf * pieces(lambda x, c=c, sit=sit: c["f"](x) + sit["up"](x) - sit["gv"] * gc * db / 1000, 0.0, xs, c["kink"]))
     return max(max(out), 0.0)
 
 
@@ -905,8 +930,15 @@ def passes_at(s: dict, db: float) -> bool:
     sized = (s["toe_mm"], s["heel_mm"]) if s["toe_mm"] is not None else size_base(s, df, db, t["tb"])
     if sized is None:
         return False
-    toe, heel = sized
+    return passes_with(s, db, df, t, *sized, cover)
+
+
+def passes_with(s: dict, db: float, df: float, t: dict, toe: float, heel: float, cover: float) -> bool:
+    """At this thickness, with this stem, toe and heel: the key's depth, the wall stable, the base's bars, the key and the stem's
+    anchorage all pass."""
     a = key_depth(s, df, db, t["tb"], toe, heel)[0] if s["sliding_resistance"] == "key" else 0.0
+    if stable_at(s, df, db, t["tb"], toe, heel, a) is None:
+        return False
     st = statics(s, df, db, t["tb"], toe, heel, a)
     act = base_actions(s, st, db, t["tb"], toe, heel)
     top = select_layer(s, st, act, db, toe, heel, cover, "top")
@@ -915,6 +947,39 @@ def passes_at(s: dict, db: float) -> bool:
     if a > 0 and select_key(s, df, db, a, t["tb"], top["dia"], cover) is None:
         return False
     return anchorage(s, t, db, t["tb"], toe, cover)["ok"]
+
+
+def walk(s: dict, db0: float, B0: float) -> list[tuple[float, float, float, float]]:
+    """The engine's walk (interpretation 205), written apart: down from the least thickness's base in 50 mm steps, at each thickness
+    from the width found at the one above in 50 mm steps up to a quarter wider than the first, the first width at which a toe, in order
+    of the least pressure, gives a wall that passes; stopping at the first thickness with none. Each (D_b, B, toe, t_b)."""
+    cover, out = cover_of(s), []
+    B, widest, db = B0, min(15000, B0 * 1.25), db0 - 50
+    while db >= 300:
+        df = founding(s, db)
+        t = select_stem(s, s["retained_height_mm"] + df - db, cover) if df >= db else None
+        if t is None:
+            break
+        tb, a_t, hit = t["tb"], trial_key(s), None
+        while B <= widest + 1e-9:
+            ranked = sorted((round(rank(st), 9), tq) for tq in (300 + 50 * i for i in range(int((B - tb - 600) / 50 + 1e-9) + 1))
+                            if (st := stable_at(s, df, db, tb, tq, B - tb - tq, a_t)) is not None)
+            hit = next((tq for _, tq in ranked if passes_with(s, db, df, t, tq, B - tb - tq, cover)), None)
+            if hit is not None:
+                break
+            B += 50
+        if hit is None:
+            break
+        out.append((db, B, hit, tb))
+        db -= 50
+    return out
+
+
+def entered_cost(s: dict, db: float, toe: float, heel: float) -> tuple[float, float, float]:
+    """The steel (kg) and concrete (m3) of a panel of the wall with this base entered, as the engine's take-off gives them (checked by
+    hand in the cases with the base entered), and its cost in m3 of concrete at the ratio entered."""
+    q = design_retaining_wall(RetainingWallInput(**(s | {"base_thickness_mm": db, "toe_mm": toe, "heel_mm": heel})))["quantities"]
+    return q["steel_kg"], q["concrete_m3"], q["concrete_m3"] + s["steel_cost_ratio"] * q["steel_kg"] / 1000
 
 
 # ------------------------------------------------------------------------------------------------------------ comparison
@@ -1157,9 +1222,42 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         fails = [k for k, v in verdict.items() if not v and k not in ("grade", "cover", "founding")]  # not the search's to change
         if fails:
             bad.append(f"{name}: the engine's wall fails by hand: {fails}")
+        wd, qt = d["widened"], res["quantities"]
+        cost = qt["concrete_m3"] + s["steel_cost_ratio"] * qt["steel_kg"] / 1000
         n += 1
-        if db - 50 >= 300 and passes_at(s, db - 50):
-            bad.append(f"{name}: a base {db - 50:.0f} thick passes by hand")
+        db0 = db if wd is None else wd["db0"]
+        if db0 - 50 >= 300 and passes_at(s, db0 - 50):
+            bad.append(f"{name}: a base {db0 - 50:.0f} thick passes by hand at its least width")
+        if wd is not None:  # the least thickness at its least width, by hand, and its take-off as the engine gives it entered
+            n += 1
+            df0 = founding(s, db0)
+            t0 = select_stem(s, s["retained_height_mm"] + df0 - db0, cover)
+            sized0 = size_base(s, df0, db0, t0["tb"]) if t0 is not None else None
+            if sized0 is None or not passes_at(s, db0) or (sized0[0], sum(sized0) + t0["tb"]) != (wd["toe0"], wd["B0"]):
+                bad.append(f"{name}: the least thickness's base {wd['B0']} x {db0} toe {wd['toe0']}, hand {sized0}")
+            else:
+                s0, c0, k0 = entered_cost(s, db0, wd["toe0"], wd["B0"] - t0["tb"] - wd["toe0"])
+                same("steel of the least thickness", wd["steel0"], s0)
+                same("concrete of the least thickness", wd["concrete0"], c0)
+                same("steel of the widened", wd["steel"], qt["steel_kg"])
+                same("concrete of the widened", wd["concrete"], qt["concrete_m3"])
+                if not cost < k0 - 1e-9:
+                    bad.append(f"{name}: the widened base costs {cost:.3f}, the least thickness's {k0:.3f}")
+        # the walk down from the least thickness (interpretation 205): no wall on it cheaper than the engine's, and the engine's own
+        # on it where it widened
+        on = False
+        for wdb, wB, wt, wtb in walk(s, db0, st["B"] if wd is None else wd["B0"]):
+            n += 1
+            if wd is not None and abs(wdb - db) < 1e-6:
+                on = abs(wB - st["B"]) < 1e-6 and abs(wt - toe) < 1e-6
+                if not on:
+                    bad.append(f"{name}: the walk at {db:.0f}: engine {st['B']:.0f} toe {toe:.0f}, hand {wB:.0f} toe {wt:.0f}")
+                continue
+            kw = entered_cost(s, wdb, wt, wB - wtb - wt)[2]
+            if kw < cost - 1e-9:
+                bad.append(f"{name}: a base {wB:.0f} x {wdb:.0f} with a toe of {wt:.0f} costs {kw:.3f}, less than {cost:.3f}")
+        if wd is not None and not on:
+            bad.append(f"{name}: the walk does not reach the engine's base {st['B']:.0f} x {db:.0f}")
         dias = [s["stem_bar_dia_mm"]] if s["stem_bar_dia_mm"] else list(DIAS)
         if tb - 50 >= ceil_to(s["stem_top_mm"], 50):
             for dia in dias:
@@ -1171,13 +1269,13 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
             if stem_trial(s, h, tb, dia, cover)["ok"]:
                 bad.append(f"{name}: T{dia} in the stem passes by hand")
         B, a_t = st["B"], trial_key(s)
-        if B - 50 >= tb + 600:
+        if wd is None and B - 50 >= tb + 600:
             for tq in range(300, int(B - 50 - tb - 300) + 1, 50):
                 n += 1
                 if stable_at(s, d["df"], db, tb, tq, B - 50 - tb - tq, a_t) is not None:
                     bad.append(f"{name}: a base {B - 50:.0f} wide with a toe of {tq} passes by hand")
         q_here = rank(statics(s, d["df"], db, tb, toe, heel, a_t))
-        for tq in range(300, int(B - tb - 300) + 1, 50):
+        for tq in range(300, int(B - tb - 300) + 1, 50) if wd is None else ():
             sq = stable_at(s, d["df"], db, tb, tq, B - tb - tq, a_t)
             n += 1
             if sq is not None and rank(sq) < q_here - 1e-6:
@@ -1270,6 +1368,13 @@ def take_off(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
 
 
 RW = "app.modules.structural.domain.retaining_wall"
+def _one_toe(inp, ka, cover, geo, stem, B, df_min):
+    """A faulty widening: at each width, only the toe of the least pressure."""
+    toe = _TOE_AT(inp, ka, geo.hr, geo.df, geo.db, geo.tt, stem.tb, B, _TKD(inp))
+    done = _COMPLETE(inp, ka, cover, _WITH(geo, toe=toe, heel=B - stem.tb - toe), stem, stem, df_min) if toe is not None else None
+    return done[0] if done is not None and done[0].passes else None
+
+
 FAULTS = [
     ("a level backfill's K_a on a slope", f"{RW}.ka_rankine", lambda phi, beta: (1 - math.sin(math.radians(phi))) / (1 + math.sin(math.radians(phi))),
      "sloping backfill"),
@@ -1298,6 +1403,10 @@ FAULTS = [
     ("the top layer taken as the soil in front", f"{RW}.founding_soil", lambda inp: _SOILS(inp)[0], "two layers, passive pressure in front"),
     ("the soil over the heel at the top layer's weight", f"{RW}.soil_weight", lambda inp, h: inp.soil_unit_weight_kn_m3 * h,
      "two layers, a weak deep layer"),
+    ("the base never widened", f"{RW}.thinner", lambda inp, ka, cover, d0: d0, "high friction, tall wall: a thinner, wider base"),
+    ("no width beyond the least", f"{RW}.WIDEN", 0.0, "high friction, tall wall: a thinner, wider base"),
+    ("the steel left out of the cost", f"{RW}.wall_cost", lambda inp, s_, c: c, "high friction, tall wall, steel dear: widened less"),
+    ("only the toe of the least pressure tried", f"{RW}.passing_toe", _one_toe, "high friction, tall wall: a thinner, wider base"),
 ]
 
 

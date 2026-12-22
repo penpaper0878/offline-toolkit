@@ -1,11 +1,12 @@
 """Cantilever retaining wall engine (STR-023): Rankine's pressure, stability, the pressure under the base, the stem and its
 curtailment, the heel and the toe, development, the search for the sizes, entered sizes, stops and the outputs; the passive
 pressure in front and the shear key (STR-053); a water table behind the wall (STR-054); the earthquake (STR-061); layered or
-cohesive soils (STR-062)."""
+cohesive soils (STR-062); a thinner, wider base where it costs less (STR-060)."""
 
 import itertools
 import json
 import math
+from unittest import mock
 
 import pytest
 from pydantic import ValidationError
@@ -242,7 +243,7 @@ def _ids(r):
 def test_passive_pressure_in_front_of_the_base():
     r = design_retaining_wall(RetainingWallInput(sliding_resistance="passive"))
     d = r["data"]
-    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 27 and r["engine_version"] == "1.4.0"
+    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 27 and r["engine_version"] == "1.5.0"
     assert d["kp"] == pytest.approx(3.0) == pytest.approx(rw.kp_rankine(30)) and d["key"] is None and "key" not in d["mesh"]
     # on the base's front face, 350 deep, its underside 1.25 m below the ground in front
     assert d["pp"] == pytest.approx(3 * 18 * 0.35 * (2 * 1.25 - 0.35) / 2)
@@ -464,7 +465,7 @@ def test_water_validation_and_stop():
 def test_water_outputs():
     r = design_retaining_wall(RetainingWallInput(**WET, water_table_mm=4500, sliding_resistance="passive"))
     json.dumps(r, allow_nan=False)
-    assert r["engine_version"] == "1.4.0" and r["reinforcement"]["water"] == 4500
+    assert r["engine_version"] == "1.5.0" and r["reinforcement"]["water"] == 4500
     view = r["drawing"]["views"][0]
     marks = [i for i in view["items"] if i["t"] == "line" and i["layer"] == "centerline"]
     assert len(marks) == 2 and all(i["y1"] == i["y2"] == r["data"]["H"] - 4500 for i in marks)  # behind, and in front below the ground
@@ -611,7 +612,7 @@ def test_earthquake_validation():
 def test_earthquake_outputs():
     r = design_retaining_wall(RetainingWallInput(**QUAKE, sliding_resistance="key", bearing_increase_pct=25))
     json.dumps(r, allow_nan=False)
-    assert r["status"] == "ok" and r["engine_version"] == "1.4.0" and "IS 1893 (Part 3):2014" in r["code_basis"]
+    assert r["status"] == "ok" and r["engine_version"] == "1.5.0" and "IS 1893 (Part 3):2014" in r["code_basis"]
     titles = [s["title"] for s in r["sheet"]["sections"]]
     assert titles[5:] == ["6. Earthquake", "7. Stem", "8. Heel and toe", "9. Development of the bars", "10. Shear key"]
     ids = {i["id"] for s in r["sheet"]["sections"] for i in s["items"] if i["kind"] == "check"}
@@ -785,3 +786,101 @@ def test_sweep_with_layers_and_cohesion():
         assert d["stem"]["mu"] == pytest.approx(1.5 * (m + water_m))
         n_ok += 1
     assert n_ok >= 16
+
+
+TALL = dict(friction=0.7, retained_height_mm=6000)
+
+
+def _cost(inp, q):
+    return q["concrete_m3"] + inp.steel_cost_ratio * q["steel_kg"] / 1000
+
+
+def test_a_thinner_wider_base_that_costs_less():
+    inp = RetainingWallInput(**TALL)
+    r = design_retaining_wall(inp)
+    d, w, q = r["data"], r["data"]["widened"], r["quantities"]
+    assert r["status"] == "ok" and _failed(r) == [] and r["engine_version"] == "1.5.0"
+    assert (d["B"], d["db"], d["toe"]) == (4250, 550, 1000) and r["key_results"][0]["value"] == "4250 x 550"
+    assert w == {"B0": 4050, "db0": 950, "toe0": 1300, "steel0": 3749.9, "concrete0": 58.95, "steel": q["steel_kg"],
+                 "concrete": q["concrete_m3"], "ratio": 10}
+    # the least thickness at its least width, entered, is the wall the search had before widening
+    d0 = RetainingWallInput(**TALL, base_thickness_mm=950, toe_mm=1300, heel_mm=4050 - 1300 - design_retaining_wall(
+        RetainingWallInput(**TALL, base_thickness_mm=950))["data"]["tb"])
+    r0 = design_retaining_wall(d0)
+    assert r0["quantities"]["steel_kg"] == 3749.9 and r0["quantities"]["concrete_m3"] == 58.95 and _failed(r0) == []
+    assert _cost(inp, q) == pytest.approx(84.989, abs=1e-3) and _cost(inp, r0["quantities"]) == pytest.approx(96.449, abs=1e-3)
+    # the widened wall entered is the same wall
+    again = design_retaining_wall(RetainingWallInput(**TALL, base_thickness_mm=550, toe_mm=1000, heel_mm=d["heel"]))
+    assert again["quantities"] == q and again["data"]["widened"] is None
+    steps = {i["title"].split(":")[0]: i for sec in r["sheet"]["sections"] for i in sec["items"] if "interpretation 205" in i.get("title", "")}
+    assert steps["Base thickness"]["value"] == 550 and steps["Base thickness"]["sub"].endswith("= 96.449")
+    assert "Base" in steps and steps["Base"]["value"] == 4250
+
+
+def test_the_ratio_weighs_the_steel():
+    dear = design_retaining_wall(RetainingWallInput(**TALL, steel_cost_ratio=30))["data"]
+    assert (dear["B"], dear["db"]) == (4250, 700)  # dear steel: a thicker base, less steel, than at 10
+    least_concrete = design_retaining_wall(RetainingWallInput(steel_cost_ratio=0))
+    d = least_concrete["data"]
+    assert (d["B"], d["db"], d["toe"]) == (3950, 300, 800) and d["widened"]["concrete"] < d["widened"]["concrete0"]
+    assert d["widened"]["steel"] > d["widened"]["steel0"]  # more steel, which the ratio of 0 does not count
+    for kw in ({}, dict(friction=0.6), dict(sliding_resistance="key"), dict(earthquake="seismic"), dict(backfill_slope_deg=20)):
+        assert design_retaining_wall(RetainingWallInput(**kw))["data"]["widened"] is None, kw  # ordinary walls keep the least thickness
+    with pytest.raises(ValidationError):
+        RetainingWallInput(steel_cost_ratio=-1)
+    with pytest.raises(ValidationError):
+        RetainingWallInput(steel_cost_ratio=51)
+
+
+def test_entered_sizes_are_never_widened():
+    for kw in (dict(base_thickness_mm=950), dict(toe_mm=1300, heel_mm=2250), dict(toe_mm=1000, heel_mm=2750)):
+        r = design_retaining_wall(RetainingWallInput(**TALL, **kw))
+        assert r["data"]["widened"] is None, kw
+    r = design_retaining_wall(RetainingWallInput(**TALL, base_thickness_mm=950))
+    assert r["data"]["db"] == 950 and not any("interpretation 205" in i.get("title", "") for s in r["sheet"]["sections"] for i in s["items"])
+
+
+def test_the_walk_by_its_parts():
+    inp = RetainingWallInput(**TALL)
+    ka, cover = rw.ka_rankine(30, 0), rw.effective_cover(inp)
+    chosen = rw.search(inp)
+    assert chosen.widened is not None and chosen.geo.db == 550
+    with mock.patch.object(rw, "thinner", lambda inp, ka, cover, d: d):
+        base = rw.search(inp)
+    assert (base.geo.B, base.geo.db) == (4050, 950)
+    # down from 950: at each thickness the first width, from the one above, at which a toe in order of the least pressure passes
+    B, walked = base.geo.B, []
+    for db in range(900, 250, -50):
+        geo = rw.Geometry(6000, rw.founding(inp, db), db, 200, 200, 300, 300, 0)
+        stem = rw.select_stem(inp, geo, ka, cover)[0]
+        geo, found = rw._with(geo, tb=stem.tb), None
+        while B <= 4050 * 1.25 and found is None:
+            found = rw.passing_toe(inp, ka, cover, geo, stem, B, base.df_min)
+            B += 0 if found is not None else 50
+        if found is None:
+            break
+        walked.append((db, B, found.geo.toe, rw.wall_cost(inp, *rw.take_off(inp, found, cover))))
+    assert walked[-1][0] > 300 and min(walked, key=lambda w: w[3])[:3] == (550, 4250, 1000)
+    assert all(b >= a for a, b in zip([w[1] for w in walked], [w[1] for w in walked][1:], strict=False))  # never narrower as it thins
+    assert rw.wall_cost(inp, 3000.0, 40.0) == 70.0
+
+
+def test_sweep_of_the_widening():
+    grid = itertools.product((0.5, 0.7), (4000, 6000), (0, 10, 30), ("friction", "key"))
+    widened = 0
+    for mu, hr, ratio, mode in grid:
+        inp = RetainingWallInput(friction=mu, retained_height_mm=hr, steel_cost_ratio=ratio, sliding_resistance=mode)
+        r = design_retaining_wall(inp)
+        json.dumps(r, allow_nan=False)
+        assert r["status"] == "ok" and _failed(r) == [], (mu, hr, ratio, mode)
+        w = r["data"]["widened"]
+        if w is None:
+            continue
+        widened += 1
+        assert r["data"]["db"] < w["db0"] and _cost(inp, r["quantities"]) < w["concrete0"] + ratio * w["steel0"] / 1000 - 1e-9
+        heel0 = w["B0"] - w["toe0"] - design_retaining_wall(RetainingWallInput(
+            friction=mu, retained_height_mm=hr, sliding_resistance=mode, base_thickness_mm=w["db0"]))["data"]["tb"]
+        q0 = design_retaining_wall(RetainingWallInput(friction=mu, retained_height_mm=hr, sliding_resistance=mode, base_thickness_mm=w["db0"],
+                                                      toe_mm=w["toe0"], heel_mm=heel0))["quantities"]
+        assert (q0["steel_kg"], q0["concrete_m3"]) == (w["steel0"], w["concrete0"])
+    assert widened >= 3
