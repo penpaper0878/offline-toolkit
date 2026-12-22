@@ -212,6 +212,7 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * Tests: hand check `check_open_well_stair.py` (each flight by the staircase hand check's routes; the landings' moments by stepping along the 1 mm strips' moment curve, the inner bars' resistance by bisection; the waist searched again; the schedule and take-off from the flights' coordinates): 297 results of the worked example, 7503 values of 27 other stairs (five failing as expected), 3 stops, 4 faulty engines caught. Unit: `test_open_well_stair.py` 10. API: the open-well stair's life cycle. The walkthrough enters 6 risers in the middle flight for "T8 @ 150, T10 @ 150, T8 @ 150" and back, and picks flight 2's section from the view list. Design groups cover 15 elements. The desktop smoke test designs the new element.
 * Backlog: STR-058 done; STR-059 (a quarter-turn stair, and four flights round a well) added.
 * Checks: ruff clean; every hand check passing; pytest 999 passed and 1 skipped; client typecheck, lint, 97 tests and build; the walkthrough with ERRORS 0; the report (14 pages), the plan and the sections of middle flights of 2, 3, 4 and 7 risers looked at.
+* **CI green** on ae1770a: backend (SQLite and PostgreSQL), frontend, walkthrough, and the desktop installers on Linux and Windows (the smoke test designs the open-well stair).
 
 ### Since 0.12.0 (22 December 2026): STR-056 the landings across as slabs
 
