@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 # ----------------------------------------------------------------------------- schedules of rates
 
@@ -187,6 +187,9 @@ class EstimateDoc(BaseModel):
 
     items: list[EstimateItem] = Field(default_factory=list, max_length=2000)
     additions: list[AdditionIn] = Field(default_factory=list, max_length=20)
+    # the reason for each deviation of this revision from the one before, by item identifier (EST-012, interpretation 215)
+    reasons: dict[Annotated[str, StringConstraints(min_length=1, max_length=40)], Annotated[str, StringConstraints(max_length=1000)]] = Field(
+        default_factory=dict, max_length=4000)
 
 
 class EstimateCreate(BaseModel):
@@ -268,6 +271,7 @@ class CompareLineOut(BaseModel):
     change: float
     excess: float
     saving: float
+    reason: str | None = None  # the reasons given for this line's deviation (EST-012)
 
 
 class AbstractLineOut(BaseModel):

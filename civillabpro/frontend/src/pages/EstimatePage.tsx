@@ -21,8 +21,8 @@ import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, type ApiError, download } from "../api/client";
 import { useDesignQuantities, useEstimate, useEstimatePreview, useInvalidatingMutation, useProject, useRateAnalyses } from "../api/hooks";
-import type { DesignQuantities, DesignQuantityKey, Estimate, EstimateDoc, EstimateItem, EstimateItemResult, Measurement, RateAnalysis, SorBook, SorItem } from "../api/types";
-import { sourceCaption, takeNewRates } from "../lib/estimate";
+import type { DesignQuantities, DesignQuantityKey, Estimate, EstimateDoc, EstimateItem, EstimateItemResult, EstimateResult, Measurement, RateAnalysis, SorBook, SorItem } from "../api/types";
+import { reasonsMissing, sourceCaption, takeNewRates, withReason } from "../lib/estimate";
 import { Card, PageHeader } from "../components/Card";
 import { EstimateStatus, input, Num } from "../components/EstimateCommon";
 import { SorPicker } from "../components/Estimation";
@@ -96,6 +96,54 @@ const designOptions = (designs: DesignQuantities[] | undefined) =>
     value: `${d.design_id}|${key}`, design: d, key, qty: d.quantities[key] as number,
     label: `${d.name} (${d.title}, R${d.revision}${membersNote(d)}): ${DESIGN_QUANTITY[key].label.toLowerCase()} ${fmt(d.quantities[key])} ${DESIGN_QUANTITY[key].unit}`,
   })));
+
+const DEVIATION_TONE = { added: "text-[var(--clp-ok)]", omitted: "text-[var(--clp-bad)]", changed: "text-[var(--clp-warn)]" } as const;
+
+/** The revision's deviations from the one before (EST-012, interpretation 215): each item added, changed or omitted, with the
+ *  reason the revision gives for it, printed in the comparative statement. A change without one is reported, not refused. */
+function Deviations({ dev, reasons, readOnly, onReason }: {
+  dev: NonNullable<EstimateResult["deviations"]>; reasons: Record<string, string> | undefined; readOnly: boolean; onReason: (id: string, text: string) => void;
+}) {
+  const missing = readOnly ? dev.without_reason : reasonsMissing(dev.lines, reasons);
+  const ra = `R${dev.against}`;
+  return (
+    <Card title={`Changes against ${ra} (${dev.lines.length})`}>
+      {dev.lines.length === 0 ? (
+        <div className="px-4 py-3 text-[12.5px] text-[var(--clp-ink-3)]">No item is added, changed or omitted against {ra} yet.</div>
+      ) : (
+        <div className="p-3 flex flex-col gap-2">
+          {missing > 0 && !readOnly && (
+            <Alert severity="warning">{missing} of the {dev.lines.length} change{dev.lines.length === 1 ? "" : "s"} against {ra} {missing === 1 ? "has" : "have"} no reason
+              recorded. It can be issued as it is, but the comparative statement will show "No reason recorded." against {missing === 1 ? "it" : "them"}.</Alert>)}
+          <table className="w-full text-[12.5px] border-collapse" aria-label={`Changes against ${ra}`}>
+            <thead><tr className="text-[11px] text-[var(--clp-ink-3)] border-b border-[var(--clp-border)]">
+              <th className={`${th} w-[56px]`}>No.</th><th className={`${th} w-[34%]`}>Item</th><th className={`${th} text-right w-[120px]`}>Change (Rs)</th><th className={th}>Reason</th></tr></thead>
+            <tbody>
+              {dev.lines.map((ln) => {
+                const tag = `${ln.kind} item ${ln.no}`;
+                return (
+                  <tr key={ln.item_id} className="border-b border-[var(--clp-border)] last:border-0">
+                    <td className={`${td} font-semibold`}>{ln.no}</td>
+                    <td className={td}><div className="line-clamp-2">{ln.description || <span className="text-[var(--clp-ink-3)]">No description</span>}</div>
+                      <div className={`text-[11px] font-semibold ${DEVIATION_TONE[ln.kind]}`}>{ln.kind}</div></td>
+                    <td className={`${td} text-right num ${ln.change > 0 ? "text-[var(--clp-bad)]" : ln.change < 0 ? "text-[var(--clp-ok)]" : ""}`}>
+                      {ln.change ? `${ln.change > 0 ? "+" : "-"}${fmt(Math.abs(ln.change))}` : ""}</td>
+                    <td className={td}>
+                      {readOnly ? (ln.reason ? <div className="whitespace-pre-wrap">{ln.reason}</div> : <span className="text-[var(--clp-ink-3)]">No reason recorded.</span>)
+                        : <textarea className={`${input} resize-y min-h-[30px]`} rows={1} maxLength={1000} aria-label={`Reason, ${tag}`} placeholder="Why, e.g. site instruction 4: a fifth footing on grid C"
+                          value={reasons?.[ln.item_id] ?? ""} onChange={(ev) => onReason(ln.item_id, ev.target.value)} />}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <div className="text-[11.5px] text-[var(--clp-ink-3)]">Each revision records the reasons for its own changes from the one before; they are printed in the comparative statement on the History page.</div>
+        </div>
+      )}
+    </Card>
+  );
+}
 
 export function EstimatePage() {
   const { estimateId } = useParams();
@@ -178,6 +226,8 @@ export function EstimatePage() {
   };
   const options = designOptions(designs.data);
   const ab = result?.abstract;
+  const dev = result?.deviations;
+  const unexplained = dev ? reasonsMissing(dev.lines, draft.doc.reasons) : 0;
   const stale = result?.stale ?? 0;
   const staleRates = result?.stale_rates ?? 0;
   const takeRates = () => {
@@ -195,7 +245,8 @@ export function EstimatePage() {
         {e.status === "draft" && can("estimate:issue") && (
           <Tooltip describeChild title={dirty ? "Save the changes first" : "Checked and issued by someone other than the preparer"}><span>
             <Button variant="outlined" disabled={dirty || action.isPending || items.length === 0} onClick={() => {
-              if (window.confirm(`Issue R${e.revision} of ${e.title}? An issued estimate is not changed afterwards; it is revised.`)) {
+              const why = unexplained ? ` ${unexplained} of its changes against R${e.revision - 1} ${unexplained === 1 ? "has" : "have"} no reason recorded.` : "";
+              if (window.confirm(`Issue R${e.revision} of ${e.title}? An issued estimate is not changed afterwards; it is revised.${why}`)) {
                 action.mutate("issue", { onSuccess: () => notify(`Estimate issued as R${e.revision}`, "success"), onError: fail });
               }
             }}>Issue</Button></span></Tooltip>
@@ -399,6 +450,8 @@ export function EstimatePage() {
           </div>
         )}
       </Card>
+
+      {dev && <Deviations dev={dev} reasons={draft.doc.reasons} readOnly={readOnly} onReason={(id, text) => setDoc({ reasons: withReason(draft.doc.reasons, id, text) })} />}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         <Card title="Abstract">

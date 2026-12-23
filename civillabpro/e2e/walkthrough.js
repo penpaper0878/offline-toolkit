@@ -769,10 +769,18 @@ let browser = null;
   await page.goto(estimateUrl);
   await page.getByRole('button', { name: 'Revise', exact: true }).click();
   await page.getByText('Revision R1 opened').first().waitFor({ timeout: 10000 });
+  await page.getByText('No item is added, changed or omitted against R0 yet.').waitFor({ timeout: 10000 });
   await page.getByRole('button', { name: '1 measurement line', exact: true }).first().click();
   await page.getByLabel('Nos, item 1 line 1').fill('5');
   await page.getByRole('cell', { name: '7.29' }).first().waitFor({ timeout: 10000 }); // 5 x 1.8 x 1.8 x 0.45 = 7.29
+  // EST-012: the change against R0 is listed with a field for its reason, and reported until it has one
+  const changes = page.getByRole('table', { name: 'Changes against R0' });
+  await changes.getByRole('cell', { name: '+10,570.40' }).waitFor({ timeout: 10000 });
+  await page.getByText(/1 of the 1 change against R0 has no reason/).waitFor({ timeout: 10000 });
+  await page.getByLabel('Reason, changed item 1', { exact: true }).fill('Site instruction 4: a fifth footing on grid C.');
+  await page.getByText(/has no reason/).waitFor({ state: 'detached', timeout: 10000 });
   await page.waitForTimeout(800);
+  await shot('e7a-reasons');
   await page.keyboard.press('Control+s');
   await page.getByText('Estimate saved').first().waitFor({ timeout: 10000 });
   await page.getByRole('link', { name: 'History', exact: true }).click();
@@ -780,6 +788,7 @@ let browser = null;
   // 7.29 x 7240 = 52779.60 against 42209.20: excess 10570.40; with CB2's 432.5 kg of steel at 96.75 (41,844.38), Rs 86,575 to Rs 97,463 (3 % on 94,623.98 = 2,838.72), 12.58 percent
   await page.getByRole('cell', { name: '10,570.40' }).first().waitFor({ timeout: 10000 });
   await page.getByText(/R1 is Rs 10,888 more than R0 \(12\.58 %\)/).waitFor({ timeout: 10000 });
+  await page.getByText('Reason: Site instruction 4: a fifth footing on grid C.').waitFor({ timeout: 10000 });
   await page.waitForTimeout(400);
   await shot('e7-history');
   {

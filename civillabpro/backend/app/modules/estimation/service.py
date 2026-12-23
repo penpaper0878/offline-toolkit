@@ -18,7 +18,7 @@ from app.core.errors import Conflict, Invalid, NotFound
 from app.core.tabular import read_rows
 from app.modules.estimation.domain.abstract import DESIGN_QUANTITIES, Addition, abstract, amount, canonical_unit, unit_factor
 from app.modules.estimation.domain.billing import BillItem, make_bill
-from app.modules.estimation.domain.compare import Comparison, RevFigures, RevItem, compare
+from app.modules.estimation.domain.compare import Comparison, RevFigures, RevItem, compare, reasons_for
 from app.modules.estimation.domain.measure import MeasureLine, item_quantity, line_quantity
 from app.modules.estimation.domain.money import dec, rupees_in_words
 from app.modules.estimation.domain.progress import item_progress
@@ -422,9 +422,39 @@ def compute(db: Session, e: Estimate) -> dict[str, Any]:
         amounts.append(a)
         out_items.append(entry)
     ab = abstract(amounts, [Addition(a.label, a.pct) for a in doc.additions])
-    return {"items": out_items, "stale": stale, "stale_rates": stale_rates,
-            "abstract": {"subtotal": float(ab.subtotal), "additions": [{"label": lb, "pct": p, "amount": float(v)} for lb, p, v in ab.additions],
-                         "total": float(ab.total), "rounded": float(ab.rounded)}}
+    out = {"items": out_items, "stale": stale, "stale_rates": stale_rates,
+           "abstract": {"subtotal": float(ab.subtotal), "additions": [{"label": lb, "pct": p, "amount": float(v)} for lb, p, v in ab.additions],
+                        "total": float(ab.total), "rounded": float(ab.rounded)}}
+    dev = _deviations(db, e, doc, out)
+    if dev is not None:
+        out["deviations"] = dev
+    return out
+
+
+def _previous(db: Session, e: Estimate) -> EstimateRevision | None:
+    """The revision before the estimate's current one, as recorded when issued; none for R0 or where it was not kept."""
+    if not e.revision or e.id is None:
+        return None
+    return db.scalar(select(EstimateRevision).where(EstimateRevision.estimate_id == e.id, EstimateRevision.revision == e.revision - 1))
+
+
+def _deviations(db: Session, e: Estimate, doc: EstimateDoc, res: dict[str, Any]) -> dict[str, Any] | None:
+    """A revision's deviations from the revision before it, as recorded when issued: each item added, changed or omitted, with
+    the reason this revision gives for it, and how many have none (interpretation 215). None for R0, or where the revision
+    before was issued before the history was kept."""
+    prev = _previous(db, e)
+    if prev is None:
+        return None
+    c = compare(_figures(prev.doc, prev.result), _figures(doc.model_dump(mode="json"), res))
+    lines = []
+    for ln in c.lines:
+        if ln.kind == "unchanged":
+            continue
+        it = ln.b or ln.a
+        assert it is not None
+        lines.append({"item_id": ln.item_id, "kind": ln.kind, "no": it.no, "description": it.description, "change": float(ln.change),
+                      "reason": doc.reasons.get(ln.item_id, "").strip() or None})
+    return {"against": e.revision - 1, "lines": lines, "without_reason": sum(1 for x in lines if x["reason"] is None)}
 
 
 def save_estimate(db: Session, actor: User, estimate_id: uuid.UUID, data: EstimateSave, refresh: bool = False) -> Estimate:
@@ -435,6 +465,10 @@ def save_estimate(db: Session, actor: User, estimate_id: uuid.UUID, data: Estima
     if len(ids) != len(set(ids)):
         raise Invalid("Two items share an identifier.")
     doc = _check_links(db, e, data.doc, refresh, e.doc)
+    prev = _previous(db, e)
+    known = {it.id for it in doc.items} | ({it["id"] for it in prev.doc.get("items", [])} if prev is not None else set())
+    # a reason left blank is no reason; one for an item neither this revision nor the one before has is dropped
+    doc.reasons = {k: v.strip() for k, v in doc.reasons.items() if v.strip() and k in known}
     e.title, e.notes, e.doc = data.title.strip(), data.notes, doc.model_dump(mode="json")
     e.total_paise = paise(Decimal(str(compute(db, e)["abstract"]["rounded"])))
     audit(db, actor, "estimate.saved", "estimate", e.id, f"Estimate {e.title} R{e.revision} saved: {len(doc.items)} items", project_id=e.project_id)
@@ -444,7 +478,7 @@ def save_estimate(db: Session, actor: User, estimate_id: uuid.UUID, data: Estima
 def preview(db: Session, viewer: User, estimate_id: uuid.UUID, doc: EstimateDoc) -> dict[str, Any]:
     """What a document would give, without saving it: the links checked and taken as a save would, on a copy."""
     e = get_estimate(db, viewer, estimate_id)
-    draft = Estimate(org_id=e.org_id, project_id=e.project_id, title=e.title, doc={})
+    draft = Estimate(id=e.id, org_id=e.org_id, project_id=e.project_id, title=e.title, revision=e.revision, doc={})  # not added to the session
     draft.doc = _check_links(db, draft, doc.model_copy(deep=True), False, e.doc).model_dump(mode="json")
     return compute(db, draft)
 
@@ -482,6 +516,7 @@ def revise_estimate(db: Session, actor: User, estimate_id: uuid.UUID) -> Estimat
     if _recorded(db, e).get(e.revision) is None:  # issued before the history was kept: recorded now, as it stands
         _record_revision(db, e, compute(db, e))
     e.status, e.revision, e.issued_by_name, e.issued_at = "draft", e.revision + 1, "", None
+    e.doc = {**e.doc, "reasons": {}}  # the reasons explained the revision issued; the new one gives its own (interpretation 215)
     audit(db, actor, "estimate.revised", "estimate", e.id, f"Estimate {e.title} reopened as R{e.revision}", project_id=e.project_id)
     return e
 
@@ -507,6 +542,7 @@ def _record_revision(db: Session, e: Estimate, res: dict[str, Any]) -> None:
     """Record the estimate's current revision as issued: its document and figures, without the marks of designs and analyses changed
     since."""
     items = [{k: v for k, v in it.items() if k not in ("design_now", "analysis_now")} | {"stale": False, "rate_stale": False} for it in res["items"]]
+    # the deviations are worked out again from the revisions' documents when compared, not kept with the figures
     db.add(EstimateRevision(estimate_id=e.id, revision=e.revision, title=e.title, doc=copy.deepcopy(e.doc),
                             result={"items": items, "stale": 0, "stale_rates": 0, "abstract": res["abstract"]},
                             total_paise=paise(Decimal(str(res["abstract"]["rounded"]))), notes=e.notes, prepared_by_name=e.prepared_by_name,
@@ -558,7 +594,7 @@ def _figures(doc: dict[str, Any], result: dict[str, Any]) -> RevFigures:
                       dec(ab["rounded"]))
 
 
-def _comparison_out(e: Estimate, ra: dict[str, Any], rb: dict[str, Any], c: Comparison) -> dict[str, Any]:
+def _comparison_out(e: Estimate, ra: dict[str, Any], rb: dict[str, Any], c: Comparison, reasons: dict[str, str] | None = None) -> dict[str, Any]:
     def side(it: RevItem | None) -> dict[str, Any] | None:
         return None if it is None else {"no": it.no, "quantity": float(it.quantity), "rate": float(it.rate), "amount": float(it.amount)}
 
@@ -571,7 +607,8 @@ def _comparison_out(e: Estimate, ra: dict[str, Any], rb: dict[str, Any], c: Comp
         assert it is not None
         lines.append({"item_id": ln.item_id, "kind": ln.kind, "no": it.no, "description": it.description, "unit": it.unit,
                       "unit_a": ln.a.unit if ln.a else None, "a": side(ln.a), "b": side(ln.b), "quantity_change": f(ln.quantity_change),
-                      "rate_change": f(ln.rate_change), "change": float(ln.change), "excess": float(ln.excess), "saving": float(ln.saving)})
+                      "rate_change": f(ln.rate_change), "change": float(ln.change), "excess": float(ln.excess), "saving": float(ln.saving),
+                      "reason": (reasons or {}).get(ln.item_id)})
     return {"estimate_id": e.id, "title": e.title, "rev_a": ra["revision"], "rev_b": rb["revision"], "status_a": ra["status"], "status_b": rb["status"],
             "lines": lines,
             "abstract": [{"label": x.label, "pct_a": x.pct_a, "pct_b": x.pct_b, "a": f(x.a), "b": f(x.b), "excess": float(x.excess),
@@ -585,7 +622,11 @@ def compare_revisions(db: Session, viewer: User, estimate_id: uuid.UUID, a: int,
         raise Invalid("Choose two different revisions to compare.")
     e, ra = estimate_revision(db, viewer, estimate_id, a)
     _, rb = estimate_revision(db, viewer, estimate_id, b)
-    return _comparison_out(e, ra, rb, compare(_figures(ra["doc"], ra["result"]), _figures(rb["doc"], rb["result"])))
+    c = compare(_figures(ra["doc"], ra["result"]), _figures(rb["doc"], rb["result"]))
+    # each revision's reasons for its deviations from the one before (interpretation 215): those recorded, and the current one's
+    given = {n: r.doc.get("reasons") or {} for n, r in _recorded(db, e).items()}
+    given.setdefault(e.revision, e.doc.get("reasons") or {})
+    return _comparison_out(e, ra, rb, c, reasons_for(c.lines, min(a, b), max(a, b), given))
 
 
 # ----------------------------------------------------------------------------- measurement book

@@ -1,9 +1,13 @@
-"""Comparative statement of two revisions of an estimate (EST-008, interpretation 122).
+"""Comparative statement of two revisions of an estimate (EST-008, interpretation 122; EST-012, interpretation 215).
 
 Items are matched by their identifier in the estimate's document, which an item keeps from revision to revision. Each item's
 amount in each revision is as that revision worked it out; the comparison only subtracts. An item's excess is the rise in its
 amount, its saving the fall. Quantities and rates are compared where the units agree (by their common spellings); an item whose
 unit changed shows both without a difference. Additions are matched by label. Money in exact decimals, as the abstract.
+
+Each revision records the reasons for its own deviations from the revision before it, by item. A line of the statement that
+deviates carries the reasons the revisions after the earlier one, up to the later, gave for that item, each named by its
+revision when the statement spans more than one.
 """
 
 from __future__ import annotations
@@ -171,3 +175,19 @@ def compare(a: RevFigures, b: RevFigures) -> Comparison:
             AbstractLine("Say (rounded to the rupee)", a.rounded, b.rounded)]
     counts = {k: sum(1 for ln in lines if ln.kind == k) for k in ("added", "omitted", "changed", "unchanged")}
     return Comparison(lines, rows, a.rounded, b.rounded, counts)
+
+
+def reasons_for(lines: list[CompareLine], lo: int, hi: int, given: dict[int, dict[str, str]]) -> dict[str, str]:
+    """The reason shown against each line that deviates between revisions lo and hi (lo < hi): the reasons recorded against the
+    item by each revision lo + 1 to hi that ``given`` holds (a revision's reasons for its deviations from the one before), in
+    order. Over one revision the reason alone; over more, each after its revision, "R2: ...; R3: ...". A line that does not
+    deviate, or whose item no revision gave a reason for, has none."""
+    out: dict[str, str] = {}
+    for ln in lines:
+        if ln.kind == "unchanged":
+            continue
+        said = [(r, given[r][ln.item_id].strip()) for r in range(lo + 1, hi + 1) if r in given and given[r].get(ln.item_id, "").strip()]
+        if not said:
+            continue
+        out[ln.item_id] = said[0][1] if hi == lo + 1 else "; ".join(f"R{r}: {text}" for r, text in said)
+    return out

@@ -12,7 +12,11 @@ By exact fractions and a rounding of their own (half up, to the paisa), against 
     on this bill to the paisa and the net to the rupee; a change of rate between bills;
   * comparative statement of two revisions: items matched by identifier (kept, added, omitted, changed), each item's excess or
     saving as the rise or fall of its amount, quantity and rate differences only where the units are one, additions matched
-    by label, and the change of the figure carried as a percentage of the earlier, to 0.01, half away from zero.
+    by label, and the change of the figure carried as a percentage of the earlier, to 0.01, half away from zero;
+  * the reasons against each deviation (EST-012): over chains of three to six revisions, each giving reasons for some of its
+    items (deviating or not, some blank) and some not kept, every pair compared; the hand finds each line's deviation from the
+    two revisions' own figures and gathers the reasons the revisions between gave, in order (engine: from the comparison's
+    lines).
 
 The figures of the worked examples are illustrative, not taken from any published schedule.
 
@@ -31,7 +35,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
 from app.modules.estimation.domain.abstract import Addition, abstract, amount  # noqa: E402
 from app.modules.estimation.domain.billing import BillItem, make_bill  # noqa: E402
-from app.modules.estimation.domain.compare import RevFigures, RevItem, compare  # noqa: E402
+from app.modules.estimation.domain.compare import RevFigures, RevItem, compare, reasons_for  # noqa: E402
 from app.modules.estimation.domain.measure import MeasureLine, item_quantity, line_quantity  # noqa: E402
 from app.modules.estimation.domain.progress import item_progress  # noqa: E402
 from app.modules.estimation.domain.rates import AnalysisLine, analyse  # noqa: E402
@@ -316,12 +320,59 @@ def main() -> int:
                       RevFigures([RevItem("a", "1", "", "no", Decimal(1), Decimal(later), Decimal(later))], [], Decimal(later), Decimal(later),
                                  Decimal(later)))
         same(f"percent of {later} on 800", one.change_pct, F(want))
+    # the reasons against each deviation (EST-012, interpretation 215): chains of revisions, every pair compared
+    n_reasons = 0
+    words = ["A fifth footing.", "Rate of the new schedule.", "Site instruction 4.", "Owner's change.", "  ", "Deeper strata."]
+    for chain in range(30):
+        ids = [f"i{k}" for k in range(rng.randint(1, 8))]
+        revs: list[dict[str, tuple[str, str, str, str]]] = []  # each revision's items: description, unit, quantity, rate (as text)
+        for r in range(rng.randint(3, 6)):
+            prev = revs[-1] if revs else {}
+            items = {}
+            for i in ids:
+                if (i in prev and rng.random() < 0.85) or (i not in prev and rng.random() < 0.5):
+                    d, u, q, rt = prev.get(i, (f"Item {i}", rng.choice(["cum", "kg", "sqm"]), str(rng.randint(1, 90)), str(rng.randint(10, 900))))
+                    if r and rng.random() < 0.35:
+                        q = str(int(q) + rng.choice([-1, 1, 5]))
+                    if r and rng.random() < 0.15:
+                        rt = str(int(rt) + 7)
+                    items[i] = (d, u, q, rt)
+            revs.append(items)
+        figs = []
+        for items in revs:
+            its = [RevItem(i, str(k + 1), d, u, Decimal(q), Decimal(rt), Decimal(q) * Decimal(rt)) for k, (i, (d, u, q, rt)) in enumerate(items.items())]
+            tot = sum((it.amount for it in its), Decimal(0))
+            figs.append(RevFigures(its, [], tot, tot, tot))
+        given = {r: {i: rng.choice(words) for i in ids if rng.random() < 0.6} for r in range(1, len(revs)) if rng.random() < 0.85}
+        for lo in range(len(revs)):
+            for hi in range(lo + 1, len(revs)):
+                c = compare(figs[lo], figs[hi])
+                got = reasons_for(c.lines, lo, hi, given)
+                want = {}
+                for i in set(revs[lo]) | set(revs[hi]):
+                    x, y = revs[lo].get(i), revs[hi].get(i)
+                    if x is not None and y is not None and x == y:
+                        continue  # no deviation, no reason shown
+                    said = [(r, given[r][i].strip()) for r in range(lo + 1, hi + 1) if r in given and i in given[r] and given[r][i].strip()]
+                    if said:
+                        want[i] = said[0][1] if hi - lo == 1 else "; ".join(f"R{r}: {t}" for r, t in said)
+                n_reasons += 1
+                n += 1
+                if got != want:
+                    bad.append(f"reasons chain {chain} R{lo}-R{hi}: engine {got} hand {want}")
+    # by hand (tests/api/test_estimate_history.py): R1's reasons for a and c, R2's for d; R0 against R2 names each by its revision
+    ln = compare(RevFigures([RevItem("a", "1", "", "cum", Decimal(1), Decimal(1), Decimal(1))], [], Decimal(1), Decimal(1), Decimal(1)),
+                 RevFigures([RevItem("a", "1", "", "cum", Decimal(2), Decimal(1), Decimal(2))], [], Decimal(2), Decimal(2), Decimal(2))).lines
+    for lo, hi, want in ((0, 1, {"a": "A fifth footing."}), (0, 2, {"a": "R1: A fifth footing.; R2: Deeper."}), (1, 2, {"a": "Deeper."})):
+        n += 1
+        if reasons_for(ln, lo, hi, {1: {"a": "A fifth footing."}, 2: {"a": " Deeper. "}}) != want:
+            bad.append(f"worked reasons R{lo}-R{hi}")
     for line in bad:
         print("BAD", line)
     if bad:
         return 1
     print(f"OK: {n} values of measurements, analyses of rates, abstracts, progress, bills and comparisons of revisions agree with the "
-          "independent hand check.")
+          f"independent hand check, {n_reasons} of them the reasons shown against deviations over 30 chains of revisions.")
     return 0
 
 

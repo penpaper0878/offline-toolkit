@@ -57,6 +57,9 @@ function ItemsTable({ c }: { c: EstimateComparison }) {
                       {ln.quantity_change ? <span className="font-normal text-[var(--clp-ink-3)]"> quantity {signed(ln.quantity_change, 3)}</span> : null}
                       {ln.rate_change ? <span className="font-normal text-[var(--clp-ink-3)]"> rate {signed(ln.rate_change)}</span> : null}
                     </div>)}
+                  {ln.kind !== "unchanged" && (ln.reason
+                    ? <div className="text-[11.5px] italic text-[var(--clp-ink-2)] whitespace-pre-wrap">Reason: {ln.reason}</div>
+                    : <div className="text-[11px] text-[var(--clp-ink-3)]">No reason recorded.</div>)}
                 </td>
                 <td className={td}>{ln.unit}</td>
                 {[ln.a, ln.b].map((s, k) => [

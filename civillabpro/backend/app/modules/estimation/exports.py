@@ -331,7 +331,12 @@ def build_compare_pdf(meta: dict[str, Any], cmp: dict[str, Any]) -> bytes:
         note = {"added": f" (added in {rb})", "omitted": f" (omitted in {rb})"}.get(ln["kind"], "")
         if ln["a"] and ln["b"] and ln["unit_a"] != ln["unit"]:
             note += f" (unit was {html.escape(ln['unit_a'] or '')})"
-        cells: list[Any] = [ln["no"], Paragraph(html.escape(ln["description"][:140]) + f'<font size="7" color="#5b6675">{note}</font>', BODY), ln["unit"]]
+        why = ""
+        if ln["kind"] != "unchanged":  # the reasons given for the deviation (EST-012, interpretation 215)
+            why = ('<br/><font size="7"><i>Reason: ' + html.escape(ln["reason"]) + "</i></font>" if ln.get("reason")
+                   else '<br/><font size="7" color="#5b6675"><i>No reason recorded.</i></font>')
+        cells: list[Any] = [ln["no"], Paragraph(html.escape(ln["description"][:140]) + f'<font size="7" color="#5b6675">{note}</font>' + why, BODY),
+                            ln["unit"]]
         for side in (ln["a"], ln["b"]):
             cells += ([Paragraph(_qty(side["quantity"]), num), Paragraph(_money(side["rate"]), num), Paragraph(_money(side["amount"]), num)]
                       if side else ["", "", ""])
@@ -360,7 +365,9 @@ def build_compare_pdf(meta: dict[str, Any], cmp: dict[str, Any]) -> bytes:
     s.append(Paragraph(f"<b>{verdict}</b>", BODY))
     s.append(Spacer(1, 4 * mm))
     s.append(Paragraph("Items are matched by their identifier in the estimate, which an item keeps from revision to revision; each amount is as its "
-                       "revision worked it out. Excess is a rise in an item's amount, saving a fall. Additions are matched by their label.", SMALL))
+                       "revision worked it out. Excess is a rise in an item's amount, saving a fall. Additions are matched by their label. "
+                       "Each revision records the reasons for its own changes from the one before; over more than one revision, each reason "
+                       "is named by its revision.", SMALL))
     labels = {"calculation": "Estimate", "designed": "Prepared", "checked": "Issued"}
     pdf.build(s, canvasmaker=lambda *a, **k: _NumberedCanvas(*a, title_block=meta, labels=labels, **k))
     return buf.getvalue()

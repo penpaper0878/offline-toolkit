@@ -171,15 +171,19 @@ export interface EstimateItem {
   quantity_mode: "measured" | "design" | "direct"; quantity: number; measurements: Measurement[]; design: DesignLink | null;
 }
 export interface Addition { label: string; pct: number }
-export interface EstimateDoc { items: EstimateItem[]; additions: Addition[] }
+/** reasons: the reason for each deviation of this revision from the one before, by item identifier (EST-012). */
+export interface EstimateDoc { items: EstimateItem[]; additions: Addition[]; reasons?: Record<string, string> }
 /** What an item priced from a rate analysis is offered now (EST-010): the analysis's rate, and whether it differs where the units agree. */
 export interface AnalysisNow { title: string; unit: string; rate: number; same_unit: boolean; changed: boolean }
 export interface EstimateItemResult {
   id: string; no: string; quantity: number; amount: number; stale: boolean; lines?: number[]; design_now?: { revision: number; value: number } | null;
   rate_stale?: boolean; analysis_now?: AnalysisNow;
 }
+/** An item the revision added, changed or omitted against the revision before it, with the reason given (EST-012). */
+export interface Deviation { item_id: string; kind: "added" | "changed" | "omitted"; no: string; description: string; change: number; reason: string | null }
 export interface EstimateResult {
   items: EstimateItemResult[]; stale: number; stale_rates?: number;
+  deviations?: { against: number; lines: Deviation[]; without_reason: number };
   abstract: { subtotal: number; additions: { label: string; pct: number; amount: number }[]; total: number; rounded: number };
 }
 export interface EstimateSummary {
@@ -214,6 +218,8 @@ export interface RevisionSide { no: string; quantity: number; rate: number; amou
 export interface CompareLine {
   item_id: string; kind: "added" | "omitted" | "changed" | "unchanged"; no: string; description: string; unit: string; unit_a: string | null;
   a: RevisionSide | null; b: RevisionSide | null; quantity_change: number | null; rate_change: number | null; change: number; excess: number; saving: number;
+  /** The reasons the revisions between gave for this line's deviation (EST-012). */
+  reason?: string | null;
 }
 export interface AbstractCompareLine { label: string; pct_a: number | null; pct_b: number | null; a: number | null; b: number | null; excess: number; saving: number }
 export interface EstimateComparison {

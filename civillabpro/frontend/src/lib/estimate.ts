@@ -1,4 +1,4 @@
-import type { EstimateItem, EstimateItemResult } from "../api/types";
+import type { Deviation, EstimateItem, EstimateItemResult } from "../api/types";
 
 /** The caption under an item's description: where its rate comes from, as the server reports it (EST-010 for an analysis). */
 export function sourceCaption(it: EstimateItem, r?: EstimateItemResult): string {
@@ -22,4 +22,17 @@ export function takeNewRates(items: EstimateItem[], results: ReadonlyMap<string,
     return { ...it, rate: r.analysis_now.rate };
   });
   return { items: next, taken };
+}
+
+/** The reasons to keep (EST-012): each one given for a deviation the revision still shows, as typed; one left blank, or for an
+ *  item that no longer deviates, is not counted. The changes still without a reason, by how many. */
+export function reasonsMissing(lines: Deviation[], reasons: Readonly<Record<string, string>> | undefined): number {
+  return lines.filter((ln) => !(reasons?.[ln.item_id] ?? "").trim()).length;
+}
+
+/** The document's reasons with one item's set; a reason cleared is taken out. */
+export function withReason(reasons: Readonly<Record<string, string>> | undefined, id: string, text: string): Record<string, string> {
+  const next = { ...(reasons ?? {}) };
+  if (text.trim()) next[id] = text; else delete next[id];
+  return next;
 }

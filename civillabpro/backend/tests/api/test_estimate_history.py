@@ -147,3 +147,53 @@ def test_revisions_travel_with_the_project(client, team, project):
             revs[0]["revision"] = 1  # the current revision is a draft: it cannot have been recorded as issued
         r = client.post("/api/v1/projects/import", headers=other, json=t)
         assert r.status_code == 422 and "revisions do not hang together" in r.json()["error"]["message"], tamper
+
+
+def test_a_reason_against_each_deviation(client, team, project):
+    """EST-012 (interpretation 215): each revision records the reasons for its own deviations from the one before; the comparative
+    statement shows them, named by their revision when it spans more than one."""
+    est = _two_revisions(client, team, project)
+    url = f"/api/v1/estimates/{est['id']}"
+    r1 = client.get(url, headers=team["viewer"]).json()
+    dev = r1["result"]["deviations"]
+    assert (dev["against"], dev["without_reason"]) == (0, 4)
+    assert [(x["item_id"], x["kind"], x["reason"]) for x in dev["lines"]] == [("a", "changed", None), ("b", "changed", None), ("d", "added", None),
+                                                                            ("c", "omitted", None)]
+    assert dev["lines"][3]["description"] == "Anti-termite treatment" and dev["lines"][3]["change"] == -820.82
+    reasons = {"a": "  A fifth footing on grid C. ", "b": "   ", "c": "Termite treatment by the owner.", "zz": "for no item"}
+    seen = client.post(f"{url}/preview", headers=team["engineer"], json={**R1, "reasons": reasons}).json()["deviations"]
+    assert [x["reason"] for x in seen["lines"]] == ["A fifth footing on grid C.", None, None, "Termite treatment by the owner."]
+    assert seen["without_reason"] == 2
+    saved = _put(client, team["engineer"], est, {**R1, "reasons": reasons})
+    assert saved["doc"]["reasons"] == {"a": "A fifth footing on grid C.", "c": "Termite treatment by the owner."}  # blank and stray dropped
+    c = client.get(f"{url}/compare", headers=team["viewer"], params={"a": 0, "b": 1}).json()
+    assert {ln["item_id"]: ln["reason"] for ln in c["lines"]} == {"a": "A fifth footing on grid C.", "b": None, "d": None,
+                                                                  "c": "Termite treatment by the owner."}
+    assert client.get(f"{url}/compare.pdf", headers=team["viewer"], params={"a": 0, "b": 1}).content.startswith(b"%PDF-")
+
+    # issued without a reason for every change (they print as none recorded); R2 starts with none of its own
+    assert client.post(f"{url}/issue", headers=team["reviewer"]).status_code == 200
+    assert client.post(f"{url}/revise", headers=team["engineer"]).status_code == 200
+    r2 = client.get(url, headers=team["viewer"]).json()
+    assert r2["doc"]["reasons"] == {} and r2["result"]["deviations"] == {"against": 1, "lines": [], "without_reason": 0}
+    deeper = {**R1, "items": [*R1["items"][:2], {**R1["items"][2], "quantity": 45}], "reasons": {"d": "Deeper excavation at grid C."}}
+    assert _put(client, team["engineer"], est, deeper)["result"]["deviations"]["without_reason"] == 0
+    one = client.get(f"{url}/compare", headers=team["viewer"], params={"a": 1, "b": 2}).json()
+    assert {ln["item_id"]: ln["reason"] for ln in one["lines"]} == {"a": None, "b": None, "d": "Deeper excavation at grid C."}
+    span = client.get(f"{url}/compare", headers=team["viewer"], params={"a": 0, "b": 2}).json()
+    assert {ln["item_id"]: ln["reason"] for ln in span["lines"]} == {
+        "a": "R1: A fifth footing on grid C.", "b": None, "d": "R2: Deeper excavation at grid C.", "c": "R1: Termite treatment by the owner."}
+    back = client.get(f"{url}/compare", headers=team["viewer"], params={"a": 2, "b": 0}).json()
+    assert {ln["item_id"]: ln["reason"] for ln in back["lines"]} == {ln["item_id"]: ln["reason"] for ln in span["lines"]}
+
+    # the reasons travel with the project; one too long is refused
+    archive = client.get(f"/api/v1/projects/{project['id']}/export", headers=team["viewer"]).json()
+    other = register(client, "o@other.example", "Other", "Other Owner")
+    pid = client.post("/api/v1/projects/import", headers=other, json=archive).json()["project"]["id"]
+    (e,) = client.get(f"/api/v1/projects/{pid}/estimates", headers=other).json()
+    theirs = client.get(f"/api/v1/estimates/{e['id']}/compare", headers=other, params={"a": 0, "b": 2}).json()
+    assert [ln["reason"] for ln in theirs["lines"]] == [ln["reason"] for ln in span["lines"]]
+    long = client.put(url, headers=team["engineer"], json={"title": "Foundations", "doc": {**R1, "reasons": {"a": "x" * 1001}}})
+    assert long.status_code == 422
+    fresh = client.post(f"/api/v1/projects/{project['id']}/estimates", headers=team["engineer"], json={"title": "New"}).json()
+    assert "deviations" not in client.get(f"/api/v1/estimates/{fresh['id']}", headers=team["viewer"]).json()["result"]  # R0 deviates from nothing

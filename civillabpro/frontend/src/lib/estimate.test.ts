@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { EstimateItem, EstimateItemResult } from "../api/types";
-import { sourceCaption, takeNewRates } from "./estimate";
+import type { Deviation, EstimateItem, EstimateItemResult } from "../api/types";
+import { reasonsMissing, sourceCaption, takeNewRates, withReason } from "./estimate";
 
 const item = (id: string, kind: "sor" | "analysis" | "manual", rate: number): EstimateItem => ({
   id, item_no: "", description: "Plain cement concrete 1:4:8", unit: "cum", rate, quantity_mode: "direct", quantity: 2, measurements: [], design: null,
@@ -34,5 +34,21 @@ describe("rates from a rate analysis changed since (EST-010)", () => {
     expect(sourceCaption(item("a", "analysis", 1))).toBe("Rate from a rate analysis"); // not yet worked out
     expect(sourceCaption(item("c", "sor", 1))).toBe("Schedule 2026, item 5.1.2");
     expect(sourceCaption(item("m", "manual", 1))).toBe("");
+  });
+});
+
+describe("a reason against each deviation (EST-012)", () => {
+  const dev = (item_id: string, kind: Deviation["kind"]): Deviation => ({ item_id, kind, no: "1", description: "", change: 0, reason: null });
+  it("counts the changes without a reason, a blank one being none and one for an item not deviating not counted", () => {
+    const lines = [dev("a", "changed"), dev("b", "added"), dev("c", "omitted")];
+    expect(reasonsMissing(lines, undefined)).toBe(3);
+    expect(reasonsMissing(lines, { a: "A fifth footing.", b: "   ", z: "for an item not changed" })).toBe(2);
+    expect(reasonsMissing([], { a: "x" })).toBe(0);
+  });
+  it("sets a reason, and takes one cleared out", () => {
+    expect(withReason(undefined, "a", "Site instruction 4.")).toEqual({ a: "Site instruction 4." });
+    const r = { a: "x", b: "y" };
+    expect(withReason(r, "a", "  ")).toEqual({ b: "y" });
+    expect(r).toEqual({ a: "x", b: "y" }); // not changed in place
   });
 });

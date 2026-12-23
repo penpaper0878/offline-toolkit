@@ -1,8 +1,8 @@
-"""The comparative statement of two revisions (EST-008, interpretation 122)."""
+"""The comparative statement of two revisions (EST-008, interpretation 122; the reasons, EST-012, interpretation 215)."""
 
 from decimal import Decimal as D
 
-from app.modules.estimation.domain.compare import RevFigures, RevItem, compare
+from app.modules.estimation.domain.compare import RevFigures, RevItem, compare, reasons_for
 
 
 def item(i, qty, rate, amount, unit="cum", desc=None, no=None):
@@ -54,3 +54,17 @@ def test_percentage_change_of_the_figure_carried():
     assert c.change == 23507 and c.change_pct == D("24.25")
     assert compare(figures([], rounded=0), figures([item("a", "1", "5", "5")])).change_pct is None  # from nothing
     assert compare(figures([item("a", "3", "1", "3")]), figures([item("a", "2", "1", "2")])).change_pct == D("-33.33")
+
+
+def test_the_reasons_shown_against_each_deviation():
+    a = figures([item("x", "2", "100", "200"), item("y", "1", "50", "50"), item("z", "3", "10", "30")])
+    b = figures([item("z", "3", "10", "30"), item("w", "1", "5", "5"), item("x", "2.5", "100", "250")])
+    lines = compare(a, b).lines
+    given = {1: {"x": "More footings.", "z": "Not changed after all.", "y": "  "}, 2: {"w": " Owner's change. ", "y": "Done by others."}}
+    # over one revision, the reason alone; a line that did not change shows none, and a blank reason is none
+    assert reasons_for(lines, 0, 1, given) == {"x": "More footings."}
+    # over two, each named by its revision; a revision not held (not kept) gives nothing
+    assert reasons_for(lines, 0, 2, given) == {"x": "R1: More footings.", "w": "R2: Owner's change.", "y": "R2: Done by others."}
+    assert reasons_for(lines, 0, 2, {2: given[2]}) == {"w": "R2: Owner's change.", "y": "R2: Done by others."}
+    both = {1: {"x": "More footings."}, 2: {"x": "And a deeper one."}}
+    assert reasons_for(lines, 0, 2, both) == {"x": "R1: More footings.; R2: And a deeper one."}
