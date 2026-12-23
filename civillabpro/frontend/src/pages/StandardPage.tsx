@@ -39,7 +39,7 @@ export function StandardPage() {
   const [importing, setImporting] = useState(false);
   const [filter, setFilter] = useState("");
   const [open, setOpen] = useState("");
-  const remove = useInvalidatingMutation(() => api<void>(`/standards/${standardId}`, { method: "DELETE" }));
+  const remove = useInvalidatingMutation(() => api<void>(`/standards/${standardId}`, { method: "DELETE" }), () => ["standard", standardId]);
   const recordCheck = useInvalidatingMutation(() => api<unknown>(`/standards/${standardId}`, { method: "PATCH", body: { checked_on: todayIso() } }));
   const fail = (e: unknown) => notify((e as ApiError).message, "error");
   const short = useMemo(() => Object.fromEntries((elements.data ?? []).map((e) => [e.type, e.title.replace(/^RCC /, "")])), [elements.data]);

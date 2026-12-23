@@ -22,6 +22,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, type ApiError, download } from "../api/client";
 import { useDesignQuantities, useEstimate, useEstimatePreview, useInvalidatingMutation, useProject, useRateAnalyses } from "../api/hooks";
 import type { DesignQuantities, DesignQuantityKey, Estimate, EstimateDoc, EstimateItem, EstimateItemResult, Measurement, RateAnalysis, SorBook, SorItem } from "../api/types";
+import { sourceCaption, takeNewRates } from "../lib/estimate";
 import { Card, PageHeader } from "../components/Card";
 import { EstimateStatus, input, Num } from "../components/EstimateCommon";
 import { SorPicker } from "../components/Estimation";
@@ -59,13 +60,6 @@ const blankItem = (patch: Partial<EstimateItem> = {}): EstimateItem => ({
 
 const th = "py-2 px-1.5 font-semibold text-left";
 const td = "py-1 px-1.5 align-top";
-
-function sourceCaption(it: EstimateItem): string {
-  const s = it.rate_source;
-  if (s.kind === "sor") return [s.book_title, s.item_code].filter(Boolean).join(", item ");
-  if (s.kind === "analysis") return "Rate from a rate analysis";
-  return s.item_code ? `Item ${s.item_code}, rate entered` : "";
-}
 
 /** A list to pick from, each row with an Add button. */
 function PickDialog({ open, onClose, title, empty, rows }: {
@@ -134,7 +128,7 @@ export function EstimatePage() {
   const fail = (err: unknown) => notify((err as ApiError).message, "error");
   const save = useInvalidatingMutation((d: Draft) => api<Estimate>(`/estimates/${estimateId}`, { method: "PUT", body: d }));
   const action = useInvalidatingMutation((what: "refresh" | "issue" | "revise") => api<Estimate>(`/estimates/${estimateId}/${what}`, { method: "POST" }));
-  const remove = useInvalidatingMutation(() => api<void>(`/estimates/${estimateId}`, { method: "DELETE" }));
+  const remove = useInvalidatingMutation(() => api<void>(`/estimates/${estimateId}`, { method: "DELETE" }), () => ["estimate", estimateId]);
 
   const readOnly = !e || e.status === "issued" || !can("estimate:write");
   const doSave = () => { if (draft && dirty && !readOnly) save.mutate(draft, { onSuccess: () => notify("Estimate saved", "success"), onError: fail }); };
@@ -185,6 +179,11 @@ export function EstimatePage() {
   const options = designOptions(designs.data);
   const ab = result?.abstract;
   const stale = result?.stale ?? 0;
+  const staleRates = result?.stale_rates ?? 0;
+  const takeRates = () => {
+    const { items: next, taken } = takeNewRates(items, byId);
+    if (taken) { setDoc({ items: next }); notify(`${taken === 1 ? "The analysis's new rate" : `${taken} analyses' new rates`} taken: save to keep ${taken === 1 ? "it" : "them"}`, "success"); }
+  };
 
   return (
     <div className="p-5 max-w-[1500px] mx-auto flex flex-col gap-3">
@@ -230,6 +229,11 @@ export function EstimatePage() {
           {stale} item{stale === 1 ? " takes its quantity" : "s take their quantities"} from a design revised since: the quantities shown are those recorded. {e.status === "draft" ? "It cannot be issued until they are taken again." : ""}
         </Alert>
       )}
+      {staleRates > 0 && (
+        <Alert severity="warning" action={!readOnly && <Button color="inherit" size="small" className="whitespace-nowrap" onClick={takeRates}>Take the new rates</Button>}>
+          {staleRates} item{staleRates === 1 ? " takes its rate" : "s take their rates"} from a rate analysis changed since: the rates shown are those taken. {e.status === "draft" ? "It cannot be issued until each takes its analysis's new rate or has its rate entered." : ""}
+        </Alert>
+      )}
       {dirty && preview.error && <Alert severity="error">{(preview.error as Error).message} The figures shown are from the last valid state.</Alert>}
 
       {!readOnly && (
@@ -272,7 +276,16 @@ export function EstimatePage() {
                         <td className={td}>
                           {readOnly ? <div className="whitespace-pre-wrap">{it.description}</div>
                             : <textarea className={`${input} resize-y min-h-[30px]`} rows={it.description.length > 90 ? 3 : 1} aria-label={`Description, item ${n}`} value={it.description} onChange={(ev) => setItem(it.id, { description: ev.target.value })} />}
-                          {sourceCaption(it) && <div className="text-[11px] text-[var(--clp-ink-3)] mt-0.5">{sourceCaption(it)}</div>}
+                          {sourceCaption(it, r) && <div className="text-[11px] text-[var(--clp-ink-3)] mt-0.5">{sourceCaption(it, r)}</div>}
+                          {it.rate_source.kind === "analysis" && r?.rate_stale && r.analysis_now && (
+                            <div className="text-[11.5px] font-semibold text-[var(--clp-warn)] mt-0.5 flex flex-wrap items-center gap-x-2">
+                              <span>the analysis now gives {fmt(r.analysis_now.rate)} per {r.analysis_now.unit}</span>
+                              {!readOnly && (
+                                <button type="button" className="text-[var(--clp-accent)] bg-transparent border-0 p-0 cursor-pointer font-semibold" aria-label={`Take the analysis's new rate, item ${n}`}
+                                  onClick={() => setItem(it.id, { rate: r.analysis_now!.rate })}>Take it</button>)}
+                            </div>)}
+                          {it.rate_source.kind === "analysis" && r?.analysis_now && !r.analysis_now.same_unit && (
+                            <div className="text-[11.5px] text-[var(--clp-warn)] mt-0.5">the analysis is now per {r.analysis_now.unit} ({fmt(r.analysis_now.rate)}): its rate is not offered for an item in {it.unit}</div>)}
                         </td>
                         <td className={td}>{readOnly ? it.unit : <input className={input} aria-label={`Unit, item ${n}`} value={it.unit} onChange={(ev) => setItem(it.id, { unit: ev.target.value })} />}</td>
                         <td className={td}>

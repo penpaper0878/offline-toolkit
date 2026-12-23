@@ -27,6 +27,7 @@ from app.modules.estimation.models import Bill, Estimate, EstimateRevision, MbEn
 from app.modules.estimation.schemas import (
     BillIn,
     EstimateDoc,
+    EstimateItem,
     EstimateSave,
     MbEntryIn,
     Measurement,
@@ -369,12 +370,39 @@ def _check_links(db: Session, e: Estimate, doc: EstimateDoc, refresh: bool, old:
     return doc
 
 
+def _analyses_now(db: Session, org_id: uuid.UUID, doc: EstimateDoc) -> dict[uuid.UUID, RateAnalysis]:
+    """The organisation's rate analyses that the document's items are priced from; another organisation's are not looked at."""
+    ids = {it.rate_source.analysis_id for it in doc.items if it.rate_source.kind == "analysis" and it.rate_source.analysis_id}
+    if not ids:
+        return {}
+    return {a.id: a for a in db.scalars(select(RateAnalysis).where(RateAnalysis.org_id == org_id, RateAnalysis.id.in_(ids)))}
+
+
+def rate_offer(it: EstimateItem, a: RateAnalysis | None) -> dict[str, Any] | None:
+    """What an item priced from a rate analysis is offered now (interpretation 213): the analysis's title, unit and rate, and whether
+    the rate differs from the item's to the paisa where the units agree. None for another source, or an analysis since deleted
+    (the item keeps its rate, as it does when a schedule is deleted)."""
+    if it.rate_source.kind != "analysis" or a is None:
+        return None
+    same_unit = _same_unit(a.unit, it.unit)
+    return {"title": a.title, "unit": a.unit, "rate": rupees(a.rate_paise), "same_unit": same_unit,
+            "changed": same_unit and a.rate_paise != paise(dec(it.rate))}
+
+
 def compute(db: Session, e: Estimate) -> dict[str, Any]:
-    """Each item's quantity and amount, the measurement lines, design links whose design has since changed, and the abstract."""
+    """Each item's quantity and amount, the measurement lines, design links whose design has since changed, rates whose analysis
+    has since changed, and the abstract."""
     doc = EstimateDoc.model_validate(e.doc)
-    out_items, amounts, stale = [], [], 0
+    analyses = _analyses_now(db, e.org_id, doc)
+    out_items, amounts, stale, stale_rates = [], [], 0, 0
     for k, it in enumerate(doc.items, start=1):
-        entry: dict[str, Any] = {"id": it.id, "no": it.item_no or str(k), "stale": False}
+        entry: dict[str, Any] = {"id": it.id, "no": it.item_no or str(k), "stale": False, "rate_stale": False}
+        offer = rate_offer(it, analyses.get(it.rate_source.analysis_id) if it.rate_source.analysis_id else None)
+        if offer is not None:
+            entry["analysis_now"] = offer
+            if offer["changed"]:
+                entry["rate_stale"] = True
+                stale_rates += 1
         if it.quantity_mode == "measured":
             lines = [MeasureLine(m.description, m.nos, m.length, m.breadth, m.depth, m.deduct) for m in it.measurements]
             entry["lines"] = [float(line_quantity(ln)) for ln in lines]
@@ -394,7 +422,7 @@ def compute(db: Session, e: Estimate) -> dict[str, Any]:
         amounts.append(a)
         out_items.append(entry)
     ab = abstract(amounts, [Addition(a.label, a.pct) for a in doc.additions])
-    return {"items": out_items, "stale": stale,
+    return {"items": out_items, "stale": stale, "stale_rates": stale_rates,
             "abstract": {"subtotal": float(ab.subtotal), "additions": [{"label": lb, "pct": p, "amount": float(v)} for lb, p, v in ab.additions],
                          "total": float(ab.total), "rounded": float(ab.rounded)}}
 
@@ -436,6 +464,9 @@ def issue_estimate(db: Session, actor: User, estimate_id: uuid.UUID) -> Estimate
         raise Conflict("An estimate without items is not issued.")
     if res["stale"]:
         raise Conflict(f"{res['stale']} item(s) take quantities from designs revised since: refresh them before issuing.")
+    if res["stale_rates"]:
+        raise Conflict(f"{res['stale_rates']} item(s) take rates from rate analyses changed since: take their new rates, or enter the rates "
+                       "to keep, before issuing.")
     if e.created_by == actor.id and not get_settings().allow_self_approval:
         raise Conflict("An estimate is checked and issued by someone other than the one who prepared it.")
     e.status, e.issued_by_name, e.issued_at = "issued", actor.full_name, utcnow()
@@ -473,10 +504,11 @@ def delete_estimate(db: Session, actor: User, estimate_id: uuid.UUID) -> None:
 
 
 def _record_revision(db: Session, e: Estimate, res: dict[str, Any]) -> None:
-    """Record the estimate's current revision as issued: its document and figures, without the marks of designs changed since."""
-    items = [{k: v for k, v in it.items() if k != "design_now"} | {"stale": False} for it in res["items"]]
+    """Record the estimate's current revision as issued: its document and figures, without the marks of designs and analyses changed
+    since."""
+    items = [{k: v for k, v in it.items() if k not in ("design_now", "analysis_now")} | {"stale": False, "rate_stale": False} for it in res["items"]]
     db.add(EstimateRevision(estimate_id=e.id, revision=e.revision, title=e.title, doc=copy.deepcopy(e.doc),
-                            result={"items": items, "stale": 0, "abstract": res["abstract"]},
+                            result={"items": items, "stale": 0, "stale_rates": 0, "abstract": res["abstract"]},
                             total_paise=paise(Decimal(str(res["abstract"]["rounded"]))), notes=e.notes, prepared_by_name=e.prepared_by_name,
                             issued_by_name=e.issued_by_name, issued_at=e.issued_at))
     db.flush()

@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, type Query, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, dataUrl } from "./client";
 import type {
   AuthOptions, Bill, BillSummary, DashboardSummary, Design, DesignComparison, DesignHistory, DesignQuantities, DesignRevision, MeasurementBook, DesignResult, DesignSummary, ElementSpec, Estimate, EstimateComparison, EstimateDoc, EstimateHistory, EstimateResult, EstimateSummary, FileListing, Me, Project,
@@ -82,13 +82,18 @@ export function useSearch(q: string) {
 }
 
 /** Mutation that refreshes everything a change to projects or designs can touch. */
-export function useInvalidatingMutation<TIn, TOut>(fn: (input: TIn) => Promise<TOut>) {
+/** A mutation that, once done, marks the cached lists and records stale so that the screens showing them fetch them again. `gone` gives
+ *  the start of the query key of a record the mutation deleted: it is not fetched again, which would only be answered "not found"
+ *  while its page closes. */
+export function useInvalidatingMutation<TIn, TOut>(fn: (input: TIn) => Promise<TOut>, gone?: (input: TIn) => readonly unknown[]) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    onSuccess: () => {
+    onSuccess: (_out, input) => {
+      const g = gone?.(input);
+      const predicate = g ? (q: Query) => !g.every((k, i) => q.queryKey[i] === k) : undefined;
       for (const key of ["projects", "project", "designs", "design", "dashboard", "users", "search", "estimates", "estimate", "sor-books", "rate-analyses", "measurement-book", "bills", "bill", "standards", "standard", "files"]) {
-        void qc.invalidateQueries({ queryKey: [key] });
+        void qc.invalidateQueries({ queryKey: [key], predicate });
       }
     },
   });

@@ -294,3 +294,84 @@ def test_rate_analyses_follow_a_new_schedule_of_basic_rates(client, team):
     assert client.post(url, headers=other, json={"book_id": own["id"], "analysis_ids": [a["id"]]}).status_code == 404
     assert client.post(url, headers=other, json={"book_id": own["id"]}).json() == {
         "book_id": own["id"], "book_title": "Theirs", "applied": False, "analyses": [], "not_linked": 0}
+
+
+def test_items_priced_from_a_rate_analysis_are_offered_its_new_rate(client, team, project):
+    """EST-010: an item priced from a rate analysis is offered the analysis's rate once it changes, and the estimate is not issued
+    until the item takes it or has its rate entered; an analysis of another unit is reported, one deleted leaves the rate as it is."""
+    _import(client, team["engineer"], title="Basic rates 2026", content=BASIC_2026)
+    coded = copy.deepcopy(ANALYSIS)
+    for ln, code in zip(coded["lines"], ["B.1", "B.2", "L.4", "P.2"], strict=True):
+        ln.update(item_code=code, book_title="Basic rates 2026")
+    a = client.post("/api/v1/rate-analyses", headers=team["engineer"], json=coded).json()
+    c = client.post("/api/v1/rate-analyses", headers=team["engineer"], json={**ANALYSIS, "title": "Unit to change"}).json()
+    d = client.post("/api/v1/rate-analyses", headers=team["engineer"], json={**ANALYSIS, "title": "To be deleted"}).json()
+    other = register(client, "o@other.example", "Other", "Other Owner")
+    x = client.post("/api/v1/rate-analyses", headers=other, json={**ANALYSIS, "title": "Theirs"}).json()
+    assert a["rate"] == c["rate"] == d["rate"] == x["rate"] == 6030.11
+
+    def item(key, analysis, qty, rate=6030.11):
+        return {"id": key, "description": analysis["title"], "unit": "cum", "rate": rate, "quantity_mode": "direct", "quantity": qty,
+                "rate_source": {"kind": "analysis", "analysis_id": analysis["id"]}}
+
+    est = client.post(f"/api/v1/projects/{project['id']}/estimates", headers=team["engineer"], json={"title": "From analyses"}).json()
+    url = f"/api/v1/estimates/{est['id']}"
+    doc = {"items": [item("a", a, 10), item("c", c, 2), item("d", d, 1), item("x", x, 1, rate=100.0)], "additions": []}
+    e = client.put(url, headers=team["engineer"], json={"title": "From analyses", "doc": doc}).json()
+    res = {i["id"]: i for i in e["result"]["items"]}
+    assert e["result"]["stale_rates"] == 0 and not any(i["rate_stale"] for i in res.values())
+    assert res["a"]["analysis_now"] == {"title": a["title"], "unit": "cum", "rate": 6030.11, "same_unit": True, "changed": False}
+    assert "analysis_now" not in res["x"]  # another organisation's analysis is not looked at, nor its rate shown
+
+    # the analysis is repriced from the next year's schedule (6030.11 to 6186.21); another is now per sqm; another deleted
+    b27 = _import(client, team["engineer"], title="Basic rates 2027", content=BASIC_2027).json()["book"]
+    client.post("/api/v1/rate-analyses/reprice", headers=team["engineer"], json={"book_id": b27["id"], "analysis_ids": [a["id"]], "apply": True})
+    client.put(f"/api/v1/rate-analyses/{c['id']}", headers=team["engineer"], json={**ANALYSIS, "title": "Unit to change", "unit": "sqm", "output_qty": 2.0})
+    assert client.delete(f"/api/v1/rate-analyses/{d['id']}", headers=team["engineer"]).status_code == 204
+    client.put(f"/api/v1/rate-analyses/{x['id']}", headers=other, json={**ANALYSIS, "title": "Theirs", "output_qty": 2.0})
+    e = client.get(url, headers=team["viewer"]).json()
+    res = {i["id"]: i for i in e["result"]["items"]}
+    assert e["result"]["stale_rates"] == 1 and e["result"]["stale"] == 0
+    assert res["a"]["rate_stale"] and res["a"]["analysis_now"]["rate"] == 6186.21 and res["a"]["analysis_now"]["changed"]
+    assert res["a"]["amount"] == 60301.10  # the rate taken, until the new one is
+    # per sqm now, at half the rate: reported, not offered
+    assert not res["c"]["rate_stale"] and res["c"]["analysis_now"] == {"title": "Unit to change", "unit": "sqm", "rate": 3015.06, "same_unit": False, "changed": False}
+    assert not res["d"]["rate_stale"] and "analysis_now" not in res["d"] and res["d"]["amount"] == 6030.11
+    assert not res["x"]["rate_stale"] and "analysis_now" not in res["x"]
+    issue = client.post(f"{url}/issue", headers=team["reviewer"])
+    assert issue.status_code == 409 and "1 item(s) take rates from rate analyses changed since" in issue.json()["error"]["message"]
+    wb = openpyxl.load_workbook(io.BytesIO(client.get(f"{url}/estimate.xlsx", headers=team["viewer"]).content))
+    assert [wb["Abstract"].cell(r, 7).value for r in range(7, 11)] == ["rate analysis (since changed to 6,186.21)", "rate analysis", "rate analysis", "rate analysis"]
+    assert client.get(f"{url}/estimate.pdf", headers=team["viewer"]).content.startswith(b"%PDF-")
+
+    # a preview with the rate taken: 10 x 6186.21 = 61862.10, nothing stale
+    taken = copy.deepcopy(e["doc"])
+    taken["items"][0]["rate"] = 6186.21
+    pv = client.post(f"{url}/preview", headers=team["viewer"], json=taken).json()
+    assert pv["stale_rates"] == 0 and pv["items"][0]["amount"] == 61862.10 and pv["items"][0]["analysis_now"]["changed"] is False
+    # or the old rate kept, entered: no longer from the analysis
+    kept = copy.deepcopy(e["doc"])
+    kept["items"][0]["rate_source"] = {"kind": "manual"}
+    pv = client.post(f"{url}/preview", headers=team["viewer"], json=kept).json()
+    assert pv["stale_rates"] == 0 and "analysis_now" not in pv["items"][0] and pv["items"][0]["amount"] == 60301.10
+    # a rate sent that is not the analysis's is not taken for it
+    wrong = copy.deepcopy(taken)
+    wrong["items"][0]["rate"] = 6186.20
+    assert client.post(f"{url}/preview", headers=team["viewer"], json=wrong).json()["stale_rates"] == 1
+
+    e = client.put(url, headers=team["engineer"], json={"title": "From analyses", "doc": taken}).json()
+    assert e["result"]["stale_rates"] == 0 and e["total"] == round(61862.10 + 2 * 6030.11 + 6030.11 + 100.0)
+    issued = client.post(f"{url}/issue", headers=team["reviewer"])
+    assert issued.status_code == 200, issued.text
+    # repriced back after issue: the issued estimate keeps its rates and says so; the revision recorded carries no marks
+    b26 = [b for b in client.get("/api/v1/sor-books", headers=team["viewer"]).json() if b["title"] == "Basic rates 2026"][0]
+    client.post("/api/v1/rate-analyses/reprice", headers=team["engineer"], json={"book_id": b26["id"], "analysis_ids": [a["id"]], "apply": True})
+    e = client.get(url, headers=team["viewer"]).json()
+    assert e["status"] == "issued" and e["result"]["stale_rates"] == 1 and e["result"]["items"][0]["amount"] == 61862.10
+    rec = client.get(f"{url}/history", headers=team["viewer"]).json()
+    assert rec["revisions"][0]["total"] == e["total"]
+    assert client.get(f"{url}/revisions/0/estimate.pdf", headers=team["viewer"]).content.startswith(b"%PDF-")
+    # a revision opened is offered the rate again, and not issued until it is taken
+    r1 = client.post(f"{url}/revise", headers=team["engineer"]).json()
+    assert r1["revision"] == 1 and r1["result"]["stale_rates"] == 1 and r1["result"]["items"][0]["analysis_now"]["rate"] == 6030.11
+    assert client.post(f"{url}/issue", headers=team["reviewer"]).status_code == 409

@@ -26,7 +26,7 @@ export function ProjectSettingsPage() {
   useTab(project.data ? `${project.data.code} settings` : undefined);
 
   const save = useInvalidatingMutation((changes: ProjectChanges) => api<Project>(`/projects/${projectId}`, { method: "PATCH", body: changes }));
-  const remove = useInvalidatingMutation(() => api<void>(`/projects/${projectId}`, { method: "DELETE" }));
+  const remove = useInvalidatingMutation(() => api<void>(`/projects/${projectId}`, { method: "DELETE" }), () => ["project", projectId]);
   const setAccess = useInvalidatingMutation((change: ProjectAccessChange) =>
     api<ProjectAccess>(`/projects/${projectId}/access`, { method: "PUT", body: change }));
 

@@ -172,9 +172,14 @@ export interface EstimateItem {
 }
 export interface Addition { label: string; pct: number }
 export interface EstimateDoc { items: EstimateItem[]; additions: Addition[] }
-export interface EstimateItemResult { id: string; no: string; quantity: number; amount: number; stale: boolean; lines?: number[]; design_now?: { revision: number; value: number } | null }
+/** What an item priced from a rate analysis is offered now (EST-010): the analysis's rate, and whether it differs where the units agree. */
+export interface AnalysisNow { title: string; unit: string; rate: number; same_unit: boolean; changed: boolean }
+export interface EstimateItemResult {
+  id: string; no: string; quantity: number; amount: number; stale: boolean; lines?: number[]; design_now?: { revision: number; value: number } | null;
+  rate_stale?: boolean; analysis_now?: AnalysisNow;
+}
 export interface EstimateResult {
-  items: EstimateItemResult[]; stale: number;
+  items: EstimateItemResult[]; stale: number; stale_rates?: number;
   abstract: { subtotal: number; additions: { label: string; pct: number; amount: number }[]; total: number; rounded: number };
 }
 export interface EstimateSummary {

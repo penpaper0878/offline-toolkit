@@ -1,7 +1,7 @@
 // End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam (revise it and
 // compare the revisions with the screen and with each other, print it from the browser), a column, a circular column with a helix, a slab, a floor of slab panels,
 // isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a pile cap, a continuous beam (by coefficients and by elastic analysis), save, import a schedule of rates,
-// write a rate analysis and an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
+// write a rate analysis, reprice it and see an estimate priced from it offered the new rate, write an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
 // the link, the reviewer sets a password from it) who issues it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
 // clause from a calculation (with an entry, a note and a bookmark), restrict the project to its members and open it again,
@@ -548,6 +548,30 @@ let browser = null;
   await ra.getByRole('button', { name: 'Save' }).click();
   await page.getByRole('button', { name: 'Plain cement concrete 1:4:8 (illustrative)', exact: true }).waitFor();
   await page.getByRole('cell', { name: '3,071.01' }).waitFor(); // 3.4 x 410 + 1250 = 2644; water 26.44; 15 % of 2670.44 = 400.57
+  // an estimate item priced from the analysis (EST-010), to be offered its new rate when the analysis is repriced
+  await page.getByRole('button', { name: 'New estimate' }).click();
+  const ce = page.getByRole('dialog', { name: 'New estimate' });
+  await ce.getByLabel('Project').click();
+  await page.getByRole('option', { name: /Ward 12 Community Hall/ }).first().click();
+  await ce.getByLabel('Estimate title').fill('Rate check');
+  await ce.getByRole('button', { name: 'Create' }).click();
+  await page.waitForURL('**/estimates/*');
+  await page.getByRole('heading', { name: 'Rate check' }).waitFor();
+  const rateCheckUrl = page.url();
+  await page.getByRole('button', { name: 'Add item' }).click();
+  await page.getByRole('menuitem', { name: 'From a rate analysis' }).click();
+  const pa = page.getByRole('dialog', { name: 'Add an item from a rate analysis' });
+  await pa.getByRole('button', { name: 'Add Plain cement concrete 1:4:8 (illustrative)' }).click();
+  await pa.getByRole('button', { name: 'Close' }).click();
+  await page.getByLabel('Quantity from, item 1').selectOption('direct');
+  await page.getByLabel('Quantity, item 1').fill('2');
+  await page.getByRole('cell', { name: '6,142.02' }).first().waitFor({ timeout: 10000 }); // 2 x 3071.01
+  await page.waitForTimeout(500);
+  await page.keyboard.press('Control+s');
+  await page.getByText('Estimate saved').first().waitFor({ timeout: 10000 });
+  await page.getByText('Rate analysis Plain cement concrete 1:4:8 (illustrative)').waitFor({ timeout: 10000 });
+  await page.keyboard.press('Alt+4');
+  await page.getByRole('heading', { name: 'Quantity estimation' }).waitFor();
 
   // the next year's schedule raises cement to 425 a bag: the analysis follows it by the item's code
   const sor27 = `${out}/illustrative-sor-2027.csv`;
@@ -569,6 +593,24 @@ let browser = null;
   await page.getByText('1 rate analysis repriced from Illustrative schedule 2027').first().waitFor({ timeout: 10000 });
   await rp.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('cell', { name: '3,130.24' }).waitFor({ timeout: 10000 });
+  // the estimate priced from it is offered the new rate, and is not issued until it takes it or has its rate entered
+  await page.goto(rateCheckUrl);
+  await page.getByText('1 item takes its rate from a rate analysis changed since').first().waitFor({ timeout: 10000 });
+  await page.getByText('the analysis now gives 3,130.24 per cum').waitFor();
+  await page.getByRole('cell', { name: '6,142.02' }).first().waitFor(); // still the rate taken
+  await shot('e2c-rate-offered');
+  await page.getByRole('button', { name: 'Take the new rates' }).click();
+  await page.getByRole('cell', { name: '6,260.48' }).first().waitFor({ timeout: 10000 }); // 2 x 3130.24
+  await page.waitForTimeout(500);
+  await page.keyboard.press('Control+s');
+  await page.getByText('Estimate saved').first().waitFor({ timeout: 10000 });
+  await page.waitForTimeout(800);
+  if (await page.getByText('from a rate analysis changed since').count()) throw new Error('the new rate was not taken');
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Delete estimate' }).click();
+  await page.getByText('Estimate deleted').first().waitFor({ timeout: 10000 });
+  await page.keyboard.press('Alt+4');
+  await page.getByRole('heading', { name: 'Quantity estimation' }).waitFor();
 
   await page.getByRole('button', { name: 'New estimate' }).click();
   const ne = page.getByRole('dialog', { name: 'New estimate' });

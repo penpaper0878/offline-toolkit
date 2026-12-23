@@ -40,7 +40,7 @@ export function BillPage() {
   useTab(bill.data ? `Bill ${bill.data.number}${est.data ? ` ${est.data.title}` : ""}` : undefined);
   const [editing, setEditing] = useState(false);
   const pass = useInvalidatingMutation((id: string) => api<Bill>(`/bills/${id}/pass`, { method: "POST" }));
-  const remove = useInvalidatingMutation((id: string) => api<void>(`/bills/${id}`, { method: "DELETE" }));
+  const remove = useInvalidatingMutation((id: string) => api<void>(`/bills/${id}`, { method: "DELETE" }), (id) => ["bill", id]);
   const fail = (e: unknown) => notify((e as ApiError).message, "error");
   const initial = useMemo<BillInput>(() => bill.data
     ? { kind: bill.data.kind, upto: bill.data.upto, premium_pct: bill.data.premium_pct, deductions: bill.data.deductions, notes: bill.data.notes }

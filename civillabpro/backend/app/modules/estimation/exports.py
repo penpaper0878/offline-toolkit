@@ -30,12 +30,13 @@ _HEAD = PatternFill("solid", fgColor="EEF1F5")
 MODES = {"measured": "measured", "design": "from a design", "direct": "entered"}
 
 
-def _source(it: dict[str, Any]) -> str:
+def _source(it: dict[str, Any], res: dict[str, Any] | None = None) -> str:
     rs = it["rate_source"]
     if rs["kind"] == "sor":
         return f"{rs['book_title']} {rs['item_code']}".strip()
     if rs["kind"] == "analysis":
-        return "rate analysis"
+        now = (res or {}).get("analysis_now")
+        return "rate analysis" + (f" (since changed to {now['rate']:,.2f})" if (res or {}).get("rate_stale") and now else "")
     return "entered"
 
 
@@ -61,7 +62,7 @@ def build_xlsx(meta: dict[str, Any], doc: dict[str, Any], result: dict[str, Any]
     r = top
     for it, res in zip(doc["items"], result["items"], strict=True):
         r += 1
-        row = [res["no"], it["description"], res["quantity"], it["unit"], it["rate"], None, _source(it), MODES[it["quantity_mode"]]]
+        row = [res["no"], it["description"], res["quantity"], it["unit"], it["rate"], None, _source(it, res), MODES[it["quantity_mode"]]]
         for c, v in enumerate(row, 1):
             cell = ws.cell(r, c, v)
             cell.border = _BORDER
@@ -144,7 +145,7 @@ def build_pdf(meta: dict[str, Any], doc: dict[str, Any], result: dict[str, Any],
     s.append(Paragraph("Abstract of cost", H2))
     rows: list[list[Any]] = [["Item", "Description", "Quantity", "Unit", "Rate (Rs)", "Amount (Rs)"]]
     for it, res in zip(doc["items"], result["items"], strict=True):
-        src = _source(it)
+        src = _source(it, res)
         rows.append([res["no"], Paragraph(html.escape(it["description"]) + (f'<br/><font size="7" color="#5b6675">{html.escape(src)}</font>'
                                                                             if src != "entered" else ""), BODY),
                      Paragraph(f"{res['quantity']:,.3f}".rstrip("0").rstrip("."), right), it["unit"], Paragraph(_money(it["rate"]), right),
