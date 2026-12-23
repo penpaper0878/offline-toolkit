@@ -6,7 +6,7 @@ this module designs what differs:
 
 * the panel (interpretation 207): the fewest counterforts at the greatest spacing entered or less, the panel's ends a = s/sqrt(6)
   beyond the end ones, so that the overhang's cantilever moment w a^2/2 equals an interior support's w s^2/12 and every span acts
-  as an interior one; the counterforts' concrete counted in the stability in place of the soil they displace; the static case only;
+  as an interior one; the counterforts' concrete counted in the stability in place of the soil they displace;
 * the stem (interpretation 208): a slab of uniform thickness spanning along the wall, continuous over the counterforts, in three
   equal bands of its height, each designed for the greatest pressure in it with the coefficients of Table 12 and Table 13 (the
   earth's and the water's pressure as dead load, the surcharge's as imposed); its horizontal bars outermost. Its bottom, within
@@ -17,7 +17,10 @@ this module designs what differs:
 * the counterforts (interpretation 210): T-beams cantilevered from the base, the stem their flange (Cl. 23.1.2), for the pressure
   on a spacing of the stem over its height; their bars in one layer along the sloping back edge, bent down at the heel's end and
   along the bottom; the shear at the base reduced for the varying depth (Cl. 40.1.1); horizontal two-legged links tying the stem to
-  the counterfort for its reaction plus the shear reinforcement, and vertical ties holding the heel for its net load down.
+  the counterfort for its reaction plus the shear reinforcement, and vertical ties holding the heel for its net load down;
+* in the earthquake (interpretation 239): the stem's bands and its bottom take the soil's increment spread evenly over its height and
+  the stem's own inertia as dead load, the surcharge's increment as a triangle from the top as imposed load, each case on its own; the
+  counterforts the same on a spacing and their own inertia; the heel the earthquake's four cases with its static two.
 
 Worked example: the defaults with counterforts and 6000 mm of earth retained; tests/handcheck/check_counterfort_wall.py reproduces
 the results independently.
@@ -98,6 +101,32 @@ def pressure_at(inp: RetainingWallInput, ka: float, z: float, q: float, below: b
     return ka * math.cos(math.radians(inp.backfill_slope_deg)) * (sv + q) + water
 
 
+def increments(inp: RetainingWallInput, ka: float, h: float) -> tuple[tuple[int, float, float], ...]:
+    """(sign, dP_s, dP_q) of each of the earthquake's cases on the stem h mm high, kN per metre before cos beta (``rw.stem_increments``);
+    none without the earthquake (interpretation 239)."""
+    if inp.earthquake != "seismic":
+        return ()
+    return tuple((g, dp, dq) for g, (dp, dq) in zip(rw.QUAKE_SIGNS, rw.stem_increments(inp, ka, h / 1000.0), strict=True))
+
+
+def quake_pressure(inp: RetainingWallInput, h: float, t: float, z: float, dp: float, dq: float) -> tuple[float, float]:
+    """(as dead load, as imposed load) the earthquake's horizontal pressure on the stem z mm below its top in a case with the increments
+    dP_s and dP_q, kN/m2 (interpretations 203, 239): the soil's increment spread evenly over the stem's height h and the stem's own inertia
+    alpha_h gamma_c t, as dead load; the surcharge's a triangle from 2 dP_q / h at the top to nought at the base, as imposed load; the
+    increments times cos beta."""
+    cb, hm = math.cos(math.radians(inp.backfill_slope_deg)), h / 1000.0
+    return (cb * dp / hm + inp.alpha_h * inp.concrete_unit_weight_kn_m3 * t / 1000.0, cb * 2.0 * dq / hm * max(1.0 - z / h, 0.0))
+
+
+def pressures(inp: RetainingWallInput, ka: float, incs: tuple[tuple[int, float, float], ...], h: float, t: float, z: float, below: bool = True
+              ) -> tuple[tuple[int, float, float], ...]:
+    """(case, p_d, p_q) on the stem z mm below its top, kN/m2: the static case (0), the earth's and the water's pressure as p_d and the
+    surcharge's as p_q; and each of the earthquake's (+1, -1), with its increments and the stem's inertia (interpretation 239)."""
+    pd = pressure_at(inp, ka, z, 0.0, below)
+    pq = pressure_at(inp, ka, z, inp.surcharge_kn_m2, below) - pd
+    return ((0, pd, pq), *((g, pd + ed, pq + eq) for g, dp, dq in incs for ed, eq in (quake_pressure(inp, h, t, z, dp, dq),)))
+
+
 def candidates(inp: RetainingWallInput, z1: float, z2: float) -> list[tuple[float, bool]]:
     """Where the pressure between z1 and z2 mm below the stem's top can be greatest: the pressure is linear between the layers'
     boundaries and the water table, so at the band's ends and on each side of each of those within it."""
@@ -106,24 +135,26 @@ def candidates(inp: RetainingWallInput, z1: float, z2: float) -> list[tuple[floa
     return [(z1, True), (z2, False), *((z, side) for z in sorted(cuts) if z1 + 1e-9 < z < z2 - 1e-9 for side in (False, True))]
 
 
-def band_actions(inp: RetainingWallInput, ka: float, p: Panel, z1: float, z2: float) -> tuple[float, float, float, float, float, float, float]:
-    """(z, p_d, p_q at the point that governs the support moment; the greatest total pressure; the factored support moment, span moment
-    and shear per metre of height) of a band of the stem from z1 to z2 mm below its top (interpretation 208)."""
-    gf, q = inp.load_factor, inp.surcharge_kn_m2
+def band_actions(inp: RetainingWallInput, ka: float, p: Panel, z1: float, z2: float, h: float, t: float
+                 ) -> tuple[float, float, float, float, float, float, float, int]:
+    """(z, p_d, p_q at the point and in the case that govern the support moment; the greatest total pressure; the factored support moment,
+    span moment and shear per metre of height; that case) of a band of the stem from z1 to z2 mm below its top (interpretation 208), the
+    static case and the earthquake's (interpretation 239) of a stem h mm high and t thick."""
+    gf = inp.load_factor
     s, a = _sa(p)
-    best: tuple[float, ...] | None = None
+    incs = increments(inp, ka, h)
+    best: tuple[float, float, float, float, int] | None = None
     p_max = m_span = v = 0.0
     for z, below in candidates(inp, z1, z2):
-        pd = pressure_at(inp, ka, z, 0.0, below)
-        pq = pressure_at(inp, ka, z, q, below) - pd
-        m_sup = gf * max(pd * s * s / 12.0 + pq * s * s / 9.0, (pd + pq) * a * a / 2.0)
-        if best is None or m_sup > best[3] + 1e-12:
-            best = (z, pd, pq, m_sup)
-        p_max = max(p_max, pd + pq)
-        m_span = max(m_span, gf * (pd * s * s / 16.0 + pq * s * s / 12.0))
-        v = max(v, gf * (pd + pq) * max(SHEAR_COEFFICIENT * s, a))
+        for case, pd, pq in pressures(inp, ka, incs, h, t, z, below):
+            m_sup = gf * max(pd * s * s / 12.0 + pq * s * s / 9.0, (pd + pq) * a * a / 2.0)
+            if best is None or m_sup > best[3] + 1e-12:
+                best = (z, pd, pq, m_sup, case)
+            p_max = max(p_max, pd + pq)
+            m_span = max(m_span, gf * (pd * s * s / 16.0 + pq * s * s / 12.0))
+            v = max(v, gf * (pd + pq) * max(SHEAR_COEFFICIENT * s, a))
     assert best is not None
-    return best[0], best[1], best[2], p_max, best[3], m_span, v
+    return best[0], best[1], best[2], p_max, best[3], m_span, v, best[4]
 
 
 @dataclass(frozen=True)
@@ -134,8 +165,8 @@ class Band:
     z1: float  # mm below the stem's top
     z2: float
     z: float  # where the support moment is greatest
-    pd: float  # there: the earth's and the water's service pressure, kN/m2
-    pq: float  # and the surcharge's
+    pd: float  # there: the earth's and the water's service pressure, with the soil's increment and the stem's inertia in the earthquake, kN/m2
+    pq: float  # and the surcharge's, with its increment
     p_max: float  # the greatest total pressure in the band, for the ties
     m_sup: float  # factored, kN m: over the counterforts, tension on the earth face
     m_span: float  # at mid-span, tension on the front face
@@ -152,6 +183,7 @@ class Band:
     tc: float
     ok_flexure: bool
     ok_spacing: bool
+    case: int = 0  # where the support moment is greatest: the static case (0) or the earthquake's (+1, -1)
 
     @property
     def ok_shear(self) -> bool:
@@ -178,7 +210,7 @@ def _steel(mu: float, fck: float, fy: float, d: float) -> tuple[float, float]:
 def band_trial(inp: RetainingWallInput, geo: Geometry, ka: float, cover: float, p: Panel, i: int, t: float, dia: int) -> Band:
     fck, fy = float(inp.fck), float(inp.fy)
     z1, z2 = geo.h * i / BANDS, geo.h * (i + 1) / BANDS
-    z, pd, pq, p_max, m_sup, m_span, v = band_actions(inp, ka, p, z1, z2)
+    z, pd, pq, p_max, m_sup, m_span, v, case = band_actions(inp, ka, p, z1, z2, geo.h, t)
     d = t - cover - dia / 2.0
     mu_lim, as_sup = _steel(m_sup, fck, fy, d)
     _, as_span = _steel(m_span, fck, fy, d)
@@ -191,7 +223,8 @@ def band_trial(inp: RetainingWallInput, geo: Geometry, ka: float, cover: float, 
     k = sl.shear_factor_k(t)
     tau = v * 1e3 / (1000.0 * d)
     tc = k * is456.tau_c(fck, 100.0 * back.area / (1000.0 * d)) if ok_flexure else math.nan
-    return Band(dia, z1, z2, z, pd, pq, p_max, m_sup, m_span, v, d, mu_lim, as_sup, as_span, as_min, back, front, k, tau, tc, ok_flexure, ok_spacing)
+    return Band(dia, z1, z2, z, pd, pq, p_max, m_sup, m_span, v, d, mu_lim, as_sup, as_span, as_min, back, front, k, tau, tc, ok_flexure, ok_spacing,
+                case)
 
 
 @dataclass(frozen=True)
@@ -224,15 +257,31 @@ class Vertical:
         return self.ok_flexure and self.ok_spacing and self.ok_shear
 
 
+def static_moment(inp: RetainingWallInput, ka: float, z: float, geo: Geometry) -> tuple[float, float]:
+    """(moment, shear) of the static pressure on the stem from its top down to z mm, kN m and kN per metre: ``rw.stem_moment`` and
+    ``rw.stem_shear`` less the earthquake's part."""
+    eq = rw._stem_quake(inp, ka, z, geo)
+    return rw.stem_moment(inp, ka, z, geo) - eq[0], rw.stem_shear(inp, ka, z, geo) - eq[1]
+
+
 def vertical_actions(inp: RetainingWallInput, geo: Geometry, ka: float, p: Panel) -> tuple[float, float, float]:
     """(a_v mm, M_v kN m, V_v kN): the pressure within a_v = min(s/2, h) of the base, factored, its moment and its sum at the base:
-    with M(z) and V(z) the moment and the shear of the pressure from the top down to z, M_v = M(h) - M(h - a_v) - a_v V(h - a_v)."""
+    with M(z) and V(z) the moment and the shear of the static pressure from the top down to z, M_v = M(h) - M(h - a_v) - a_v V(h - a_v);
+    in the earthquake (interpretation 239) each case's increments and the stem's inertia within a_v added, p_e = cos beta dP_s / h +
+    alpha_h gamma_c t uniform and the surcharge's triangle 2 cos beta dP_q u / h^2 at u above the base: p_e a_v^2/2 + 2 cos beta dP_q
+    a_v^3 / (3 h^2) and p_e a_v + cos beta dP_q a_v^2 / h^2, the larger of the cases'."""
     gf, h = inp.load_factor, geo.h
     av = min(CANTILEVER_SPAN * p.s, h)
     z1 = h - av
-    mu = gf * (rw.stem_moment(inp, ka, h, geo) - rw.stem_moment(inp, ka, z1, geo) - av / 1000.0 * rw.stem_shear(inp, ka, z1, geo))
-    vu = gf * (rw.stem_shear(inp, ka, h, geo) - rw.stem_shear(inp, ka, z1, geo))
-    return av, mu, vu
+    (m2, v2), (m1, v1) = static_moment(inp, ka, h, geo), static_moment(inp, ka, z1, geo)
+    mu, vu = m2 - m1 - av / 1000.0 * v1, v2 - v1
+    cb, hm, am = math.cos(math.radians(inp.backfill_slope_deg)), h / 1000.0, av / 1000.0
+    me = ve = 0.0
+    for _, dp, dq in increments(inp, ka, h):
+        pe = quake_pressure(inp, h, geo.tb, h, dp, 0.0)[0]
+        me = max(me, pe * am * am / 2.0 + 2.0 * cb * dq * am ** 3 / (3.0 * hm * hm))
+        ve = max(ve, pe * am + cb * dq * am * am / (hm * hm))
+    return av, gf * (mu + me), gf * (vu + ve)
 
 
 def vertical_trial(inp: RetainingWallInput, geo: Geometry, ka: float, cover: float, p: Panel, t: float, dia_h: int, dia: int) -> Vertical:
@@ -281,6 +330,7 @@ def _first(trials: list[Any]) -> Any:
 
 def stem_trial(inp: RetainingWallInput, geo: Geometry, ka: float, cover: float, p: Panel, t: float, dias: list[int]) -> CfStem:
     """The stem at thickness t: each band's smallest horizontal bar that passes, and the smallest vertical bar inside the bottom band's."""
+    geo = rw._with(geo, tt=t, tb=t)  # its inertia in the earthquake (interpretation 239)
     bands = tuple(_first([band_trial(inp, geo, ka, cover, p, i, t, dia) for dia in dias]) for i in range(BANDS))
     v = _first([vertical_trial(inp, geo, ka, cover, p, t, bands[-1].dia, dv) for dv in rw.WALL_BAR_DIAMETERS])
     dh = max(b.dia for b in bands)
@@ -314,6 +364,13 @@ class HeelLoad:
     case: str
     x: float  # m from the toe's end
     w: float
+    surcharge: bool = False  # with the surcharge's weight on the heel
+
+
+def heel_cases(st: Stability, B: float) -> list[tuple[Stability, int, Any]]:
+    """(the situation, the case's index, its pressure under the base) of every case the heel is designed for: the static two and, in
+    the earthquake, the four of its two senses (interpretation 239)."""
+    return [(sit, i, case) for sit in st.situations for i, case in enumerate(sit.cases(B))]
 
 
 def heel_loads(inp: RetainingWallInput, geo: Geometry, st: Stability) -> tuple[HeelLoad, ...]:
@@ -321,7 +378,7 @@ def heel_loads(inp: RetainingWallInput, geo: Geometry, st: Stability) -> tuple[H
     component of the thrust on the heel's plane spread across the heel, the heel's own weight, less the pressure under it and the
     uplift), at the stem's back face, at the heel's end, where the pressure under the base meets nought between them and, for layers
     parallel to a slope, where a boundary meets the water table or the base's top: w is linear between those (interpretations 209,
-    212)."""
+    212). In the earthquake's cases the weights times (1 + sign alpha_v) and the thrust by C_a (interpretation 239)."""
     gf, gc, m = inp.load_factor, inp.concrete_unit_weight_kn_m3, 1e-3
     x0, B, Db, h, Lh = (geo.toe + geo.tb) * m, geo.B * m, geo.db * m, geo.h * m, geo.heel * m
     tb_ = math.tan(math.radians(inp.backfill_slope_deg))
@@ -336,17 +393,17 @@ def heel_loads(inp: RetainingWallInput, geo: Geometry, st: Stability) -> tuple[H
     else:
         def column(x: float) -> float:
             return rw.soil_weight(inp, h) + inp.soil_unit_weight_kn_m3 * tb_ * (x - x0)
-    pv = {ld.key: ld.w for ld in st.loads if ld.key in ("pv", "pv_q")}
-    u0, ku = st.uplift(B)
     out = []
-    for i, case in enumerate(st.cases(B)):
+    for sit, i, case in heel_cases(st, B):
+        pv = {ld.key: ld.w for ld in sit.loads if ld.key in ("pv", "pv_q")}
+        u0, ku = sit.uplift(B)
         q0, k = case.line()
         xs = {x0, B, *([-q0 / k] if abs(k) > 1e-15 and x0 + 1e-9 < -q0 / k < B - 1e-9 else []),
               *(x for x in kinks if math.isfinite(x) and x0 + 1e-9 < x < B - 1e-9)}
         thrust = (pv.get("pv", 0.0) + (pv.get("pv_q", 0.0) if i == 0 else 0.0)) / Lh
         for x in sorted(xs):
-            w = gf * (column(x) + (inp.surcharge_kn_m2 if i == 0 else 0.0) + thrust + gc * Db - max(q0 + k * x, 0.0) - (u0 + ku * x))
-            out.append(HeelLoad(case.name, x, w))
+            w = gf * (sit.gv * (column(x) + (inp.surcharge_kn_m2 if i == 0 else 0.0) + gc * Db) + thrust - max(q0 + k * x, 0.0) - (u0 + ku * x))
+            out.append(HeelLoad(case.name, x, w, i == 0))
     return tuple(out)
 
 
@@ -494,6 +551,8 @@ class Rib:
     asv_min: float  # the least (Cl. 26.5.1.6)
     ld: float
     ties: tuple[Tie, ...]  # the horizontal ties by band, from the top
+    m_e: float = 0.0  # its own inertia in the earthquake, at its base, service: kN m (interpretation 239)
+    v_e: float = 0.0  # kN
 
     @property
     def as_prov(self) -> float:
@@ -526,6 +585,15 @@ def net_shear(vu: float, mu: float, d: float, theta: float) -> float:
     return max(vu - mu / (d / 1000.0) * math.tan(theta), 0.0)
 
 
+def rib_inertia(inp: RetainingWallInput, geo: Geometry, bw: float) -> tuple[float, float]:
+    """(moment, shear) at a counterfort's base from its own inertia in the earthquake, service, kN m and kN (interpretation 239): alpha_h
+    gamma_c b_w times its triangle heel x h / 2, horizontal at its centroid h/3 above the base; nought without the earthquake."""
+    if inp.earthquake != "seismic":
+        return 0.0, 0.0
+    f = inp.alpha_h * inp.concrete_unit_weight_kn_m3 * bw / 1000.0 * geo.heel / 1000.0 * geo.h / 1000.0 / 2.0
+    return f * geo.h / 3000.0, f
+
+
 def rib_trial(inp: RetainingWallInput, geo: Geometry, ka: float, cover: float, p: Panel, stem: CfStem, bw: float, link: int) -> Rib:
     """The counterfort bw thick with two-legged ties of one size: the smallest bar whose count for the steel fits in one layer (the
     largest otherwise), its shear and its ties."""
@@ -533,8 +601,9 @@ def rib_trial(inp: RetainingWallInput, geo: Geometry, ka: float, cover: float, p
     fys = is456.shear_fy(fy)
     t, Lh, h = stem.tb, geo.heel, geo.h
     s_m = p.s / 1000.0
-    mu = gf * s_m * rw.stem_moment(inp, ka, h, geo)
-    vu = gf * s_m * rw.stem_shear(inp, ka, h, geo)
+    m_e, v_e = rib_inertia(inp, geo, bw)
+    mu = gf * (s_m * rw.stem_moment(inp, ka, h, geo) + m_e)
+    vu = gf * (s_m * rw.stem_shear(inp, ka, h, geo) + v_e)
     theta = math.atan2(Lh, h)
     D = (t + Lh) * math.cos(theta)
     bf = is456.effective_flange_width("T", h, bw, t, p.s, False)
@@ -565,7 +634,7 @@ def rib_trial(inp: RetainingWallInput, geo: Geometry, ka: float, cover: float, p
         s_max = min(0.75 * d_band, TIE_MAX_SPACING)
         ties.append(Tie(req, link, tie_spacing(req, link, s_max), s_max))
     return Rib(bw, mu, vu, theta, D, d, bf, fl.mu_lim / 1e6, fl.doubly, fl.ast_req, as_min, 0.04 * bw * D, as_req, dia, count, clear, clear_min,
-               link, vu_net, tau, tc, is456.tau_c_max(fck), asv_need, asv_min, is456.development_length(dia, fck, fy), tuple(ties))
+               link, vu_net, tau, tc, is456.tau_c_max(fck), asv_need, asv_min, is456.development_length(dia, fck, fy), tuple(ties), m_e, v_e)
 
 
 def rib_at(inp: RetainingWallInput, geo: Geometry, ka: float, cover: float, p: Panel, stem: CfStem, bw: float) -> Rib:
@@ -692,10 +761,21 @@ def finish(sheet: CalcSheet, inp: RetainingWallInput, dz: Design, ka: float, cov
     sheet.section(f"{n}. Stem between the counterforts")
     n += 1
     sheet.step(f"{REF}, Cl. 40.2.1.1", "Factor for solid slabs on tau_c, by the stem's thickness", "k", f"t = {_n(stem.tb, 0)}", stem.bands[0].k, "", 2)
+    incs = increments(inp, ka, geo.h)
+    for g, dp, dq in incs:
+        sit = next(x for x in st.quakes if x.sign == g)
+        sheet.step(rw.QUAKE, f"Stem {sit.name}: the dynamic increments on its height, the soil's dP_s spread evenly over h with the stem's "
+                   "inertia, as dead load, and the surcharge's dP_q as a triangle from the top, as imposed load (interpretations 203, 239)",
+                   "dP_s, dP_q; p_e = cos beta dP_s / h + alpha_h gamma_c t", f"h = {_n(geo.h, 0)}, t = {_n(stem.tb, 0)}",
+                   f"{_n(dp, 2)}, {_n(dq, 2)} kN; {_n(quake_pressure(inp, geo.h, stem.tb, geo.h, dp, 0.0)[0], 2)}", "kN/m2")
     for i, b in enumerate(stem.bands, start=1):
-        sheet.step(rw.RANKINE, f"Band {i}, {_n(b.z1, 0)} to {_n(b.z2, 0)} mm below the top: the pressure where its moment is greatest, at "
-                   f"{_n(b.z, 0)} mm, the earth's" + (" and the water's" if wet else "") + " p_d and the surcharge's p_q (interpretation 208)",
-                   "p_d, p_q", "", f"{_n(b.pd, 2)}, {_n(b.pq, 2)}", "kN/m2")
+        how = ""
+        if incs:
+            how = (f", in the earthquake, (1 {'+' if b.case > 0 else '-'} alpha_v): p_d with p_e, p_q with the surcharge's increment "
+                   f"2 cos beta dP_q (1 - z/h) / h (interpretation 239)" if b.case else ", the static case governing")
+        sheet.step(rw.RANKINE if not b.case else rw.QUAKE, f"Band {i}, {_n(b.z1, 0)} to {_n(b.z2, 0)} mm below the top: the pressure where its "
+                   f"moment is greatest, at {_n(b.z, 0)} mm, the earth's" + (" and the water's" if wet else "") + " p_d and the surcharge's p_q "
+                   f"(interpretation 208){how}", "p_d, p_q", "", f"{_n(b.pd, 2)}, {_n(b.pq, 2)}", "kN/m2")
         sheet.step("Geometry", f"Band {i}: effective depth of its horizontal bars T{b.dia}, outermost on both faces", "d = t - c - phi/2",
                    f"{_n(stem.tb, 0)} - {_n(cover, 0)} - {b.dia}/2", b.d, "mm", 1)
         sheet.step(f"{REF}, Cl. 22.5.1, Table 12", f"Band {i}: factored moment over the counterforts, an interior support or the end's overhang, "
@@ -727,9 +807,11 @@ def finish(sheet: CalcSheet, inp: RetainingWallInput, dz: Design, ka: float, cov
     sheet.step(f"{REF}, Cl. 24.5", "Height of the stem above the base that it carries as a cantilever from the base: within the 45-degree lines "
                "from the counterforts' feet (interpretation 208)", "a_v = min(s/2, h)", f"min({_n(CANTILEVER_SPAN * p.s, 0)}, {_n(geo.h, 0)})", v.av,
                "mm", 0)
+    eq_v = (" + p_e a_v^2/2 + 2 cos beta dP_q a_v^3 / (3 h^2)", " + p_e a_v + cos beta dP_q a_v^2 / h^2") if incs else ("", "")
     sheet.step(f"{REF}, Table 18", "Factored moment at the stem's base: the pressure within a_v of the base, M(z) and V(z) being the moment and the "
-               "shear of the pressure from the top down to z", "M_v = gamma_f (M(h) - M(h - a_v) - a_v V(h - a_v))", "", v.mu, "kN m", 2)
-    sheet.step(f"{REF}, Table 18", "Factored shear at the stem's base", "V_v = gamma_f (V(h) - V(h - a_v))", "", v.vu, "kN", 2)
+               "shear of the pressure from the top down to z" + (", with each case's increments and the stem's inertia within a_v, the larger "
+               "(interpretation 239)" if incs else ""), f"M_v = gamma_f (M(h) - M(h - a_v) - a_v V(h - a_v){eq_v[0]})", "", v.mu, "kN m", 2)
+    sheet.step(f"{REF}, Table 18", "Factored shear at the stem's base", f"V_v = gamma_f (V(h) - V(h - a_v){eq_v[1]})", "", v.vu, "kN", 2)
     sheet.step("Geometry", f"Effective depth of the vertical bars T{v.dia} on the earth face, inside the horizontal ones", "d_v = t - c - phi_h - phi_v/2",
                f"{_n(stem.tb, 0)} - {_n(cover, 0)} - {stem.bands[-1].dia} - {v.dia}/2", v.d, "mm", 1)
     sheet.check("mulim_vertical", f"{REF}, Annex G-1.1(c)", "Stem's base: no compression steel needed", "M_v", v.mu, "<=", "M_u,lim", v.mu_lim, "kN m", 2)
@@ -749,9 +831,11 @@ def finish(sheet: CalcSheet, inp: RetainingWallInput, dz: Design, ka: float, cov
     n += 1
     up = " and the uplift" if st.u > 0 else ""
     for ld in heel.loads:
+        eq_h = ld.case.startswith("in the earthquake")
         sheet.step(f"{REF}, Table 18", f"Heel, {ld.case}: net factored load {_n(ld.x * 1000, 0)} mm from the toe's end, the soil"
-                   + (" and the surcharge" if q and ld.case == st.cases(B_m)[0].name else "") + (" and the thrust's vertical component" if geo.beta else "")
-                   + f" and the heel's weight down, the pressure under it{up} up (interpretation 209)", "w = gamma_f (sum w - q_b - u)", "", ld.w, "kN/m2", 2)
+                   + (" and the surcharge" if q and ld.surcharge else "") + (" and the thrust's vertical component" if geo.beta else "")
+                   + f" and the heel's weight down, the pressure under it{up} up (interpretation 209" + (", the weights times (1 +/- alpha_v), "
+                   "interpretation 239)" if eq_h else ")"), "w = gamma_f (sum w - q_b - u)", "", ld.w, "kN/m2", 2)
     sheet.step("Statics", "Heel: the greatest net load down and up", "w_down, w_up", "", f"{_n(heel.w_down, 2)}, {_n(heel.w_up, 2)}", "kN/m2")
     sheet.step(f"{REF}, Cl. 22.5.1, Table 12", "Heel spanning between the counterforts: factored moment with tension at the top, over the counterforts "
                "under the load down or at mid-span under the load up (interpretation 209)", "M_top = max(w_down max(s^2/12, a^2/2), w_up s^2/16)", "",
@@ -776,9 +860,9 @@ def finish(sheet: CalcSheet, inp: RetainingWallInput, dz: Design, ka: float, cov
     sheet.step(f"{REF}, Cl. 40.2.1.1", "Factor for solid slabs on tau_c, by the base's thickness", "k", f"D_b = {_n(geo.db, 0)}", heel.k, "", 2)
     sheet.check("shear_heel", f"{REF}, Cl. 40.2.1.1, Table 19", "Heel: shear at the counterforts, on the bars in tension there", "tau_v", heel.tau, "<=",
                 "k tau_c", heel.tc, "N/mm2", 3)
-    for i, c in enumerate(st.cases(B_m)):
+    for i, (_, _, c) in enumerate(heel_cases(st, B_m)):
         sheet.step(f"{REF}, Table 18", f"Toe, {c.name}: factored moment at the stem's front face, the pressure{up} up, the toe's weight down, the soil "
-                   "over it left out", "M_u,toe", "", act.toe_by_case[i], "kN m", 2)
+                   "over it left out" + (" (interpretation 203)" if i >= 2 else ""), "M_u,toe", "", act.toe_by_case[i], "kN m", 2)
     for lay, what in ((bottom, "toe"), (top, "top")):
         face = lay.name
         sheet.step("Geometry", f"Effective depth of the {face} bars across the base, T{lay.dia}, outermost", "d = D_b - c - phi/2",
@@ -807,9 +891,17 @@ def finish(sheet: CalcSheet, inp: RetainingWallInput, dz: Design, ka: float, cov
     sheet.section(f"{n}. Counterforts")
     n += 1
     mh, vh = rw.stem_moment(inp, ka, geo.h, geo), rw.stem_shear(inp, ka, geo.h, geo)
+    if incs:
+        sheet.step(rw.QUAKE, "Counterfort's own inertia in the earthquake, horizontal at its centroid h/3 above the base, and its moment there "
+                   "(interpretation 239)", "F_e = alpha_h gamma_c b_w heel h / 2; M_e = F_e h / 3",
+                   f"{_n(inp.alpha_h, 3)} x {_n(inp.concrete_unit_weight_kn_m3, 1)} x {_n(rib.bw / 1000, 3)} x {_n(geo.heel / 1000, 3)} x "
+                   f"{_n(geo.h / 1000, 3)} / 2", f"{_n(rib.v_e, 2)} kN; {_n(rib.m_e, 2)}", "kN m")
     sheet.step(f"{REF}, Table 18", "Factored moment at the counterfort's base: the pressure on a spacing of the stem over its whole height "
-               "(interpretation 210)", "M_u = gamma_f s M(h)", f"{_n(gf, 2)} x {_n(s_m, 3)} x {_n(mh, 2)}", rib.mu, "kN m", 2)
-    sheet.step(f"{REF}, Table 18", "Factored shear at its base", "V_u = gamma_f s V(h)", f"{_n(gf, 2)} x {_n(s_m, 3)} x {_n(vh, 2)}", rib.vu, "kN", 2)
+               "(interpretation 210" + (", the earthquake's the larger case's, and its own inertia, interpretation 239)" if incs else ")"),
+               "M_u = gamma_f (s M(h) + M_e)" if incs else "M_u = gamma_f s M(h)",
+               f"{_n(gf, 2)} x ({_n(s_m, 3)} x {_n(mh, 2)} + {_n(rib.m_e, 2)})" if incs else f"{_n(gf, 2)} x {_n(s_m, 3)} x {_n(mh, 2)}", rib.mu, "kN m", 2)
+    sheet.step(f"{REF}, Table 18", "Factored shear at its base", "V_u = gamma_f (s V(h) + F_e)" if incs else "V_u = gamma_f s V(h)",
+               f"{_n(gf, 2)} x ({_n(s_m, 3)} x {_n(vh, 2)} + {_n(rib.v_e, 2)})" if incs else f"{_n(gf, 2)} x {_n(s_m, 3)} x {_n(vh, 2)}", rib.vu, "kN", 2)
     sheet.step("Geometry", "Slope of its back edge from the vertical", "theta = atan(heel / h)", f"atan({_n(geo.heel, 0)} / {_n(geo.h, 0)})",
                math.degrees(rib.theta), "deg", 2)
     sheet.step("Geometry", f"Its depth at the base normal to the back edge, and the effective depth to {rib.count}-T{rib.dia} inside T{rib.link} ties",
@@ -891,7 +983,7 @@ def finish(sheet: CalcSheet, inp: RetainingWallInput, dz: Design, ka: float, cov
     rw.common_flags(sheet, inp, key)
     sheet.flag("info", f"{p.n} counterforts {rib.bw:.0f} thick at {p.s:.0f} centres in each panel, its ends {p.a:.0f} beyond the end ones: the stem "
                        "and the heel are designed as slabs continuous over them, the counterforts as T-beams cantilevered from the base, tied to "
-                       "the stem and the heel; the static case (interpretations 207 to 210).")
+                       "the stem and the heel (interpretations 207 to 210" + ("; in the earthquake, interpretation 239" if incs else "") + ").")
     sheet.flag("info", "The span-to-depth rules of Cl. 23.2.1 are not applied to the stem: the active pressure assumes the wall yields "
                        "(interpretation 170).")
     if any(x is not None for x in (inp.stem_base_mm, inp.base_thickness_mm, inp.toe_mm)) and not dz.passes:
@@ -942,12 +1034,12 @@ def finish(sheet: CalcSheet, inp: RetainingWallInput, dz: Design, ka: float, cov
              "m_sup": round(b.m_sup, 6), "m_span": round(b.m_span, 6), "v": round(b.v, 6), "d": b.d, "mu_lim": round(b.mu_lim, 6),
              "as_sup": round(b.as_sup, 4), "as_span": round(b.as_span, 4), "as_min": round(b.as_min, 4), "back": b.back.spacing,
              "front": b.front.spacing, "back_area": round(b.back.area, 4), "front_area": round(b.front.area, 4), "k": round(b.k, 6),
-             "tau": round(b.tau, 6), "tc": round(b.tc, 6)} for b in stem.bands],
+             "tau": round(b.tau, 6), "tc": round(b.tc, 6), "case": b.case} for b in stem.bands],
             "vertical": {"av": v.av, "dia": v.dia, "d": v.d, "mu": round(v.mu, 6), "vu": round(v.vu, 6), "mu_lim": round(v.mu_lim, 6),
                          "as_flex": round(v.as_flex, 4), "as_min": round(v.as_min, 4), "s": v.bars.spacing, "area": round(v.bars.area, 4),
                          "tau": round(v.tau, 6), "tc": round(v.tc, 6), "ld": round(v.ld, 3)},
             "front": {"dia": stem.front.bars.dia, "s": stem.front.bars.spacing, "req": round(stem.front.req, 4)}},
-        "heel_slab": {"loads": [{"x": round(x.x * 1000, 3), "w": round(x.w, 6)} for x in heel.loads], "w_down": round(heel.w_down, 6),
+        "heel_slab": {"loads": [{"case": x.case, "x": round(x.x * 1000, 3), "w": round(x.w, 6)} for x in heel.loads], "w_down": round(heel.w_down, 6),
                       "w_up": round(heel.w_up, 6), "m_top": round(heel.m_top, 6), "m_bottom": round(heel.m_bottom, 6), "v": round(heel.v, 6),
                       "k": round(heel.k, 6), "tau": round(heel.tau, 6), "tc": round(heel.tc, 6), "top": along_data(heel.top),
                       "bottom": along_data(heel.bottom)},
@@ -958,7 +1050,7 @@ def finish(sheet: CalcSheet, inp: RetainingWallInput, dz: Design, ka: float, cov
                         "as_min": round(rib.as_min, 4), "as_max": round(rib.as_max, 4), "dia": rib.dia, "count": rib.count, "link": rib.link,
                         "clear": round(rib.clear, 3), "vu_net": round(rib.vu_net, 6), "tau": round(rib.tau, 6), "tc": round(rib.tc, 6),
                         "asv_need": round(rib.asv_need, 4), "asv_min": round(rib.asv_min, 4), "ld": round(rib.ld, 3),
-                        "ties": [tie_data(t) for t in rib.ties], "vties": tie_data(vt)},
+                        "ties": [tie_data(t) for t in rib.ties], "vties": tie_data(vt), "m_e": round(rib.m_e, 6), "v_e": round(rib.v_e, 6)},
         "anchorage_stem": {"need": round(need_s, 3), "down": round(down_s, 3), "leg": leg_s, "leg_max": round(leg_max, 3)},
         "anchorage_counterfort": {"need": round(need_r, 3), "down": round(down_r, 3), "leg": leg_r, "leg_max": round(leg_r_max, 3)},
         "ends": {"stem": [round(x, 3) for x in cf.end_stem], "heel": [round(x, 3) for x in cf.end_heel]},
@@ -982,7 +1074,8 @@ def reinforcement_of(inp: RetainingWallInput, dz: Design, cover: float) -> dict[
         "wall": "counterfort",
         "cover": cover, "df": geo.df, "hr": geo.hr, "H": geo.H, "h": geo.h, "db": geo.db, "tt": geo.tt, "tb": geo.tb, "toe": geo.toe, "heel": geo.heel,
         "B": geo.B, "beta": geo.beta, "length": inp.length_mm,
-        "water": None if inp.water != "water_table" else inp.water_table_mm, "quake": None,
+        "water": None if inp.water != "water_table" else inp.water_table_mm,
+        "quake": None if inp.earthquake != "seismic" else {"ah": inp.alpha_h, "av": round(rw.quake_alpha_v(inp), 4)},
         "layers": None if not rw.profiled(inp) else [{"top": round(ly.top * 1000.0, 3), "gamma": ly.gamma, "phi": ly.phi, "c": ly.c}
                                                      for ly in rw.soils(inp)],
         "panel": {"n": p.n, "s": p.s, "a": p.a, "positions": list(p.positions)},
@@ -1011,15 +1104,15 @@ def reinforcement_of(inp: RetainingWallInput, dz: Design, cover: float) -> dict[
 def _stem_chart(inp: RetainingWallInput, dz: Design, ka: float) -> dict[str, Any]:
     """The stem's factored moments along the wall by depth, against the moment of resistance of each band's bars."""
     stem, p, h = dz.stem, dz.cf.panel, dz.geo.h
-    fck, fy, gf, q = float(inp.fck), float(inp.fy), inp.load_factor, inp.surcharge_kn_m2
+    fck, fy, gf = float(inp.fck), float(inp.fy), inp.load_factor
     s, a = _sa(p)
     zs = sorted({h * i / 60.0 for i in range(61)})
+    incs = increments(inp, ka, h)
     sup, span = [], []
-    for z in zs:
-        pd = pressure_at(inp, ka, z, 0.0)
-        pq = pressure_at(inp, ka, z, q) - pd
-        sup.append([round(z / 1000.0, 4), round(gf * max(pd * s * s / 12.0 + pq * s * s / 9.0, (pd + pq) * a * a / 2.0), 2)])
-        span.append([round(z / 1000.0, 4), round(gf * (pd * s * s / 16.0 + pq * s * s / 12.0), 2)])
+    for z in zs:  # the largest of the cases (interpretation 239)
+        ps = pressures(inp, ka, incs, h, stem.tb, z)
+        sup.append([round(z / 1000.0, 4), round(max(gf * max(pd * s * s / 12.0 + pq * s * s / 9.0, (pd + pq) * a * a / 2.0) for _, pd, pq in ps), 2)])
+        span.append([round(z / 1000.0, 4), round(max(gf * (pd * s * s / 16.0 + pq * s * s / 12.0) for _, pd, pq in ps), 2)])
     back = [pt for b in stem.bands for pt in ([round(b.z1 / 1000.0, 4), round(rw.resistance(b.back.area, b.d, fck, fy), 2)],
                                               [round(b.z2 / 1000.0, 4), round(rw.resistance(b.back.area, b.d, fck, fy), 2)])]
     front = [pt for b in stem.bands for pt in ([round(b.z1 / 1000.0, 4), round(rw.resistance(b.front.area, b.d, fck, fy), 2)],
@@ -1028,4 +1121,5 @@ def _stem_chart(inp: RetainingWallInput, dz: Design, ka: float) -> dict[str, Any
             "x": {"label": "depth below the stem's top", "unit": "m"}, "y": {"label": "M", "unit": "kN m"},
             "series": [{"name": "Over the counterforts", "kind": "line", "points": sup}, {"name": "At mid-span", "kind": "line", "points": span},
                        {"name": "Earth face bars", "kind": "line", "points": back}, {"name": "Front face bars", "kind": "line", "points": front}],
-            "note": "Per metre of height. Each of the three bands is designed for the greatest pressure in it."}
+            "note": "Per metre of height. Each of the three bands is designed for the greatest pressure in it"
+                    + (", the static case or the earthquake's, whichever is larger." if incs else ".")}

@@ -621,6 +621,8 @@ def counterfort_drawing(inp: RetainingWallInput, r: dict[str, Any]) -> dict[str,
            "assumes no water pressure."] if r.get("water") is None else
           [f"The design takes a water table {r['water']:.0f} mm below the top of the backfill, with its pressure on the wall and the uplift "
            "under the base; weep holes and a filter would lower it."]),
+        *([f"The design takes the earthquake, alpha_h {r['quake']['ah']:g} and alpha_v {r['quake']['av']:g}: Mononobe and Okabe's pressure and "
+           "the inertia of the wall, the counterforts and the soil over the heel (IS 1893 (Part 3))."] if r.get("quake") else []),
         *([("The design takes the soil in " + {2: "two", 3: "three"}[len(r["layers"])] + (" layers parallel to the backfill" if r.get("beta") else
             " level layers") + " as drawn, the deepest under the base and in front" if len(r["layers"]) > 1 else "The design takes a cohesive soil")
            + "; check the soil on site before backfilling."]

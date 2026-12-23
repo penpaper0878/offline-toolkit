@@ -347,7 +347,10 @@ ELEMENTS: dict[str, ElementSpec] = {
             "Counterforts at even centres in each panel, its ends s/sqrt 6 beyond the end ones; the stem of uniform thickness in three bands "
             "of its height and the heel as slabs continuous over them by the coefficients of Table 12 and Table 13, the stem's bottom half a "
             "spacing a cantilever from the base, each counterfort a T-beam cantilevered from the base with its bars in one layer, tied to "
-            "the stem and the heel; the static case only, not in the earthquake (interpretations 207 to 210).",
+            "the stem and the heel (interpretations 207 to 210). In the earthquake the stem's bands and bottom take the soil's increment "
+            "uniform over the height with the stem's inertia as dead load and the surcharge's a triangle as imposed, the counterforts the "
+            "stem's moment on a spacing with their own inertia, and the heel every case; the base sized again with thicker counterforts "
+            "where they are needed (interpretation 239).",
             "Rankine's active pressure, drained or with a level water table: below it the soil's effective pressure and the water's full "
             "pressure, the water in front not above the ground there, and the uplift linear between the heads at the heel's and the toe's "
             "ends (interpretations 199, 200). No flow through the soil.",
@@ -357,7 +360,7 @@ ELEMENTS: dict[str, ElementSpec] = {
             "and the least depth (interpretations 204, 212). In the earthquake, layers of cohesionless soil each on its own Mononobe and "
             "Okabe coefficients; a cohesive soil for the static case only.",
             "The earthquake, as chosen, by the pseudo-static method: Mononobe and Okabe's pressure on the heel's plane, "
-            "its increments at H_v/2 and 2 H_v/3, the inertia of the wall and the soil over the heel, both senses of the vertical "
+            "its increments at H_v/2 and 2 H_v/3, the inertia of the wall, any counterforts and the soil over the heel, both senses of the vertical "
             "coefficient, at the factors of Cl. 20 and within the middle third (interpretations 201 to 203). The seismic coefficients are "
             "entered from IS 1893 for the site.",
             "With a water table in the earthquake, the submerged soil's water moves with it: below the water table, Mononobe and Okabe's "

@@ -32,7 +32,9 @@ base, its head varying linearly from the heel's end to the toe's (interpretation
 With counterforts (STR-052; interpretations 207 to 210; ``retaining_wall_counterfort``), the stem is of uniform thickness and
 spans along the wall between counterforts behind it, the heel spans between them, and each counterfort is a T-beam cantilevered
 from the base with the stem its flange, tied to the stem and the heel. The stability, the pressure under the base, the toe and the
-shear key are as above, the counterforts' concrete counted in place of the soil they displace.
+shear key are as above, the counterforts' concrete counted in place of the soil they displace. In the earthquake (STR-066,
+interpretation 239) the stem's bands, its bottom and the counterforts take the pressure's increments and their own inertia, and the
+heel the earthquake's cases.
 
 Worked example (the defaults): 4000 mm of earth retained above the ground in front, soil of 18 kN/m3 and phi 30 degrees, a
 level backfill with 10 kN/m2 of surcharge, safe bearing pressure 200 kN/m2, mu 0.5, stem 200 mm at the top, M25 and Fe 415.
@@ -60,7 +62,7 @@ from app.modules.structural.domain.slab import Bars, spacing_for
 _f, _n = iso._f, iso._n
 
 ELEMENT_TYPE = "retaining_wall"
-ENGINE_VERSION = "1.9.0"
+ENGINE_VERSION = "1.10.0"
 QUAKE = "IS 1893 (Part 3):2014"
 QUAKE_GENERAL = "IS 1893 (Part 1):2016"
 CODE_BASIS = ("IS 456:2000", "IS 875 (Part 1):1987", "IS 2502:1963", QUAKE, QUAKE_GENERAL)
@@ -99,7 +101,7 @@ class RetainingWallInput(BaseModel):
     wall: Literal["cantilever", "counterfort"] = _f(
         "cantilever", "Type of wall", "Member",
         labels={"cantilever": "Cantilever: the stem and the heel cantilevered", "counterfort": "Counterforts: the stem and the heel spanning between them"},
-        description="Counterforts behind the stem, tying it to the heel, suit high walls. Designed for the static case (interpretation 207)")
+        description="Counterforts behind the stem, tying it to the heel, suit high walls (interpretations 207 to 210; in the earthquake 239)")
     counterfort_spacing_mm: float = _f(3000, "Greatest spacing of the counterforts", "Member", "mm", show_if={"wall": ["counterfort"]}, ge=1500,
                                        le=6000, description="Centre to centre. The fewest counterforts in a panel at this spacing or less, the "
                                                             "panel's ends 0.41 of a spacing beyond the end ones (interpretation 207)")
@@ -228,9 +230,6 @@ class RetainingWallInput(BaseModel):
                     raise ValueError("The backfill's slope and the earthquake's inclination together reach the soil's angle of friction"
                                      f"{where} (beta + lambda >= phi): the backfill would not stand in the earthquake; flatten it.")
         if self.wall == "counterfort":
-            if self.earthquake == "seismic":
-                raise ValueError("A counterfort wall is designed for the static case only: the earthquake's pressure is designed for the "
-                                 "cantilever wall (interpretation 207).")
             if self.stem_base_mm is not None and self.stem_base_mm != self.stem_top_mm:
                 raise ValueError("A counterfort wall's stem is of uniform thickness: leave its thickness at the base blank, or enter it equal "
                                  "to the top's.")
@@ -1725,6 +1724,12 @@ def passing_toe(inp: RetainingWallInput, ka: float, cover: float, geo: Geometry,
     return None
 
 
+def with_ribs(inp: RetainingWallInput, bw: float) -> RetainingWallInput:
+    """The input with the counterforts' thickness bw, for sizing the base with them (interpretation 239); the input itself where it is the
+    thickness entered."""
+    return inp if bw == inp.counterfort_thickness_mm else inp.model_copy(update={"counterfort_thickness_mm": bw})
+
+
 def top_of(inp: RetainingWallInput, stem: Any) -> float:
     """The stem's thickness at the top: as entered, or for a counterfort wall the uniform stem's (interpretation 208)."""
     return float(stem.tb) if inp.wall == "counterfort" else float(inp.stem_top_mm)
@@ -1793,17 +1798,29 @@ def search(inp: RetainingWallInput) -> Design | str:
                 return reason
             db += STEP
             continue
-        if inp.toe_mm is not None and inp.heel_mm is not None:
-            toe, heel = float(inp.toe_mm), float(inp.heel_mm)
-        else:
-            sized = size_base(inp, ka, inp.retained_height_mm, df, db, top_of(inp, stem), stem.tb, trial_key_depth(inp))
-            if sized is None:
-                return (f"No base up to {MAX_WIDTH / 1000:.0f} m wide keeps the wall from overturning and sliding with the pressure under it "
-                        "within the safe bearing pressure: check the soil's friction and bearing pressure, or enter the base.")
-            toe, heel = sized
-        done = complete(inp, ka, cover, _with(geo, tb=stem.tb, tt=top_of(inp, stem), toe=toe, heel=heel), stem_ok, stem, df_min)
+        given = inp.toe_mm is not None and inp.heel_mm is not None
+        bw, tried = float(inp.counterfort_thickness_mm), set()
+        while True:
+            if given:
+                toe, heel = float(inp.toe_mm), float(inp.heel_mm)  # type: ignore[arg-type]
+            else:
+                sized = size_base(with_ribs(inp, bw), ka, inp.retained_height_mm, df, db, top_of(inp, stem), stem.tb, trial_key_depth(inp))
+                if sized is None:
+                    return (f"No base up to {MAX_WIDTH / 1000:.0f} m wide keeps the wall from overturning and sliding with the pressure under it "
+                            "within the safe bearing pressure: check the soil's friction and bearing pressure, or enter the base.")
+                toe, heel = sized
+            done = complete(inp, ka, cover, _with(geo, tb=stem.tb, tt=top_of(inp, stem), toe=toe, heel=heel), stem_ok, stem, df_min)
+            # a counterfort wall sized with counterforts thinner than its own and not stable with them: sized again with theirs, until it is
+            # stable or their thickness repeats (interpretation 239)
+            if given or done is None or done[0].cf is None or not done[0].cf.rib.passes or stable(inp, done[0].st, done[0].geo.B / 1000.0):
+                break
+            tried.add(bw)
+            bw = done[0].cf.rib.bw
+            if bw in tried:
+                break
         if done is None:
-            reason = "The base's thickness entered needs compression steel at a face of the stem, or its bars do not fit: increase it or leave it blank."
+            reason = ("The base's thickness entered needs compression steel at a face of the stem, or its bars do not fit: increase it or leave it blank."
+                      if entered else "No base up to 2 m thick passes: the bars across it need compression steel or do not fit.")
             if entered:
                 return reason
             db += STEP
@@ -1816,6 +1833,8 @@ def search(inp: RetainingWallInput) -> Design | str:
             return thinner(inp, ka, cover, design) if free else design
         if reported is None:
             reported = design
+        reason = ("No counterfort up to 1 m thick carries the pressure on a spacing with its bars in one layer: enter a smaller spacing of "
+                  "the counterforts." if design.cf is not None and not design.cf.rib.passes else "")
         db += STEP
     if reported is not None and inp.founding_depth_mm is not None:
         return reported

@@ -81,11 +81,29 @@ CASES: list[tuple[str, dict] | tuple[str, dict, set[str]]] = [
     ("stem entered", dict(stem_top_mm=300, stem_base_mm=300)),
     ("base entered", dict(base_thickness_mm=600, toe_mm=1400, heel_mm=3700)),
     ("base entered too narrow", dict(base_thickness_mm=550, toe_mm=600, heel_mm=2500), {"sliding", "middle_third", "bearing", "shear_heel"}),
+    # the earthquake (STR-066, interpretation 239)
+    ("earthquake", dict(earthquake="seismic")),
+    ("earthquake, 4 m of earth", dict(earthquake="seismic", retained_height_mm=4000)),
+    ("earthquake, shear key", dict(earthquake="seismic", sliding_resistance="key")),
+    ("earthquake, passive pressure, alpha_v nought, bearing increased", dict(earthquake="seismic", sliding_resistance="passive", alpha_v=0.0,
+                                                                               bearing_increase_pct=25)),
+    ("earthquake, sloping backfill", dict(earthquake="seismic", alpha_h=0.08, retained_height_mm=5000, backfill_slope_deg=10)),
+    ("earthquake, two layers", dict(earthquake="seismic", layers="two")),
+    ("earthquake, water below the base, a key", dict(earthquake="seismic", water="water_table", water_table_mm=7000, sliding_resistance="key")),
+    ("earthquake, strong shaking, strong soil, a key", dict(earthquake="seismic", alpha_h=0.16, phi_deg=36, soil_unit_weight_kn_m3=20,
+                                                           sliding_resistance="key")),
+    ("earthquake, counterforts close, Fe500 M30", dict(earthquake="seismic", counterfort_spacing_mm=2200, fy=500, fck=30)),
+    ("earthquake, strong shaking, 5 m, a key: the base sized again with thicker counterforts", dict(earthquake="seismic", alpha_h=0.16,
+                                                                                                retained_height_mm=5000, sliding_resistance="key")),
+    ("earthquake, the static wall's base entered", dict(earthquake="seismic", base_thickness_mm=550, toe_mm=1400, heel_mm=3700),
+     {"sliding_eq", "bearing_eq", "shear_heel", "shear_toe"}),
 ]
 
 STOPS: list[tuple[str, dict, str]] = [
     ("the stem entered far too thin", dict(retained_height_mm=8000, stem_top_mm=150, stem_base_mm=150), "The stem's thickness entered needs"),
     ("soil too weak for any base", dict(retained_height_mm=8000, sbc_kn_m2=60), "No base up to 15 m wide"),
+    ("8 m in the earthquake: no counterfort up to 1 m thick", dict(retained_height_mm=8000, earthquake="seismic", sliding_resistance="key"),
+     "No counterfort up to 1 m thick"),
 ]
 
 RIB_BARS = (16, 20, 25, 32)
@@ -116,31 +134,37 @@ def panel(s: dict) -> tuple[int, float, float]:
 
 # ------------------------------------------------------------------------------------------------------------ statics
 
-def rib_weight(s: dict, st: dict, db: float, tb: float, toe: float, heel: float) -> tuple[float, float]:
-    """(W per metre of wall, its x from the toe): the counterforts' concrete less the soil they displace."""
+def rib_weight(s: dict, st: dict, db: float, tb: float, toe: float, heel: float) -> tuple[float, float, float]:
+    """(W per metre of wall, its x from the toe, its height above the base's underside): the counterforts' concrete less the soil they
+    displace."""
     _, sp, _ = panel(s)
     bw = s.get("_bw", s["counterfort_thickness_mm"])
     m = 1e-3
     x0, Db, H = (toe + tb) * m, db * m, st["H"] * m
-    area, xc, _ = cw.centroid([(x0, Db), (x0 + heel * m, Db), (x0, H)])
+    area, xc, yc = cw.centroid([(x0, Db), (x0 + heel * m, Db), (x0, H)])
     h = H - Db
     mean = cw._column(items_of(s), h) / h
     if cw.profiled_h(s):  # the mean over the soil above the heel, to its sloping surface (interpretation 212)
         mean = st["w_soil"] / (heel * m * (h + (st["hv"] - st["H"]) * m / 2))
-    return (s["concrete_unit_weight_kn_m3"] - mean) * area * bw / sp, xc
+    return (s["concrete_unit_weight_kn_m3"] - mean) * area * bw / sp, xc, yc
 
 
 def cf_statics(s: dict, df: float, db: float, tb: float, toe: float, heel: float, key: float = 0.0, sign: int = 0, quakes: bool = True) -> dict:
-    """The cantilever wall's statics with the stem uniform and the counterforts' weight added, the pressure balanced again."""
+    """The cantilever wall's statics with the stem uniform and the counterforts' weight added, the pressure balanced again; in an
+    earthquake's case their weight times (1 + sign alpha_v) and their inertia alpha_h W at their centroid (interpretation 239). The
+    earthquake's cases come back here through the patched ``cw.statics``."""
     if s.get("wall") != "counterfort":
         return _STATICS(s, df, db, tb, toe, heel, key, sign, quakes)
     st = _STATICS(dict(s, stem_top_mm=tb), df, db, tb, toe, heel, key, sign, quakes)
-    dw, xc = rib_weight(s, st, db, tb, toe, heel)
+    dw, xc, yc = rib_weight(s, st, db, tb, toe, heel)
     B = st["B"] / 1000
-    w_d, mr_d = st["w_d"] + dw, st["mr_d"] + dw * xc
+    gv, fe = st["gv"], (s["alpha_h"] * dw if sign else 0.0)
+    w_d, mr_d = st["w_d"] + gv * dw, st["mr_d"] + gv * dw * xc
+    ph, mo_e = st["ph"] + fe, st["mo_e"] + fe * yc
     resistance = s["friction"] * max(0.9 * w_d - st["u"], 0.0) + 0.9 * st["pp"]
-    return st | dict(w_d=w_d, mr_d=mr_d, restoring=0.9 * mr_d, resistance=resistance, fs=resistance / st["ph"] if st["ph"] > 0 else math.inf,
-                     cases=tuple(cw.pressure(c["v"] + dw, c["m"] + dw * xc, B) for c in st["cases"]), w_cf=dw)
+    return st | dict(w_d=w_d, mr_d=mr_d, restoring=0.9 * mr_d, resistance=resistance, fs=resistance / ph if ph > 0 else math.inf, ph=ph,
+                     pe=st["pe"] + fe, mo_e=mo_e, overturning=st["overturning"] + 1.4 * fe * yc, w_cf=dw, fe_cf=fe, y_cf=yc,
+                     cases=tuple(cw.pressure(c["v"] + gv * dw, c["m"] + gv * dw * xc - fe * yc, B) for c in st["cases"]))
 
 
 # ------------------------------------------------------------------------------------------------------------ the stem
@@ -152,6 +176,42 @@ def p_at(s: dict, z: float, q: float) -> float:
         return cw.pa(s, u, zw, q) * math.cos(math.radians(s["backfill_slope_deg"])) + cw.u_water(u, zw)
     ka = cw.ka_coulomb(s["phi_deg"], s["backfill_slope_deg"])
     return ka * math.cos(math.radians(s["backfill_slope_deg"])) * (cw.sigma(s, u, zw) + q) + cw.u_water(u, zw)
+
+
+def increments(s: dict, h: float) -> list[tuple[float, float]]:
+    """(dP_s, dP_q) of each of the earthquake's cases on the stem h mm high, by the cantilever wall's hand check (the trial wedges)."""
+    return cw.stem_increments(s, h / 1000) if s["earthquake"] == "seismic" else []
+
+
+def p_quake(s: dict, h: float, t: float, z: float, dps: float, dpq: float) -> tuple[float, float]:
+    """(dead, imposed) the earthquake's pressure z mm below the top: the soil's increment uniform over h with the stem's inertia, the
+    surcharge's a triangle from 2 dP_q / h at the top (interpretations 203, 239)."""
+    cb, hs = math.cos(math.radians(s["backfill_slope_deg"])), h / 1000
+    return cb * dps / hs + s["alpha_h"] * s["concrete_unit_weight_kn_m3"] * t / 1000, 2 * cb * dpq / hs * (1 - z / h)
+
+
+def p_cases(s: dict, h: float, t: float, z: float) -> list[tuple[int, float, float]]:
+    """(case, p_d, p_q) z mm below the top: the static, and each earthquake's case with its pressure added."""
+    q = s["surcharge_kn_m2"]
+    pd = p_at(s, z, 0.0)
+    pq = p_at(s, z, q) - pd
+    out = [(0, pd, pq)]
+    for g, (dps, dpq) in zip((1, -1), increments(s, h), strict=False):
+        ed, eq = p_quake(s, h, t, z, dps, dpq)
+        out.append((g, pd + ed, pq + eq))
+    return out
+
+
+def quake_over(s: dict, h: float, t: float, a: float, b: float) -> tuple[float, float]:
+    """(moment about the level b, force) of the earthquake's pressure between a and b mm below the top, the larger case's each, by
+    Simpson's rule (the pressure is linear)."""
+    am, bm = a / 1000, b / 1000
+    mm = vv = 0.0
+    for dps, dpq in increments(s, h):
+        def pe(u: float, dps: float = dps, dpq: float = dpq) -> float:
+            return sum(p_quake(s, h, t, u * 1000, dps, dpq))
+        mm, vv = max(mm, cw.simpson(lambda u, pe=pe: pe(u) * (bm - u), am, bm, 2)), max(vv, cw.simpson(pe, am, bm, 2))
+    return mm, vv
 
 
 @functools.cache
@@ -177,22 +237,24 @@ def cuts(s: dict) -> list[float]:
 
 
 @functools.cache
-def band_actions(items: tuple, h: float, sp: float, a: float, i: int) -> dict:
-    """The band's greatest support moment, span moment, shear and pressure, scanning it."""
+def band_actions(items: tuple, h: float, sp: float, a: float, i: int, t: float) -> dict:
+    """The band's greatest support moment (and its case), span moment, shear and pressure, scanning it in every case."""
     s = dict(items)
-    gf, q = s["load_factor"], s["surcharge_kn_m2"]
+    gf = s["load_factor"]
     z1, z2 = h * i / 3, h * (i + 1) / 3
     S, A = sp / 1000, a / 1000
     zs = [z1 + (z2 - z1) * j / 60 for j in range(61)] + [c + e for c in cuts(s) if z1 < c < z2 for e in (-1e-6, 1e-6)]
     m_sup = m_span = v = p_max = 0.0
+    case = 0
     for z in zs:
-        pd = p_at(s, z, 0.0)
-        pq = p_at(s, z, q) - pd
-        m_sup = max(m_sup, gf * max(pd * S * S * TABLE12["dead_support"] + pq * S * S * TABLE12["imposed_support"], (pd + pq) * A * A / 2))
-        m_span = max(m_span, gf * (pd * S * S * TABLE12["dead_span"] + pq * S * S * TABLE12["imposed_span"]))
-        v = max(v, gf * (pd + pq) * max(TABLE13 * S, A))
-        p_max = max(p_max, pd + pq)
-    return dict(z1=z1, z2=z2, m_sup=m_sup, m_span=m_span, v=v, p_max=p_max)
+        for g, pd, pq in p_cases(s, h, t, z):
+            ms = gf * max(pd * S * S * TABLE12["dead_support"] + pq * S * S * TABLE12["imposed_support"], (pd + pq) * A * A / 2)
+            if ms > m_sup + 1e-9:
+                m_sup, case = ms, g
+            m_span = max(m_span, gf * (pd * S * S * TABLE12["dead_span"] + pq * S * S * TABLE12["imposed_span"]))
+            v = max(v, gf * (pd + pq) * max(TABLE13 * S, A))
+            p_max = max(p_max, pd + pq)
+    return dict(z1=z1, z2=z2, m_sup=m_sup, m_span=m_span, v=v, p_max=p_max, case=case)
 
 
 def fits(s: dict, sp: float, dia: float, D: float) -> bool:
@@ -201,7 +263,7 @@ def fits(s: dict, sp: float, dia: float, D: float) -> bool:
 
 def band(s: dict, h: float, sp: float, a: float, i: int, t: float, dia: int, cover: float) -> dict:
     fck, fy = float(s["fck"]), float(s["fy"])
-    out = dict(band_actions(items_of(s), h, sp, a, i))
+    out = dict(band_actions(items_of(s), h, sp, a, i, t))
     d = t - cover - dia / 2
     lim = cw.mu_lim(fck, fy, 1000, d)
     out |= dict(dia=dia, d=d, mu_lim=lim, as_min=cw.pct(fy) * 1000 * t / 2, k=cw.k_slab(t), flex=out["m_sup"] <= lim, ok=False)
@@ -222,6 +284,8 @@ def vertical(s: dict, h: float, sp: float, t: float, dia_h: int, dia: int, cover
     fck, fy, gf = float(s["fck"]), float(s["fy"]), s["load_factor"]
     av = min(sp / 2, h)
     mm, vv = over(items_of(s), h - av, h)
+    me, ve = quake_over(s, h, t, h - av, h)
+    mm, vv = mm + me, vv + ve
     d = t - cover - dia_h - dia / 2
     lim = cw.mu_lim(fck, fy, 1000, d)
     out = dict(av=av, dia=dia, d=d, mu=gf * mm, vu=gf * vv, mu_lim=lim, as_min=cw.pct(fy) * 1000 * t / 2, k=cw.k_slab(t), ld=cw.ld(dia, fck, fy),
@@ -272,7 +336,8 @@ def select_stem(s: dict, h: float, cover: float) -> dict | None:
 # ------------------------------------------------------------------------------------------------------------ the heel
 
 def heel_w(s: dict, st: dict, db: float, tb: float, toe: float, heel: float, i: int, x: float) -> float:
-    """The heel's net factored load x m from the toe's end in case i, kN/m2, down positive."""
+    """The heel's net factored load x m from the toe's end in case i of a situation (the static or an earthquake's), kN/m2, down positive:
+    the weights times (1 + sign alpha_v) in the earthquake (interpretation 239)."""
     gc, gf, q, gs = s["concrete_unit_weight_kn_m3"], s["load_factor"], s["surcharge_kn_m2"], s["soil_unit_weight_kn_m3"]
     m = 1e-3
     x0, Lh, h = (toe + tb) * m, heel * m, st["h"] * m
@@ -280,8 +345,8 @@ def heel_w(s: dict, st: dict, db: float, tb: float, toe: float, heel: float, i: 
     tanb = math.tan(math.radians(s["backfill_slope_deg"]))
     col = (cw.column(s, h + (x - x0) * tanb, cw.hw_of(s) + (x - x0) * tanb) if cw.profiled_h(s)  # the layers parallel to the slope
            else cw._column(items_of(s), h) + gs * tanb * (x - x0))
-    down = (col + (q if i == 0 else 0.0)
-            + (st["pv_s"] + (st["pv_q"] if i == 0 else 0.0)) / Lh + gc * db * m)
+    down = (st["gv"] * (col + (q if i == 0 else 0.0) + gc * db * m)
+            + (st["pv_s"] + (st["pv_q"] if i == 0 else 0.0)) / Lh)
     return gf * (down - c["f"](x) - st["up"](x))
 
 
@@ -309,9 +374,10 @@ def heel_slab(s: dict, st: dict, db: float, tb: float, toe: float, heel: float, 
     bends = [x for ly in cw.layers_of(s)[1:] for d in (h, cw.hw_of(s)) if cw.profiled_h(s) and tanb > 0 and math.isfinite(d)
              and x0 < (x := x0 + (ly[0] - d) / tanb) < B]  # where a layer's boundary meets the base's top or the water table
     ws = []
-    for i, c in enumerate(st["cases"]):
-        xs = [x0 + (B - x0) * j / 40 for j in range(41)] + ([c["kink"]] if c["kink"] is not None and x0 < c["kink"] < B else []) + bends
-        ws += [heel_w(s, st, db, tb, toe, heel, i, x) for x in xs]
+    for sit in (st, *st["quakes"]):
+        for i, c in enumerate(sit["cases"]):
+            xs = [x0 + (B - x0) * j / 40 for j in range(41)] + ([c["kink"]] if c["kink"] is not None and x0 < c["kink"] < B else []) + bends
+            ws += [heel_w(s, sit, db, tb, toe, heel, i, x) for x in xs]
     w_down, w_up = max(max(ws), 0.0), max(-min(ws), 0.0)
     sup = max(S * S * TABLE12["dead_support"], A * A / 2)
     m_top, m_bot = max(w_down * sup, w_up * S * S * TABLE12["dead_span"]), max(w_down * S * S * TABLE12["dead_span"], w_up * sup)
@@ -331,8 +397,8 @@ def heel_slab(s: dict, st: dict, db: float, tb: float, toe: float, heel: float, 
 
 
 def w_at(s: dict, st: dict, db: float, tb: float, toe: float, heel: float, x_mm: float) -> list[float]:
-    """The heel's net load at a line, in each case."""
-    return [heel_w(s, st, db, tb, toe, heel, i, x_mm / 1000) for i in range(len(st["cases"]))]
+    """The heel's net load at a line, in each case of each situation."""
+    return [heel_w(s, sit, db, tb, toe, heel, i, x_mm / 1000) for sit in (st, *st["quakes"]) for i in range(len(sit["cases"]))]
 
 
 # ------------------------------------------------------------------------------------------------------------ the counterfort
@@ -379,7 +445,11 @@ def rib(s: dict, h: float, t: float, heel: float, bands: list[dict], bw: float, 
     _, sp, _ = panel(s)
     S = sp / 1000
     m0, v0 = over(items_of(s), 0.0, h)
-    mu, vu = gf * S * m0, gf * S * v0
+    me, ve = quake_over(s, h, t, 0.0, h)
+    # its own inertia in the earthquake: alpha_h gamma_c b_w times its triangle's area at its centroid, by the shoelace formula
+    area, _, yc = cw.centroid([(0.0, 0.0), (heel / 1000, 0.0), (0.0, h / 1000)])
+    fe = s["alpha_h"] * s["concrete_unit_weight_kn_m3"] * bw / 1000 * area if s["earthquake"] == "seismic" else 0.0
+    mu, vu = gf * (S * (m0 + me) + fe * yc), gf * (S * (v0 + ve) + fe)
     L = math.hypot(heel, h)
     # the distance from the stem's front foot (0, 0) to the back edge through (t + heel, 0) and (t, h): |cross| / L
     D = abs((t + heel) * h - 0.0) / L
@@ -396,7 +466,7 @@ def rib(s: dict, h: float, t: float, heel: float, bands: list[dict], bw: float, 
         if not math.isfinite(as_flex) or clear >= clear_min - 1e-9:
             break
     as_prov = count * math.pi * dia * dia / 4
-    out = dict(bw=bw, mu=mu, vu=vu, theta=math.degrees(math.atan(tan_t)), D=D, d=d, bf=bf, mu_lim=lim, as_flex=as_flex, as_min=as_min,
+    out = dict(bw=bw, mu=mu, vu=vu, m_e=fe * yc, v_e=fe, theta=math.degrees(math.atan(tan_t)), D=D, d=d, bf=bf, mu_lim=lim, as_flex=as_flex, as_min=as_min,
                as_max=0.04 * bw * D, dia=dia, count=count, link=link, clear=clear, clear_min=clear_min, ld=cw.ld(dia, fck, fy), as_prov=as_prov,
                flex=math.isfinite(as_flex))
     vu_net = max(vu - mu / (d / 1000) * tan_t, 0.0)
@@ -502,6 +572,21 @@ def size_base(s: dict, df: float, db: float, tb: float) -> tuple[float, float] |
     return cw.size_base(dict(s, _bw=s["counterfort_thickness_mm"]), df, db, tb)
 
 
+def sized_wall(s: dict, db: float, df: float, t: dict, cover: float) -> tuple[tuple[float, float] | None, dict | None, float]:
+    """(toe and heel, the wall, the counterforts' thickness the base was sized with): sized with the thickness entered, then, while the
+    wall is not stable with the counterforts it needs, sized again with theirs until their thickness repeats (interpretation 239)."""
+    bw, tried = float(s["counterfort_thickness_mm"]), set()
+    while True:
+        sized = cw.size_base(dict(s, _bw=bw), df, db, t["t"])
+        if sized is None:
+            return None, None, bw
+        w = complete(s, db, df, t, *sized, cover)
+        tried.add(bw)
+        if w["rib_ok"] is None or cw.stable(s, w["st"]) or w["rib"]["bw"] in tried:
+            return sized, w, bw
+        bw = w["rib"]["bw"]
+
+
 def passes_at(s: dict, db: float) -> bool:
     cover = cw.cover_of(s)
     df = cw.founding(s, db)
@@ -510,8 +595,10 @@ def passes_at(s: dict, db: float) -> bool:
     t = select_stem(s, s["retained_height_mm"] + df - db, cover)
     if t is None:
         return False
-    sized = (s["toe_mm"], s["heel_mm"]) if s["toe_mm"] is not None else size_base(s, df, db, t["t"])
-    return sized is not None and complete(s, db, df, t, *sized, cover)["passes"]
+    if s["toe_mm"] is not None:
+        return complete(s, db, df, t, s["toe_mm"], s["heel_mm"], cover)["passes"]
+    sized, w, _ = sized_wall(s, db, df, t, cover)
+    return sized is not None and w is not None and w["passes"]
 
 
 def walk(s: dict, db0: float, B0: float) -> list[tuple[float, float, float, float]]:
@@ -594,6 +681,7 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     for i, (eb, hb) in enumerate(zip(es["bands"], stem["bands"], strict=False), start=1):
         for k in ("z1", "z2", "p_max", "m_sup", "m_span", "v", "d", "mu_lim", "as_min", "k"):
             same(f"band {i} {k}", eb[k], hb[k], 1e-5)
+        eq(f"band {i}: the case that governs", eb["case"], hb["case"])
         if hb["flex"]:
             same(f"band {i} A_s,s", eb["as_sup"], hb["as_sup"], cw.AS_TOL)
             same(f"band {i} A_s,m", eb["as_span"], hb["as_span"], cw.AS_TOL)
@@ -641,6 +729,25 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     for i, (ecs, hc) in enumerate(zip(d["cases"], st["cases"], strict=True)):
         for k in ("v", "m", "q_toe", "q_heel", "q_max"):
             same(f"case {i} {k}", ecs[k], hc[k])
+    if s["earthquake"] == "seismic":  # the earthquake's cases with the counterforts' weight and inertia (interpretation 239)
+        eqd = d["quake"]
+        if len(eqd["cases"]) != len(st["quakes"]):
+            bad.append(f"{name}: {len(eqd['cases'])} earthquake cases, hand {len(st['quakes'])}")
+        same("the inertia", sum(x["f"] for x in eqd["inertia"]), st["quakes"][0]["pe"])
+        same("the counterforts' inertia", next((x["f"] for x in eqd["inertia"] if x["key"] == "counterfort"), 0.0), st["quakes"][0]["fe_cf"])
+        same("its height", next((x["y"] for x in eqd["inertia"] if x["key"] == "counterfort"), 0.0), st["quakes"][0]["y_cf"])
+        for g_, (ec_, hq) in enumerate(zip(eqd["cases"], st["quakes"], strict=False)):
+            for k in ("ca", "dp_s", "dp_q", "pe", "mo_e", "ph", "mr_d", "w_d", "pp", "overturning", "restoring", "resistance", "fs"):
+                same(f"earthquake {g_} {k}", ec_[k], hq[k])
+            for i, (ep, hp) in enumerate(zip(ec_["pressure"], hq["cases"], strict=True)):
+                for k in ("v", "m", "q_toe", "q_heel", "q_max", "e"):
+                    same(f"earthquake {g_} case {i} {k}", ep[k], hp[k])
+        incs = increments(s, h)
+        for g_, (ei, hi) in enumerate(zip(eqd["stem"], incs, strict=False)):
+            same(f"the stem's increments, case {g_}", ei[0], hi[0])
+            same(f"the stem's surcharge increment, case {g_}", ei[1], hi[1])
+    elif d["quake"] is not None:
+        bad.append(f"{name}: an earthquake without the earthquake's option")
     # the heel
     eh = d["heel_slab"]
     for ld_ in eh["loads"]:
@@ -676,7 +783,7 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
             same(f"{face} room", e["room"], lay["room"])
     same("toe shear", d["toe_actions"]["v"], w["bottom"].get("v", 0.0), 1e-4)
     # the counterfort and its ties
-    for k in ("mu", "vu", "theta", "D", "d", "bf", "mu_lim", "as_min", "as_max", "ld", "clear"):
+    for k in ("mu", "vu", "theta", "D", "d", "bf", "mu_lim", "as_min", "as_max", "ld", "clear", "m_e", "v_e"):
         same(f"counterfort {k}", ec[k], rb[k], 1e-5)
     eq("counterfort bars", (ec["count"], ec["dia"]), (rb["count"], rb["dia"]))
     if rb["flex"]:
@@ -739,6 +846,11 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     }
     for i, b in enumerate(bands, start=1):
         verdict |= {f"mulim_band{i}": b["flex"], f"as_back{i}": b["flex"], f"as_front{i}": b["flex"], f"shear_band{i}": b["flex"] and b["tau"] <= b["tc"]}
+    if st["quakes"]:
+        qs = st["quakes"]
+        eqc = [c for x in qs for c in x["cases"]]
+        verdict |= {"overturning_eq": all(x["overturning"] <= x["restoring"] for x in qs), "sliding_eq": min(x["fs"] for x in qs) >= 1.4 - 1e-9,
+                    "middle_third_eq": all(c["full"] for c in eqc), "bearing_eq": max(c["q_max"] for c in eqc) <= qs[0]["allow"] + 1e-9}
     if hk is not None:
         verdict |= {"mulim_key": hk["flex"], "as_key": hk["flex"], "spacing_key": True, "bar_size_key": hk["dia"] <= hk["w"] / 8,
                     "shear_key": hk["flex"] and hk["tau"] <= hk["tc"], "anchorage_key": hk["flex"] and hk["need"] <= hk["room"] + 1e-9,
@@ -766,7 +878,7 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
             n += 1
             df0 = cw.founding(s, db0)
             t0 = select_stem(s, s["retained_height_mm"] + df0 - db0, cover)
-            sized0 = size_base(s, df0, db0, t0["t"]) if t0 is not None else None
+            sized0 = sized_wall(s, db0, df0, t0, cover)[0] if t0 is not None else None
             if sized0 is None or not passes_at(s, db0) or (sized0[0], sum(sized0) + t0["t"]) != (wd["toe0"], wd["B0"]):
                 bad.append(f"{name}: the least thickness's base {wd['B0']} x {db0} toe {wd['toe0']}, hand {sized0}")
             else:
@@ -815,7 +927,8 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
                 n += 1
                 if rib(s, h, tb, heel, stem["bands"], ec["bw"] - 50, link, cover)["ok"]:
                     bad.append(f"{name}: a counterfort {ec['bw'] - 50:.0f} thick passes by hand")
-        B_, se = B, dict(s, _bw=s["counterfort_thickness_mm"])
+        # the base as the engine sized it: with the counterforts' thickness it was sized with (interpretation 239)
+        B_, se = B, dict(s, _bw=sized_wall(s, db, df, stem, cover)[2] if wd is None else s["counterfort_thickness_mm"])
         a_t = cw.trial_key(s)
         if wd is None and B_ - 50 >= tb + 600:
             for tq in range(300, int(B_ - 50 - tb - 300) + 1, 50):
@@ -940,6 +1053,11 @@ FAULTS = [
     ("the shear reinforcement at f_y above 415", "app.engineering.is456.shear_fy", lambda fy: fy, "Fe500 M30"),
     ("ties of T10 and up only", f"{CF}.LINK_BARS", (10, 12), "base"),
     ("the counterforts' bars T32 only", f"{CF}.RIB_BARS", (32,), "4 m of earth"),
+    ("the earthquake left out of the stem's bands and bottom", f"{CF}.quake_pressure", lambda inp, h, t, z, dp, dq: (0.0, 0.0), "earthquake"),
+    ("the counterforts' own inertia left out of their design", f"{CF}.rib_inertia", lambda inp, geo, bw: (0.0, 0.0), "earthquake"),
+    ("the heel in the static cases only", f"{CF}.heel_cases", lambda st, B: [(st, i, c) for i, c in enumerate(st.cases(B))], "earthquake"),
+    ("the base never sized again with the counterforts' own thickness", f"{RW}.with_ribs", lambda inp, bw: inp,
+     "earthquake, strong shaking, 5 m, a key: the base sized again with thicker counterforts"),
 ]
 
 

@@ -244,7 +244,7 @@ def _ids(r):
 def test_passive_pressure_in_front_of_the_base():
     r = design_retaining_wall(RetainingWallInput(sliding_resistance="passive"))
     d = r["data"]
-    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 27 and r["engine_version"] == "1.9.0"
+    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 27 and r["engine_version"] == "1.10.0"
     assert d["kp"] == pytest.approx(3.0) == pytest.approx(rw.kp_rankine(30)) and d["key"] is None and "key" not in d["mesh"]
     # on the base's front face, 350 deep, its underside 1.25 m below the ground in front
     assert d["pp"] == pytest.approx(3 * 18 * 0.35 * (2 * 1.25 - 0.35) / 2)
@@ -466,7 +466,7 @@ def test_water_validation_and_stop():
 def test_water_outputs():
     r = design_retaining_wall(RetainingWallInput(**WET, water_table_mm=4500, sliding_resistance="passive"))
     json.dumps(r, allow_nan=False)
-    assert r["engine_version"] == "1.9.0" and r["reinforcement"]["water"] == 4500
+    assert r["engine_version"] == "1.10.0" and r["reinforcement"]["water"] == 4500
     view = r["drawing"]["views"][0]
     marks = [i for i in view["items"] if i["t"] == "line" and i["layer"] == "centerline"]
     assert len(marks) == 2 and all(i["y1"] == i["y2"] == r["data"]["H"] - 4500 for i in marks)  # behind, and in front below the ground
@@ -612,7 +612,7 @@ def test_earthquake_validation():
 def test_earthquake_outputs():
     r = design_retaining_wall(RetainingWallInput(**QUAKE, sliding_resistance="key", bearing_increase_pct=25))
     json.dumps(r, allow_nan=False)
-    assert r["status"] == "ok" and r["engine_version"] == "1.9.0" and "IS 1893 (Part 3):2014" in r["code_basis"]
+    assert r["status"] == "ok" and r["engine_version"] == "1.10.0" and "IS 1893 (Part 3):2014" in r["code_basis"]
     titles = [s["title"] for s in r["sheet"]["sections"]]
     assert titles[5:] == ["6. Earthquake", "7. Stem", "8. Heel and toe", "9. Development of the bars", "10. Shear key"]
     ids = {i["id"] for s in r["sheet"]["sections"] for i in s["items"] if i["kind"] == "check"}
@@ -800,7 +800,7 @@ def test_a_thinner_wider_base_that_costs_less():
     inp = RetainingWallInput(**TALL)
     r = design_retaining_wall(inp)
     d, w, q = r["data"], r["data"]["widened"], r["quantities"]
-    assert r["status"] == "ok" and _failed(r) == [] and r["engine_version"] == "1.9.0"
+    assert r["status"] == "ok" and _failed(r) == [] and r["engine_version"] == "1.10.0"
     assert (d["B"], d["db"], d["toe"]) == (4250, 550, 1000) and r["key_results"][0]["value"] == "4250 x 550"
     assert w == {"B0": 4050, "db0": 950, "toe0": 1300, "steel0": 3749.9, "concrete0": 58.95, "steel": q["steel_kg"],
                  "concrete": q["concrete_m3"], "ratio": 10}
@@ -907,8 +907,6 @@ def test_counterfort_panel():
 
 
 def test_counterfort_validation_and_stop():
-    with pytest.raises(ValidationError, match="static case only"):
-        RetainingWallInput(**CF6, earthquake="seismic")
     with pytest.raises(ValidationError, match="uniform thickness"):
         RetainingWallInput(**CF6, stem_top_mm=250, stem_base_mm=300)
     with pytest.raises(ValidationError, match="at least 2500 mm"):
@@ -916,12 +914,15 @@ def test_counterfort_validation_and_stop():
     assert RetainingWallInput(**CF6, stem_top_mm=300, stem_base_mm=300).stem_base_mm == 300
     thin = design_retaining_wall(RetainingWallInput(wall="counterfort", retained_height_mm=8000, stem_top_mm=150, stem_base_mm=150))
     assert thin["status"] == "stopped" and thin["stop_message"].startswith("The stem's thickness entered needs compression steel")
+    # 8 m in the earthquake: the counterforts at 2620 need more than a metre's thickness at every base (STR-066)
+    tall = design_retaining_wall(RetainingWallInput(wall="counterfort", retained_height_mm=8000, earthquake="seismic", sliding_resistance="key"))
+    assert tall["status"] == "stopped" and tall["stop_message"].startswith("No counterfort up to 1 m thick carries the pressure")
 
 
 def test_counterfort_worked_example():
     r = design_retaining_wall(RetainingWallInput(**CF6))
     d = r["data"]
-    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 52 and r["engine_version"] == "1.9.0"
+    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 52 and r["engine_version"] == "1.10.0"
     assert (d["h"], d["db"], d["tb"], d["tt"], d["toe"], d["heel"], d["B"]) == (6700, 550, 250, 250, 1400, 3700, 5350)
     assert d["panel"] == {"n": 4, "s": 2620, "a": 1070} and d["widened"]["db0"] == 850
     h, s, gf = 6.7, 2.62, 1.5
@@ -1027,6 +1028,88 @@ def test_sweep_of_counterfort_walls():
         assert d["ends"]["stem"][0] <= d["ends"]["stem"][1] and d["ends"]["heel"][0] <= d["ends"]["heel"][1]
 
 
+# ------------------------------------------------------------------------------------------------ STR-066: the counterfort wall in the earthquake
+
+def test_counterfort_in_the_earthquake_by_closed_forms():
+    r = design_retaining_wall(RetainingWallInput(**CF6, earthquake="seismic"))
+    d = r["data"]
+    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 56 and r["engine_version"] == "1.10.0"
+    assert (d["db"], d["tb"], d["toe"], d["heel"], d["B"]) == (550, 250, 1050, 7050, 8350)
+    h, s, gf, ka, t, av_ = 6.7, 2.62, 1.5, 1 / 3, 0.25, 0.1 * 2 / 3
+    # the increments of each case on the stem: (C_a - K_a) gamma h^2/2 and (C_a - K_a) q h
+    cas = {g: _mo(30, 0, math.degrees(math.atan(0.1 / (1 + g * av_))), g * av_) for g in (1, -1)}
+    g = max(cas, key=cas.get)
+    dk = cas[g] - ka
+    dps, dpq = dk * 18 * h * h / 2, dk * 10 * h
+    assert d["quake"]["stem"][0 if g == 1 else 1] == pytest.approx([dps, dpq], abs=1e-5)
+    pe = dps / h + 0.1 * 25 * t  # the soil's increment spread over h and the stem's inertia, uniform, as dead load
+    # each band at its foot, the earthquake's larger case governing: p_d with p_e, p_q with the surcharge's triangle 2 dP_q (1 - z/h) / h
+    for b, z in zip(d["stem"]["bands"], (h / 3, 2 * h / 3, h), strict=True):
+        pd, pq = 18 * z / 3 + pe, 10 / 3 + 2 * dpq / h * (1 - z / h)
+        assert b["case"] == g and b["z"] == pytest.approx(z * 1000) and b["pd"] == pytest.approx(pd) and b["pq"] == pytest.approx(pq)
+        assert b["m_sup"] == pytest.approx(gf * (pd * s * s / 12 + pq * s * s / 9)) and b["v"] == pytest.approx(gf * (pd + pq) * 0.6 * s)
+    # the stem's bottom: the static pressure within a_v and the increments' there, p_e a_v^2/2 and the triangle's 2 dP_q a_v^3 / (3 h^2)
+    av, v = 1.31, d["stem"]["vertical"]
+    static_m = (18 * h + 10) * av ** 2 / 2 / 3 - 18 * av ** 3 / 3 / 3
+    assert v["mu"] == pytest.approx(gf * (static_m + pe * av ** 2 / 2 + 2 * dpq * av ** 3 / (3 * h * h)))
+    assert v["vu"] == pytest.approx(gf * ((18 * h + 10) * av / 3 - 18 * av ** 2 / 6 + pe * av + dpq * av ** 2 / (h * h)))
+    # the counterfort: the stem's moment on a spacing with the increments at h/2 and 2h/3 and the stem's inertia, and its own inertia, a
+    # triangle 7.05 x 6.7 / 2 by 550 at h/3
+    c, lh, bw = d["counterfort"], 7.05, 0.55
+    fe = 0.1 * 25 * bw * lh * h / 2
+    assert (c["v_e"], c["m_e"]) == (pytest.approx(fe), pytest.approx(fe * h / 3)) and (c["bw"], c["count"], c["dia"]) == (550, 7, 32)
+    m_stem = ka * (18 * h ** 3 / 6 + 10 * h * h / 2) + dps * h / 2 + dpq * 2 * h / 3 + 0.1 * 25 * t * h * h / 2
+    v_stem = ka * (18 * h * h / 2 + 10 * h) + dps + dpq + 0.1 * 25 * t * h
+    assert c["mu"] == pytest.approx(gf * (s * m_stem + fe * h / 3)) and c["vu"] == pytest.approx(gf * (s * v_stem + fe))
+    # the stability: the counterforts' concrete less the soil it displaces, times alpha_h, at its centroid h/3 above the base's top
+    w_cf = (25 - 18) * lh * h / 2 * 550 / 2620
+    ine = {x["key"]: x for x in d["quake"]["inertia"]}
+    assert ine["counterfort"]["f"] == pytest.approx(0.1 * w_cf) and ine["counterfort"]["y"] == pytest.approx(0.55 + h / 3)
+    # the heel in all six cases, the earthquake's weights times (1 +/- alpha_v)
+    names = {x["case"] for x in d["heel_slab"]["loads"]}
+    assert len(names) == 6 and sum(n.startswith("in the earthquake") for n in names) == 4 and d["heel_slab"]["w_up"] > 0
+    assert len(d["toe_actions"]["m"]) == 6
+
+
+def test_counterfort_in_the_earthquake_outputs():
+    r = design_retaining_wall(RetainingWallInput(**CF6, earthquake="seismic"))
+    steps = [i for sec in r["sheet"]["sections"] for i in sec["items"]]
+    assert sum("Stem in the earthquake" in i["title"] for i in steps) == 2
+    assert all("interpretation 239" in i["title"] for i in steps if i["title"].startswith("Band ") and "the pressure where" in i["title"])
+    assert any(i["title"].startswith("Counterfort's own inertia") for i in steps)
+    assert sum(i["title"].startswith("Toe, ") for i in steps) == 6
+    assert {"overturning_eq", "sliding_eq", "middle_third_eq", "bearing_eq"} <= {i["id"] for i in steps if i["kind"] == "check"}
+    assert any("in the earthquake, interpretation 239" in f["message"] for f in r["sheet"]["flags"])
+    assert r["reinforcement"]["quake"] == {"ah": 0.1, "av": 0.0667}
+    assert any("the counterforts and the soil over the heel (IS 1893 (Part 3))" in n for n in r["drawing"]["notes"])
+    assert r["charts"][0]["note"].endswith("the static case or the earthquake's, whichever is larger.")
+    static = design_retaining_wall(RetainingWallInput(**CF6))
+    assert all(b["case"] == 0 for b in static["data"]["stem"]["bands"]) and static["data"]["counterfort"]["m_e"] == 0
+    assert static["reinforcement"]["quake"] is None
+    json.dumps(r, allow_nan=False)
+
+
+def test_sweep_of_counterfort_walls_in_the_earthquake():
+    grid = itertools.product((3000, 5000), (0.08, 0.16), ("friction", "key"), ("drained", "water_table"))
+    n_ok = 0
+    for hr, ah, mode, water in grid:
+        r = design_retaining_wall(RetainingWallInput(wall="counterfort", retained_height_mm=hr, earthquake="seismic", alpha_h=ah, sliding_resistance=mode,
+                                                     water=water, water_table_mm=hr + 1000))
+        json.dumps(r, allow_nan=False)
+        if r["status"] == "stopped":
+            continue
+        n_ok += 1
+        assert r["status"] == "ok" and _failed(r) == [], (hr, ah, mode, water, _failed(r))
+        d = r["data"]
+        assert min(c["fs"] for c in d["quake"]["cases"]) >= 1.4 - 1e-9 and d["tt"] == d["tb"]
+        for b in d["stem"]["bands"]:
+            assert b["case"] != 0 and b["back_area"] >= max(b["as_sup"], b["as_min"]) - 1e-6 and b["tau"] <= b["tc"] + 1e-9
+        c = d["counterfort"]
+        assert c["m_e"] > 0 and c["count"] * math.pi * c["dia"] ** 2 / 4 >= max(c["as_flex"], c["as_min"]) - 1e-6
+        assert all(t["area"] >= t["req"] - 1e-6 and 100 <= t["s"] <= t["s_max"] + 1e-9 for t in [*c["ties"], c["vties"]])
+    assert n_ok >= 12
+
+
 # ------------------------------------------------------------------------------------------------ STR-063: the earthquake with a water table
 
 QW = dict(earthquake="seismic", water="water_table")
@@ -1047,8 +1130,7 @@ def test_earthquake_with_water_validation():
     RetainingWallInput(**QW, water_table_mm=2000, layers="two")  # layers of cohesionless soil (STR-064)
     with pytest.raises(ValidationError, match="static case only"):
         RetainingWallInput(**QW, water_table_mm=2000, layers="two", layer2_cohesion_kn_m2=5)
-    with pytest.raises(ValidationError, match="static case only"):
-        RetainingWallInput(**QW, water_table_mm=2000, wall="counterfort")
+    RetainingWallInput(**QW, water_table_mm=2000, wall="counterfort")  # a counterfort wall (STR-066)
 
 
 def test_earthquake_with_water_to_the_top_by_closed_forms():
@@ -1077,7 +1159,7 @@ def test_earthquake_with_water_to_the_top_by_closed_forms():
 def test_earthquake_with_water_part_way_down():
     r = design_retaining_wall(RetainingWallInput(**QW, water_table_mm=2000, sliding_resistance="key", friction=0.6, alpha_h=0.06))
     d = r["data"]
-    assert r["status"] == "ok" and _failed(r) == [] and r["engine_version"] == "1.9.0" and d["B"] == 6400 and d["db"] == 500
+    assert r["status"] == "ok" and _failed(r) == [] and r["engine_version"] == "1.10.0" and d["B"] == 6400 and d["db"] == 500
     hv, zw, g, gb = d["hv"] / 1000, 2.0, 18.0, 20.0 - rw.WATER
     f_dry, f_wet = g * zw ** 2 / 2, g * zw * (hv - zw) + gb * (hv - zw) ** 2 / 2
     for c in d["quake"]["cases"]:
