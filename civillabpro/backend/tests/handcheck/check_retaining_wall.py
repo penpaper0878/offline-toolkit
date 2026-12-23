@@ -64,12 +64,14 @@ from app.modules.structural.domain.retaining_wall import active_sloping as _ASL 
 from app.modules.structural.domain.retaining_wall import column as _COL  # noqa: E402
 from app.modules.structural.domain.retaining_wall import complete as _COMPLETE  # noqa: E402
 from app.modules.structural.domain.retaining_wall import cp_quake as _CPQ  # noqa: E402
+from app.modules.structural.domain.retaining_wall import curved_integrals as _CI  # noqa: E402
 from app.modules.structural.domain.retaining_wall import heads as _HEADS  # noqa: E402
 from app.modules.structural.domain.retaining_wall import ka_rankine as _KA  # noqa: E402
 from app.modules.structural.domain.retaining_wall import key_actions as _KEY_ACTIONS  # noqa: E402  (to build faulty engines from)
 from app.modules.structural.domain.retaining_wall import kp_rankine as _KP  # noqa: E402
 from app.modules.structural.domain.retaining_wall import quake_alpha_v as _AV  # noqa: E402
 from app.modules.structural.domain.retaining_wall import quake_coefficients as _QC  # noqa: E402
+from app.modules.structural.domain.retaining_wall import quake_raise as _QR  # noqa: E402
 from app.modules.structural.domain.retaining_wall import soil_over_heel as _SOH  # noqa: E402
 from app.modules.structural.domain.retaining_wall import soils as _SOILS  # noqa: E402
 from app.modules.structural.domain.retaining_wall import toe_at as _TOE_AT  # noqa: E402
@@ -200,6 +202,22 @@ CASES: list[tuple[str, dict] | tuple[str, dict, set[str]]] = [
                                                                        layer3_phi_deg=28)),
     ("earthquake, two layers, a weak deep layer, alpha_v nought", dict(layers="two", earthquake="seismic", layer1_mm=3000, layer2_phi_deg=26,
                                                                       layer2_unit_weight_kn_m3=17, alpha_v=0)),
+    # STR-067: a cohesive soil in the earthquake (interpretation 241)
+    ("earthquake, cohesive soil", dict(earthquake="seismic", cohesion_kn_m2=5)),
+    ("earthquake, cohesive soil, the least pressure throughout", dict(earthquake="seismic", cohesion_kn_m2=15)),
+    ("earthquake, cohesive soil, no surcharge, alpha_v nought", dict(earthquake="seismic", cohesion_kn_m2=4, surcharge_kn_m2=0, alpha_v=0)),
+    ("earthquake, cohesive soil, heavy surcharge, a key", dict(earthquake="seismic", cohesion_kn_m2=4, surcharge_kn_m2=35,
+                                                              sliding_resistance="key")),  # 40: the heel's T25 at 100 within 0.03 % (interpretation 2)
+    ("earthquake, cohesive soil, water 2 m down", dict(earthquake="seismic", cohesion_kn_m2=6, water="water_table", water_table_mm=2000,
+                                                       alpha_h=0.06, friction=0.6)),
+    ("earthquake, cohesive soil under a slope", dict(earthquake="seismic", cohesion_kn_m2=5, backfill_slope_deg=10)),
+    ("earthquake, cohesive soil under a steep slope, no surcharge, passive pressure", dict(earthquake="seismic", cohesion_kn_m2=12,
+                                                                                         backfill_slope_deg=15, surcharge_kn_m2=0,
+                                                                                         sliding_resistance="passive", alpha_h=0.08)),
+    ("earthquake, two layers cohesive on top", dict(layers="two", earthquake="seismic", cohesion_kn_m2=5)),
+    ("earthquake, three layers under a slope, cohesive middle, water", dict(layers="three", earthquake="seismic", layer2_cohesion_kn_m2=8,
+                                                                           backfill_slope_deg=8, water="water_table", water_table_mm=2500,
+                                                                           alpha_h=0.06, friction=0.6)),
     # STR-060: a thinner, wider base where it costs less
     ("high friction, tall wall: a thinner, wider base", dict(friction=0.7, retained_height_mm=6000)),
     ("high friction, tall wall, steel dear: widened less", dict(friction=0.7, retained_height_mm=6000, steel_cost_ratio=30)),
@@ -390,44 +408,58 @@ def mohr_active(phi: float, c: float, beta: float, sv: float) -> float:
     return 2 * centre * math.cos(b) - sv * math.cos(b)
 
 
-def bell(s: dict, z: float, zw: float, q: float) -> tuple[float, float]:
+def bell(s: dict, z: float, zw: float, q: float, sign: int = 0) -> tuple[float, float]:
     """(the active pressure on the vertical plane, inclined at the backfill's slope, the least pressure) at z below the surface there,
     the layers parallel to it: Rankine and Bell's K_a (sigma'_v + q) - 2 c' sqrt(K_a) for a level backfill, Coulomb's K_a with
     delta = beta for a cohesionless layer under a slope, Mohr's circle for a cohesive one; the least pressure 5 z in a cohesive layer,
-    else nought."""
-    _, _, _, phi, c, _ = layer_at(s, z)
+    else nought. In an earthquake's case (sign +1 or -1, s holding QUAKE_KEYS) the layer's C by the trial wedges (C_a' below the water
+    table) on the stress, less on a level backfill the least of a trial wedge's thrust from its cohesion, and under a slope Mohr's
+    pressure raised by (C - K_a) on the stress; the least pressure 5 z C / K_a (interpretation 241)."""
+    ly = layer_at(s, z)
+    _, _, _, phi, c, _ = ly
     beta = s["backfill_slope_deg"]
+    if sign:
+        cq = layer_coefficients(s, sign)[layers_of(s).index(ly)][0 if z < zw else 1]
+        ka, sv = ka_coulomb(phi, beta), sigma_l(s, z, zw) + q
+        p = mohr_active(phi, c, beta, sv) + (cq - ka) * sv if c > 0 and beta > 0 else cq * sv - c * kc_wedge(phi)
+        return p, (5.0 * z * cq / ka if c > 0 else 0.0)
     if c > 0 and beta > 0:
         return mohr_active(phi, c, beta, sigma_l(s, z, zw) + q), 5.0 * z
     ka = ka_coulomb(phi, beta)
     return ka * (sigma_l(s, z, zw) + q) - 2 * c * math.sqrt(ka), (5.0 * z if c > 0 else 0.0)
 
 
-def pa(s: dict, z: float, zw: float, q: float) -> float:
-    b, floor = bell(s, z, zw, q)
+def pa(s: dict, z: float, zw: float, q: float, sign: int = 0) -> float:
+    b, floor = bell(s, z, zw, q, sign)
     return max(b, floor)
 
 
 SOIL_KEYS = ("soil_unit_weight_kn_m3", "phi_deg", "cohesion_kn_m2", "saturated_unit_weight_kn_m3", "layers", "layer1_mm", "layer2_mm",
              "layer2_unit_weight_kn_m3", "layer2_phi_deg", "layer2_cohesion_kn_m2", "layer2_saturated_unit_weight_kn_m3", "layer3_unit_weight_kn_m3",
              "layer3_phi_deg", "layer3_cohesion_kn_m2", "layer3_saturated_unit_weight_kn_m3", "backfill_slope_deg")
+QUAKE_KEYS = (*SOIL_KEYS, "alpha_h", "alpha_v", "water")
 
 
-def breaks(s: dict, zw: float, q: float, a: float, b: float) -> list[float]:
+def soil_of(s: dict, sign: int = 0) -> tuple:
+    """The inputs the pressure depends on, the earthquake's too in an earthquake's case, as a key for the caches."""
+    return tuple((k, s[k]) for k in (QUAKE_KEYS if sign else SOIL_KEYS))
+
+
+def breaks(s: dict, zw: float, q: float, a: float, b: float, sign: int = 0) -> list[float]:
     """The points over a to b where the pressure jumps or bends: the layers' boundaries, the water table, and where Bell's pressure
-    meets the least pressure, found once for the soil over 0 to 30 m."""
-    every = _breaks(tuple((k, s[k]) for k in SOIL_KEYS), zw, q)
+    meets the least pressure, found once for the soil over 0 to 30 m (in an earthquake's case, the earthquake's pressure)."""
+    every = _breaks(soil_of(s, sign), zw, q, sign)
     return [a, *(x for x in every if a + 1e-12 < x < b - 1e-12), b]
 
 
 @functools.cache
-def _breaks(soil: tuple, zw: float, q: float) -> tuple[float, ...]:
+def _breaks(soil: tuple, zw: float, q: float, sign: int = 0) -> tuple[float, ...]:
     s = dict(soil)
     pts = sorted({0.0, 30.0, *(ly[0] for ly in layers_of(s) if 0 < ly[0] < 30), *((zw,) if 0 < zw < 30 else ())})
     out = [pts[0]]
     for u, v in zip(pts, pts[1:], strict=False):
         def g(z: float, u: float = u, v: float = v) -> float:
-            bz, fz = bell(s, min(max(z, u + 1e-12), v - 1e-12), zw, q)
+            bz, fz = bell(s, min(max(z, u + 1e-12), v - 1e-12), zw, q, sign)
             return bz - fz
         xs = [u + (v - u) * i / 400 for i in range(401)]
         for x0, x1 in zip(xs, xs[1:], strict=False):
@@ -439,6 +471,18 @@ def _breaks(soil: tuple, zw: float, q: float) -> tuple[float, ...]:
                 out.append((lo + hi) / 2)
         out.append(v)
     return tuple(out)
+
+
+def crack(s: dict, zw: float, q: float, sign: int = 0) -> float:
+    """The tension crack's depth, m: the first depth below which the pressure (the earthquake's in its case) is positive, by bisection,
+    nought where it is positive from the top."""
+    lo, hi = 0.0, 30.0
+    if bell(s, 1e-9, zw, q, sign)[0] > 0:
+        return 0.0
+    for _ in range(100):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if all(bell(s, mid * f, zw, q, sign)[0] <= 0 for f in (0.25, 0.5, 0.75, 1.0)) else (lo, mid)
+    return hi
 
 
 def integ(f, pts: list[float], n: int = 8) -> float:
@@ -462,9 +506,12 @@ def _earth(items: tuple, ka: float, ca: float, zw: float, hv: float, ca_w: float
     p_w = simpson2(lambda z: u_water(z, zw), 0, hv, zw)
     m_w = simpson2(lambda z: u_water(z, zw) * (hv - z), 0, hv, zw)
     if profiled_h(s):  # layer by layer; the surcharge's share the thrust with it less that without
-        p_s, m_s, p_q, m_q = _thrusts(tuple((k, s[k]) for k in SOIL_KEYS), zw, q, hv)
+        p_s, m_s, p_q, m_q = _thrusts(soil_of(s), zw, q, hv)
         dp_s = dp_q = 0.0
-        if sign:  # in the earthquake each layer on its own C_a, C_a' below the water table, less the static (interpretation 212)
+        if sign and any(ly[4] > 0 for ly in layers_of(s)):  # with cohesion: the earthquake's pressure, less the static (interpretation 241)
+            e_s, _, e_q, _ = _thrusts(soil_of(s, sign), zw, q, hv, sign)
+            dp_s, dp_q, p_s, p_q = e_s - p_s, e_q - p_q, e_s, e_q
+        elif sign:  # in the earthquake each layer on its own C_a, C_a' below the water table, less the static (interpretation 212)
             cs = layer_coefficients(s, sign)
             pts = sorted({0.0, hv, *(ly[0] for ly in layers_of(s) if 0 < ly[0] < hv), *((zw,) if 0 < zw < hv else ())})
 
@@ -491,13 +538,13 @@ def _layer_coefficients(items: tuple, sign: int) -> list[tuple[float, float]]:
 
 
 @functools.cache
-def _thrusts(soil: tuple, zw: float, q: float, hv: float) -> tuple[float, float, float, float]:
+def _thrusts(soil: tuple, zw: float, q: float, hv: float, sign: int = 0) -> tuple[float, float, float, float]:
     """(P_s, its moment about the plane's foot, P_q, its moment) of a layered or cohesive soil on a plane hv m high, by Simpson's
-    rule between the breaks; the surcharge's the thrust with it less that without."""
+    rule between the breaks; the surcharge's the thrust with it less that without; in an earthquake's case the earthquake's pressure."""
     s = dict(soil)
-    b0, b1 = breaks(s, zw, 0.0, 0, hv), breaks(s, zw, q, 0, hv)
-    p_s, m_s = integ(lambda z: pa(s, z, zw, 0.0), b0), integ(lambda z: pa(s, z, zw, 0.0) * (hv - z), b0)
-    return p_s, m_s, integ(lambda z: pa(s, z, zw, q), b1) - p_s, integ(lambda z: pa(s, z, zw, q) * (hv - z), b1) - m_s
+    b0, b1 = breaks(s, zw, 0.0, 0, hv, sign), breaks(s, zw, q, 0, hv, sign)
+    p_s, m_s = integ(lambda z: pa(s, z, zw, 0.0, sign), b0), integ(lambda z: pa(s, z, zw, 0.0, sign) * (hv - z), b0)
+    return p_s, m_s, integ(lambda z: pa(s, z, zw, q, sign), b1) - p_s, integ(lambda z: pa(s, z, zw, q, sign) * (hv - z), b1) - m_s
 
 
 @functools.cache
@@ -606,6 +653,15 @@ def ca_wedge(phi: float, beta: float, ah: float, av: float) -> float:
 
 
 @functools.cache
+def kc_wedge(phi: float) -> float:
+    """The least thrust a trial wedge's cohesion takes off, per c' and per metre of height, behind a vertical plane with a level backfill:
+    c' L cos phi / cos(rho - phi) along the plane L = 1 / sin rho, the least over rho. It holds neither alpha_h nor alpha_v, so the
+    earthquake leaves it unchanged (interpretation 241)."""
+    p = math.radians(phi)
+    return _extreme(lambda rho: math.cos(p) / (math.sin(rho) * math.cos(rho - p)), 1e-7, math.pi / 2 - 1e-7, False)
+
+
+@functools.cache
 def cp_wedge(phi: float, ah: float, av: float) -> float:
     """C_p by the trial wedge in front of a vertical face 1 deep without friction, the ground level: the wedge's weight W (1 + av)
     down and ah W away from the wall, P = (1 + av) W tan(rho + phi) - ah W, the least over rho; C_p = 2 P."""
@@ -670,6 +726,12 @@ def stem_increments(s: dict, hs: float) -> list[tuple[float, float]]:
     coefficient above or below the water table, not less than nought."""
     ka, zw, q = ka_coulomb(s["phi_deg"], s["backfill_slope_deg"]), hw_of(s), s["surcharge_kn_m2"]
     out = []
+    if profiled_h(s) and any(ly[4] > 0 for ly in layers_of(s)):  # with cohesion: the earthquake's thrust less the static (interpretation 241)
+        st_s, _, st_q, _ = _thrusts(soil_of(s), zw, q, hs)
+        for g in quake_signs(s):
+            e_s, _, e_q, _ = _thrusts(soil_of(s, g), zw, q, hs, g)
+            out.append((max(e_s - st_s, 0.0), max(e_q - st_q, 0.0)))
+        return out
     if profiled_h(s):  # each layer's C_a (C_a' below the water table) less its own K_a (interpretation 212)
         pts = sorted({0.0, hs, *(ly[0] for ly in layers_of(s) if 0 < ly[0] < hs), *((zw,) if 0 < zw < hs else ())})
         for g in quake_signs(s):
@@ -1273,15 +1335,8 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
             same(f"layer {i + 1} K_a", el["ka"], ka_coulomb(ly[3], s["backfill_slope_deg"]))
             same(f"layer {i + 1} K_p", el["kp"], kp_coulomb(ly[3]))
         for key_, q_ in (("crack", s["surcharge_kn_m2"]), ("crack_q0", 0.0)):  # the first depth with a positive Bell pressure
-            lo, hi = 0.0, 30.0
-            if bell(s, 1e-9, zw, q_)[0] > 0:
-                hi = 0.0
-            else:
-                for _ in range(100):
-                    mid = (lo + hi) / 2
-                    lo, hi = (mid, hi) if all(bell(s, mid * f, zw, q_)[0] <= 0 for f in (0.25, 0.5, 0.75, 1.0)) else (lo, mid)
             if lys[0][4] > 0:
-                same(f"tension crack {key_}", es[key_], hi * 1000, 1e-4)
+                same(f"tension crack {key_}", es[key_], crack(s, zw, q_) * 1000, 1e-4)
         for key_, q_ in (("pressure", 0.0), ("pressure_q", s["surcharge_kn_m2"])):
             n += 1
             for y, v in es[key_]:
@@ -1314,6 +1369,16 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
             same(f"earthquake {g:+d} lambda", ec["lambda"], math.degrees(math.atan(s["alpha_h"] / (1 + hq["sign"] * alpha_v(s)))))
             for k in ("ca", "dp_s", "dp_q", "pe", "mo_e", "ph", "mr_d", "w_d", "pp", "overturning", "restoring", "resistance", "fs"):
                 same(f"earthquake {g:+d} {k}", ec[k], hq[k])
+            if profiled_h(s) and layers_of(s)[0][4] > 0:  # the tension crack in the earthquake (interpretation 241)
+                zw0 = hw_of(s)
+                if ec["crack"] is None:
+                    bad.append(f"{name}: earthquake {g:+d} no tension crack")
+                else:
+                    same(f"earthquake {g:+d} tension crack", ec["crack"][0], crack(s, zw0, s["surcharge_kn_m2"], g) * 1000, 1e-4)
+                    same(f"earthquake {g:+d} tension crack, q = 0", ec["crack"][1], crack(s, zw0, 0.0, g) * 1000, 1e-4)
+                    n += 2
+            elif ec.get("crack") is not None:
+                bad.append(f"{name}: earthquake {g:+d} a tension crack without cohesion on top")
             if hq["ca_layers"] is not None:  # each layer's (interpretation 212)
                 if ec["ca_layers"] is None or len(ec["ca_layers"]) != len(hq["ca_layers"]):
                     bad.append(f"{name}: earthquake {g:+d} the layers' coefficients {ec['ca_layers']}, hand {hq['ca_layers']}")
@@ -1631,10 +1696,10 @@ def take_off(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
 
 
 RW = "app.modules.structural.domain.retaining_wall"
-def _midpoint(ly, beta_deg, s0, g, u, v, y0):
+def _midpoint(ly, beta_deg, s0, g, u, v, y0, k=0.0, fl=None):
     """A faulty integral of a cohesive layer's curved pressure under a slope, less the least pressure: the midpoint rule."""
     mid = (u + v) / 2
-    f = (v - u) * (_ASL(ly.phi, ly.c, beta_deg, s0 + g * mid) - 5.0 * mid)
+    f = (v - u) * (_ASL(ly.phi, ly.c, beta_deg, s0 + g * mid) + k * (s0 + g * mid) - (5.0 if fl is None else fl) * mid)
     return f, f * (mid - y0)
 
 
@@ -1688,6 +1753,13 @@ FAULTS = [
      "earthquake, two layers"),
     ("the top layer's C_p in front in the earthquake", f"{RW}.cp_dry", lambda inp, sign: _CPQ(inp.phi_deg, inp.alpha_h, sign * _AV(inp)),
      "earthquake, three layers, water in front, passive pressure"),
+    ("no earthquake's increment with cohesion", f"{RW}.quake_raise", lambda inp, ly, sign, wet: (0.0, 1.0), "earthquake, cohesive soil"),
+    ("the least pressure not raised in the earthquake", f"{RW}.quake_raise", lambda inp, ly, sign, wet: (_QR(inp, ly, sign, wet)[0], 1.0),
+     "earthquake, cohesive soil, the least pressure throughout"),
+    ("the dry C_a below the water table with cohesion", f"{RW}.quake_raise", lambda inp, ly, sign, wet: _QR(inp, ly, sign, False),
+     "earthquake, cohesive soil, water 2 m down"),
+    ("the earthquake's raise left out of the curved pressure", f"{RW}.curved_integrals", lambda ly, b, s0, g, u, v, y0, k=0.0, fl=None:
+     _CI(ly, b, s0, g, u, v, y0, 0.0, fl), "earthquake, cohesive soil under a slope"),
     ("the base never widened", f"{RW}.thinner", lambda inp, ka, cover, d0: d0, "high friction, tall wall: a thinner, wider base"),
     ("no width beyond the least", f"{RW}.WIDEN", 0.0, "high friction, tall wall: a thinner, wider base"),
     ("the steel left out of the cost", f"{RW}.wall_cost", lambda inp, s_, c: c, "high friction, tall wall, steel dear: widened less"),

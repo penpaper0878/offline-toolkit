@@ -36,6 +36,11 @@ shear key are as above, the counterforts' concrete counted in place of the soil 
 interpretation 239) the stem's bands, its bottom and the counterforts take the pressure's increments and their own inertia, and the
 heel the earthquake's cases.
 
+A cohesive soil, one or in layers, is designed in the earthquake too (STR-067, interpretation 241): the trial wedge's thrust from its
+cohesion holds neither alpha_h nor alpha_v, so the earthquake raises the static pressure with cohesion (Bell's, or Mazindrani and
+Ganjali's under a slope) by (C_a - K_a)(sigma'_v + q), as it raises a cohesionless soil's of the same phi; the tension crack is then
+shallower, and the least pressure 5 y is raised in the ratio C_a / K_a.
+
 Worked example (the defaults): 4000 mm of earth retained above the ground in front, soil of 18 kN/m3 and phi 30 degrees, a
 level backfill with 10 kN/m2 of surcharge, safe bearing pressure 200 kN/m2, mu 0.5, stem 200 mm at the top, M25 and Fe 415.
 tests/handcheck/check_retaining_wall.py reproduces the results independently.
@@ -62,7 +67,7 @@ from app.modules.structural.domain.slab import Bars, spacing_for
 _f, _n = iso._f, iso._n
 
 ELEMENT_TYPE = "retaining_wall"
-ENGINE_VERSION = "1.10.0"
+ENGINE_VERSION = "1.11.0"
 QUAKE = "IS 1893 (Part 3):2014"
 QUAKE_GENERAL = "IS 1893 (Part 1):2016"
 CODE_BASIS = ("IS 456:2000", "IS 875 (Part 1):1987", "IS 2502:1963", QUAKE, QUAKE_GENERAL)
@@ -115,7 +120,7 @@ class RetainingWallInput(BaseModel):
     phi_deg: float = _f(30, "Angle of internal friction phi", "Earth", "deg", ge=20, le=45, description="With layers, the top layer's")
     cohesion_kn_m2: float = _f(0, "Effective cohesion c'", "Earth", "kN/m2", ge=0, le=50,
                                description="With layers, the top layer's; 0 for a cohesionless soil. The pressure is nought down to the "
-                                           "tension crack; a cohesive soil is designed for the static case")
+                                           "tension crack; in the earthquake by interpretation 241")
     backfill_slope_deg: float = _f(0, "Slope of the backfill beta", "Earth", "deg", ge=0, le=40, description="Rising from the top of the wall; less than phi")
     surcharge_kn_m2: float = _f(10, "Surcharge on the backfill q", "Earth", "kN/m2", ge=0, le=100, description="Imposed: traffic, stored material")
     water: Literal["drained", "water_table"] = _f(
@@ -165,7 +170,8 @@ class RetainingWallInput(BaseModel):
         "none", "Earthquake", "Earthquake",
         labels={"none": "None: the static case alone", "seismic": "The earthquake's pressure and the wall's inertia (IS 1893 (Part 3))"},
         description="The earthquake's case is checked as well as the static one: Mononobe and Okabe's pressure; below a water table on the "
-                    "submerged soil, its water moving with it (interpretation 211)")
+                    "submerged soil, its water moving with it (interpretation 211); with cohesion, the static pressure raised as a "
+                    "cohesionless soil's is (interpretation 241)")
     alpha_h: float = _f(0.1, "Horizontal seismic coefficient alpha_h", "Earthquake", "", show_if={"earthquake": ["seismic"]}, ge=0.01, le=0.5,
                         description="The design coefficient for the wall, from IS 1893 for the site's zone")
     alpha_v: float | None = _f(None, "Vertical seismic coefficient alpha_v", "Earthquake", "", show_if={"earthquake": ["seismic"]}, ge=0, le=0.5,
@@ -210,9 +216,6 @@ class RetainingWallInput(BaseModel):
             raise ValueError("The soil's saturated unit weight must not be less than its unit weight above the water table"
                              + (", in each layer." if self.layers != "one" else "."))
         if profiled(self):
-            if self.earthquake == "seismic" and any(ly.c > 0 for ly in soils(self)):
-                raise ValueError("A cohesive backfill is designed for the static case only: the earthquake's pressure is for cohesionless "
-                                 "soils, one or in layers (interpretations 204, 212).")
             upper = sum(ly.thickness for ly in soils(self)[:-1]) * 1000.0
             if upper > self.retained_height_mm + 1e-6:
                 raise ValueError(f"The layers above the deepest are {upper:.0f} mm thick, below the ground in front ({self.retained_height_mm:.0f} "
@@ -357,14 +360,17 @@ def active_at(inp: RetainingWallInput, ly: Soil, sv: float, y: float, q: float) 
     return max(p, MIN_FLUID * y) if ly.c > 0 else max(p, 0.0)
 
 
-def floor_parts(ly: Soil, beta_deg: float, s0: float, g: float, a: float, b: float) -> list[tuple[float, float]]:
-    """The parts of a to b where a cohesive layer's pressure under a slope exceeds the least pressure 5 y, the vertical stress s0 + g y:
-    p - 5 y is convex in y, so it is positive outside its two roots at most. The roots in closed form: p = 5 y squares to a quadratic,
-    sqrt(Q(s)) = L(y), its roots kept where L >= 0 (interpretation 212)."""
+def floor_parts(ly: Soil, beta_deg: float, s0: float, g: float, a: float, b: float, k: float = 0.0, fl: float | None = None
+                ) -> list[tuple[float, float]]:
+    """The parts of a to b where a cohesive layer's pressure under a slope, raised by k s in the earthquake (interpretation 241), exceeds
+    the least pressure fl y, the vertical stress s = s0 + g y: p + k s - fl y is convex in y, so it is positive outside its two roots at
+    most. The roots in closed form: p + k s = fl y squares to a quadratic, sqrt(Q(s)) = L(y), its roots kept where L >= 0
+    (interpretation 212). The least pressure 5 y unless fl is given."""
+    fl = MIN_FLUID if fl is None else fl
     bb, f = math.radians(beta_deg), math.radians(ly.phi)
     cb, cf, sf, c = math.cos(bb), math.cos(f), math.sin(f), ly.c
     q2, q1, q0 = 4.0 * cb * cb * (cb * cb - cf * cf), 8.0 * c * cb * cb * sf * cf, 4.0 * c * c * cf * cf
-    l1, l0, ly_ = 2.0 * cb * cb - cf * cf, 2.0 * c * cf * sf, -MIN_FLUID * cf * cf / cb
+    l1, l0, ly_ = 2.0 * cb * cb - cf * cf + k * cf * cf / cb, 2.0 * c * cf * sf, -fl * cf * cf / cb
     qa, qb, qc = q2 * g * g, (2.0 * q2 * s0 + q1) * g, q2 * s0 * s0 + q1 * s0 + q0
     la, lb = l1 * g + ly_, l1 * s0 + l0
     A, B, C = qa - la * la, qb - 2.0 * la * lb, qc - lb * lb
@@ -379,17 +385,20 @@ def floor_parts(ly: Soil, beta_deg: float, s0: float, g: float, a: float, b: flo
     cuts = sorted({a, b, *(y for y in roots if a < y < b and la * y + lb >= 0.0)})
 
     def over(y: float) -> float:
-        return active_sloping(ly.phi, c, beta_deg, s0 + g * y) - MIN_FLUID * y
+        return active_sloping(ly.phi, c, beta_deg, s0 + g * y) + k * (s0 + g * y) - fl * y
     return [(u, v) for u, v in zip(cuts, cuts[1:], strict=False) if over((u + v) / 2.0) > 0.0]
 
 
-def curved_integrals(ly: Soil, beta_deg: float, s0: float, g: float, u: float, v: float, y0: float) -> tuple[float, float]:
-    """(the integral of p - 5 y dy, of (p - 5 y)(y - y0) dy) over u to v for a cohesive layer's pressure under a slope, the vertical
-    stress s = s0 + g y, in closed form: p = K1 s + K0 - K2 sqrt(Q(s)), Q = A s^2 + B s + C, with the integrals of sqrt(Q) and
-    s sqrt(Q) as commonly tabulated (interpretation 212)."""
+def curved_integrals(ly: Soil, beta_deg: float, s0: float, g: float, u: float, v: float, y0: float, k: float = 0.0,
+                     fl: float | None = None) -> tuple[float, float]:
+    """(the integral of p + k s - fl y dy, of (p + k s - fl y)(y - y0) dy) over u to v for a cohesive layer's pressure under a slope,
+    raised by k s in the earthquake (interpretation 241), the vertical stress s = s0 + g y, in closed form: p = K1 s + K0 - K2 sqrt(Q(s)),
+    Q = A s^2 + B s + C, with the integrals of sqrt(Q) and s sqrt(Q) as commonly tabulated (interpretation 212). The least pressure 5 y
+    unless fl is given."""
+    fl = MIN_FLUID if fl is None else fl
     bb, f = math.radians(beta_deg), math.radians(ly.phi)
     cb, cf, sf, c = math.cos(bb), math.cos(f), math.sin(f), ly.c
-    k1, k0, k2 = 2.0 * cb ** 3 / (cf * cf) - cb, 2.0 * c * cb * sf / cf, cb / (cf * cf)
+    k1, k0, k2 = 2.0 * cb ** 3 / (cf * cf) - cb + k, 2.0 * c * cb * sf / cf, cb / (cf * cf)
     A, B, C = 4.0 * cb * cb * (cb * cb - cf * cf), 8.0 * c * cb * cb * sf * cf, 4.0 * c * c * cf * cf
     ra = math.sqrt(A)
 
@@ -402,34 +411,48 @@ def curved_integrals(ly: Soil, beta_deg: float, s0: float, g: float, u: float, v
     su, sv_ = s0 + g * u, s0 + g * v
     i1 = (f1(sv_) - f1(su)) / g  # the integral of sqrt(Q) dy
     i2 = (f2(sv_) - f2(su)) / (g * g) - (s0 / g + y0) * i1  # of sqrt(Q) (y - y0) dy
-    lin = k1 * g - MIN_FLUID  # p - 5 y = lin y + (k1 s0 + k0) - k2 sqrt(Q)
+    lin = k1 * g - fl  # p + k s - fl y = lin y + (k1 s0 + k0) - k2 sqrt(Q)
     c0 = k1 * s0 + k0
     p1 = lin * (v * v - u * u) / 2.0 + c0 * (v - u)
     p2 = lin * ((v ** 3 - u ** 3) / 3.0 - y0 * (v * v - u * u) / 2.0) + c0 * ((v * v - u * u) / 2.0 - y0 * (v - u))
     return p1 - k2 * i1, p2 - k2 * i2
 
 
-def earth(inp: RetainingWallInput, zw: float, y2: float, y0: float, q: float) -> tuple[float, float]:
+def quake_raise(inp: RetainingWallInput, ly: Soil, sign: int, wet: bool) -> tuple[float, float]:
+    """(k, the floor's ratio) of a layer in an earthquake's case: its pressure raised by k (sigma'_v + q), k = C_a - K_a (C_a' - K_a below
+    the water table), as a cohesionless layer's of the same phi is, the cohesion's share of a trial wedge's thrust holding neither alpha_h
+    nor alpha_v; and the least pressure 5 y raised in the ratio C_a / K_a (interpretation 241). (0, 1) in the static case."""
+    if not sign:
+        return 0.0, 1.0
+    ca, cw = quake_coefficients(inp, sign, ly)
+    c, ka = (cw if wet else ca), ka_rankine(ly.phi, inp.backfill_slope_deg)
+    return c - ka, c / ka
+
+
+def earth(inp: RetainingWallInput, zw: float, y2: float, y0: float, q: float, sign: int = 0) -> tuple[float, float]:
     """(the integral of the earth's active pressure dy, of it times (y - y0) dy) over 0 to y2 m below the top of a layered or cohesive
-    backfill, with the surcharge q, the pressure parallel to the backfill's surface (interpretations 204, 212). Exact: the pressure is
-    linear on each piece but for the tension crack and the least pressure, each a single crossing found in closed form; under a slope a
-    cohesive layer's curved pressure is integrated in closed form between its crossings with the least pressure."""
+    backfill, with the surcharge q, the pressure parallel to the backfill's surface (interpretations 204, 212); in an earthquake's case
+    (sign +1 or -1) each layer's pressure raised by (C_a - K_a)(sigma'_v + q) and its least pressure by C_a / K_a (interpretation 241).
+    Exact: the pressure is linear on each piece but for the tension crack and the least pressure, each a single crossing found in closed
+    form; under a slope a cohesive layer's curved pressure is integrated in closed form between its crossings with the least pressure."""
     beta = inp.backfill_slope_deg
     f = mo = 0.0
     for a, b, sv, g, ly in _pieces(inp, zw, y2):
-        if curved(inp, ly):  # max(p, 5 y) = 5 y + (p - 5 y)+, p - 5 y convex in y
+        k, ratio = quake_raise(inp, ly, sign, a >= zw - 1e-12)
+        fl = MIN_FLUID * ratio
+        if curved(inp, ly):  # max(p, fl y) = fl y + (p - fl y)+, p - fl y convex in y
             s0 = sv - g * a + q
-            f += MIN_FLUID * (b * b - a * a) / 2.0
-            mo += MIN_FLUID * ((b ** 3 - a ** 3) / 3.0 - y0 * (b * b - a * a) / 2.0)
-            for u, v in floor_parts(ly, beta, s0, g, a, b):
-                fi, mi = curved_integrals(ly, beta, s0, g, u, v, y0)
+            f += fl * (b * b - a * a) / 2.0
+            mo += fl * ((b ** 3 - a ** 3) / 3.0 - y0 * (b * b - a * a) / 2.0)
+            for u, v in floor_parts(ly, beta, s0, g, a, b, k, fl):
+                fi, mi = curved_integrals(ly, beta, s0, g, u, v, y0, k, fl)
                 f, mo = f + fi, mo + mi
             continue
-        ka = ka_rankine(ly.phi, beta)
-        rc = 2.0 * ly.c * math.sqrt(ka)
+        kr = ka_rankine(ly.phi, beta)
+        rc, ka = 2.0 * ly.c * math.sqrt(kr), kr + k  # Bell's term on the static K_a; the earthquake raises the coefficient alone
         p_a, p_b = ka * (sv + q) - rc, ka * (sv + g * (b - a) + q) - rc
-        if ly.c > 0:  # max(p, 5 y): the part above the floor, plus the floor's own
-            fa, fb = MIN_FLUID * a, MIN_FLUID * b
+        if ly.c > 0:  # max(p, fl y): the part above the floor, plus the floor's own
+            fa, fb = fl * a, fl * b
             f1, m1 = _clipped(p_a - fa, p_b - fb, a, b, y0)
             f2, m2 = _clipped(fa, fb, a, b, y0)
             f, mo = f + f1 + f2, mo + m1 + m2
@@ -439,11 +462,27 @@ def earth(inp: RetainingWallInput, zw: float, y2: float, y0: float, q: float) ->
     return f, mo
 
 
-def tension_crack(inp: RetainingWallInput, q: float) -> float:
+def tension_crack(inp: RetainingWallInput, q: float, sign: int = 0) -> float:
     """The depth of the tension crack, m below the top of the backfill: the least depth below which the Rankine and Bell pressure is
     positive, within the layers down to 30 m; nought where it is positive from the top. Under a slope the crack is where the vertical
-    stress is the same, 2 c' / sqrt(K_a) (interpretation 212), so the same depth."""
-    for a, b, sv, g, ly in _pieces(inp, water_depth(inp), 30.0):
+    stress is the same, 2 c' / sqrt(K_a) (interpretation 212), so the same depth. In an earthquake's case (sign +1 or -1) the pressure
+    raised by (C_a - K_a)(sigma'_v + q) (interpretation 241): shallower, and under a slope where the raised curved pressure meets nought."""
+    zw, beta = water_depth(inp), inp.backfill_slope_deg
+    for a, b, sv, g, ly in _pieces(inp, zw, 30.0):
+        if sign:
+            k = quake_raise(inp, ly, sign, a >= zw - 1e-12)[0]
+            if curved(inp, ly):
+                parts = floor_parts(ly, beta, sv - g * a + q, g, a, b, k, 0.0)
+                if parts:
+                    return parts[0][0]
+                continue
+            ka, rc = ka_rankine(ly.phi, beta) + k, 2.0 * ly.c * math.sqrt(ly.ka)
+            p_a, p_b = ka * (sv + q) - rc, ka * (sv + g * (b - a) + q) - rc
+            if p_a > 0:
+                return a
+            if p_b > 0:
+                return a + (b - a) * (-p_a) / (p_b - p_a)
+            continue
         ka, rc = ly.ka, 2.0 * ly.c * math.sqrt(ly.ka)
         p_a, p_b = ka * (sv + q) - rc, ka * (sv + g * (b - a) + q) - rc
         if p_a > 0:
@@ -741,10 +780,15 @@ def passive(inp: RetainingWallInput, geo: Geometry, sign: int = 0) -> float:
 
 def layer_increments(inp: RetainingWallInput, zw: float, y2: float, sign: int) -> tuple[float, float, float, float]:
     """(the soil's thrust, the surcharge's, the soil's increment over the static, the surcharge's) in an earthquake's case over 0 to y2 m
-    below the top of a layered cohesionless backfill, the water table zw below it, parallel to the surface: each layer's C_a on its
-    effective stress, C_a' below the water table, the static on its K_a for the slope (interpretation 212); the increments not less
-    than nought."""
+    below the top of a layered backfill, the water table zw below it, parallel to the surface: each cohesionless layer's C_a on its
+    effective stress, C_a' below the water table, the static on its K_a for the slope (interpretation 212); with cohesion in any layer,
+    the earthquake's pressure of interpretation 241 integrated, the surcharge's share the thrust with it less that without, less the
+    static; the increments not less than nought."""
     q, beta = inp.surcharge_kn_m2, inp.backfill_slope_deg
+    if any(ly.c > 0 for ly in soils(inp)):  # with cohesion: the earthquake's pressure integrated, less the static (interpretation 241)
+        e0, e1 = earth(inp, zw, y2, y2, 0.0, sign)[0], earth(inp, zw, y2, y2, q, sign)[0]
+        s0, s1 = earth(inp, zw, y2, y2, 0.0)[0], earth(inp, zw, y2, y2, q)[0]
+        return e0, e1 - e0, max(e0 - s0, 0.0), max(e1 - e0 - (s1 - s0), 0.0)
     ps = pq = dps = dpq = 0.0
     for a, b, sv, g, ly in _pieces(inp, zw, y2):
         ca, cw = quake_coefficients(inp, sign, ly)
@@ -2140,6 +2184,15 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
                        f"{_n(gsat, 2)} / {_n(gsub, 2)}", quake_wet_ratio(inp), "", 4)
             sheet.step("Statics", "The water's thrust and the uplift in the earthquake's cases: hydrostatic, as in the static case (interpretation "
                        "211)", "P_w, U", "", f"{_n(st.pw, 2)}, {_n(st.u, 2)}", "kN")
+        cohesive = prof and any(ly.c > 0 for ly in lys)
+        if cohesive:
+            sheet.step(QUAKE, "Active pressure with cohesion in the earthquake: a trial wedge's thrust from its cohesion, c' L cos phi / "
+                       "cos(alpha - phi - beta) on its plane at alpha, holds neither alpha_h nor alpha_v, so the earthquake raises the pressure "
+                       "of interpretations 204 and 212 as it raises a cohesionless layer's of the same phi, by (C_a - K_a) on the effective "
+                       f"stress and the surcharge; nought above the tension crack, and in a cohesive layer not less than {_n(MIN_FLUID, 0)} y "
+                       "raised in the ratio C_a / K_a (interpretation 241)",
+                       f"p_a,e = max(p_a + (C_a - K_a)(sigma'_v + q), 0; {_n(MIN_FLUID, 0)} y C_a / K_a where c' > 0), C_a' below the water table",
+                       "", "", "")
         for sit in st.quakes:
             sg = "+" if sit.sign > 0 else "-"
             lam = math.degrees(quake_lambda(inp, sit.sign))
@@ -2157,12 +2210,25 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
                         lam_w = math.degrees(quake_lambda_wet(inp, sit.sign, ly))
                         sheet.step(QUAKE, f"Layer {i + 1}: below the water table, the same form with lambda' = atan(gamma_sat / gamma' alpha_h / "
                                    f"(1 {sg} alpha_v)) (interpretations 211, 212)", "C_a'", f"lambda' = {_n(lam_w, 3)}", c_w, "", 4)
-                sheet.step(QUAKE, "Dynamic increment of the soil's thrust, inclined at beta, at H_v/2: each layer's C_a on its effective stress"
-                           + (", C_a' below the water table" if wet_plane else "") + ", less the static on its K_a (interpretation 212)",
-                           "dP_s = sum (C_a - K_a) int sigma'_v dz", "", sit.dp_s, "kN", 2)
-                if q:
-                    sheet.step(QUAKE, "Dynamic increment of the surcharge's thrust, inclined at beta, at 2 H_v/3 (interpretation 212)",
-                               "dP_q = q sum (C_a - K_a) dz", "", sit.dp_q, "kN", 2)
+                if cohesive:
+                    if lys[0].c > 0:
+                        sheet.step(QUAKE, f"Depth of the tension crack in the earthquake, (1 {sg} alpha_v), where p_a,e meets nought, with the "
+                                   "surcharge and without it (interpretation 241)", "z_c,e", "",
+                                   f"{_n(tension_crack(inp, q, sit.sign) * 1000, 0)}, {_n(tension_crack(inp, 0.0, sit.sign) * 1000, 0)}", "mm")
+                    sheet.step(QUAKE, "Dynamic increment of the soil's thrust, inclined at beta, at H_v/2: the earthquake's pressure on the heel's "
+                               "plane without the surcharge, less the static (interpretation 241)", "dP_s = int p_a,e dz - int p_a dz (q = 0)", "",
+                               sit.dp_s, "kN", 2)
+                    if q:
+                        sheet.step(QUAKE, "Dynamic increment of the surcharge's thrust, inclined at beta, at 2 H_v/3: the earthquake's share of "
+                                   "the surcharge, the thrust with it less that without, less the static's share (interpretations 204, 241)",
+                                   "dP_q = (int p_a,e dz)_q - (int p_a,e dz)_0 - P_q", "", sit.dp_q, "kN", 2)
+                else:
+                    sheet.step(QUAKE, "Dynamic increment of the soil's thrust, inclined at beta, at H_v/2: each layer's C_a on its effective stress"
+                               + (", C_a' below the water table" if wet_plane else "") + ", less the static on its K_a (interpretation 212)",
+                               "dP_s = sum (C_a - K_a) int sigma'_v dz", "", sit.dp_s, "kN", 2)
+                    if q:
+                        sheet.step(QUAKE, "Dynamic increment of the surcharge's thrust, inclined at beta, at 2 H_v/3 (interpretation 212)",
+                                   "dP_q = q sum (C_a - K_a) dz", "", sit.dp_q, "kN", 2)
             else:
                 sheet.step(QUAKE, f"Coefficient of active pressure in the earthquake, (1 {sg} alpha_v), on the heel's plane with delta = beta "
                            "(interpretation 201)", ca_form, f"phi = {_n(phi, 1)}, beta = {_n(beta, 1)}, lambda = {_n(lam, 3)}", sit.ca, "", 4)
@@ -2250,10 +2316,16 @@ def design_retaining_wall(inp: RetainingWallInput) -> dict[str, Any]:
         if quake:
             incs = stem_increments(inp, ka, geo.h / 1000.0)
             dps, dpq = max(incs, key=lambda x: x[0] / 2.0 + 2.0 * x[1] / 3.0)
-            sheet.step(QUAKE, "Dynamic increments on the stem, the larger of the two cases: each layer's C_a" + (" (C_a' below the water table)"
-                       if wt else "") + " less its K_a, the soil's spread evenly over h, the surcharge's as a triangle from the top (interpretations "
-                       "203, 212)", "dP_s,h = sum (C_a - K_a) int sigma'_v dz; dP_q,h = q sum (C_a - K_a) dz", f"h = {_n(geo.h, 0)}",
-                       f"{_n(dps, 2)}, {_n(dpq, 2)}", "kN")
+            if any(ly.c > 0 for ly in lys):
+                sheet.step(QUAKE, "Dynamic increments on the stem, the larger of the two cases: the earthquake's pressure with cohesion on its back "
+                           "face less the static, the soil's spread evenly over h, the surcharge's as a triangle from the top (interpretations 203, "
+                           "241)", "dP_s,h = int p_a,e dy - int p_a dy (q = 0); dP_q,h the surcharge's share likewise", f"h = {_n(geo.h, 0)}",
+                           f"{_n(dps, 2)}, {_n(dpq, 2)}", "kN")
+            else:
+                sheet.step(QUAKE, "Dynamic increments on the stem, the larger of the two cases: each layer's C_a" + (" (C_a' below the water "
+                           "table)" if wt else "") + " less its K_a, the soil's spread evenly over h, the surcharge's as a triangle from the top "
+                           "(interpretations 203, 212)", "dP_s,h = sum (C_a - K_a) int sigma'_v dz; dP_q,h = q sum (C_a - K_a) dz",
+                           f"h = {_n(geo.h, 0)}", f"{_n(dps, 2)}, {_n(dpq, 2)}", "kN")
         quake_m = f" + {cb_}(dP_s,h h/2 + dP_q,h 2h/3) + alpha_h gamma_c (t_t h^2/2 + (t_b - t_t) h^2/6)" if quake else ""
         quake_v = f" + {cb_}(dP_s,h + dP_q,h) + alpha_h gamma_c (t_t + t_b) h/2" if quake else ""
         sheet.step(f"{REF}, Table 18", "Factored moment at the base of the stem: the earth's pressure on its back face layer by layer, with the "
@@ -2545,6 +2617,8 @@ def common_data(inp: RetainingWallInput, dz: Design, ka: float, cover: float) ->
                        "lambda_wet": round(math.degrees(quake_lambda_wet(inp, x.sign)), 6) if wet else None,
                        "ca_wet": round(x.ca_w, 6) if wet else None, "cp_wet": round(x.cp_w, 6) if wet and x.cp else None,
                        "ca_layers": [[round(c, 6), round(w, 6) if wet else None] for c, w in x.ca_layers] if x.ca_layers else None,
+                       "crack": [round(tension_crack(inp, q, x.sign) * 1000.0, 3), round(tension_crack(inp, 0.0, x.sign) * 1000.0, 3)]
+                       if prof and soils(inp)[0].c > 0 else None,
                        "dp_s": round(x.dp_s, 6), "dp_q": round(x.dp_q, 6), "pe": round(x.pe, 6), "mo_e": round(x.mo_e, 6), "ph": round(x.ph, 6),
                        "mr_d": round(x.mr_d, 6), "w_d": round(x.w_d, 6), "pp": round(x.pp, 6), "overturning": round(x.overturning, 6),
                        "restoring": round(x.restoring, 6), "resistance": round(x.resistance, 6), "fs": round(x.fs, 6),
@@ -2602,6 +2676,8 @@ def common_flags(sheet: CalcSheet, inp: RetainingWallInput, key: Key | None) -> 
         sheet.flag("info", f"The earthquake is designed for, alpha_h {inp.alpha_h:g} and alpha_v {quake_alpha_v(inp):.4g}: Mononobe and Okabe's pressure "
                            "on the heel's plane and the inertia of the wall and the soil over the heel, both senses of alpha_v, at the factors of "
                            "Cl. 20 (interpretations 201 to 203)."
+                           + (" With cohesion the earthquake raises the static pressure by (C_a - K_a)(sigma'_v + q), the cohesion's share "
+                              "unchanged, and the least pressure in the ratio C_a / K_a (interpretation 241)." if any(ly.c > 0 for ly in soils(inp)) else "")
                            + (" Below the water table the soil's pressure is on its buoyant weight with the inclination of its saturated weight, "
                               "its water moving with it; the water's pressure and the uplift stay hydrostatic (interpretation 211). A free-draining backfill's "
                               "hydrodynamic pressure and liquefaction are not checked: establish that the saturated soil will not liquefy."

@@ -208,7 +208,7 @@ def test_a_shear_key_and_the_levelling_course():
     within = design_retaining_wall(RetainingWallInput(sliding_resistance="key", key_depth_mm=300, pcc_thickness_mm=300))
     bare = design_retaining_wall(RetainingWallInput(sliding_resistance="key", key_depth_mm=400, pcc_thickness_mm=0))
     for r in (deep, within, bare):
-        assert r["status"] == "ok" and r["engine_version"] == "1.10.0"
+        assert r["status"] == "ok" and r["engine_version"] == "1.11.0"
     say = {k: next(b for b in r["quantities"]["basis"] if b.startswith("The shear key")) for k, r in (("deep", deep), ("within", within), ("bare", bare))}
     assert "325 mm deep below the levelling course" in say["deep"] and "left out where the key passes" in say["deep"]
     assert say["within"].startswith("The shear key, 300 mm deep, lies within the levelling course, no trench below it")

@@ -244,7 +244,7 @@ def _ids(r):
 def test_passive_pressure_in_front_of_the_base():
     r = design_retaining_wall(RetainingWallInput(sliding_resistance="passive"))
     d = r["data"]
-    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 27 and r["engine_version"] == "1.10.0"
+    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 27 and r["engine_version"] == "1.11.0"
     assert d["kp"] == pytest.approx(3.0) == pytest.approx(rw.kp_rankine(30)) and d["key"] is None and "key" not in d["mesh"]
     # on the base's front face, 350 deep, its underside 1.25 m below the ground in front
     assert d["pp"] == pytest.approx(3 * 18 * 0.35 * (2 * 1.25 - 0.35) / 2)
@@ -466,7 +466,7 @@ def test_water_validation_and_stop():
 def test_water_outputs():
     r = design_retaining_wall(RetainingWallInput(**WET, water_table_mm=4500, sliding_resistance="passive"))
     json.dumps(r, allow_nan=False)
-    assert r["engine_version"] == "1.10.0" and r["reinforcement"]["water"] == 4500
+    assert r["engine_version"] == "1.11.0" and r["reinforcement"]["water"] == 4500
     view = r["drawing"]["views"][0]
     marks = [i for i in view["items"] if i["t"] == "line" and i["layer"] == "centerline"]
     assert len(marks) == 2 and all(i["y1"] == i["y2"] == r["data"]["H"] - 4500 for i in marks)  # behind, and in front below the ground
@@ -612,7 +612,7 @@ def test_earthquake_validation():
 def test_earthquake_outputs():
     r = design_retaining_wall(RetainingWallInput(**QUAKE, sliding_resistance="key", bearing_increase_pct=25))
     json.dumps(r, allow_nan=False)
-    assert r["status"] == "ok" and r["engine_version"] == "1.10.0" and "IS 1893 (Part 3):2014" in r["code_basis"]
+    assert r["status"] == "ok" and r["engine_version"] == "1.11.0" and "IS 1893 (Part 3):2014" in r["code_basis"]
     titles = [s["title"] for s in r["sheet"]["sections"]]
     assert titles[5:] == ["6. Earthquake", "7. Stem", "8. Heel and toe", "9. Development of the bars", "10. Shear key"]
     ids = {i["id"] for s in r["sheet"]["sections"] for i in s["items"] if i["kind"] == "check"}
@@ -732,8 +732,6 @@ def test_layers_below_a_water_table():
 
 def test_layer_and_cohesion_validation():
     for bad, msg in ((dict(layers="two", layer2_phi_deg=25, backfill_slope_deg=26), "less than its angle of internal friction, in each layer"),
-                     (dict(cohesion_kn_m2=5, earthquake="seismic"), "static case only"),
-                     (dict(layers="two", layer2_cohesion_kn_m2=5, earthquake="seismic"), "static case only"),
                      (dict(layers="three", layer1_mm=3000, layer2_mm=1500), "at or above it"),
                      (dict(layers="two", water="water_table", layer2_saturated_unit_weight_kn_m3=18), "in each layer")):
         with pytest.raises(ValidationError, match=msg):
@@ -741,6 +739,8 @@ def test_layer_and_cohesion_validation():
     RetainingWallInput(layers="two", layer1_mm=4000)  # ends at the ground in front
     RetainingWallInput(layers="two", backfill_slope_deg=10, cohesion_kn_m2=5)  # layers parallel to a slope, cohesive (STR-064)
     RetainingWallInput(layers="one", layer2_saturated_unit_weight_kn_m3=15, water="water_table")  # a hidden layer not read
+    RetainingWallInput(cohesion_kn_m2=5, earthquake="seismic")  # a cohesive soil in the earthquake (STR-067)
+    RetainingWallInput(layers="two", layer2_cohesion_kn_m2=5, earthquake="seismic", backfill_slope_deg=10)
 
 
 def test_layer_outputs():
@@ -800,7 +800,7 @@ def test_a_thinner_wider_base_that_costs_less():
     inp = RetainingWallInput(**TALL)
     r = design_retaining_wall(inp)
     d, w, q = r["data"], r["data"]["widened"], r["quantities"]
-    assert r["status"] == "ok" and _failed(r) == [] and r["engine_version"] == "1.10.0"
+    assert r["status"] == "ok" and _failed(r) == [] and r["engine_version"] == "1.11.0"
     assert (d["B"], d["db"], d["toe"]) == (4250, 550, 1000) and r["key_results"][0]["value"] == "4250 x 550"
     assert w == {"B0": 4050, "db0": 950, "toe0": 1300, "steel0": 3749.9, "concrete0": 58.95, "steel": q["steel_kg"],
                  "concrete": q["concrete_m3"], "ratio": 10}
@@ -922,7 +922,7 @@ def test_counterfort_validation_and_stop():
 def test_counterfort_worked_example():
     r = design_retaining_wall(RetainingWallInput(**CF6))
     d = r["data"]
-    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 52 and r["engine_version"] == "1.10.0"
+    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 52 and r["engine_version"] == "1.11.0"
     assert (d["h"], d["db"], d["tb"], d["tt"], d["toe"], d["heel"], d["B"]) == (6700, 550, 250, 250, 1400, 3700, 5350)
     assert d["panel"] == {"n": 4, "s": 2620, "a": 1070} and d["widened"]["db0"] == 850
     h, s, gf = 6.7, 2.62, 1.5
@@ -1033,7 +1033,7 @@ def test_sweep_of_counterfort_walls():
 def test_counterfort_in_the_earthquake_by_closed_forms():
     r = design_retaining_wall(RetainingWallInput(**CF6, earthquake="seismic"))
     d = r["data"]
-    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 56 and r["engine_version"] == "1.10.0"
+    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 56 and r["engine_version"] == "1.11.0"
     assert (d["db"], d["tb"], d["toe"], d["heel"], d["B"]) == (550, 250, 1050, 7050, 8350)
     h, s, gf, ka, t, av_ = 6.7, 2.62, 1.5, 1 / 3, 0.25, 0.1 * 2 / 3
     # the increments of each case on the stem: (C_a - K_a) gamma h^2/2 and (C_a - K_a) q h
@@ -1128,8 +1128,7 @@ def test_earthquake_with_water_validation():
     with pytest.raises(ValidationError, match="submerged soil's inclination"):
         RetainingWallInput(**QW, water_table_mm=2000, backfill_slope_deg=21, alpha_h=0.08)  # 21 + 9.42 >= 30
     RetainingWallInput(**QW, water_table_mm=2000, layers="two")  # layers of cohesionless soil (STR-064)
-    with pytest.raises(ValidationError, match="static case only"):
-        RetainingWallInput(**QW, water_table_mm=2000, layers="two", layer2_cohesion_kn_m2=5)
+    RetainingWallInput(**QW, water_table_mm=2000, layers="two", layer2_cohesion_kn_m2=5)  # and cohesive (STR-067)
     RetainingWallInput(**QW, water_table_mm=2000, wall="counterfort")  # a counterfort wall (STR-066)
 
 
@@ -1159,7 +1158,7 @@ def test_earthquake_with_water_to_the_top_by_closed_forms():
 def test_earthquake_with_water_part_way_down():
     r = design_retaining_wall(RetainingWallInput(**QW, water_table_mm=2000, sliding_resistance="key", friction=0.6, alpha_h=0.06))
     d = r["data"]
-    assert r["status"] == "ok" and _failed(r) == [] and r["engine_version"] == "1.10.0" and d["B"] == 6400 and d["db"] == 500
+    assert r["status"] == "ok" and _failed(r) == [] and r["engine_version"] == "1.11.0" and d["B"] == 6400 and d["db"] == 500
     hv, zw, g, gb = d["hv"] / 1000, 2.0, 18.0, 20.0 - rw.WATER
     f_dry, f_wet = g * zw ** 2 / 2, g * zw * (hv - zw) + gb * (hv - zw) ** 2 / 2
     for c in d["quake"]["cases"]:
@@ -1261,6 +1260,16 @@ def test_curved_pressure_integrated_in_closed_form():
         m = hh / 3 * sum(a * b * (y - y0) for a, b, y in zip(w, over, ys, strict=True))
         cf, cm = rw.curved_integrals(ly, beta, s0, g, u, v, y0)
         assert cf == pytest.approx(f, rel=1e-9, abs=1e-9) and cm == pytest.approx(m, rel=1e-9, abs=1e-9)
+        # raised in the earthquake by k s, the least pressure by fl (interpretation 241)
+        k, fl = 0.085, 6.3
+        over_e = [rw.active_sloping(28.0, 6.0, beta, s0 + g * y) + k * (s0 + g * y) - fl * y for y in ys]
+        fe = hh / 3 * sum(a * b for a, b in zip(w, over_e, strict=True))
+        me = hh / 3 * sum(a * b * (y - y0) for a, b, y in zip(w, over_e, ys, strict=True))
+        cf, cm = rw.curved_integrals(ly, beta, s0, g, u, v, y0, k, fl)
+        assert cf == pytest.approx(fe, rel=1e-9, abs=1e-9) and cm == pytest.approx(me, rel=1e-9, abs=1e-9)
+        for a, b in rw.floor_parts(ly, beta, s0, g, u, v, k, fl):
+            for x in (a, b):
+                assert x in (u, v) or rw.active_sloping(28.0, 6.0, beta, s0 + g * x) + k * (s0 + g * x) == pytest.approx(fl * x, abs=1e-7)
         # where p > 5 y: each part's ends are crossings or the ends, p above 5 y inside and below it between the parts
         parts = rw.floor_parts(ly, beta, s0, g, u, v)
         for i, (a, b) in enumerate(parts):
@@ -1403,3 +1412,80 @@ def test_counterfort_wall_with_layers_under_a_slope():
     assert r["status"] == "ok" and _failed(r) == [] and r["key_results"][0]["value"] == "5200 x 550"
     flat = design_retaining_wall(RetainingWallInput(**CF6, layers="two"))
     assert flat["status"] == "ok" and r["data"]["p_s"] > flat["data"]["p_s"]
+
+
+# ------------------------------------------------------------------------------------------------- a cohesive soil in the earthquake
+
+def _bell_thrust(k: float, q: float, c: float, ka: float, fl: float, h: float, gamma: float = 18.0) -> float:
+    """The integral over 0 to h of max(k (gamma y + q) - 2 c sqrt(K_a), fl y), a single crossing with the least pressure."""
+    rc = 2 * c * math.sqrt(ka)
+    y1 = min(max((rc - k * q) / (k * gamma - fl), 0.0), h)  # below it the line exceeds the least pressure
+    return fl * y1 ** 2 / 2 + k * (gamma * (h * h - y1 * y1) / 2 + q * (h - y1)) - rc * (h - y1)
+
+
+def test_cohesive_soil_in_the_earthquake_by_closed_form():
+    """A level cohesive backfill, drained, a base entered (interpretation 241): the earthquake's pressure C_a (gamma y + q) - 2 c'
+    sqrt(K_a), not less than 5 y C_a / K_a; the increments the thrusts less the static; the crack where C_a (gamma z + q) = 2 c' sqrt(K_a)."""
+    c, q = 5.0, 10.0
+    inp = RetainingWallInput(cohesion_kn_m2=c, earthquake="seismic", toe_mm=700, heel_mm=4500, base_thickness_mm=600)
+    r = design_retaining_wall(inp)
+    assert r["status"] == "ok" and r["engine_version"] == "1.11.0"
+    d = r["data"]
+    ka, h = 1 / 3, d["hv"] / 1000
+    static_s, static_q = _bell_thrust(ka, 0, c, ka, 5, h), _bell_thrust(ka, q, c, ka, 5, h) - _bell_thrust(ka, 0, c, ka, 5, h)
+    assert d["p_s"] == pytest.approx(static_s, rel=1e-6) and d["p_q"] == pytest.approx(static_q, rel=1e-6)
+    for case in d["quake"]["cases"]:
+        ca = case["ca"]
+        e_s = _bell_thrust(ca, 0, c, ka, 5 * ca / ka, h)
+        e_q = _bell_thrust(ca, q, c, ka, 5 * ca / ka, h) - e_s
+        assert case["dp_s"] == pytest.approx(e_s - static_s, rel=1e-5) and case["dp_q"] == pytest.approx(e_q - static_q, rel=1e-5)
+        rc = 2 * c * math.sqrt(ka)
+        assert case["crack"] == [pytest.approx((rc / ca - q) / 18 * 1000, abs=2e-3), pytest.approx(rc / ca / 18 * 1000, abs=2e-3)]
+        assert case["crack"][0] < d["soil"]["crack"]  # the earthquake's pressure higher: a shallower crack
+    titles = " ".join(i.get("title", "") for sec in r["sheet"]["sections"] for i in sec["items"])
+    assert "Active pressure with cohesion in the earthquake" in titles and "(interpretation 241)" in titles
+    assert "Depth of the tension crack in the earthquake" in titles
+    assert any("(interpretation 241)" in f["message"] for f in r["sheet"]["flags"])
+
+
+def test_cohesive_soil_in_the_earthquake_at_its_least_pressure():
+    """Strongly cohesive: the least pressure governs to the heel's foot, so the increment is 5 C_a / K_a - 5 times H^2/2 in each case
+    and the surcharge adds nothing (interpretation 241)."""
+    r = design_retaining_wall(RetainingWallInput(cohesion_kn_m2=40, earthquake="seismic", toe_mm=700, heel_mm=4500, base_thickness_mm=600))
+    d = r["data"]
+    h, ka = d["hv"] / 1000, 1 / 3
+    assert d["p_s"] == pytest.approx(5 * h * h / 2, rel=1e-5) and d["p_q"] == pytest.approx(0.0, abs=1e-9)  # H_v rounded to the micron
+    for case in d["quake"]["cases"]:
+        assert case["dp_s"] == pytest.approx(5 * (case["ca"] / ka - 1) * h * h / 2, rel=1e-5) and case["dp_q"] == pytest.approx(0.0, abs=1e-9)
+
+
+def test_slight_cohesion_in_the_earthquake_meets_the_cohesionless():
+    """The cohesive route with c' nearly nought gives the cohesionless soil's increments: continuous at c' = 0 where the least pressure
+    does not govern (below a water table K_a gamma' < 5 and it does, in the static case as much)."""
+    base = dict(earthquake="seismic", toe_mm=700, heel_mm=4500, base_thickness_mm=600)
+    for extra in ({}, {"backfill_slope_deg": 10}, {"surcharge_kn_m2": 25, "alpha_v": 0.0}):
+        dry = design_retaining_wall(RetainingWallInput(**base, **extra))["data"]["quake"]["cases"]
+        wet = design_retaining_wall(RetainingWallInput(**base, **extra, cohesion_kn_m2=1e-4))["data"]["quake"]["cases"]
+        for a, b in zip(dry, wet, strict=True):
+            assert b["dp_s"] == pytest.approx(a["dp_s"], rel=1e-4, abs=1e-3) and b["dp_q"] == pytest.approx(a["dp_q"], rel=1e-4, abs=1e-3)
+            assert b["fs"] == pytest.approx(a["fs"], rel=1e-4)
+
+
+def test_cohesive_soil_in_the_earthquake_sweep():
+    """Cohesive soils, one or in layers, level or under a slope, drained or wet, cantilever or counterfort: each designs or stops with a
+    reason; the increments not negative; more cohesion never a wider base."""
+    widths: dict[tuple, dict[float, float]] = {}
+    for c in (3.0, 8.0, 15.0):
+        for extra in ({}, {"backfill_slope_deg": 12}, {"water": "water_table", "water_table_mm": 3000, "alpha_h": 0.06, "friction": 0.6},
+                      {"layers": "two", "layer2_cohesion_kn_m2": 4.0}, {"wall": "counterfort", "retained_height_mm": 6000}):
+            r = design_retaining_wall(RetainingWallInput(earthquake="seismic", cohesion_kn_m2=c, **extra))
+            if r["status"] == "stopped":
+                assert r["stop_message"]
+                continue
+            assert r["status"] == "ok" and _failed(r) == []
+            assert all(x["dp_s"] >= 0 and x["dp_q"] >= 0 for x in r["data"]["quake"]["cases"])
+            widths.setdefault(tuple(sorted(extra.items())), {})[c] = r["data"]["B"]
+    assert len(widths) == 5 and sum(len(v) for v in widths.values()) >= 13
+    for v in widths.values():
+        bs = [v[c] for c in sorted(v)]
+        assert bs == sorted(bs, reverse=True)

@@ -362,8 +362,9 @@ ELEMENTS: dict[str, ElementSpec] = {
             "A layered or cohesive soil: up to three layers parallel to the backfill's surface, each with its own pressure, Bell's with "
             "cohesion (Mazindrani and Ganjali's under a slope), nought above the tension crack and not less than an equivalent fluid's 5 "
             "kN/m3 in a cohesive layer; the deepest layer the soil in front and under the base, its cohesion left out of the passive pressure "
-            "and the least depth (interpretations 204, 212). In the earthquake, layers of cohesionless soil each on its own Mononobe and "
-            "Okabe coefficients; a cohesive soil for the static case only.",
+            "and the least depth (interpretations 204, 212). In the earthquake, each layer on its own Mononobe and Okabe coefficients; with "
+            "cohesion the static pressure raised by (C_a - K_a)(sigma'_v + q), the cohesion's share unchanged, and the least pressure in the "
+            "ratio C_a / K_a (interpretation 241).",
             "The earthquake, as chosen, by the pseudo-static method: Mononobe and Okabe's pressure on the heel's plane, "
             "its increments at H_v/2 and 2 H_v/3, the inertia of the wall, any counterforts and the soil over the heel, both senses of the vertical "
             "coefficient, at the factors of Cl. 20 and within the middle third (interpretations 201 to 203). The seismic coefficients are "

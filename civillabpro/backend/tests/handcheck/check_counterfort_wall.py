@@ -97,6 +97,11 @@ CASES: list[tuple[str, dict] | tuple[str, dict, set[str]]] = [
                                                                                                 retained_height_mm=5000, sliding_resistance="key")),
     ("earthquake, the static wall's base entered", dict(earthquake="seismic", base_thickness_mm=550, toe_mm=1400, heel_mm=3700),
      {"sliding_eq", "bearing_eq", "shear_heel", "shear_toe"}),
+    # a cohesive soil in the earthquake (STR-067, interpretation 241)
+    ("earthquake, cohesive soil", dict(earthquake="seismic", cohesion_kn_m2=8)),
+    ("earthquake, two layers cohesive on top, a key", dict(earthquake="seismic", layers="two", cohesion_kn_m2=5, sliding_resistance="key")),
+    ("earthquake, cohesive soil under a slope, water table", dict(earthquake="seismic", cohesion_kn_m2=6, backfill_slope_deg=10, water="water_table",
+                                                                water_table_mm=3000, alpha_h=0.06, friction=0.6)),
 ]
 
 STOPS: list[tuple[str, dict, str]] = [
@@ -1058,6 +1063,7 @@ FAULTS = [
     ("the heel in the static cases only", f"{CF}.heel_cases", lambda st, B: [(st, i, c) for i, c in enumerate(st.cases(B))], "earthquake"),
     ("the base never sized again with the counterforts' own thickness", f"{RW}.with_ribs", lambda inp, bw: inp,
      "earthquake, strong shaking, 5 m, a key: the base sized again with thicker counterforts"),
+    ("no earthquake's increment with cohesion", f"{RW}.quake_raise", lambda inp, ly, sign, wet: (0.0, 1.0), "earthquake, cohesive soil"),
 ]
 
 
