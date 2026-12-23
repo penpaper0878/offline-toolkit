@@ -109,6 +109,19 @@ def shear_in(m_left: float, m_right: float, load: SpanLoad, span: float, x: floa
     return (m_right - m_left) / span + free_shear(load, span, x)
 
 
+def greatest_moment(m_left: float, m_right: float, load: SpanLoad, span: float) -> tuple[float, float]:
+    """(x, m): the greatest moment (sagging positive) along the span, exactly: at an end, under a point load, or where the shear
+    falls to nought between them (the shear falls by w per metre between point loads)."""
+    cuts = sorted({0.0, span, *(a for a, _ in load.points if 0.0 < a < span)})
+    xs = list(cuts)
+    for x0, x1 in zip(cuts, cuts[1:], strict=False):
+        v0 = shear_in(m_left, m_right, load, span, x0)  # just right of x0 (a point load there counts as passed)
+        if load.udl > 0.0 and 0.0 < v0 / load.udl < x1 - x0:
+            xs.append(x0 + v0 / load.udl)
+    x = max(xs, key=lambda t: moment_in(m_left, m_right, load, span, t))
+    return x, moment_in(m_left, m_right, load, span, x)
+
+
 def arrangements(dead: list[SpanLoad], imposed: list[SpanLoad]) -> list[tuple[str, list[SpanLoad]]]:
     """Cl. 22.4.1 with any loads: the dead load on every span, the imposed load as ``load_arrangements`` places it."""
     n = len(dead)

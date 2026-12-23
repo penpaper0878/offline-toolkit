@@ -13,7 +13,8 @@ span, section and uniform loads, point loads on any span, supports of their own 
   sections where the resistance is below the elastic moment satisfy x_u/d + dM/100 <= 0.6 (d);
 * each span and each support designed for its own moment, a support as the section of each span beside it;
   shear at d from the face (Cl. 22.6.2.1) from the
-  envelope; deflection by Cl. 23.2.1; the extents and curtailment of the bars, the stirrup bands and the
+  envelope; deflection by Cl. 23.2.1, or calculated by Annex C with the crack widths of Annex F (STR-068,
+  ``continuous_serviceability``); the extents and curtailment of the bars, the stirrup bands and the
   anchorage of the bottom bars (Cl. 26.2.3) from the same envelope.
 
 Worked example (the defaults of the span table): spans of 5.0, 6.5 and 4.5 m clear on 300 mm supports,
@@ -691,7 +692,8 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
         cant_stirrups[j] = {"spacing": sv, "allow": limits[gov], "v": v, "tau": tau, "tc": tc, "positions": positions}
 
     # ------------------------------------------------------------------ deflection
-    sheet.section("7. Deflection control (span to effective depth)")
+    calc = inp.serviceability == "calculated"
+    sheet.section("7. Deflection and crack width by calculation (Annex C, Annex F)" if calc else "7. Deflection control (span to effective depth)")
     basic = is456.BASIC_SPAN_DEPTH["continuous"]
     defl: list[dict[str, float]] = []
     for i, sec in enumerate(secs):
@@ -709,8 +711,12 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
         sheet.step(f"{REF}, Cl. 23.2.1, Fig. 4" + (", 5" if sec.fl.doubly else "") + (", Fig. 6" if sec.flange else ""),
                    f"Span {i + 1}: allowable ratio, continuous (f_s = {_n(fs, 1)} N/mm2, p_t = {_n(pt, 3)} % on {'b_f' if sec.flange else bw} d)",
                    "26 k_t k_c" + (" k_f" if sec.flange else ""), sub, allow, "", 2)
-        sheet.check(f"deflection_{i + 1}", f"{REF}, Cl. 23.2.1", f"Span {i + 1}: span to effective depth ratio", "l/d", sec.l_eff / sec.d, "<=",
-                    "allowable", allow, "", 2)
+        if calc:
+            sheet.step(f"{REF}, Cl. 23.2.1", f"Span {i + 1}: span to effective depth ratio, for comparison only: Cl. 23.2 is checked by calculation "
+                       "here, in place of the deemed-to-satisfy rule", "l/d (allowable)", f"{_n(sec.l_eff / sec.d)} ({_n(allow)})", sec.l_eff / sec.d, "", 2)
+        else:
+            sheet.check(f"deflection_{i + 1}", f"{REF}, Cl. 23.2.1", f"Span {i + 1}: span to effective depth ratio", "l/d", sec.l_eff / sec.d, "<=",
+                        "allowable", allow, "", 2)
         defl.append({"ratio": sec.l_eff / sec.d, "allow": allow, "kt": kt, "kc": kc, "kf": kf, "fs": fs, "pt": pt})
     cant_defl: dict[int, dict[str, float]] = {}
     for j, c in cant.items():
@@ -725,9 +731,22 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
         sheet.step(f"{REF}, Cl. 23.2.1, Fig. 4" + (", 5" if sup.fl.doubly else ""), f"The {cant_label[j]}: allowable ratio, cantilever "
                    f"(f_s = {_n(fs, 1)} N/mm2, p_t = {_n(pt, 3)} % on {bw} d; the flange in tension adds nothing)", "7 k_t k_c",
                    f"7 x {_n(kt, 3)} x {_n(kc, 3)}", allow, "", 2)
-        sheet.check(f"deflection_{'cl' if j == 0 else 'cr'}", f"{REF}, Cl. 23.2.1", f"The {cant_label[j]}: length to the centre of the support "
-                    "over effective depth", "l/d", c.length / sup.d, "<=", "allowable", allow, "", 2)
+        if calc:
+            sheet.step(f"{REF}, Cl. 23.2.1", f"The {cant_label[j]}: length to the centre of the support over effective depth, for comparison only",
+                       "l/d (allowable)", f"{_n(c.length / sup.d)} ({_n(allow)})", c.length / sup.d, "", 2)
+        else:
+            sheet.check(f"deflection_{'cl' if j == 0 else 'cr'}", f"{REF}, Cl. 23.2.1", f"The {cant_label[j]}: length to the centre of the support "
+                        "over effective depth", "l/d", c.length / sup.d, "<=", "allowable", allow, "", 2)
         cant_defl[j] = {"ratio": c.length / sup.d, "allow": allow, "kt": kt, "kc": kc, "fs": fs, "pt": pt}
+    service: dict[str, Any] | None = None
+    if calc:
+        from app.modules.structural.domain import continuous_serviceability as serviceability
+
+        unit = inp.model_copy(update={"load_factor": 1.0})  # the service loads: Table 18, factor 1.0
+        dead_s, imposed_s = factored_loads(unit, geo, w_selfs)
+        service = serviceability.calculated(sheet, inp, n=n, geo=geo, bs=bs, Ds=Ds, secs=secs, sides=sides, tops=tops, dead=dead_s,
+                                            imposed=imposed_s, cant=cantilevers(unit, n, w_selfs), inertia=inertia, cover=cover,
+                                            cant_label=cant_label)
 
     # ------------------------------------------------------------------ detailing checks
     sheet.section("8. Detailing")
@@ -892,6 +911,10 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
         *({"label": f"Top over support {j + 1}", "sym": "", "value": s.top.label(), "unit": "", "dp": 0} for j, s in enumerate(sups) if s),
         {"label": "Steel", "sym": "", "value": quantities["steel_kg"], "unit": "kg", "dp": 1},
     ]
+    if service is not None:
+        key_results[-1:-1] = [
+            {"label": "Greatest final deflection", "sym": "a", "value": round(service["a_total_max"], 2), "unit": "mm", "dp": 2},
+            {"label": "Greatest crack width", "sym": "W_cr", "value": round(service["w_max"], 3), "unit": "mm", "dp": 3}]
     data: dict[str, Any] = {
         "method": inp.analysis, "cover": cover, "w_self": round(w_self, 4), "d_max": round(d_max, 2), "redistribution": frac,
         "redistribution_applied": [round(x, 6) for x in fr],
@@ -925,6 +948,7 @@ def design(inp: ContinuousBeamInput) -> dict[str, Any]:
                       "i_rel": round(inertia[i] / inertia[0], 6) if inertia else 1.0} for i in range(n)],
         "stirrups": [{"left": s["left"], "right": s["right"]} for s in stirrups],
         "curtailment": cut_plan["summary"],
+        "serviceability": service,
     }
     if tables:
         data["tables"] = {"wd": round(dead[0].udl, 4), "wl": round(imposed[0].udl, 4), "m_span": [round(m, 4) for m in t_span],

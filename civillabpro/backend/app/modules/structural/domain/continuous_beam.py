@@ -25,12 +25,14 @@ from pydantic import BaseModel, ConfigDict, model_validator
 
 from app.engineering import is456
 from app.engineering import is456_slabs as tables
+from app.engineering import serviceability as svc
 from app.engineering.is456 import FlangeKind
 from app.engineering.rebar import BarGroup
 from app.engineering.trace import CalcSheet
 from app.modules.structural.domain.beam import (
     _FLANGED,
     SECTION_LABELS,
+    SERVICEABILITY_LABELS,
     Flange,
     _f,
     flange_steps,
@@ -38,7 +40,7 @@ from app.modules.structural.domain.beam import (
 )
 
 ELEMENT_TYPE = "continuous_beam"
-ENGINE_VERSION = "2.0.0"
+ENGINE_VERSION = "2.1.0"
 CODE_BASIS = ("IS 456:2000", "SP 16:1980", "IS 2502:1963")
 REF = is456.CODE
 FIRST_STIRRUP_MM = 50.0
@@ -46,6 +48,7 @@ FIRST_STIRRUP_MM = 50.0
 
 _COEF: dict[str, Any] = {"analysis": "coefficients"}
 _ELASTIC: dict[str, Any] = {"analysis": "elastic"}
+_CALC: dict[str, Any] = {"serviceability": "calculated"}
 
 
 class SpanRow(BaseModel):
@@ -158,6 +161,19 @@ class ContinuousBeamInput(BaseModel):
     hanger_bar_dia_mm: Literal[10, 12, 16] = _f(12, "Hanger bar size", "Reinforcement", "mm")
     stirrup_dia_mm: Literal[8, 10, 12] = _f(8, "Stirrup size", "Reinforcement", "mm")
     stirrup_legs: Literal[2, 4] = _f(2, "Stirrup legs", "Reinforcement")
+
+    serviceability: Literal["span_depth", "calculated"] = _f(
+        "span_depth", "Deflection check", "Serviceability", "", labels=SERVICEABILITY_LABELS,
+        description="The span/depth rule is deemed to satisfy Cl. 23.2; or calculate the deflection of every span and cantilever, and the crack widths")
+    sustained_live_share: float = _f(0.3, "Sustained part of the imposed load", "Serviceability", "", _CALC, ge=0, le=1,
+                                     description="A fraction, for creep: commonly 0.3 for homes and offices, 0.6 for shops and assembly, 0.8 for storage")
+    age_at_loading_days: Literal[7, 28, 365] = _f(28, "Age when loaded", "Serviceability", "", _CALC,
+                                                  labels={"7": "7 days", "28": "28 days", "365": "1 year"},
+                                                  description="Sets the creep coefficient, Cl. 6.2.5.1")
+    shrinkage_microstrain: float = _f(svc.SHRINKAGE_STRAIN * 1e6, "Ultimate shrinkage strain", "Serviceability", "x 10^-6", _CALC, ge=0, le=1000,
+                                      description="Cl. 6.2.4.1: 300 x 10^-6 (0.0003) without test data")
+    cracks_harmful: bool = _f(False, "Cracks harmful: weather, moisture or soil", "Serviceability", "", _CALC,
+                              description="Cl. 35.3.2: a crack width of 0.2 mm, not 0.3 mm (severe exposure and above: 0.004 x cover, 0.2 mm at most)")
 
     @model_validator(mode="after")
     def _consistent(self) -> ContinuousBeamInput:

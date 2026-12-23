@@ -42,6 +42,7 @@ BASE = dict(
     cantilever_right_mm=0.0, cantilever_right_dead_kn_m=20.0, cantilever_right_live_kn_m=10.0, cantilever_right_tip_kn=0.0,
     span_table=[dict(clear_span_mm=c, dead_load_kn_m=25.0, live_load_kn_m=15.0) for c in (5000.0, 6500.0, 4500.0)],
     point_loads=[dict(span=2, distance_mm=3000.0, dead_kn=40.0, live_kn=30.0)],
+    serviceability="span_depth", sustained_live_share=0.3, age_at_loading_days=28, shrinkage_microstrain=300, cracks_harmful=False,
 )
 
 # By hand for BASE: w_d = 1.5 (25 + 25 x 0.3 x 0.5) = 43.125, w_l = 22.5 kN/m; d_max = 500 - 30 - 8 - 12/2 = 456; supports

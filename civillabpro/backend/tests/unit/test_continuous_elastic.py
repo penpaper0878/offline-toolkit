@@ -69,7 +69,7 @@ def test_envelopes_have_stations_either_side_of_a_point_load():
 def test_worked_example():
     r = elastic()
     d, ch = r["data"], checks(r)
-    assert r["status"] == "ok" and r["engine_version"] == "2.0.0"
+    assert r["status"] == "ok" and r["engine_version"] == "2.1.0"
     # support moments: 15 percent below the elastic greatest, not below 70 percent of it (Cl. 37.1.1)
     for j in (1, 2):
         assert d["m_sup"][j] == pytest.approx(0.85 * d["m_sup_elastic"][j], rel=1e-6)

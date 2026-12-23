@@ -1,9 +1,13 @@
 """Deflection and crack width by calculation, IS 456:2000 Annex C and Annex F.
 
-Pure: lengths in mm, forces in N, moments in N mm, stresses in N/mm2.
+Pure: lengths in mm, forces in N, moments in N mm, stresses in N/mm2; the deflections of a
+continuous span with its support moments (``span_deflection`` and its kin) in m, kN and kN m,
+returning E I times the deflection or slope.
 
 * Annex C-2: the short-term deflection with the effective moment of inertia
-  I_eff = I_r / [1.2 - (M_r/M)(z/d)(1 - x/d)(b_w/b)], within I_r and I_gr.
+  I_eff = I_r / [1.2 - (M_r/M)(z/d)(1 - x/d)(b_w/b)], within I_r and I_gr; for a
+  continuous span, I_r, I_gr and M_r weighted between the supports and the middle,
+  X_e = k_1 (X_1 + X_2)/2 + (1 - k_1) X_0, k_1 by Table 25.
 * Annex C-3: the deflection from shrinkage, a_cs = k_3 psi_cs l^2.
 * Annex C-4: the deflection from creep, the difference between the deflection
   under the permanent load with E_ce = E_c / (1 + theta) and with E_c.
@@ -28,6 +32,8 @@ SHRINKAGE_STRAIN = 0.0003  # Cl. 6.2.4.1, in the absence of test data
 CREEP_COEFFICIENT = {7: 2.2, 28: 1.6, 365: 1.1}  # Cl. 6.2.5.1, by age at loading in days
 K3 = {"cantilever": 0.5, "simply_supported": 0.125, "one_end_continuous": 0.086, "both_ends_continuous": 0.063}  # Annex C-3.1
 K_UDL = {"simply_supported": 5.0 / 48.0, "cantilever": 1.0 / 4.0}  # a = K M l^2 / (E I) under a uniform load
+# Annex C-2, Table 25: (k_2, k_1), k_2 = (M_1 + M_2) / (M_F1 + M_F2); k_1 = 0 at 0.5 or less, 1.0 at 1.4 or more
+K1_TABLE = ((0.5, 0.0), (0.6, 0.03), (0.7, 0.08), (0.8, 0.16), (0.9, 0.30), (1.0, 0.50), (1.1, 0.73), (1.2, 0.91), (1.3, 0.97), (1.4, 1.0))
 
 Governs = Literal["formula", "I_r", "I_gr"]
 
@@ -122,6 +128,94 @@ def effective_inertia(i_r: float, i_gr: float, m_r: float, m: float, z: float, d
     if i_r / den <= i_r:
         return i_r, den, "I_r"
     return i_r / den, den, "formula"
+
+
+def k1_coefficient(k2: float) -> float:
+    """Annex C-2, Table 25: k_1 for k_2 = (M_1 + M_2)/(M_F1 + M_F2), straight-line between the tabulated values (interpretation 223)."""
+    if k2 <= K1_TABLE[0][0]:
+        return 0.0
+    for (x0, y0), (x1, y1) in zip(K1_TABLE, K1_TABLE[1:], strict=False):
+        if k2 <= x1:
+            return y0 + (y1 - y0) * (k2 - x0) / (x1 - x0)
+    return 1.0
+
+
+def weighted(k1: float, x1: float, x2: float, x0: float) -> float:
+    """Annex C-2: a property of a continuous span, X_e = k_1 (X_1 + X_2)/2 + (1 - k_1) X_0 (supports 1 and 2, the middle 0)."""
+    return k1 * (x1 + x2) / 2.0 + (1.0 - k1) * x0
+
+
+Points = tuple[tuple[float, float], ...]  # point loads: (distance from the left support, m; load, kN)
+
+
+def fixed_end_moments(udl: float, points: Points, span: float) -> tuple[float, float]:
+    """The span's moments with both ends fixed, as magnitudes (kN m): w l^2/12 + sum P a b^2/l^2 at the left,
+    w l^2/12 + sum P a^2 b/l^2 at the right (a from the left, b = l - a)."""
+    left = right = udl * span * span / 12.0
+    for a, p in points:
+        b = span - a
+        left += p * a * b * b / (span * span)
+        right += p * a * a * b / (span * span)
+    return left, right
+
+
+def span_deflection(udl: float, points: Points, span: float, m_left: float, m_right: float, x: float) -> float:
+    """E I times the deflection (down positive, kN m3) at x (m from the left support) of a span between knife edges carrying
+    its loads and its support moments (sagging positive, so a hogging moment is negative): the closed forms of a simply
+    supported span, w x (l^3 - 2 l x^2 + x^3)/24, P b x (l^2 - b^2 - x^2)/(6 l) left of the load (and its mirror right of it),
+    M_1 x (l - x)(2 l - x)/(6 l) and M_2 x (l^2 - x^2)/(6 l), superposed."""
+    L = span
+    y = udl * x * (L ** 3 - 2.0 * L * x * x + x ** 3) / 24.0
+    for a, p in points:
+        b = L - a
+        if x <= a:
+            y += p * b * x * (L * L - b * b - x * x) / (6.0 * L)
+        else:
+            u = L - x
+            y += p * a * u * (L * L - a * a - u * u) / (6.0 * L)
+    y += m_left * x * (L - x) * (2.0 * L - x) / (6.0 * L)
+    y += m_right * x * (L * L - x * x) / (6.0 * L)
+    return y
+
+
+def span_end_slopes(udl: float, points: Points, span: float, m_left: float, m_right: float) -> tuple[float, float]:
+    """E I times the slope dy/dx (y down positive, x to the right; kN m2) at the left and right supports of the span of
+    ``span_deflection``: w l^3/24 and -w l^3/24; P b (l^2 - b^2)/(6 l) and -P a (l^2 - a^2)/(6 l); M_1 l/3 and -M_1 l/6;
+    M_2 l/6 and -M_2 l/3."""
+    L = span
+    left, right = udl * L ** 3 / 24.0, -udl * L ** 3 / 24.0
+    for a, p in points:
+        b = L - a
+        left += p * b * (L * L - b * b) / (6.0 * L)
+        right -= p * a * (L * L - a * a) / (6.0 * L)
+    left += m_left * L / 3.0 + m_right * L / 6.0
+    right -= m_left * L / 6.0 + m_right * L / 3.0
+    return left, right
+
+
+def greatest_span_deflection(udl: float, points: Points, span: float, m_left: float, m_right: float, steps: int = 400) -> tuple[float, float]:
+    """(E I times the greatest downward deflection, kN m3; where it occurs, m): a scan of ``steps`` stations refined by
+    ternary search between the neighbours of the greatest (the deflected shape is smooth there)."""
+    best_k = max(range(steps + 1), key=lambda k: span_deflection(udl, points, span, m_left, m_right, span * k / steps))
+    lo, hi = span * max(best_k - 1, 0) / steps, span * min(best_k + 1, steps) / steps
+    for _ in range(100):
+        m1, m2 = lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0
+        if span_deflection(udl, points, span, m_left, m_right, m1) < span_deflection(udl, points, span, m_left, m_right, m2):
+            lo = m1
+        else:
+            hi = m2
+    x = (lo + hi) / 2.0
+    return span_deflection(udl, points, span, m_left, m_right, x), x
+
+
+def cantilever_tip_deflection(udl: float, tip: float, length: float) -> float:
+    """E I times the tip deflection of a cantilever fixed at its support (kN m3): w l^4/8 + P l^3/3."""
+    return udl * length ** 4 / 8.0 + tip * length ** 3 / 3.0
+
+
+def deflection_mm(ei_y: float, e: float, i: float) -> float:
+    """A deflection in mm from E I y in kN m3, E in N/mm2 and I in mm4 (1 kN m3 = 10^12 N mm3)."""
+    return ei_y * 1e12 / (e * i)
 
 
 def short_term_deflection(k: float, m: float, span: float, e: float, i: float) -> float:
