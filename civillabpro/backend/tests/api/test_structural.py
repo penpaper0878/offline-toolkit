@@ -387,6 +387,24 @@ def test_slab_calculated_deflection_and_crack_width_reach_the_report(client, tea
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF-")
 
 
+def test_slab_panels_calculated_deflection_and_crack_width_reach_the_report(client, team, project):
+    el = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=team["viewer"]).json()}["slab_panels"]
+    props = el["input_schema"]["properties"]
+    assert props["serviceability"]["group"] == "Serviceability" and props["age_at_loading_days"]["show_if"] == {"serviceability": "calculated"}
+    assert el["engine_version"] == "1.2.0" and any("middle strip" in x for x in el["limitations"])
+    r = client.post(f"/api/v1/projects/{project['id']}/designs", headers=team["engineer"],
+                    json={"element_type": "slab_panels", "name": "SP3", "inputs": {"serviceability": "calculated"}})
+    assert r.status_code == 201, r.text
+    d = r.json()
+    assert "8. Deflection and crack width by calculation (Annex C, Annex F)" in [s["title"] for s in d["result"]["sheet"]["sections"]]
+    assert {k["label"] for k in d["result"]["key_results"]} >= {"Final deflection", "Crack width"}
+    word = docx.Document(io.BytesIO(client.get(f"/api/v1/designs/{d['id']}/report.docx", headers=team["viewer"]).content))
+    text = "\n".join([p.text for p in word.paragraphs] + [c.text for t in word.tables for row in t.rows for c in row.cells])
+    assert "P6: strip" in text and "Table 25" in text and "Edge P1-P2: top over the beam" in text
+    pdf = client.get(f"/api/v1/designs/{d['id']}/report.pdf", headers=team["viewer"])
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF-")
+
+
 def test_slab_panels_go_through_the_same_life_cycle(client, team, project):
     sp = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=team["viewer"]).json()}["slab_panels"]
     assert sp["title"] == "RCC slab panels" and [r["clear_span_mm"] for r in sp["defaults"]["bays_x"]] == [3600, 4200, 3600]

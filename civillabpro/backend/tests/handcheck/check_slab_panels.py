@@ -42,6 +42,7 @@ BASE = dict(
     west_edge="discontinuous", east_edge="discontinuous", south_edge="discontinuous", north_edge="discontinuous", support_moments="distributed",
     fck=25, fy=415, exposure="moderate", clear_cover_mm=None, max_aggregate_mm=20,
     finishes_kn_m2=1.5, live_load_kn_m2=3.0, include_self_weight=True, unit_weight_kn_m3=25, load_factor=1.5, bar_dia_mm=None,
+    serviceability="span_depth", sustained_live_share=0.3, age_at_loading_days=28, shrinkage_microstrain=300, cracks_harmful=False,
 )
 
 # Worked by hand for the defaults: T8; d = 150 - 30 - 4 = 116 (outer), 108 (inner); w_u = 1.5 (1.5 + 3.75 + 3) = 12.375 kN/m2.

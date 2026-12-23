@@ -159,8 +159,8 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Lateral stability: clear span not above 60 b or 250 b^2/d",
         )),
         "Cl. 24.1": (("slab",), (
+            "For comparison only",
             "Span to overall depth",
-            "Span to overall depth (short span up to 3.5 m, imposed load up to 3 kN/m2: ......)",
             "Span to overall depth, for comparison only",
             "Two-way slab, short span up to 3.5 m, imposed load up to 3 kN/m2: span to overall depth ......",
         )),
@@ -651,7 +651,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Band ...: factored moment over the counterforts, an interior support or the end's overhang, tension on the earth face",
             "Heel spanning between the counterforts: factored moment with tension at the top, over the counterforts under the load down or at mid-span under the load up (interpretation 209)",
             "Heel: factored moment with tension at the bottom",
-            "Moment under the service loads",
+            "Near the middle of the end spans (1 and ...)",
         )),
         "Table 13": (("continuous_beam", "slab", "retaining_wall"), (
             "At the end supports",
@@ -703,8 +703,8 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Strap: shear stress at the face of column 1 within tau_c,max",
         )),
         "Table 25": (("continuous_beam", "slab"), (
+            "K_1 by Table 25 at k_2 = (M_1 + M_2)/(M_F1 + M_F2), the support moments and the fixed-end moments; I_gr, I_r and M_r weighted between the supports (X_1, X_2) and the middle (X_0)",
             "Span ..., ...: k_1 by Table 25 at k_2 = (M_1 + M_2)/(M_F1 + M_F2), the support moments and the fixed-end moments; I_gr, I_r and M_r weighted between the supports (X_1, X_2) and the middle (X_0)",
-            "Strip, ...: k_1 by Table 25 at k_2 = (M_1 + M_2)/(M_F1 + M_F2), the support moments and the fixed-end moments; I_gr, I_r and M_r weighted between the supports (X_1, X_2) and the middle (X_0)",
         )),
         "Table 26": (("slab", "slab_panels"), (
             "Case ..., ..., l_y/l_x = ...",
@@ -741,10 +741,10 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Centroid to the extreme fibre in tension (the ... face)",
             "Cracked section, short term: neutral axis (A_st = ..., A_sc = ... mm2, b = ... mm...)",
             "Cracking moment",
+            "Deflection at ... m from the left support, under ... kN/m..., I_eff along it",
+            "Effective moment of inertia at the greatest sagging moment (b_w = b), not less than I_r nor more than I_gr...",
             "Effective moment of inertia, ..., not less than I_r nor more than I_gr...",
             "Gross section of a metre strip, centroid at mid-depth, cracking moment",
-            "Gross section, reinforcement neglected",
-            "Gross section, reinforcement neglected: the web and the effective flange b_f = ... mm, centroid ... mm from the flange face",
         )),
         "Annex C-3": (("beam", "continuous_beam", "slab"), (
             "Deflection from shrinkage (k_3 = ..., ...)",
@@ -768,7 +768,6 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         )),
         "Annex D": (("slab",), (
             "L_y/l_x not more than 2: the panel spans two ways",
-            "Moment under the service loads",
         )),
         "Annex D-1": (("slab",), ()),
         "Annex D-1.1": (("slab", "slab_panels"), (

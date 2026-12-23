@@ -6,6 +6,7 @@ Built 16 December 2026; released in 0.11.0 on 16 December 2026. A new structural
 |---|---|
 | STR-033 adjacent slab panels (Cl. 24.4.1) | done |
 | STR-071 top bars over a continuous side of the floor | done (23 December 2026), engine 1.1.0 |
+| STR-070 deflection and crack width by calculation | done (23 December 2026), engine 1.2.0, [note 44](44-slab-panels-serviceability.md) |
 
 ## What it does
 
@@ -23,7 +24,7 @@ Built 16 December 2026; released in 0.11.0 on 16 December 2026. A new structural
 * **Top bars over a common edge** (interpretation 156): 0.3 l into each panel (Annex D-1.5). Where the distributed moment is larger than the panel's own Table 26 value, the moment over that panel is taken as a parabola through the two support moments with the adjusted span moment as its peak; the bars run to its point of contraflexure plus the larger of d and 12 bar diameters, if that is further.
 * **A continuous side of the floor** (interpretation 233, STR-071, engine 1.1.0): the slab beyond is designed separately. Each panel along the side keeps its own Table 26 support moment there, not distributed, and gets top bars for it (locations `P1_top_x_cont` over its long edges, `P1_top_y_cont` over its short ones), 0.3 l into the panel and as far beyond the beam. They are scheduled with the panel ("P1: top bars over continuous long edges of the floor"), with distribution bars, and drawn in the plan and the sections; the schedule's notes say to leave them out of the slab beyond's. Engine 1.0.0 left these bars out, though the moment was in the panel's sums.
 * **Layers** (interpretation 158). Bottom: each panel's short span outer. Top: the bars along the way most panels' short spans run are outer throughout the floor.
-* **Every panel is checked**: flexure at each location, spacing, minimum steel, shear (a strip, w_u (l_x/2 - d)), deflection (Cl. 24.1 note 2 or Cl. 23.2.1), plus discontinuous-edge top steel (half the adjusted mid-span steel), edge strips at the minimum, and torsion steel at corners with a discontinuous edge (from the larger of the adjusted and the Table 26 short-span moment).
+* **Every panel is checked**: flexure at each location, spacing, minimum steel, shear (a strip, w_u (l_x/2 - d)), deflection (Cl. 24.1 note 2 or Cl. 23.2.1; or calculated by Annex C on each panel's middle strip, with Annex F's crack widths, STR-070, note 44), plus discontinuous-edge top steel (half the adjusted mid-span steel), edge strips at the minimum, and torsion steel at corners with a discontinuous edge (from the larger of the adjusted and the Table 26 short-span moment).
 * **One bar size** for the floor (interpretation 159).
 * **Outputs.**
   * The sheet: materials; the panels and their edges; loads; each panel's Table 26 moments; the distribution at each common edge, the adjusted spans and the extents; flexure; shear; deflection; detailing.

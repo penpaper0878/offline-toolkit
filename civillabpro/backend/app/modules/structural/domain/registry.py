@@ -193,6 +193,9 @@ ELEMENTS: dict[str, ElementSpec] = {
             "Cl. 24.4.1 and Table 26 are as commonly published, not compared with a printed copy of the code (see the code register).",
             "A side entered as continuous takes each panel's own Table 26 support moment, not distributed (the slab beyond is designed "
             "separately); its top bars run 0.3 l each side of the beam and are scheduled with this floor (interpretation 233).",
+            "Deflection by the span/depth rule, or calculated by Annex C on each panel's short-span middle strip under its moments after "
+            "Cl. 24.4.1 at service load; crack widths by Annex F for every panel's bottom bars and the top bars over every edge. "
+            "Temperature effects are not calculated.",
         ),
     ),
     footing.ELEMENT_TYPE: ElementSpec(

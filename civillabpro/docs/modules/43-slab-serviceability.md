@@ -49,7 +49,7 @@ A one-way interior strip (3.6 x 8.0 m clear, 130 mm, 5 kN/m2 imposed, T10 at 160
 
 * Temperature effects are not calculated, nor the long span's deflection.
 * A continuous one-way strip is one of equal spans; the true neighbouring spans are not entered.
-* Slab panels (a floor of panels, `slab_panels`) still check deflection by the span/depth rule: the same method on each panel's final moments of Cl. 24.4.1 is the next item.
+* Slab panels (a floor of panels, `slab_panels`) take the same method on each panel's final moments of Cl. 24.4.1 since STR-070 (note 44).
 * The crack width is checked midway between bars of each reinforced face; the top bars at discontinuous edges, the edge strips and the torsion steel are not checked.
 
 ## How it is built

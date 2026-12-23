@@ -145,7 +145,7 @@ def test_a_continuous_side_of_the_floor_gets_top_bars_for_its_table_26_moment():
     r = design_slab_panels(SlabPanelsInput(bays_x=bays(3600, 4200), bays_y=bays(4000, 3600), west_edge="continuous", south_edge="continuous"))
     d, ids = r["data"], set(checks(r))
     p1 = d["panels"]["P1"]  # 3600 x 4000: short along x, the west edge long, the south edge short
-    assert r["engine_version"] == "1.1.0" and r["status"] == "ok"
+    assert r["status"] == "ok"
     assert d["moments"]["P1_top_x_cont"] == pytest.approx(p1["supports"]["W"]) == pytest.approx(p1["final"]["W"])  # not distributed
     assert d["moments"]["P1_top_y_cont"] == pytest.approx(p1["supports"]["S"])
     assert {"as_P1_top_x_cont", "s_P1_top_y_cont", "as_P2_top_x_cont", "as_P3_top_x_cont"} <= ids and "as_P4_top_x_cont" not in ids

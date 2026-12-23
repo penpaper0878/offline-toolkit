@@ -492,6 +492,27 @@ A floor of two-way panels on a rectangular grid of beams (`slab_panels`). Each p
 * Whether the clause asks for the parabola's point of contraflexure from the face or from the centre of the support (interpretation 156).
 * SP 24 on Cl. 24.4.1: a worked example to compare with the engine's.
 
+### Slab panels engine 1.2.0: deflection and crack width by calculation (STR-070)
+
+Chosen with the input **Deflection check**, as for the slab (D83). The clauses are those of the slab engine 1.1.0 above, as commonly published, and its interpretations 228 to 232 hold panel by panel; the calculation is in `slab_panels_serviceability.py`, called from section 8 of `slab_panels.design_slab_panels`, and uses the pieces of `slab_serviceability.py` (the materials, the sections, the deflection of a strip, the crack width of a face). What is new is the moments: those after Cl. 24.4.1.
+
+| Clause | Subject | Where |
+|---|---|---|
+| Table 18 | the factor 1.0 on dead and imposed load; each design moment times w / w_u | `slab_panels_serviceability.calculated` |
+| Cl. 24.4.1, Annex D-1.1, Table 26 | each panel's adjusted short-span moment and the final moments at its long edges, from which its middle strip's load is found | `strip_load` |
+| Annex C-2, Table 25; Annex C-3; Annex C-4 | as for the slab, panel by panel | `slab_serviceability.deflection` |
+| Cl. 23.2(a), (b) | l_x/250; l_x/350 or 20 mm, for each panel | checks `deflection_{panel}`, `deflection_after_{panel}` |
+| Annex F-1, Cl. 35.3.2 | crack width midway between the bars of each reinforced face of the floor | checks `steel_strain_{location}`, `crack_width_{location}` for each panel's `bottom_x`, `bottom_y`, `top_x_cont`, `top_y_cont` and each edge's `top` |
+
+### Slab panels engine 1.2.0: interpretations
+
+234. **Each panel's middle strip on the floor's moments** (STR-070). Each panel is calculated as one panel is (interpretations 228 to 231, D84), on the moments the floor was designed for. Every moment of Table 26, and of the distribution of Cl. 24.4.1, is proportional to the load on the floor (each is a coefficient times w l_x^2, and the distribution's factors depend only on the spans), so the moments under a service load w are the design moments times w / w_u: the adjusted span moment, and at each long edge the final support moment (distributed over a common edge, the larger of the two with that option, the panel's own Table 26 value over a continuous side of the floor, interpretation 233, and 0 where discontinuous). The strip's load is then w_x = 8 (M_x+ + (M_1 + M_2)/2) / l_x^2, M_1 at the west (or south) edge and M_2 at the east (or north), for the total, the dead and the permanent loads. Its sections: the middle with the panel's own short-span bottom bars at d_out; at a continuous long edge the top bars over it in tension, at the depth of their layer (interpretation 158: d_out if they run in the floor's outer top direction, else d_in), with the panel's short-span bottom bars in compression at cover + diameter/2; a discontinuous edge takes the middle's values. k_3 goes by the panel's continuous long edges, k_4 by its mid-span steel. The bars over a common edge are the same on both sides, so the two panels share that end section. The imposed load is on every panel at once (interpretation 159): a panel's deflection under the imposed load on it alone, with its neighbours unloaded, can be larger and is not calculated.
+235. **Crack widths over the floor** (STR-070). Each reinforced face is checked at the moment it was designed for, times (g + q) / w_u: each panel's short-span bottom bars (the adjusted span moment, d_out, C_min = cover) and long-span bottom bars (the adjusted long-span moment, d_in, C_min = cover + diameter); the top bars over each common edge (its final moment, d of their layer, C_min = cover in the outer top direction, cover + diameter in the inner); the top bars over a continuous side of the floor (the panel's Table 26 moment). The sections are short-term cracked metre strips with m, as for the slab (interpretation 232), but with no compression steel at the top faces: the bottom bars either side of a common edge differ, and leaving them out raises the steel stress a little, on the safe side. The width is taken midway between two bars of the face.
+
+### Slab panels engine 1.2.0: to cross-check against a printed copy
+
+* Whether the code or SP 24 takes the deflection of a panel of a continuous floor from its moments after Cl. 24.4.1 under service load (interpretation 234), and whether the imposed load should be patterned for deflection.
+
 ### Footing engine 1.0.0: clauses taken
 
 As for the slab, the code text was not read; Cl. 34.1.2, 34.3.1, 34.4 and 26.4.2.2 were corroborated by secondary sources.

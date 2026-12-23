@@ -34,10 +34,13 @@ from pydantic import BaseModel, ConfigDict, model_validator
 
 from app.engineering import is456
 from app.engineering import is456_slabs as sl
+from app.engineering import serviceability as svc
 from app.engineering.trace import CalcSheet
 from app.modules.structural.domain.slab import (
+    _CALC,
     ABSOLUTE_MIN_SPACING,
     PRACTICAL_MIN_SPACING,
+    SERVICEABILITY_LABELS,
     SLAB_BAR_DIAMETERS,
     Bars,
     Location,
@@ -46,7 +49,7 @@ from app.modules.structural.domain.slab import (
 )
 
 ELEMENT_TYPE = "slab_panels"
-ENGINE_VERSION = "1.1.0"
+ENGINE_VERSION = "1.2.0"
 CODE_BASIS = ("IS 456:2000", "IS 2502:1963")
 REF = is456.CODE
 MAX_BAYS = 6
@@ -103,6 +106,20 @@ class SlabPanelsInput(BaseModel):
     load_factor: float = _f(1.5, "Load factor", "Loading", "", ge=1.0, le=2.0, description="On dead and imposed load, Table 18")
 
     bar_dia_mm: Literal[8, 10, 12, 16] | None = _f(None, "Bar size", "Reinforcement", "mm", description="Blank lets the engine choose one size for the floor")
+
+    serviceability: Literal["span_depth", "calculated"] = _f(
+        "span_depth", "Deflection check", "Serviceability", "", labels=SERVICEABILITY_LABELS,
+        description="The span/depth rule is deemed to satisfy Cl. 23.2; or calculate the deflection of each panel's middle strip across its "
+                    "short span, and the crack widths")
+    sustained_live_share: float = _f(0.3, "Sustained part of the imposed load", "Serviceability", "", _CALC, ge=0, le=1,
+                                     description="A fraction, for creep: commonly 0.3 for homes and offices, 0.6 for shops and assembly, 0.8 for storage")
+    age_at_loading_days: Literal[7, 28, 365] = _f(28, "Age when loaded", "Serviceability", "", _CALC,
+                                                  labels={"7": "7 days", "28": "28 days", "365": "1 year"},
+                                                  description="Sets the creep coefficient, Cl. 6.2.5.1")
+    shrinkage_microstrain: float = _f(svc.SHRINKAGE_STRAIN * 1e6, "Ultimate shrinkage strain", "Serviceability", "x 10^-6", _CALC, ge=0, le=1000,
+                                      description="Cl. 6.2.4.1: 300 x 10^-6 (0.0003) without test data")
+    cracks_harmful: bool = _f(False, "Cracks harmful: weather, moisture or soil", "Serviceability", "", _CALC,
+                              description="Cl. 35.3.2: a crack width of 0.2 mm, not 0.3 mm (severe exposure and above: 0.004 x cover, 0.2 mm at most)")
 
     @model_validator(mode="after")
     def _consistent(self) -> SlabPanelsInput:
@@ -606,7 +623,8 @@ def design_slab_panels(inp: SlabPanelsInput) -> dict[str, Any]:
                     "tau_v", tau_v, "<=", "tau_c,max / 2", is456.tau_c_max(fck) / 2.0, "N/mm2", 3)
         shear[p.mark] = {"vu": vu, "tau_v": tau_v, "pt": pt, "tau_c": tc}
 
-    sheet.section("8. Deflection")
+    calc = inp.serviceability == "calculated"
+    sheet.section("8. Deflection and crack width by calculation (Annex C, Annex F)" if calc else "8. Deflection")
     defl: dict[str, dict[str, Any]] = {}
     for st in t.states.values():
         p = st.panel
@@ -614,9 +632,12 @@ def design_slab_panels(inp: SlabPanelsInput) -> dict[str, Any]:
         all_disc = p.long_disc == 2 and p.short_disc == 2
         if lx <= 3500.0 + 1e-9 and inp.live_load_kn_m2 <= 3.0 + 1e-9 and fy <= 415:
             allow = sl.two_way_span_depth_note2(fy, simply_supported=all_disc)
-            sheet.check(f"deflection_{p.mark}", f"{REF}, Cl. 24.1, note 2", f"{p.mark}: span to overall depth (short span up to 3.5 m, imposed "
-                        f"load up to 3 kN/m2: {'35' if all_disc else '40'}{' x 0.8 for Fe 415' if fy > 250 else ''})", "l_x / D", lx / D, "<=",
-                        "allowable", allow, "", 2)
+            title = (f"{p.mark}: span to overall depth (short span up to 3.5 m, imposed load up to 3 kN/m2: {'35' if all_disc else '40'}"
+                     f"{' x 0.8 for Fe 415' if fy > 250 else ''})")
+            if calc:
+                sheet.step(f"{REF}, Cl. 24.1, note 2", f"{title}, for comparison only", "l_x / D (allowable)", f"{_n(lx / D)} ({_n(allow)})", lx / D, "", 2)
+            else:
+                sheet.check(f"deflection_{p.mark}", f"{REF}, Cl. 24.1, note 2", title, "l_x / D", lx / D, "<=", "allowable", allow, "", 2)
             defl[p.mark] = {"method": "24.1 note 2", "ratio": lx / D, "allow": allow, "kt": None}
         else:
             basic = 20.0 if p.long_disc == 2 else 26.0
@@ -630,8 +651,18 @@ def design_slab_panels(inp: SlabPanelsInput) -> dict[str, Any]:
             sheet.step(f"{REF}, Cl. 23.2.1, Fig. 4", f"{p.mark}: basic ratio ({'simply supported' if p.long_disc == 2 else 'continuous'} in the short span)"
                        + (", times 10/l" if span_factor != 1.0 else "") + ", times k_t", "basic, k_t", f"f_s = {_n(fs, 1)} N/mm2, p_t = {_n(pt, 3)} %",
                        f"{_n(basic, 0)}, {_n(kt, 3)}", "")
-            sheet.check(f"deflection_{p.mark}", f"{REF}, Cl. 23.2.1", f"{p.mark}: span to effective depth", "l_x / d", lx / t.d_out, "<=", "allowable", allow, "", 2)
+            if calc:
+                sheet.step(f"{REF}, Cl. 23.2.1", f"{p.mark}: span to effective depth, for comparison only", "l_x / d (allowable)",
+                           f"{_n(lx / t.d_out)} ({_n(allow)})", lx / t.d_out, "", 2)
+            else:
+                sheet.check(f"deflection_{p.mark}", f"{REF}, Cl. 23.2.1", f"{p.mark}: span to effective depth", "l_x / d", lx / t.d_out, "<=", "allowable",
+                            allow, "", 2)
             defl[p.mark] = {"method": "23.2.1", "ratio": lx / t.d_out, "allow": allow, "kt": kt}
+    service: dict[str, Any] | None = None
+    if calc:
+        from app.modules.structural.domain import slab_panels_serviceability
+
+        service = slab_panels_serviceability.calculated(sheet, inp, t, cover=cover, primary=primary, gk=gk, qk=qk, wu=wu)
 
     # ------------------------------------------------------------------ detailing
     sheet.section("9. Detailing")
@@ -681,6 +712,11 @@ def design_slab_panels(inp: SlabPanelsInput) -> dict[str, Any]:
         {"label": "Steel", "sym": "", "value": quantities["steel_kg"], "unit": "kg", "dp": 1},
         {"label": "Concrete", "sym": "", "value": quantities["concrete_m3"], "unit": "m3", "dp": 3},
     ]
+    if service is not None:
+        key_results[4:4] = [
+            {"label": "Final deflection", "sym": "a", "value": round(service["a_max"], 2), "unit": "mm", "dp": 2},
+            {"label": "Crack width", "sym": "W_cr", "value": round(service["w_max"], 3), "unit": "mm", "dp": 3},
+        ]
     return {
         "element_type": ELEMENT_TYPE,
         "engine_version": ENGINE_VERSION,
@@ -694,7 +730,7 @@ def design_slab_panels(inp: SlabPanelsInput) -> dict[str, Any]:
         "data": {
             "cover": cover, "dia": dia, "d_out": round(t.d_out, 3), "d_in": round(t.d_in, 3), "primary": primary,
             "w_self": round(w_self, 6), "wd": round(wd, 6), "wl": round(wl, 6), "wu": round(wu, 6), "as_min": round(as_min, 4), "k": round(k, 6),
-            "support_moments": inp.support_moments,
+            "support_moments": inp.support_moments, "serviceability": service,
             "panels": {
                 st.panel.mark: {
                     "i": st.panel.i, "j": st.panel.j, "a": st.panel.a, "b": st.panel.b, "short": st.panel.short, "edges": dict(st.panel.edges),
