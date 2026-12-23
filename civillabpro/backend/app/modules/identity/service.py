@@ -16,7 +16,15 @@ from app.core.errors import Conflict, Forbidden, Invalid, Locked, NotFound, Unau
 from app.modules.identity.logo import normalise_logo
 from app.modules.identity.models import AuditLog, Organization, RefreshToken, User
 from app.modules.identity.permissions import Role
-from app.modules.identity.schemas import OrganizationUpdate, RegisterIn, TokenPair, TwoFactorChallenge, UserCreate, UserUpdate
+from app.modules.identity.schemas import (
+    OrganizationUpdate,
+    RegisterIn,
+    TokenPair,
+    TwoFactorChallenge,
+    TwoFactorSetUpChallenge,
+    UserCreate,
+    UserUpdate,
+)
 
 
 def audit(db: Session, user: User, action: str, entity_type: str, entity_id: uuid.UUID | None, summary: str, detail: dict[str, Any] | None = None,
@@ -37,6 +45,22 @@ def challenge(user: User) -> TwoFactorChallenge:
     """The password was right; the account asks for a second factor (IDN-015)."""
     token, ttl = security.create_challenge(user.id, user.password_hash)
     return TwoFactorChallenge(challenge=token, expires_in=ttl)
+
+
+def set_up_challenge(user: User) -> TwoFactorSetUpChallenge:
+    """The password was right; the organisation requires two factors and the account has none yet: set them up first (IDN-018)."""
+    token, ttl = security.create_challenge(user.id, user.password_hash, "2fa_setup")
+    return TwoFactorSetUpChallenge(challenge=token, expires_in=ttl)
+
+
+def second_step(user: User) -> TwoFactorChallenge | TwoFactorSetUpChallenge | None:
+    """What a sign-in asks for after the password: a code (IDN-015), setting up the app as the organisation requires (IDN-018), or
+    nothing more."""
+    if user.two_factor:
+        return challenge(user)
+    if user.must_set_up_two_factor:
+        return set_up_challenge(user)
+    return None
 
 
 def check_lock(user: User) -> None:
@@ -73,9 +97,10 @@ def register(db: Session, data: RegisterIn, user_agent: str = "") -> TokenPair:
     return _issue_tokens(db, user, user_agent)
 
 
-def login(db: Session, email: str, password: str, user_agent: str = "") -> TokenPair | TwoFactorChallenge:
-    """Tokens; or, for an account with two-factor sign-in on, the challenge to send back with a code (IDN-015). The failed
-    attempts are cleared only when the sign-in is complete, so the right password does not reset the count of wrong codes."""
+def login(db: Session, email: str, password: str, user_agent: str = "") -> TokenPair | TwoFactorChallenge | TwoFactorSetUpChallenge:
+    """Tokens; or, for an account with two-factor sign-in on, the challenge to send back with a code (IDN-015); or, where the
+    organisation requires two factors and the account has none, the challenge to set them up (IDN-018). The failed attempts are
+    cleared only when the sign-in is complete, so the right password does not reset the count of wrong codes."""
     user = db.scalar(select(User).where(User.email == email.strip().lower()))
     if user is None:
         security.hash_password(password)  # spend the same time whether or not the account exists
@@ -88,8 +113,9 @@ def login(db: Session, email: str, password: str, user_agent: str = "") -> Token
         raise Forbidden("This account is deactivated.")
     if security.password_needs_rehash(user.password_hash):
         user.password_hash = security.hash_password(password)
-    if user.two_factor:
-        return challenge(user)
+    step = second_step(user)
+    if step is not None:
+        return step
     user.failed_logins, user.locked_until, user.last_login_at = 0, None, utcnow()
     return _issue_tokens(db, user, user_agent)
 
@@ -178,10 +204,39 @@ def get_organization(db: Session, org_id: uuid.UUID) -> Organization:
     return org
 
 
+def end_sessions(db: Session, user_ids: list[uuid.UUID]) -> None:
+    if user_ids:
+        db.execute(update(RefreshToken).where(RefreshToken.user_id.in_(user_ids), RefreshToken.revoked_at.is_(None)).values(revoked_at=utcnow()))
+
+
+def _two_factor_rule(db: Session, actor: User, org: Organization, on: bool) -> None:
+    """Everyone signs in with two factors, or not (IDN-018). Turned on only by someone who has them on (it would sign them out too);
+    the sessions of every member without them end, and each sets them up at the next sign-in, an invitation's included."""
+    if on:
+        if not actor.two_factor:
+            raise Conflict("Turn on two-factor sign-in for your own account first (Your account): the rule applies to you too.")
+        ids = list(db.scalars(select(User.id).where(User.org_id == org.id, User.is_active, User.totp_enabled_at.is_(None))))
+        end_sessions(db, ids)
+        org.require_two_factor = True
+        audit(db, actor, "organization.two_factor_required", "organization", org.id,
+              f"Everyone at {org.name} signs in with two factors; {len(ids)} member(s) set them up at their next sign-in", {"to_set_up": len(ids)})
+    else:
+        org.require_two_factor = False
+        audit(db, actor, "organization.two_factor_not_required", "organization", org.id,
+              f"Two-factor sign-in is each member's own choice again at {org.name}")
+
+
 def update_organization(db: Session, actor: User, data: OrganizationUpdate) -> Organization:
-    """Change the fields sent. The audit records each field that changed, as it was and as it is."""
+    """Change the fields sent. The audit records each field that changed, as it was and as it is; the rule on two factors has its
+    own entry (IDN-018)."""
     org = get_organization(db, actor.org_id)
     changes = data.model_dump(exclude_unset=True)
+    if "require_two_factor" in changes:
+        rule = changes.pop("require_two_factor")
+        if rule is None:
+            raise Invalid("Say whether everyone must sign in with two factors (true or false); leave it out to keep the rule as it is.")
+        if rule != org.require_two_factor:
+            _two_factor_rule(db, actor, org, rule)
     if "name" in changes and changes["name"] is None:
         raise Invalid("The organisation's name cannot be removed; leave it out to keep it.")
     if "kind" in changes and changes["kind"] is None:

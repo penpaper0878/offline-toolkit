@@ -50,6 +50,20 @@ class TwoFactorChallenge(BaseModel):
     expires_in: int
 
 
+class TwoFactorSetUpChallenge(BaseModel):
+    """The password was right; the organisation requires two-factor sign-in and this account has not set it up (IDN-018). Send the
+    challenge to ``/auth/login/two-factor/setup`` for a key, then to ``/auth/login/two-factor/enable`` with a code from the app,
+    within ``expires_in`` seconds. Answered with status 202 in place of the tokens."""
+
+    two_factor_setup_required: Literal[True] = True
+    challenge: str
+    expires_in: int
+
+
+class ChallengeIn(BaseModel):
+    challenge: str = Field(min_length=20, max_length=2000)
+
+
 class TwoFactorLoginIn(BaseModel):
     challenge: str = Field(min_length=20, max_length=2000)
     code: str = Field(min_length=1, max_length=40, description="The 6-digit code from the authenticator app, or a recovery code")
@@ -77,6 +91,12 @@ class RecoveryCodesOut(BaseModel):
     codes: list[str] = Field(description="Shown once: each signs in once in place of a code")
 
 
+class SetUpSignInOut(TokenPair):
+    """Two-factor sign-in set up at sign-in (IDN-018): the tokens, and the recovery codes, shown once."""
+
+    codes: list[str] = Field(description="Shown once: each signs in once in place of a code")
+
+
 class OrganizationOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
@@ -85,6 +105,7 @@ class OrganizationOut(BaseModel):
     address: str
     contact: str
     logo_digest: str | None = Field(description="SHA-256 of the logo, or none: whether there is one, and which (to cache it)")
+    require_two_factor: bool = Field(False, description="Everyone signs in with two factors; a member without them sets them up at their next sign-in (IDN-018)")
     created_at: datetime
     updated_at: datetime
 
@@ -99,6 +120,8 @@ class OrganizationUpdate(BaseModel):
     kind: OrgKind | None = None
     address: str | None = Field(None, max_length=400, description=f"Postal address, up to {ADDRESS_LINES} lines")
     contact: str | None = Field(None, max_length=200, description="Telephone, email, website: one line")
+    require_two_factor: bool | None = Field(None, description="Everyone signs in with two factors (IDN-018). Turned on only by someone who has "
+                                                             "them on; the sessions of members without them end, and each sets them up at the next sign-in")
 
     @field_validator("name")
     @classmethod

@@ -55,23 +55,27 @@ def decode_access_token(token: str) -> dict[str, Any]:
 
 
 CHALLENGE_S = 300  # five minutes to enter the code after the password (IDN-015)
+SET_UP_S = 900  # fifteen minutes to set up an authenticator app at a sign-in the organisation's rule asks it of (IDN-018)
+CHALLENGES = {"2fa": CHALLENGE_S, "2fa_setup": SET_UP_S}
 
 
-def create_challenge(user_id: uuid.UUID, password_hash: str) -> tuple[str, int]:
-    """The token that carries a sign-in from the password to the second factor: the user, a fingerprint of the password hash (a
-    password changed in between ends it), five minutes. It is not an access token and is refused as one."""
+def create_challenge(user_id: uuid.UUID, password_hash: str, kind: str = "2fa") -> tuple[str, int]:
+    """The token that carries a sign-in from the password to the second factor ("2fa": a code; "2fa_setup": setting up the app, as
+    the organisation requires): the user, a fingerprint of the password hash (a password changed in between ends it), its lifetime.
+    It is not an access token and is refused as one; each kind is refused as the other."""
     s = get_settings()
     now = utcnow()
-    payload = {"sub": str(user_id), "pwd": digest(password_hash)[:16], "iat": now, "exp": now + timedelta(seconds=CHALLENGE_S), "typ": "2fa"}
-    return jwt.encode(payload, s.jwt_secret, algorithm=s.jwt_algorithm), CHALLENGE_S
+    ttl = CHALLENGES[kind]
+    payload = {"sub": str(user_id), "pwd": digest(password_hash)[:16], "iat": now, "exp": now + timedelta(seconds=ttl), "typ": kind}
+    return jwt.encode(payload, s.jwt_secret, algorithm=s.jwt_algorithm), ttl
 
 
-def decode_challenge(token: str) -> dict[str, Any]:
-    """Raises jwt.PyJWTError when the token is invalid, expired, or not a sign-in challenge."""
+def decode_challenge(token: str, kind: str = "2fa") -> dict[str, Any]:
+    """Raises jwt.PyJWTError when the token is invalid, expired, or not a sign-in challenge of this kind."""
     s = get_settings()
     payload = jwt.decode(token, s.jwt_secret, algorithms=[s.jwt_algorithm], options={"require": ["exp", "sub", "pwd"]})
-    if payload.get("typ") != "2fa":
-        raise jwt.InvalidTokenError("not a sign-in challenge")
+    if payload.get("typ") != kind:
+        raise jwt.InvalidTokenError("not a sign-in challenge of this kind")
     return payload
 
 

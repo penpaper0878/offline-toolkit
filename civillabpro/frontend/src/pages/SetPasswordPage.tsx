@@ -7,11 +7,12 @@ import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import { api, type ApiError } from "../api/client";
-import type { LinkInfo, TokenPair, TwoFactorChallenge } from "../api/types";
+import type { LinkInfo, TokenPair, TwoFactorChallenge, TwoFactorSetUpChallenge } from "../api/types";
 import { AuthLayout } from "../components/AuthLayout";
+import { TwoFactorSetUpStep } from "../components/TwoFactorSetUpStep";
 import { TwoFactorStep } from "../components/TwoFactorStep";
 import { linkToken, linkWording, PASSWORD_RULE, passwordProblem } from "../lib/links";
-import { isChallenge } from "../lib/twofactor";
+import { isChallenge, isSetUpChallenge, type SignInAnswer } from "../lib/twofactor";
 import { useAuth } from "../stores/auth";
 
 interface Form { password: string; repeat: string }
@@ -31,6 +32,7 @@ export function SetPasswordPage() {
   });
   const [failure, setFailure] = useState("");
   const [challenge, setChallenge] = useState<TwoFactorChallenge | null>(null); // the password is set; the account asks for a code (IDN-015)
+  const [setUp, setSetUp] = useState<TwoFactorSetUpChallenge | null>(null); // the password is set; the organisation requires two factors (IDN-018)
   const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm<Form>();
   const signedIn = (tokens: TokenPair) => {
     clear(); // whoever was signed in on this browser is signed out, and what they had loaded is dropped
@@ -43,8 +45,8 @@ export function SetPasswordPage() {
     const problem = passwordProblem(f.password, f.repeat);
     if (problem) { setError(problem.field, { message: problem.message }); return; }
     try {
-      const out = await api<TokenPair | TwoFactorChallenge>("/auth/password-reset/confirm", { method: "POST", body: { token, password: f.password }, auth: false });
-      if (isChallenge(out)) setChallenge(out); else signedIn(out);
+      const out = await api<SignInAnswer>("/auth/password-reset/confirm", { method: "POST", body: { token, password: f.password }, auth: false });
+      if (isChallenge(out)) setChallenge(out); else if (isSetUpChallenge(out)) setSetUp(out); else signedIn(out);
     } catch (e) {
       const err = e as ApiError;
       for (const d of err.details ?? []) if (d.field === "password") setError("password", { message: d.message });
@@ -57,6 +59,15 @@ export function SetPasswordPage() {
     return (
       <AuthLayout>
         <TwoFactorStep challenge={challenge} intro="Your new password is set. Your account also asks for the code your authenticator app shows for CivilLabPro."
+          onSignedIn={signedIn} onRestart={() => navigate("/login", { replace: true })} />
+      </AuthLayout>
+    );
+  }
+  if (setUp) {
+    return (
+      <AuthLayout>
+        <TwoFactorSetUpStep challenge={setUp} email={info.data?.email ?? ""} organisation={info.data?.organization}
+          intro={`Your password is set. ${info.data?.organization ?? "Your organisation"} asks everyone to sign in with a code from an authenticator app as well: set it up now to go in.`}
           onSignedIn={signedIn} onRestart={() => navigate("/login", { replace: true })} />
       </AuthLayout>
     );

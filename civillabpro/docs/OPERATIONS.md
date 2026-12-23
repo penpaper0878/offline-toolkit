@@ -181,6 +181,7 @@ Each person may turn on two-factor sign-in on **Your account** (IDN-015, docs/mo
 * **A person who has lost the phone** signs in with one of their ten recovery codes. One who has lost the phone and the codes asks an owner or administrator, who resets it on **Users and roles** (the phone-with-a-cross button). Their sessions end; they sign in with the password alone and can set it up again. An owner's is reset only by another owner. With a single owner who has lost both, there is no one to reset it: keep a second owner, or keep the recovery codes with the organisation's papers.
 * **Wrong codes count as failed sign-ins**, against the account (`CLP_MAX_FAILED_LOGINS`, `CLP_LOCKOUT_MINUTES`) and against the address (below).
 * **The keys are in the database** (D82), not encrypted: guard database backups and dumps as the data itself.
+* **Everyone, by the organisation's rule** (IDN-018): the owner, once they have two factors on, turns on **Everyone signs in with two factors** on **Organisation**. Those without them are signed out at once and set them up as they next sign in, before going in; an invitation or a reset link asks for it too. Tell people before turning it on: each needs an authenticator app on a phone. Under the rule, a person moving to a new phone turns two factors off on **Your account** and is signed out, to set them up again; with a lost phone and lost codes, an administrator's reset does the same. A wrong code while setting up counts against the address, not the account.
 
 ## Sign-in limits
 
@@ -188,7 +189,7 @@ Each account is locked for 15 minutes after five failed sign-ins (`CLP_MAX_FAILE
 
 | Limit | What counts | Default | Setting |
 |---|---|---|---|
-| Failed sign-ins | a refused sign-in or two-factor code, or a refused check or use of an invitation or reset link | 20 | `CLP_AUTH_FAILURES_PER_ADDRESS` |
+| Failed sign-ins | a refused sign-in or two-factor code, a refused step of setting two factors up at sign-in, or a refused check or use of an invitation or reset link | 20 | `CLP_AUTH_FAILURES_PER_ADDRESS` |
 | Reset requests | every **Forgot your password?** request | 5 | `CLP_AUTH_RESETS_PER_ADDRESS` |
 | Registrations | every new organisation | 10 | `CLP_AUTH_REGISTRATIONS_PER_ADDRESS` |
 

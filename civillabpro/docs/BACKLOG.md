@@ -163,7 +163,7 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | IDN-015 | Two-factor authentication (TOTP) | done (23 December 2026) | [note 40](modules/40-two-factor.md), D82: optional per person; RFC 6238 codes from an authenticator app after the password, ten single-use recovery codes, wrong codes counted by the lockout and the address limit, a reset link asking for the code; **Your account** (two-factor and the password); an administrator's reset for a lost phone |
 | IDN-016 | Rate limiting on auth endpoints | done | 0.11.0: per-address limits in the server, beside the account lockout: 20 failed sign-ins or link uses, 5 reset requests, 10 registrations per 15 minutes, then 429 with `Retry-After`; successful sign-ins and refreshes not counted; per process, in memory; off on the desktop; the proxy's trust list a deploy setting, with an nginx block in OPERATIONS.md; [note](modules/27-sign-in-limits.md) |
 | IDN-017 | Digital signature (DSC) on issued reports | later | with LIMS |
-| IDN-018 | An organisation's rule that everyone signs in with two factors, the first sign-in after it setting it up | later | from IDN-015 |
+| IDN-018 | An organisation's rule that everyone signs in with two factors, the first sign-in after it setting it up | done (23 December 2026) | [note 40](modules/40-two-factor.md), D85, migration 0013: the owner, with two factors on, turns it on; the sessions of members without them end; each sets them up at the next sign-in (the key, a code, the recovery codes, then in), an invitation or reset link too; turning them off under the rule signs the person out to set them up again |
 
 ## Epic UI: client
 

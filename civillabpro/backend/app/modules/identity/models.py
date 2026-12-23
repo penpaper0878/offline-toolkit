@@ -23,6 +23,8 @@ class Organization(IdMixin, TimestampMixin, Base):
     # A PNG, normalised on upload; deferred, so loading the signed-in user does not load it.
     logo: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True, deferred=True)
     logo_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)  # SHA-256 of the logo: there is one, and which
+    # IDN-018: everyone signs in with two factors; a member without them sets them up at their next sign-in
+    require_two_factor: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class User(IdMixin, TimestampMixin, Base):
@@ -55,6 +57,11 @@ class User(IdMixin, TimestampMixin, Base):
     @property
     def recovery_codes_left(self) -> int:
         return len(self.totp_recovery or []) if self.two_factor else 0
+
+    @property
+    def must_set_up_two_factor(self) -> bool:
+        """The organisation requires two factors and this person has not set them up: signing in sets them up first (IDN-018)."""
+        return self.organization.require_two_factor and not self.two_factor
 
     @property
     def invited(self) -> bool:

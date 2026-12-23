@@ -19,6 +19,7 @@ from app.modules.identity.permissions import ROLE_LABELS, ROLE_PERMISSIONS, P, p
 from app.modules.identity.schemas import (
     AuditOut,
     AuthOptions,
+    ChallengeIn,
     InvitationIn,
     InvitationOut,
     LinkInfoOut,
@@ -34,11 +35,13 @@ from app.modules.identity.schemas import (
     RefreshIn,
     RegisterIn,
     ResetRequestIn,
+    SetUpSignInOut,
     TokenPair,
     TwoFactorChallenge,
     TwoFactorCodeIn,
     TwoFactorLoginIn,
     TwoFactorOffIn,
+    TwoFactorSetUpChallenge,
     TwoFactorSetupOut,
     UserCreate,
     UserOut,
@@ -97,12 +100,14 @@ def register(data: RegisterIn, request: Request, response: Response, db: Session
     return _issue(request, response, service.register(db, data, _agent(request)))
 
 
-CHALLENGED = {202: {"model": TwoFactorChallenge, "description": "The password is right and the account asks for a code: send the challenge "
-                                                              "to /auth/login/two-factor (IDN-015)"}}
+CHALLENGED = {202: {"model": TwoFactorChallenge | TwoFactorSetUpChallenge,
+                    "description": "The password is right and the account asks for a code: send the challenge to /auth/login/two-factor (IDN-015); "
+                                   "or, with two_factor_setup_required, the organisation requires two factors and the account has none: set them "
+                                   "up with /auth/login/two-factor/setup and /auth/login/two-factor/enable (IDN-018)"}}
 
 
-def _tokens_or_challenge(request: Request, response: Response, result: TokenPair | TwoFactorChallenge) -> TokenPair | Response:
-    if isinstance(result, TwoFactorChallenge):
+def _tokens_or_challenge(request: Request, response: Response, result: TokenPair | TwoFactorChallenge | TwoFactorSetUpChallenge) -> TokenPair | Response:
+    if isinstance(result, (TwoFactorChallenge, TwoFactorSetUpChallenge)):
         return JSONResponse(result.model_dump(), status_code=status.HTTP_202_ACCEPTED)
     return _issue(request, response, result)
 
@@ -116,6 +121,18 @@ def login(request: Request, response: Response, form: OAuth2PasswordRequestForm 
 @auth.post("/login/two-factor", response_model=TokenPair, summary="The second step of signing in: the challenge and a code (IDN-015)")
 def login_two_factor(data: TwoFactorLoginIn, request: Request, response: Response, db: Session = Depends(get_db, scope="function")) -> TokenPair:
     return _issue(request, response, twofactor.complete_sign_in(db, data.challenge, data.code, _agent(request)))
+
+
+@auth.post("/login/two-factor/setup", response_model=TwoFactorSetupOut,
+           summary="Setting up two factors at sign-in, as the organisation requires: the key for the app (IDN-018)")
+def login_two_factor_setup(data: ChallengeIn, db: Session = Depends(get_db, scope="function")) -> dict[str, str]:
+    return twofactor.begin_at_sign_in(db, data.challenge)
+
+
+@auth.post("/login/two-factor/enable", response_model=SetUpSignInOut,
+           summary="Setting up two factors at sign-in: a code from the app turns them on; the tokens and the recovery codes (IDN-018)")
+def login_two_factor_enable(data: TwoFactorLoginIn, request: Request, response: Response, db: Session = Depends(get_db, scope="function")) -> TokenPair:
+    return _issue(request, response, twofactor.finish_at_sign_in(db, data.challenge, data.code, _agent(request)))
 
 
 @auth.post("/refresh", response_model=TokenPair, summary="Rotate the refresh token (from the body, or the cookie with X-CLP-Session: cookie)")

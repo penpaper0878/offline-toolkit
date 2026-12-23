@@ -4,6 +4,11 @@
 export interface TokenPair { access_token: string; refresh_token: string | null; token_type: "bearer"; expires_in: number }
 /** The password was right and the account asks for a code too (IDN-015): sent back with the code to /auth/login/two-factor. */
 export interface TwoFactorChallenge { two_factor_required: true; challenge: string; expires_in: number }
+/** The password was right; the organisation requires two factors and the account has none (IDN-018): set them up first, with
+ *  /auth/login/two-factor/setup and /auth/login/two-factor/enable. */
+export interface TwoFactorSetUpChallenge { two_factor_setup_required: true; challenge: string; expires_in: number }
+/** Two factors set up at sign-in: the tokens, and the recovery codes, shown once. */
+export interface SetUpSignIn extends TokenPair { codes: string[] }
 /** A new key for an authenticator app: in base32 to type in, as the otpauth address, and as a QR code (SVG). */
 export interface TwoFactorSetup { secret: string; uri: string; qr_svg: string }
 export interface RecoveryCodes { codes: string[] }
@@ -15,9 +20,11 @@ export interface User {
   last_login_at: string | null; created_at: string;
 }
 export type OrgKind = "consultant" | "contractor" | "government" | "laboratory" | "academic";
-/** The organisation and its letterhead (PLAT-017). `logo_digest` is set when there is a logo, and changes with it. */
+/** The organisation and its letterhead (PLAT-017). `logo_digest` is set when there is a logo, and changes with it. `require_two_factor`:
+ *  everyone signs in with two factors, a member without them setting them up at the next sign-in (IDN-018). */
 export interface Organization {
-  id: string; name: string; kind: OrgKind; address: string; contact: string; logo_digest: string | null; created_at: string; updated_at: string;
+  id: string; name: string; kind: OrgKind; address: string; contact: string; logo_digest: string | null; require_two_factor?: boolean;
+  created_at: string; updated_at: string;
 }
 export interface Me extends User { organization: Organization; permissions: string[]; recovery_codes_left?: number; two_factor_since?: string | null }
 export interface RoleInfo { role: Role; label: string; permissions: string[] }

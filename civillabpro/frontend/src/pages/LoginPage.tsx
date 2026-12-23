@@ -7,11 +7,12 @@ import { useForm } from "react-hook-form";
 import { Navigate, Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import { useAuthOptions } from "../api/hooks";
-import type { TokenPair, TwoFactorChallenge } from "../api/types";
+import type { TokenPair, TwoFactorChallenge, TwoFactorSetUpChallenge } from "../api/types";
 import { AuthLayout } from "../components/AuthLayout";
+import { TwoFactorSetUpStep } from "../components/TwoFactorSetUpStep";
 import { TwoFactorStep } from "../components/TwoFactorStep";
 import { ORG_KINDS } from "../lib/organisation";
-import { isChallenge } from "../lib/twofactor";
+import { isChallenge, isSetUpChallenge, type SignInAnswer } from "../lib/twofactor";
 import { useAuth } from "../stores/auth";
 
 interface Form { email: string; password: string; full_name: string; organization_name: string; organization_kind: string }
@@ -21,6 +22,7 @@ export function LoginPage() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [failure, setFailure] = useState("");
   const [challenge, setChallenge] = useState<TwoFactorChallenge | null>(null); // the password was right; a code is asked for (IDN-015)
+  const [setUp, setSetUp] = useState<{ challenge: TwoFactorSetUpChallenge; email: string } | null>(null); // the organisation requires two factors (IDN-018)
   const { accessToken, setTokens } = useAuth();
   const options = useAuthOptions();
   const navigate = useNavigate();
@@ -39,14 +41,23 @@ export function LoginPage() {
       </AuthLayout>
     );
   }
+  if (setUp) {
+    return (
+      <AuthLayout>
+        <TwoFactorSetUpStep challenge={setUp.challenge} email={setUp.email} onSignedIn={signedIn}
+          onRestart={(message) => { setSetUp(null); setFailure(message ?? ""); }} />
+      </AuthLayout>
+    );
+  }
 
   const submit = handleSubmit(async (f) => {
     setFailure("");
     try {
       const out = mode === "login"
-        ? await api<TokenPair | TwoFactorChallenge>("/auth/login", { method: "POST", form: { username: f.email, password: f.password }, auth: false })
+        ? await api<SignInAnswer>("/auth/login", { method: "POST", form: { username: f.email, password: f.password }, auth: false })
         : await api<TokenPair>("/auth/register", { method: "POST", body: f, auth: false });
       if (isChallenge(out)) { setChallenge(out); return; }
+      if (isSetUpChallenge(out)) { setSetUp({ challenge: out, email: f.email.trim().toLowerCase() }); return; }
       signedIn(out);
     } catch (e) {
       const err = e as ApiError;

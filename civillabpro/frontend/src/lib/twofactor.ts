@@ -1,8 +1,16 @@
-import type { TokenPair, TwoFactorChallenge } from "../api/types";
+import type { TokenPair, TwoFactorChallenge, TwoFactorSetUpChallenge } from "../api/types";
+
+/** What a sign-in answers: the tokens, a challenge for a code (IDN-015), or a challenge to set up two factors (IDN-018). */
+export type SignInAnswer = TokenPair | TwoFactorChallenge | TwoFactorSetUpChallenge;
 
 /** The sign-in answered with a challenge for a code (IDN-015), not with tokens. */
-export function isChallenge(x: TokenPair | TwoFactorChallenge): x is TwoFactorChallenge {
+export function isChallenge(x: SignInAnswer): x is TwoFactorChallenge {
   return (x as TwoFactorChallenge).two_factor_required === true;
+}
+
+/** The sign-in answered with a challenge to set up two factors, as the organisation requires (IDN-018). */
+export function isSetUpChallenge(x: SignInAnswer): x is TwoFactorSetUpChallenge {
+  return (x as TwoFactorSetUpChallenge).two_factor_setup_required === true;
 }
 
 const RECOVERY = /^[abcdefghjkmnpqrstuvwxyz23456789]{10}$/;
@@ -25,7 +33,7 @@ export const groupSecret = (secret: string) => secret.replace(/(.{4})(?=.)/g, "$
 /** The recovery codes as a text file to keep. */
 export function recoveryText(codes: string[], email: string, organisation: string, made: Date): string {
   return [
-    `CivilLabPro recovery codes for ${email} (${organisation})`,
+    `CivilLabPro recovery codes for ${email}${organisation ? ` (${organisation})` : ""}`,
     `Made ${made.toISOString().slice(0, 10)}. Each signs in once in place of a code from the authenticator app.`,
     "Keep them where you keep important papers; new codes end these.",
     "",

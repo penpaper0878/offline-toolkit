@@ -3,12 +3,13 @@ import UploadOutlined from "@mui/icons-material/UploadOutlined";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import MenuItem from "@mui/material/MenuItem";
+import Switch from "@mui/material/Switch";
 import TextField from "@mui/material/TextField";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ChangeEvent, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { api, type ApiError } from "../api/client";
-import { useOrganization, useOrgLogo } from "../api/hooks";
+import { useOrganization, useOrgLogo, useUsers } from "../api/hooks";
 import type { Organization } from "../api/types";
 import { Card, PageHeader } from "../components/Card";
 import { TitleBlock } from "../components/PrintSheet";
@@ -18,6 +19,7 @@ import {
 } from "../lib/organisation";
 import { addressLine } from "../lib/print";
 import { useTab } from "../shell/hooks";
+import { useAuth } from "../stores/auth";
 import { useUi } from "../stores/ui";
 
 /** After any change: the page's organisation, and the signed-in profile, whose copy the title bar and the print view read. */
@@ -38,7 +40,7 @@ export function OrganisationPage() {
   const org = useOrganization();
   const logo = useOrgLogo(org.data?.logo_digest);
   const notify = useUi((s) => s.notify);
-  const save = useOrgMutation((changes: Partial<OrganisationForm>) => api<Organization>("/organization", { method: "PATCH", body: changes }));
+  const save = useOrgMutation((changes: Partial<OrganisationForm> & { require_two_factor?: boolean }) => api<Organization>("/organization", { method: "PATCH", body: changes }));
   const upload = useOrgMutation((file: File) => api<Organization>("/organization/logo", { method: "PUT", file }));
   const remove = useOrgMutation(() => api<Organization>("/organization/logo", { method: "DELETE" }));
   const input = useRef<HTMLInputElement>(null);
@@ -117,6 +119,8 @@ export function OrganisationPage() {
               </div>
             </div>
           </Card>
+          <SignInCard org={o} onChange={(on) => save.mutateAsync({ require_two_factor: on }).then(() => notify(
+            on ? "Everyone signs in with two factors from now on" : "Two-factor sign-in is each person's choice again", "success"))} />
           <Card title="Record">
             <dl className="p-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[13px]">
               <dt className="text-[var(--clp-ink-3)]">Registered</dt><dd className="m-0">{fmtDateTime(o.created_at)}</dd>
@@ -130,6 +134,43 @@ export function OrganisationPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** The organisation's rule that everyone signs in with two factors (IDN-018). Turned on only by an owner who has them on; the
+ *  members without them are signed out and set them up at their next sign-in. */
+function SignInCard({ org, onChange }: { org: Organization; onChange: (on: boolean) => Promise<unknown> }) {
+  const me = useAuth((s) => s.me);
+  const users = useUsers();
+  const notify = useUi((s) => s.notify);
+  const [busy, setBusy] = useState(false);
+  const on = !!org.require_two_factor;
+  const without = (users.data ?? []).filter((u) => u.is_active && !u.two_factor);
+  const blocked = !on && !me?.two_factor;
+  const toggle = async (next: boolean) => {
+    if (next && !window.confirm(`Ask everyone at ${org.name} to sign in with two factors? ${without.length
+      ? `${without.length} ${without.length === 1 ? "person who has" : "people who have"} not set them up will be signed out, and set them up as they next sign in.`
+      : "Everyone has them on already."}`)) return;
+    setBusy(true);
+    try { await onChange(next); } catch (e) { notify((e as ApiError).message, "error"); } finally { setBusy(false); }
+  };
+  return (
+    <Card title="Sign-in">
+      <div className="p-4 flex flex-col gap-2 text-[13px]">
+        <label className="flex items-start gap-2">
+          <Switch checked={on} disabled={busy || blocked} onChange={(e) => void toggle(e.target.checked)} slotProps={{ input: { "aria-label": "Everyone signs in with two factors" } }} />
+          <span className="pt-2"><b>Everyone signs in with two factors</b>: the password and a code from an authenticator app.</span>
+        </label>
+        {blocked && <p className="m-0 text-[var(--clp-warn)]">Turn on two-factor sign-in for your own account first (Your account): the rule applies to you too.</p>}
+        {on ? (
+          <p className="m-0 text-[var(--clp-ink-2)]">{without.length
+            ? `${without.length} ${without.length === 1 ? "person has" : "people have"} not set it up yet (marked on Users and roles); each sets it up at the next sign-in, before going in.`
+            : "Everyone has it set up."}</p>
+        ) : (
+          <p className="m-0 text-[12px] text-[var(--clp-ink-3)]">Off: each person chooses on their own account page. On: whoever has not set it up is signed out, and sets it up as they next sign in; an invitation or a reset link asks for it too.</p>
+        )}
+      </div>
+    </Card>
   );
 }
 

@@ -4,7 +4,7 @@ The lockout stops guessing one account's password; these limits stop one address
 out one after another, flooding people with reset mail, or registering organisations in bulk. Each limit counts, per client
 address, in a fixed window (15 minutes unless set):
 
-* **sign-in failures**: a refused login or two-factor code (IDN-015), or a refused use of an invitation or reset link. Successful ones are not counted, so an
+* **sign-in failures**: a refused login or two-factor code (IDN-015), a refused step of setting it up at sign-in (IDN-018), or a refused use of an invitation or reset link. Successful ones are not counted, so an
   office behind one address signs in freely; 20 failures, then every such request from that address is refused until the
   window ends, the right password included. A token refresh is not limited: its token is long and random, past guessing, and
   an expired session refreshing from many tabs behind one address must not shut the office out;
@@ -94,6 +94,8 @@ def auth_rules(prefix: str, failures: int, resets: int, registrations: int) -> d
     return {
         ("POST", f"{prefix}/auth/login"): sign_in,
         ("POST", f"{prefix}/auth/login/two-factor"): sign_in,
+        ("POST", f"{prefix}/auth/login/two-factor/setup"): sign_in,
+        ("POST", f"{prefix}/auth/login/two-factor/enable"): sign_in,
         ("POST", f"{prefix}/auth/password-reset/check"): sign_in,
         ("POST", f"{prefix}/auth/password-reset/confirm"): sign_in,
         ("POST", f"{prefix}/auth/password-reset"): Rule("reset", "attempts", resets, "Too many password reset requests from this address."),

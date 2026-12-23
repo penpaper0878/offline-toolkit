@@ -6,7 +6,8 @@
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
 // clause from a calculation (with an entry, a note and a bookmark), restrict the project to its members and open it again,
 // keep files with a project, export and import a project (its files with it), back up the database (the files in it), download each report / schedule / drawing, switch theme, search, use the calculator,
-// turn on two-factor sign-in and sign in with a code and with a recovery code, turn it off, reload.
+// turn on two-factor sign-in and sign in with a code and with a recovery code, ask everyone to sign in with two factors (the reviewer sets
+// them up as they sign in) and lift the rule, turn it off, reload.
 //
 //   1. start the API, on a fresh database (the backup step needs one organisation alone), and the web client (see README.md)
 //   2. node e2e/walkthrough.js <folder for screenshots> [base URL, default http://127.0.0.1:5173]
@@ -1021,6 +1022,45 @@ let browser = null;
   await page.getByText('9 recovery codes left.').waitFor({ timeout: 10000 });
   await page.goto(BASE + '/admin/users');
   await page.getByText('Two-factor', { exact: true }).first().waitFor({ timeout: 10000 });
+
+  step('everyone signs in with two factors: the owner turns the rule on, the reviewer sets it up as they sign in, the rule lifted (IDN-018)');
+  await page.goto(BASE + '/admin/organisation');
+  await page.getByRole('heading', { name: 'Organisation' }).waitFor();
+  page.once('dialog', (d) => d.accept()); // the confirmation: the reviewer, without two factors, is signed out
+  await page.getByLabel('Everyone signs in with two factors').click(); // the switch follows the saved rule, once the server has it
+  await page.getByText(/1 person has not set it up yet/).waitFor({ timeout: 10000 });
+  await page.getByText('Sign-in', { exact: true }).scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await shot('15d-two-factor-rule');
+  await page.goto(BASE + '/admin/users');
+  await page.getByText('Two-factor not set up').first().waitFor({ timeout: 10000 });
+  const vctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(process.env.DSF || 1), colorScheme: 'light' });
+  const vpage = await vctx.newPage();
+  vpage.on('pageerror', (e) => errors.push('reviewer pageerror: ' + e.message));
+  vctx.on('request', clientErrors('reviewer '));
+  vpage.on('console', (m) => { if (m.type() === 'error') errors.push('reviewer console: ' + m.text()); });
+  await vpage.goto(BASE + '/login');
+  await vpage.getByLabel('Email').fill(reviewerEmail);
+  await vpage.getByLabel('Password').fill('Checking2026');
+  await vpage.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await vpage.getByRole('heading', { name: 'Set up two-factor sign-in' }).waitFor({ timeout: 10000 });
+  const vkey = (await vpage.getByLabel('Key', { exact: true }).textContent()).replace(/\s/g, '');
+  if (!/^[A-Z2-7]{32}$/.test(vkey)) throw new Error(`the key shown at sign-in is not base32: ${vkey}`);
+  await vpage.waitForTimeout(300);
+  await vpage.screenshot({ path: `${out}/15e-two-factor-set-up-at-sign-in.png` });
+  await vpage.getByLabel('Code from the app').fill(totp(vkey));
+  await vpage.getByRole('button', { name: 'Turn on and sign in' }).click();
+  await vpage.getByRole('heading', { name: 'Two-factor sign-in is on' }).waitFor({ timeout: 10000 });
+  const vcodes = await vpage.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem').allTextContents();
+  if (vcodes.length !== 10) throw new Error(`recovery codes at sign-in: ${vcodes.join(' ')}`);
+  await vpage.getByRole('button', { name: 'I have kept them: continue' }).click();
+  await vpage.getByRole('heading', { name: /Welcome/ }).waitFor({ timeout: 10000 });
+  await vctx.close();
+  await page.goto(BASE + '/admin/organisation');
+  await page.getByText('Everyone has it set up.').waitFor({ timeout: 10000 });
+  await page.getByLabel('Everyone signs in with two factors').click();
+  await page.getByText(/each person chooses on their own account page/).waitFor({ timeout: 10000 });
+
   await page.goto(BASE + '/account');
   await page.getByText('9 recovery codes left.').waitFor({ timeout: 10000 });
   await page.getByRole('button', { name: 'Turn off' }).click();

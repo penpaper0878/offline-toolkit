@@ -106,6 +106,10 @@ export function UsersPage() {
                         {u.full_name}{u.designation && <span className="font-normal text-[var(--clp-ink-3)]">, {u.designation}</span>}
                         {u.invited && <Chip size="small" label="Invited" variant="outlined" color="warning" className="!ml-2 !h-5 !text-[11px]" />}
                         {u.two_factor && <Chip size="small" label="Two-factor" variant="outlined" color="success" className="!ml-2 !h-5 !text-[11px]" />}
+                        {!u.two_factor && me?.organization.require_two_factor && u.is_active && (
+                          <Tooltip title="The organisation requires two factors: set up at the next sign-in">
+                            <Chip size="small" label="Two-factor not set up" variant="outlined" color="warning" className="!ml-2 !h-5 !text-[11px]" />
+                          </Tooltip>)}
                       </td>
                       <td className="py-1.5 px-2 text-[var(--clp-ink-2)]">{u.email}</td>
                       <td className="py-1.5 px-2">
