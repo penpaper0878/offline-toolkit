@@ -13,6 +13,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
     },
     "IS 1893 (Part 3):2014": {
         "": (("retaining_wall",), (
+            "Active pressure with cohesion in the earthquake: a trial wedge's thrust from its cohesion, c' L cos phi / cos(alpha - phi - beta) on its plane at alpha, holds neither alpha_h nor alpha_v, so the earthquake raises the pressure of interpretations 204 and 212 as it raises a cohesionless layer's of the same phi, by (C_a - K_a) on the effective stress and the surcharge; nought above the tension crack, and in a cohesive layer not less than ... y raised in the ratio C_a / K_a (interpretation 241)",
             "Below the water table the soil's water moves with it: the inertia of its saturated weight acts on its buoyant weight, and the water has no pressure of its own beyond the hydrostatic (interpretation 211)",
             "Below the water table the soil's water moves with it: the inertia of its saturated weight acts on its buoyant weight, and the water has no pressure of its own beyond the hydrostatic; each layer's (interpretations 211, 212)",
             "Coefficient of active pressure below the water table, (1 ... alpha_v): the same form with lambda' (interpretation 211)",
@@ -20,7 +21,6 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Coefficient of passive pressure below the water in front, (1 ... alpha_v): the same form with lambda' (interpretation 211)",
             "Coefficient of passive pressure in the earthquake, (1 ... alpha_v), the ground in front level, delta = 0 (interpretation 201)",
             "Coefficient of the passive pressure loading the key in the earthquake, the largest of the static and the two cases' (interpretation 203)",
-            "Dynamic increment of the coefficient for the stem, the larger of the two cases",
         )),
     },
     "IS 2502:1963": {
