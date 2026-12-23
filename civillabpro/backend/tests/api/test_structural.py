@@ -742,6 +742,29 @@ def test_continuous_beam_goes_through_the_same_life_cycle(client, team, project)
     assert "CLP-REBAR" in {layer.dxf.name for layer in doc.layers}
 
 
+def test_continuous_beam_calculated_deflection_and_crack_width_reach_the_report(client, team, project):
+    cb = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=team["viewer"]).json()}["continuous_beam"]
+    props = cb["input_schema"]["properties"]
+    assert props["serviceability"]["group"] == "Serviceability" and "show_if" not in props["serviceability"]  # both methods
+    assert props["sustained_live_share"]["show_if"] == {"serviceability": "calculated"} and props["shrinkage_microstrain"]["unit"] == "x 10^-6"
+    assert any("Table 25" in x for x in cb["limitations"])
+    r = client.post(f"/api/v1/projects/{project['id']}/designs", headers=team["engineer"],
+                    json={"element_type": "continuous_beam", "name": "CB3",
+                          "inputs": {"analysis": "elastic", "serviceability": "calculated", "cantilever_right_mm": 1500}})
+    assert r.status_code == 201, r.text
+    d = r.json()
+    titles = [s["title"] for s in d["result"]["sheet"]["sections"]]
+    assert "7. Deflection and crack width by calculation (Annex C, Annex F)" in titles
+    assert {k["label"] for k in d["result"]["key_results"]} >= {"Greatest final deflection", "Greatest crack width"}
+    assert "right" in d["result"]["data"]["serviceability"]["cantilevers"]
+    word = docx.Document(io.BytesIO(client.get(f"/api/v1/designs/{d['id']}/report.docx", headers=team["viewer"]).content))
+    text = "\n".join([p.text for p in word.paragraphs] + [c.text for t in word.tables for row in t.rows for c in row.cells])
+    assert "Deflection and crack width by calculation (Annex C, Annex F)" in text and "Table 25" in text and "Cl. 35.3.2" in text
+    assert "Sustained part of the imposed load" in text
+    pdf = client.get(f"/api/v1/designs/{d['id']}/report.pdf", headers=team["viewer"])
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF-")
+
+
 def test_continuous_beam_by_elastic_analysis_through_the_same_endpoints(client, team, project):
     cb = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=team["viewer"]).json()}["continuous_beam"]
     props = cb["input_schema"]["properties"]

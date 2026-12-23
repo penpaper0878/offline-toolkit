@@ -118,12 +118,13 @@ def effective_inertia(i_r: float, i_gr: float, m_r: float, m: float, z: float, d
     """Annex C-2: I_eff = I_r / [1.2 - (M_r/M)(z/d)(1 - x/d)(b_w/b)], not less than I_r nor more than I_gr.
 
     Returns (I_eff, the denominator, which bound governs). A denominator at or below nought
-    (a section far from cracking) takes I_gr.
+    (a section far from cracking) takes I_gr. The upper bound is applied last: where the cracked section's I_r exceeds
+    I_gr, which neglects the steel (a heavily reinforced section with the long-term m_ce), I_gr is taken (interpretation 224).
     """
     if m <= 0:
         return i_gr, math.inf, "I_gr"
     den = 1.2 - (m_r / m) * (z / d) * (1.0 - x / d) * (bw / b)
-    if den <= 0 or i_r / den >= i_gr:
+    if den <= 0 or i_r / den >= i_gr or i_r >= i_gr:
         return i_gr, den, "I_gr"
     if i_r / den <= i_r:
         return i_r, den, "I_r"

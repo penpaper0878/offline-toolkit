@@ -46,6 +46,16 @@ def _n(x: float, dp: int = 2) -> str:
     return f"{x:.{dp}f}"
 
 
+def _plus(x: float, dp: int = 2) -> str:
+    """A term added in a sum: "+ 0.18" or "- 0.19"."""
+    return f"- {_n(-x, dp)}" if x < 0 else f"+ {_n(x, dp)}"
+
+
+def _minus(x: float, dp: int = 2) -> str:
+    """A term subtracted: "- 0.52", or "+ 0.09" for a negative one."""
+    return f"+ {_n(-x, dp)}" if x < 0 else f"- {_n(x, dp)}"
+
+
 @dataclass(frozen=True)
 class Props:
     """A section's properties for Annex C and F: the gross section and the cracked section, short and long term."""
@@ -157,21 +167,21 @@ def calculated(sheet: CalcSheet, inp: ContinuousBeamInput, *, n: int, geo: list[
     sheet.step(f"{REF}, Cl. 6.2.2", "Flexural strength (modulus of rupture)", "f_cr = 0.7 sqrt(f_ck)", f"0.7 x sqrt({_n(fck, 0)})", fcr, "N/mm2", 3)
     sheet.step(f"{REF}, Cl. 5.6.3", "Modular ratio, short term", "m = E_s / E_c", f"200000 / {_n(e_c, 0)}", m, "", 3)
     sheet.step(f"{REF}, Cl. 6.2.5.1", f"Creep coefficient, loaded at {AGE_LABELS[inp.age_at_loading_days]}", "theta", "", theta, "", 1)
-    sheet.step(f"{REF}, Annex C-4", "Effective modulus for creep, and the modular ratio with it", "E_ce = E_c / (1 + theta); m_ce = E_s / E_ce",
-               f"{_n(e_c, 0)} / (1 + {theta:g}); 200000 / {_n(e_c / (1.0 + theta), 0)}", f"{_n(e_ce, 0)}; {_n(m_ce, 3)}", "N/mm2; -")
+    sheet.step(f"{REF}, Annex C-4", "Effective modulus for creep", "E_ce = E_c / (1 + theta)", f"{_n(e_c, 0)} / (1 + {theta:g})", e_ce, "N/mm2", 0)
+    sheet.step(f"{REF}, Annex C-4", "Modular ratio for creep", "m_ce = E_s / E_ce", f"200000 / {_n(e_ce, 0)}", m_ce, "", 3)
 
     # ------------------------------------------------------------------ service loads and arrangements
     perm = [analysis.SpanLoad(d_.udl + psi * q.udl, d_.points + tuple((a, psi * p) for a, p in q.points if p > 0))
             for d_, q in zip(dead, imposed, strict=True)]
-    sheet.step(f"{REF}, Table 18", "Service loads on each span, factor 1.0: dead (with self-weight) and imposed", "g, q", "",
-               "; ".join(f"{_n(d_.udl, 2)} + {_n(q.udl, 2)}" for d_, q in zip(dead, imposed, strict=True)), "kN/m")
+    sheet.step(f"{REF}, Table 18", "Service loads on each span, factor 1.0: dead (with self-weight) and imposed, kN/m", "g + q",
+               "; ".join(f"{_n(d_.udl, 2)} + {_n(q.udl, 2)}" for d_, q in zip(dead, imposed, strict=True)), "", "")
     for k, p in enumerate(inp.point_loads, 1):
         sheet.step(f"{REF}, Table 18", f"Point load {k} (span {p.span}): service dead and imposed", "P_g, P_q", "", f"{_n(p.dead_kn)}, {_n(p.live_kn)}", "kN")
-    sheet.step("Input", "Permanent load for creep: dead plus the sustained part of the imposed, on every span and cantilever",
-               "w_p = g + psi q", f"psi = {_n(psi, 2)}", "; ".join(_n(p_.udl, 2) for p_ in perm), "kN/m")
+    sheet.step("Input", f"Permanent load for creep: dead plus the sustained part of the imposed (psi = {_n(psi, 2)}), on every span and "
+               "cantilever, kN/m", "w_p = g + psi q", "; ".join(_n(p_.udl, 2) for p_ in perm), "", "")
     for j, c in cant.items():
         sheet.step(f"{REF}, Table 18", f"The {cant_label[j]}: service dead (with self-weight) and imposed loads, and dead load at the tip",
-                   "g, q, P", "", f"{_n(c.wd)} kN/m, {_n(c.wl)} kN/m, {_n(c.tip)} kN", "")
+                   "g, q, P", f"{_n(c.wd)} kN/m, {_n(c.wl)} kN/m, {_n(c.tip)} kN", "", "")
 
     def cant_moment(c: Cantilever, share: float) -> float:
         lm = c.length / 1000.0
@@ -195,8 +205,9 @@ def calculated(sheet: CalcSheet, inp: ContinuousBeamInput, *, n: int, geo: list[
                + (", each cantilever loaded and unloaded" if cant else "") + f" ({len(total_cases)}); the dead and the permanent load on every "
                "span; three-moment equation" + (" with each span's stiffness" if inertia is not None else "") + ", no redistribution",
                "", "", len(total_cases), "", 0)
-    sheet.step("Elastic analysis", "Support moments under the dead load and the permanent load (hogging negative)", "M_g; M_p", "",
-               ", ".join(_n(x) for x in ms_dead) + "; " + ", ".join(_n(x) for x in ms_perm), "kN m")
+    sheet.step("Elastic analysis", "Support moments under the dead load, left to right (hogging negative), kN m", "M_g",
+               ", ".join(_n(x) for x in ms_dead), "", "")
+    sheet.step("Elastic analysis", "Support moments under the permanent load, kN m", "M_p", ", ".join(_n(x) for x in ms_perm), "", "")
 
     # ------------------------------------------------------------------ sections
     mids: list[Props] = []
@@ -204,7 +215,8 @@ def calculated(sheet: CalcSheet, inp: ContinuousBeamInput, *, n: int, geo: list[
         mids.append(section_props(f"span {i + 1}", bs[i], Ds[i], s.flange, True, s.bottom, s.top, s.d, s.d_c, s.clear, m, m_ce, fcr))
     sup_props: dict[tuple[int, int], Props] = {}
     for j in tops:
-        two = len({(bs[k], Ds[k]) for k in sides[j]}) > 1  # the spans beside it differ in section: a section on each side
+        # a section on each side where the spans beside it differ in section or in effective flange (l_0 = 0.7 l, Cl. 23.1.2)
+        two = len({(bs[k], Ds[k], secs[k].flange.bf if secs[k].flange else 0.0) for k in sides[j]}) > 1
         for k, ss in sides[j].items():
             where = f"support {j + 1}" + (f" (span {k + 1} side)" if two else "")
             sup_props[(j, k)] = section_props(where, bs[k], Ds[k], secs[k].flange, False, ss.top, ss.compression, ss.d, ss.d_c, ss.clear,
@@ -218,10 +230,11 @@ def calculated(sheet: CalcSheet, inp: ContinuousBeamInput, *, n: int, geo: list[
         sheet.step(f"{REF}, Annex C-2", f"{p.where.capitalize()} ({face} in tension: {p.tension.label()}, other face {p.other.label()}): gross section"
                    f"{' with the effective flange' if p.flanged else ''}, centroid to the {face} face, cracking moment", "M_r = f_cr I_gr / y_t",
                    f"{_n(fcr, 3)} x {_n(p.i_gr / 1e6, 1)} x 10^6 / {_n(p.y_t, 1)}", p.m_r / 1e6, "kN m")
-        sheet.step(f"{REF}, Annex C-2, C-4", f"{p.where.capitalize()}: cracked section (b = {_n(p.bc, 0)} mm at the compression face, "
-                   f"d = {_n(p.d, 1)}, A_st = {_n(p.tension.area, 0)}, A_sc = {_n(p.other.area, 0)} mm2): x, I_r and z with m, and with m_ce",
-                   "x; I_r; z", "", f"{_n(p.st.x, 1)}; {_n(p.st.i_r / 1e6, 1)} x 10^6; {_n(p.st.z, 1)} (m_ce: {_n(p.lt.x, 1)}; "
-                   f"{_n(p.lt.i_r / 1e6, 1)} x 10^6; {_n(p.lt.z, 1)})", "mm; mm4; mm")
+        for c, sym, ref in ((p.st, "m", "Annex C-2"), (p.lt, "m_ce", "Annex C-4")):
+            sheet.step(f"{REF}, {ref}", f"{p.where.capitalize()}: cracked section with {sym} (b = {_n(p.bc, 0)} mm at the compression face, "
+                       f"d = {_n(p.d, 1)}, A_st = {_n(p.tension.area, 0)}, A_sc = {_n(p.other.area, 0)} mm2): neutral axis at {_n(c.x, 1)} mm, "
+                       f"lever arm {_n(c.z, 1)} mm, and moment of inertia", f"I_r = I_c + ({sym} - 1) A_sc (x - d')^2 + {sym} A_st (d - x)^2", "",
+                       c.i_r / 1e6, "x 10^6 mm4", 1)
 
     def ends_of(i: int) -> tuple[Props, Props]:
         left = sup_props.get((i, i), mids[i])
@@ -230,22 +243,23 @@ def calculated(sheet: CalcSheet, inp: ContinuousBeamInput, *, n: int, geo: list[
 
     def state_steps(i: int, label: str, s: State, a: float, x: float, e_sym: str) -> None:
         left, right = ends_of(i)
-        sheet.step(f"{REF}, Annex C-2, Table 25", f"Span {i + 1}, {label}: k_1 at k_2 = (M_1 + M_2)/(M_F1 + M_F2), and I_gr, I_r (x 10^6 mm4) "
-                   "and M_r (kN m) weighted between the supports and the middle",
-                   "X_e = k_1 (X_1 + X_2)/2 + (1 - k_1) X_0",
-                   f"k_2 = ({_n(0.0 - s.m_left)} + {_n(0.0 - s.m_right)}) / ({_n(s.mf[0])} + {_n(s.mf[1])}) = {_n(s.k2, 3)}, k_1 = {_n(s.k1, 3)}",
-                   f"{_n(s.i_gr / 1e6, 1)}; {_n(s.i_r / 1e6, 1)}; {_n(s.m_r / 1e6)}", "")
+        sheet.step(f"{REF}, Annex C-2, Table 25", f"Span {i + 1}, {label}: k_1 by Table 25 at k_2 = (M_1 + M_2)/(M_F1 + M_F2), the support "
+                   "moments and the fixed-end moments; I_gr, I_r and M_r weighted between the supports (X_1, X_2) and the middle (X_0)", "",
+                   f"k_2 = ({_n(0.0 - s.m_left)} + {_n(0.0 - s.m_right)}) / ({_n(s.mf[0])} + {_n(s.mf[1])}) = {_n(s.k2, 3)}; "
+                   f"X_e = k_1 (X_1 + X_2)/2 + (1 - k_1) X_0: I_gr,e = {_n(s.i_gr / 1e6, 1)} x 10^6, I_r,e = {_n(s.i_r / 1e6, 1)} x 10^6 mm4, "
+                   f"M_r,e = {_n(s.m_r / 1e6)} kN m", s.k1, "", 3)
         note = {"formula": "", "I_r": ": I_r governs (the least)", "I_gr": ": I_gr governs (the most)"}[s.gov]
         mid = mids[i]
         c = mid.lt if s.long_term else mid.st
-        sub = (f"M = {_n(s.m0)} kN m at {_n(s.x0, 2)} m: the greatest sagging is not positive" if s.m0 <= 0 else
+        sub = (f"the greatest sagging, {_n(s.m0)} kN m at {_n(s.x0, 2)} m, is not positive: I_eff = I_gr,e" if s.m0 <= 0 else
                f"{_n(s.i_r / 1e6, 1)} x 10^6 / [1.2 - ({_n(s.m_r / 1e6)}/{_n(s.m0)})({_n(c.z, 1)}/{_n(mid.d, 1)})(1 - {_n(c.x, 1)}/{_n(mid.d, 1)})"
                f"({_n(mid.b, 0)}/{_n(mid.bc, 0)})]")
         sheet.step(f"{REF}, Annex C-2", f"Span {i + 1}, {label}: effective moment of inertia at the greatest sagging moment{note}",
-                   "I_eff = I_r,e / [1.2 - (M_r,e/M)(z/d)(1 - x/d)(b_w/b)], I_r,e <= I_eff <= I_gr,e", sub, s.i_eff / 1e6, "x 10^6 mm4", 1)
+                   "" if s.m0 <= 0 else "I_eff = I_r,e / [1.2 - (M_r,e/M)(z/d)(1 - x/d)(b_w/b)], I_r,e <= I_eff <= I_gr,e", sub, s.i_eff / 1e6,
+                   "x 10^6 mm4", 1)
         sheet.step(f"{REF}, Annex C-2", f"Span {i + 1}, {label}: deflection at {_n(x, 3)} m from the left support, the span under its loads and "
-                   f"support moments ({_n(s.m_left)}, {_n(s.m_right)} kN m), I_eff along it", f"a = y(x), {e_sym} I_eff y'' = -M(x)",
-                   f"{e_sym} = {_n(s.e, 0)}", a, "mm", 2)
+                   f"support moments ({_n(s.m_left)}, {_n(s.m_right)} kN m), I_eff along it", "",
+                   f"a = y(x) with {e_sym} I_eff y'' = -M(x), {e_sym} = {_n(s.e, 0)} N/mm2", a, "mm", 2)
 
     # ------------------------------------------------------------------ spans
     span_out: list[dict[str, Any]] = []
@@ -275,8 +289,8 @@ def calculated(sheet: CalcSheet, inp: ContinuousBeamInput, *, n: int, geo: list[
         a_icc = deflection_at(perm_lt[i], L, x)
         state_steps(i, "permanent load with E_ce (initial plus creep)", perm_lt[i], a_icc, x, "E_ce")
         a_cc = a_icc - a_ip
-        sheet.step(f"{REF}, Annex C-4", f"Span {i + 1}: deflection from creep", "a_cc(perm) = a_i,cc(perm) - a_i(perm)", f"{_n(a_icc)} - {_n(a_ip)}",
-                   a_cc, "mm", 2)
+        sheet.step(f"{REF}, Annex C-4", f"Span {i + 1}: deflection from creep" + (" (upward: the permanent load lifts the span here)" if a_cc < 0 else ""),
+                   "a_cc(perm) = a_i,cc(perm) - a_i(perm)", f"{_n(a_icc)} {_minus(a_ip)}", a_cc, "mm", 2)
         mid = mids[i]
         pt = 100.0 * mid.tension.area / (mid.b * mid.d)
         pc = 100.0 * mid.other.area / (mid.b * mid.d)
@@ -294,11 +308,11 @@ def calculated(sheet: CalcSheet, inp: ContinuousBeamInput, *, n: int, geo: list[
         a_after = a_cs + a_cc + (a_i - a_g)
         lim_a, lim_b = geo[i].l_eff / 250.0, min(geo[i].l_eff / 350.0, 20.0)
         sheet.step(f"{REF}, Annex C-1", f"Span {i + 1}: final deflection, short-term, shrinkage and creep (temperature not included)",
-                   "a = a_i + a_cs + a_cc", f"{_n(a_i)} + {_n(a_cs)} + {_n(a_cc)}", a_total, "mm", 2)
+                   "a = a_i + a_cs + a_cc", f"{_n(a_i)} {_plus(a_cs)} {_plus(a_cc)}", a_total, "mm", 2)
         sheet.check(f"deflection_{i + 1}", f"{REF}, Cl. 23.2(a)", f"Span {i + 1}: final deflection under all loads", "a", a_total, "<=", "l/250",
                     lim_a, "mm", 2)
         sheet.step(f"{REF}, Cl. 23.2(b)", f"Span {i + 1}: after the partitions and finishes, all shrinkage and creep and the imposed load's "
-                   "short-term deflection", "a_2 = a_cs + a_cc + (a_i - a_i,g)", f"{_n(a_cs)} + {_n(a_cc)} + ({_n(a_i)} - {_n(a_g)})", a_after, "mm", 2)
+                   "short-term deflection", "a_2 = a_cs + a_cc + (a_i - a_i,g)", f"{_n(a_cs)} {_plus(a_cc)} + ({_n(a_i)} {_minus(a_g)})", a_after, "mm", 2)
         sheet.check(f"deflection_after_{i + 1}", f"{REF}, Cl. 23.2(b)", f"Span {i + 1}: deflection after the partitions and finishes", "a_2",
                     a_after, "<=", "min(l/350, 20)", lim_b, "mm", 2)
 
@@ -346,9 +360,9 @@ def calculated(sheet: CalcSheet, inp: ContinuousBeamInput, *, n: int, geo: list[
                 (f"total service load ({total_cases[worst][0]})", a_i, own_t, rot_t, ic_t, "E_c"), ("dead load", a_g, own_g, rot_g, ic_g, "E_c"),
                 ("permanent load", a_ip, own_p, rot_p, ic_p, "E_c"), ("permanent load with E_ce", a_icc, own_l, rot_l, ic_l, "E_ce")):
             sheet.step(f"{REF}, Annex C-2", f"The {label}, {name}: tip deflection, its own (I_eff = {_n(ic / 1e6, 1)} x 10^6 mm4) and from the "
-                       "rotation at the support", f"a = (w l^4/8 + P l^3/3)/({e_sym} I_eff) + theta l", f"{_n(own)} + {_n(rot)}", a, "mm", 2)
+                       "rotation at the support", f"a = (w l^4/8 + P l^3/3)/({e_sym} I_eff) + theta l", f"{_n(own)} {_plus(rot)}", a, "mm", 2)
         a_cc = a_icc - a_ip
-        sheet.step(f"{REF}, Annex C-4", f"The {label}: deflection from creep", "a_cc(perm) = a_i,cc(perm) - a_i(perm)", f"{_n(a_icc)} - {_n(a_ip)}",
+        sheet.step(f"{REF}, Annex C-4", f"The {label}: deflection from creep", "a_cc(perm) = a_i,cc(perm) - a_i(perm)", f"{_n(a_icc)} {_minus(a_ip)}",
                    a_cc, "mm", 2)
         pt = 100.0 * cp.tension.area / (cp.b * cp.d)
         pc = 100.0 * cp.other.area / (cp.b * cp.d)
@@ -361,10 +375,10 @@ def calculated(sheet: CalcSheet, inp: ContinuousBeamInput, *, n: int, geo: list[
         a_total = a_i + a_cs + a_cc
         a_after = a_cs + a_cc + (a_i - a_g)
         lim_a, lim_b = c.length / 250.0, min(c.length / 350.0, 20.0)
-        sheet.step(f"{REF}, Annex C-1", f"The {label}: final deflection", "a = a_i + a_cs + a_cc", f"{_n(a_i)} + {_n(a_cs)} + {_n(a_cc)}", a_total, "mm", 2)
+        sheet.step(f"{REF}, Annex C-1", f"The {label}: final deflection", "a = a_i + a_cs + a_cc", f"{_n(a_i)} {_plus(a_cs)} {_plus(a_cc)}", a_total, "mm", 2)
         sheet.check(f"deflection_{tag}", f"{REF}, Cl. 23.2(a)", f"The {label}: final deflection at the tip", "a", a_total, "<=", "l/250", lim_a, "mm", 2)
         sheet.step(f"{REF}, Cl. 23.2(b)", f"The {label}: after the partitions and finishes", "a_2 = a_cs + a_cc + (a_i - a_i,g)",
-                   f"{_n(a_cs)} + {_n(a_cc)} + ({_n(a_i)} - {_n(a_g)})", a_after, "mm", 2)
+                   f"{_n(a_cs)} {_plus(a_cc)} + ({_n(a_i)} {_minus(a_g)})", a_after, "mm", 2)
         sheet.check(f"deflection_after_{tag}", f"{REF}, Cl. 23.2(b)", f"The {label}: deflection after the partitions and finishes", "a_2", a_after,
                     "<=", "min(l/350, 20)", lim_b, "mm", 2)
         cant_out["left" if j == 0 else "right"] = {
@@ -381,12 +395,12 @@ def calculated(sheet: CalcSheet, inp: ContinuousBeamInput, *, n: int, geo: list[
     w_lim, why = svc.crack_width_limit(inp.exposure, inp.cracks_harmful, c_min)
     cracks: list[dict[str, Any]] = []
 
-    def crack(key: str, p: Props, moment: float) -> None:
+    def crack(key: str, p: Props, moment: float, where: str) -> None:
         face = "bottom" if p.sagging else "top"
         cs = p.st
         fs = svc.steel_stress(m, moment * 1e6, p.d, cs.x, cs.i_r)
         eps_s = fs / svc.ES
-        title = p.where.capitalize()
+        title = where.capitalize()
         sheet.step(f"{REF}, Annex F-1", f"{title}: stress in the tension steel at the greatest service moment", "f_s = m M (d - x) / I_r",
                    f"{_n(m, 3)} x {_n(moment)} x 10^6 x ({_n(p.d, 1)} - {_n(cs.x, 1)}) / ({_n(cs.i_r / 1e6, 1)} x 10^6)", fs, "N/mm2", 1)
         sheet.check(f"steel_strain_{key}", f"{REF}, Annex F-1", f"{title}: strain in the tension steel", "eps_s = f_s/E_s", eps_s, "<=",
@@ -416,12 +430,12 @@ def calculated(sheet: CalcSheet, inp: ContinuousBeamInput, *, n: int, geo: list[
                        f"3 x ({_n(a_corner, 1)}, {_n(a_between, 1)}) x {_n(eps_m * 1e3, 4)} x 10^-3 / [1 + 2 (a_cr - {_n(c_min, 0)})/{_n(p.D - cs.x, 1)}]",
                        f"{_n(w_corner, 3)}, {_n(w_between, 3)}", "mm")
         sheet.check(f"crack_width_{key}", f"{REF}, Cl. 35.3.2", f"{title}: surface crack width ({why})", "W_cr", w, "<=", "W_lim", w_lim, "mm", 3)
-        cracks.append({"where": p.where, "moment": round(moment, 5), "fs": round(fs, 4), "eps_s": eps_s, "eps_m": eps_m,
+        cracks.append({"where": where, "moment": round(moment, 5), "fs": round(fs, 4), "eps_s": eps_s, "eps_m": eps_m,
                        "a_cr_corner": round(a_corner, 4), "a_cr_between": round(a_between, 4), "w_corner": round(w_corner, 5),
                        "w_between": round(w_between, 5), "w": round(w, 5)})
 
     for i in range(n):
-        crack(f"span_{i + 1}", mids[i], max(row[i].m0 for row in span_state_by_case))
+        crack(f"span_{i + 1}", mids[i], max(row[i].m0 for row in span_state_by_case), f"span {i + 1}")
 
     def hogging(j: int, k: int) -> float:
         """The greatest service hogging at support j on the side of span k: at the centre line, or at that face (Cl. 22.6.2)."""
@@ -440,11 +454,11 @@ def calculated(sheet: CalcSheet, inp: ContinuousBeamInput, *, n: int, geo: list[
         return out
     for j in tops:
         ks = list(sides[j])
-        if len({(bs[k], Ds[k]) for k in ks}) > 1:
+        if len({(bs[k], Ds[k]) for k in ks}) > 1:  # the webs differ: each side's cracked section (the flange in tension is ignored)
             for k in ks:
-                crack(f"s{j + 1}_span_{k + 1}", sup_props[(j, k)], hogging(j, k))
+                crack(f"s{j + 1}_span_{k + 1}", sup_props[(j, k)], hogging(j, k), f"support {j + 1} (span {k + 1} side)")
         else:
-            crack(f"s{j + 1}", sup_props[(j, ks[0])], max(hogging(j, k) for k in ks))
+            crack(f"s{j + 1}", sup_props[(j, ks[0])], max(hogging(j, k) for k in ks), f"support {j + 1}")
 
     return {
         "method": "calculated", "e_c": round(e_c, 3), "m": round(m, 5), "fcr": round(fcr, 5), "theta": theta, "e_ce": round(e_ce, 3),

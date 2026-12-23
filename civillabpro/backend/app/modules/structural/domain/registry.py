@@ -117,6 +117,9 @@ ELEMENTS: dict[str, ElementSpec] = {
             "at the centre lines of the supports, or at the faces where the construction is monolithic (Cl. 22.6.2).",
             "Cantilevers at the ends with the elastic method only; their top bars are not curtailed. Torsion and ductile detailing to "
             "IS 13920 are not covered.",
+            "Deflection by the span/depth rule of Cl. 23.2.1, or calculated by Annex C for every span and cantilever (I_r, I_gr and M_r "
+            "weighted between supports and middle by Table 25; short-term, shrinkage, creep) with the crack widths of Annex F over the spans "
+            "and supports; temperature effects are not calculated.",
         ),
     ),
     column.ELEMENT_TYPE: ElementSpec(

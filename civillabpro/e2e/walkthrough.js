@@ -1,6 +1,6 @@
 // End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam (check its deflection and
 // crack width by calculation, revise it and compare the revisions with the screen and with each other, print it from the browser), a column, a circular column with a helix, a slab, a floor of slab panels,
-// isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a pile cap, a continuous beam (by coefficients and by elastic analysis), save, import a schedule of rates,
+// isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a pile cap, a continuous beam (by coefficients and by elastic analysis, its deflection calculated), save, import a schedule of rates,
 // write a rate analysis, reprice it and see an estimate priced from it offered the new rate, write an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
 // the link, the reviewer sets a password from it) who issues it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
@@ -505,6 +505,16 @@ let browser = null;
   await page.getByText('Charts', { exact: true }).first().click();
   await page.waitForTimeout(600);
   await shot('continuous-elastic-2-charts');
+  // deflection and crack width by calculation for every span (STR-068), then the rule again, so that the design saved is as before
+  await page.getByLabel('Deflection check').selectOption('calculated');
+  await page.getByLabel('Sustained part of the imposed load').waitFor();
+  await page.getByText('Calculation', { exact: true }).first().click();
+  await page.getByText(/Deflection and crack width by calculation \(Annex C, Annex F\)/).first().waitFor({ timeout: 15000 });
+  await page.getByText(/by Table 25/).first().scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await shot('continuous-elastic-2b-deflection-calculated');
+  await page.getByLabel('Deflection check').selectOption('span_depth');
+  await page.getByText(/Deflection control \(span to effective depth\)/).first().waitFor({ timeout: 15000 });
   await page.keyboard.press('Control+s');
   await page.waitForURL('**/designs/*', { timeout: 10000 });
   await page.getByText(/saved/i).first().waitFor();

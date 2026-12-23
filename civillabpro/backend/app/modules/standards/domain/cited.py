@@ -698,7 +698,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Strap: shear stress at the face of column 1 within tau_c,max",
         )),
         "Table 25": (("continuous_beam",), (
-            "Span ..., ...: k_1 at k_2 = (M_1 + M_2)/(M_F1 + M_F2), and I_gr, I_r (x 10^6 mm4) and M_r (kN m) weighted between the supports and the middle",
+            "Span ..., ...: k_1 by Table 25 at k_2 = (M_1 + M_2)/(M_F1 + M_F2), the support moments and the fixed-end moments; I_gr, I_r and M_r weighted between the supports (X_1, X_2) and the middle (X_0)",
         )),
         "Table 26": (("slab", "slab_panels"), (
             "Case ..., ..., l_y/l_x = ...",
@@ -732,12 +732,12 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Annex C-2": (("beam", "continuous_beam"), (
             "(... in tension: ..., other face ...): gross section..., centroid to the ... face, cracking moment",
             "Centroid to the extreme fibre in tension (the ... face)",
-            "Cracked section (b = ... mm at the compression face, d = ..., A_st = ..., A_sc = ... mm2): x, I_r and z with m, and with m_ce",
             "Cracked section, short term: neutral axis (A_st = ..., A_sc = ... mm2, b = ... mm...)",
             "Cracking moment",
             "Effective moment of inertia, ......",
             "Gross section, reinforcement neglected",
             "Gross section, reinforcement neglected: the web and the effective flange b_f = ... mm, centroid ... mm from the flange face",
+            "Lever arm",
         )),
         "Annex C-3": (("beam", "continuous_beam"), (
             "Deflection from shrinkage (k_3 = ..., ...)",
@@ -749,14 +749,14 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "The ...: shrinkage factor from the steel at the support (p_t = ..., p_c = ... %), and the deflection from shrinkage as fixed at the support (k_3 = 0.5)",
         )),
         "Annex C-4": (("beam", "continuous_beam"), (
-            "Cracked section (b = ... mm at the compression face, d = ..., A_st = ..., A_sc = ... mm2): x, I_r and z with m, and with m_ce",
             "Cracked section with m_ce: lever arm",
             "Cracked section with m_ce: moment of inertia",
             "Cracked section with m_ce: neutral axis",
             "Deflection from creep",
             "Effective modulus for creep",
-            "Effective modulus for creep, and the modular ratio with it",
             "Initial plus creep deflection under the permanent load",
+            "Modular ratio for creep",
+            "Short-term deflection under the permanent load",
         )),
         "Annex D": (("slab",), (
             "L_y/l_x not more than 2: the panel spans two ways",
