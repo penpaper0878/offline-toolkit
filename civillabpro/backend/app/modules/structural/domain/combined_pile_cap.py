@@ -1,13 +1,14 @@
-"""Pile cap for two columns: a rectangular RCC cap of uniform depth on a group of piles, under two rectangular columns on its
-long axis, to IS 456:2000 and IS 2911 (Part 1/Sec 2):2010.
+"""Pile cap for columns in a line: a rectangular RCC cap of uniform depth on a group of piles, under two, three or four rectangular
+columns on its long axis (STR-065; three and four, STR-072), to IS 456:2000 and IS 2911 (Part 1/Sec 2):2010.
 
-The piles stand in rows along L, the line of the columns: two to six piles in a row, in one, two or three rows across B, at one
-spacing. The group is centred on the resultant of the columns' service loads, set out to 25 mm from column 1, and the cap is
+The piles stand in rows along L, the line of the columns: two to eight piles in a row, in one, two or three rows across B, at one
+spacing; "fewest piles" tries rows of up to six, or up to eight where the line of columns is long enough to need them
+(interpretation 240). The group is centred on the resultant of the columns' service loads, set out to 25 mm from column 1, and the cap is
 symmetric about it: the piles' extent with one diameter and twice the overhang, and at least 100 mm beyond each column
 (interpretation 236). "Fewest piles" tries the layouts in order of their number of piles and, among those of one number, takes the
 one whose cap passes with the least concrete.
 
-The cap is rigid (interpretations 160, 236): each pile takes (P_1 + P_2 + W)/n and its share of the moments about the group's centroid,
+The cap is rigid (interpretations 160, 236): each pile takes (sum P + W)/n and its share of the moments about the group's centroid,
 those of the columns' loads at their offsets and the columns' own moments. The factored reactions come from the columns only. The
 cap is designed as a combined footing on piles (interpretation 237):
 
@@ -16,12 +17,13 @@ cap is designed as a combined footing on piles (interpretation 237):
   the bottom bars along, uniform across the width (Cl. 34.3.1), and any hogging (over piles between the columns, or beyond them
   where piles pull) top bars along, bent down at both ends; each at least the minimum for slabs (Cl. 26.5.2.1);
 * across, each column's load and moment across carried in a band under it, the column's depth and 0.75 d each side (as
-  interpretation 96), to the rows of piles, shared as by a rigid cross beam; the moment at the column's face on the heavier side;
+  interpretation 96) but not past the middle of the gap to its neighbours, to the rows of piles, shared as by a rigid cross beam; the moment at the column's face on the heavier side;
   the minimum steel across outside the bands;
 * one-way shear at d from each face of each column, along over the whole width and across in the bands, the piles' reactions
-  shared by Cl. 34.2.4.2 on the side away from the column, the other column's load with them where it stands on that side; the
+  shared by Cl. 34.2.4.2 on the side away from the column, the other columns' loads with them where they stand on that side; the
   shear at the faces within tau_c,max (interpretation 162);
-* punching round each column at d/2 (Cl. 31.6.1), or round both where the perimeters meet: the loads less the piles within,
+* punching round each column at d/2 (Cl. 31.6.1), or round neighbouring columns together where their perimeters meet: the loads
+  less the piles within,
   shared by Cl. 34.2.4.2 on their distance beyond it (interpretation 163), with the moments' share on a closed perimeter (Cl. 31.3.3,
   31.6.2.2; interpretation 133, the piles within in place of the pressure); punching round the most stressed pile, on the arc of its
   perimeter within the cap;
@@ -40,6 +42,7 @@ independently.
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -58,7 +61,7 @@ from app.modules.structural.domain.footing import BEND_90_VALUE, FOOTING_MIN_COV
 _f, _n = iso._f, iso._n
 
 ELEMENT_TYPE = "combined_pile_cap"
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.1.0"
 PILES = pc.PILES
 CODE_BASIS = pc.CODE_BASIS
 REF = is456.CODE
@@ -71,12 +74,16 @@ EDGE_ABOVE_PILES = pc.EDGE_ABOVE_PILES
 MIN_GAP = 300.0  # clear distance between the columns
 BAND_SPREAD = 0.75  # the band under a column reaches 0.75 d beyond each face (as interpretation 96)
 
-ROWS = ((2, 1), (3, 1), (4, 1), (2, 2), (5, 1), (6, 1), (3, 2), (4, 2), (3, 3), (5, 2), (6, 2), (4, 3), (5, 3), (6, 3))
+ROWS = ((2, 1), (3, 1), (4, 1), (2, 2), (5, 1), (6, 1), (3, 2), (4, 2), (3, 3), (5, 2), (6, 2), (4, 3), (5, 3), (6, 3),
+        (7, 1), (8, 1), (7, 2), (8, 2), (7, 3), (8, 3))
+ALONG = (6, 8)  # the most piles along that "fewest piles" tries: at least 6, and up to 8 for a long line of columns (interpretation 240)
 LAYOUTS = tuple(f"{a}x{b}" for a, b in ROWS)
 LAYOUT_NAMES = {f"{a}x{b}": (f"{a} piles in a row along L" if b == 1 else f"{a * b} piles, {b} rows of {a} along L") for a, b in ROWS}
 LAYOUT_SHORT = {f"{a}x{b}": f"{a} x {b}" for a, b in ROWS}
-LayoutKey = Literal["auto", "2x1", "3x1", "4x1", "2x2", "5x1", "6x1", "3x2", "4x2", "3x3", "5x2", "6x2", "4x3", "5x3", "6x3"]
-_COLUMN = "Column 1 (left)", "Column 2 (right)"
+LayoutKey = Literal["auto", "2x1", "3x1", "4x1", "2x2", "5x1", "6x1", "3x2", "4x2", "3x3", "5x2", "6x2", "4x3", "5x3", "6x3", "7x1", "8x1", "7x2",
+                    "8x2", "7x3", "8x3"]
+_COLUMN = "Column 1 (left)", "Column 2", "Column 3", "Column 4"
+COLUMN_COUNTS = (2, 3, 4)
 
 
 class CombinedPileCapInput(BaseModel):
@@ -85,6 +92,8 @@ class CombinedPileCapInput(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     mark: str = _f("CPC1", "Pile cap mark", "Member", min_length=1, max_length=40)
+    columns: Literal[2, 3, 4] = _f(2, "Columns on the cap", "Columns", labels={"2": "Two", "3": "Three", "4": "Four"},
+                                   description="In a line on the cap's long axis, column 1 to the left (interpretation 240)")
     column1_width_mm: float = _f(500, "Column 1 width b_1", _COLUMN[0], "mm", ge=150, le=2000, description="Across the cap, in the plane of B")
     column1_depth_mm: float = _f(500, "Column 1 depth D_1", _COLUMN[0], "mm", ge=150, le=3000, description="Along the cap, in the plane of L")
     column1_bar_dia_mm: Literal[12, 16, 20, 25, 28, 32] = _f(20, "Column 1 bars", _COLUMN[0], "mm",
@@ -103,14 +112,41 @@ class CombinedPileCapInput(BaseModel):
                              description="Service, in the plane of L; positive clockwise with column 1 on the left (pushes the right side down)")
     m2_across_knm: float = _f(0, "Column 2 moment across", _COLUMN[1], "kN m", ge=-1e5, le=1e5,
                               description="Service, in the plane of B; positive pushes the top edge of the plan down")
-    spacing_mm: float = _f(3600, "Column spacing", "Columns", "mm", ge=600, le=15000, description="Centre to centre, along the cap")
+    column3_width_mm: float = _f(500, "Column 3 width b_3", _COLUMN[2], "mm", ge=150, le=2000, show_if={"columns": [3, 4]},
+                                   description="Across the cap, in the plane of B")
+    column3_depth_mm: float = _f(500, "Column 3 depth D_3", _COLUMN[2], "mm", ge=150, le=3000, show_if={"columns": [3, 4]},
+                                   description="Along the cap, in the plane of L")
+    column3_bar_dia_mm: Literal[12, 16, 20, 25, 28, 32] = _f(20, "Column 3 bars", _COLUMN[2], "mm", show_if={"columns": [3, 4]},
+                                                             description="Developed in compression within the cap's depth")
+    p3_service_kn: float = _f(2500, "Column 3 service load", _COLUMN[2], "kN", gt=0, le=1e5, show_if={"columns": [3, 4]}, description="Dead + imposed, unfactored")
+    m3_along_knm: float = _f(0, "Column 3 moment along", _COLUMN[2], "kN m", ge=-1e5, le=1e5, show_if={"columns": [3, 4]},
+                             description="Service, in the plane of L; positive clockwise with column 1 on the left (pushes the right side down)")
+    m3_across_knm: float = _f(0, "Column 3 moment across", _COLUMN[2], "kN m", ge=-1e5, le=1e5, show_if={"columns": [3, 4]},
+                              description="Service, in the plane of B; positive pushes the top edge of the plan down")
+    column4_width_mm: float = _f(500, "Column 4 width b_4", _COLUMN[3], "mm", ge=150, le=2000, show_if={"columns": [4]},
+                                   description="Across the cap, in the plane of B")
+    column4_depth_mm: float = _f(500, "Column 4 depth D_4", _COLUMN[3], "mm", ge=150, le=3000, show_if={"columns": [4]},
+                                   description="Along the cap, in the plane of L")
+    column4_bar_dia_mm: Literal[12, 16, 20, 25, 28, 32] = _f(20, "Column 4 bars", _COLUMN[3], "mm", show_if={"columns": [4]},
+                                                             description="Developed in compression within the cap's depth")
+    p4_service_kn: float = _f(2500, "Column 4 service load", _COLUMN[3], "kN", gt=0, le=1e5, show_if={"columns": [4]}, description="Dead + imposed, unfactored")
+    m4_along_knm: float = _f(0, "Column 4 moment along", _COLUMN[3], "kN m", ge=-1e5, le=1e5, show_if={"columns": [4]},
+                             description="Service, in the plane of L; positive clockwise with column 1 on the left (pushes the right side down)")
+    m4_across_knm: float = _f(0, "Column 4 moment across", _COLUMN[3], "kN m", ge=-1e5, le=1e5, show_if={"columns": [4]},
+                              description="Service, in the plane of B; positive pushes the top edge of the plan down")
+    spacing_mm: float = _f(3600, "Spacing, column 1 to column 2", "Columns", "mm", ge=600, le=15000, description="Centre to centre, along the cap")
+    spacing23_mm: float = _f(3600, "Spacing, column 2 to column 3", "Columns", "mm", ge=600, le=15000, show_if={"columns": [3, 4]},
+                             description="Centre to centre, along the cap")
+    spacing34_mm: float = _f(3600, "Spacing, column 3 to column 4", "Columns", "mm", ge=600, le=15000, show_if={"columns": [4]},
+                             description="Centre to centre, along the cap")
 
     load_factor: float = _f(1.5, "Load factor", "Loading", "", ge=1.0, le=2.0, description="For design of the concrete, Table 18")
     unit_weight_kn_m3: float = _f(25, "Unit weight of concrete", "Loading", "kN/m3", ge=20, le=30,
                                   description="IS 875 (Part 1); the cap's own weight is added to the service loads on the piles")
 
     layout: LayoutKey = _f("auto", "Pile layout", "Piles", labels={"auto": "Fewest piles that carry the load", **LAYOUT_NAMES},
-                           description="Rows along L, the line of the columns. Fewest piles tries 2 to 18 piles in turn and, of one number, "
+                           description="Rows along L, the line of the columns. Fewest piles tries 2 to 18 piles in turn (to 24 under a long line of "
+                                       "columns) and, of one number, "
                                        "the layout with the least concrete")
     pile_dia_mm: float = _f(500, "Pile diameter", "Piles", "mm", ge=250, le=2000)
     pile_action: Literal["friction", "end_bearing"] = _f(
@@ -142,16 +178,29 @@ class CombinedPileCapInput(BaseModel):
     bar_dia_mm: Literal[12, 16, 20, 25, 32] | None = _f(None, "Bar size", "Reinforcement", "mm",
                                                         description="Of the bottom bars, along and across. Blank lets the engine choose")
 
+    def column(self, k: int) -> tuple[float, float, int, float, float, float]:
+        """Column k's (width, depth, bar, service load, moment along, moment across)."""
+        g = self.__getattribute__
+        return (g(f"column{k}_width_mm"), g(f"column{k}_depth_mm"), g(f"column{k}_bar_dia_mm"), g(f"p{k}_service_kn"), g(f"m{k}_along_knm"),
+                g(f"m{k}_across_knm"))
+
+    def offsets(self) -> list[float]:
+        """Each column's centre from column 1's, mm."""
+        return [0.0, *itertools.accumulate((self.spacing_mm, self.spacing23_mm, self.spacing34_mm)[:self.columns - 1])]
+
     def resultant(self) -> float:
         """From the centre of column 1 to the resultant of the columns' service loads, mm."""
-        return self.spacing_mm * self.p2_service_kn / (self.p1_service_kn + self.p2_service_kn)
+        ps = [self.column(k)[3] for k in range(1, self.columns + 1)]
+        return sum(p * x for p, x in zip(ps, self.offsets(), strict=True)) / sum(ps)
 
     @model_validator(mode="after")
     def _consistent(self) -> CombinedPileCapInput:
         if self.pile_spacing_mm is not None and self.pile_spacing_mm <= self.pile_dia_mm:
             raise ValueError("The pile spacing must be more than the pile diameter.")
-        if self.spacing_mm - (self.column1_depth_mm + self.column2_depth_mm) / 2.0 < MIN_GAP - 1e-9:
-            raise ValueError(f"The columns must stand at least {MIN_GAP:.0f} mm apart, face to face: increase the spacing.")
+        xs = self.offsets()
+        for k in range(1, self.columns):
+            if xs[k] - xs[k - 1] - (self.column(k)[1] + self.column(k + 1)[1]) / 2.0 < MIN_GAP - 1e-9:
+                raise ValueError(f"Columns {k} and {k + 1} must stand at least {MIN_GAP:.0f} mm apart, face to face: increase the spacing.")
         return self
 
 
@@ -159,7 +208,7 @@ class CombinedPileCapInput(BaseModel):
 class Col:
     """A column: its centre from the group's centroid, its size and its service loads."""
 
-    k: int  # 1 or 2
+    k: int  # 1 to 4, from the left
     x: float  # mm, along L from the centroid
     b: float  # across, mm
     D: float  # along, mm
@@ -189,7 +238,7 @@ class Layout:
     ys: tuple[float, ...]
     L: float
     B: float
-    cols: tuple[Col, Col]
+    cols: tuple[Col, ...]
     setout: float  # from column 1 to the group's centroid, mm
 
     @property
@@ -221,6 +270,17 @@ def _row(n: int, s: float) -> list[float]:
     return [(i - (n - 1) / 2.0) * s for i in range(n)]
 
 
+def pile_spacing(inp: CombinedPileCapInput) -> float:
+    """The piles' spacing: that entered, or the least for their action."""
+    return float(inp.pile_spacing_mm) if inp.pile_spacing_mm is not None else default_spacing(inp)
+
+
+def most_along(inp: CombinedPileCapInput) -> int:
+    """The most piles in a row along that "fewest piles" tries: as many as fit at the spacing between the outer columns' centres, and
+    one more, so that the row can reach under them; not fewer than 6 nor more than 8 (interpretation 240)."""
+    return min(max(math.floor(inp.offsets()[-1] / pile_spacing(inp) + 1e-9) + 2, ALONG[0]), ALONG[1])
+
+
 def default_spacing(inp: CombinedPileCapInput) -> float:
     """The least spacing for the piles' action, rounded up to a 50 mm step."""
     return math.ceil(pc.SPACING_FACTOR[inp.pile_action] * inp.pile_dia_mm / STEP - 1e-9) * STEP
@@ -234,12 +294,11 @@ def setout(inp: CombinedPileCapInput) -> float:
 def make_layout(inp: CombinedPileCapInput, key: str) -> Layout:
     """The piles of a layout at the spacing, centred on the loads' resultant, and the cap symmetric about them: the piles' extent
     plus a diameter and twice the overhang, and reaching COLUMN_MARGIN beyond each column's faces, rounded up to 50 mm."""
-    s = float(inp.pile_spacing_mm) if inp.pile_spacing_mm is not None else default_spacing(inp)
+    s = pile_spacing(inp)
     nx, ny = (int(v) for v in key.split("x"))
     a = setout(inp)
-    cols = (Col(1, -a, inp.column1_width_mm, inp.column1_depth_mm, inp.p1_service_kn, inp.m1_along_knm, inp.m1_across_knm, inp.column1_bar_dia_mm),
-            Col(2, inp.spacing_mm - a, inp.column2_width_mm, inp.column2_depth_mm, inp.p2_service_kn, inp.m2_along_knm, inp.m2_across_knm,
-                inp.column2_bar_dia_mm))
+    cols = tuple(Col(k, x - a, b, D, p, m, mb, bar) for k, x in zip(range(1, inp.columns + 1), inp.offsets(), strict=True)
+                 for b, D, bar, p, m, mb in (inp.column(k),))
     pts = [(x, y) for y in _row(ny, s) for x in _row(nx, s)]
     xs, ys = tuple(p[0] for p in pts), tuple(p[1] for p in pts)
     rim = inp.pile_dia_mm + 2.0 * inp.overhang_mm
@@ -277,13 +336,13 @@ def row_shares(lay: Layout, c: Col, gf: float) -> list[tuple[float, float]]:
 
 
 def band_limits(lay: Layout, d: float, reach: float) -> list[tuple[float, float]]:
-    """The band under each column: its depth plus 0.75 d each side, not past the middle of the gap, and within the bars' reach from
-    the centre (half the length less the cover and half a bar), so that a band at the cap's end keeps its spacing."""
-    c1, c2 = lay.cols
-    mid = (c1.hi + c2.lo) / 2.0
-    half = reach
-    return [(max(c1.lo - BAND_SPREAD * d, -half), min(c1.hi + BAND_SPREAD * d, mid)),
-            (max(c2.lo - BAND_SPREAD * d, mid), min(c2.hi + BAND_SPREAD * d, half))]
+    """The band under each column: its depth plus 0.75 d each side, not past the middle of the gap to the next column either side,
+    and within the bars' reach from the centre (half the length less the cover and half a bar), so that a band at the cap's end keeps
+    its spacing (interpretation 240)."""
+    cs = lay.cols
+    mids = [(cs[i].hi + cs[i + 1].lo) / 2.0 for i in range(len(cs) - 1)]
+    return [(max(c.lo - BAND_SPREAD * d, mids[i - 1] if i > 0 else -reach), min(c.hi + BAND_SPREAD * d, mids[i] if i < len(mids) else reach))
+            for i, c in enumerate(cs)]
 
 
 class Beam:
@@ -410,7 +469,7 @@ class OneWay:
 
 @dataclass(frozen=True)
 class Punch:
-    """Punching round one column, or both where the perimeters meet, and the stresses on it."""
+    """Punching round one column, or round neighbouring columns together where their perimeters meet, and the stresses on it."""
 
     cols: tuple[int, ...]
     section: punching.Section | None
@@ -439,7 +498,8 @@ class Punch:
         return [(name, tr) for name, tr in (("L", self.tr_l), ("B", self.tr_b)) if tr is not None and tr.m]
 
     def who(self) -> str:
-        return " and ".join(f"column {k}" for k in self.cols)
+        names = [f"column {k}" for k in self.cols]
+        return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 @dataclass(frozen=True)
@@ -457,7 +517,7 @@ class Trial:
     dist_area: float  # mm2 per m
     one_way: tuple[OneWay, ...]
     faces: tuple[OneWay, ...]
-    skipped: tuple[str, ...]  # sections at d that reach the cap's end or the other column
+    skipped: tuple[str, ...]  # sections at d that reach the cap's end or the next column
     d_p: float
     punches: tuple[Punch, ...]
     pile: int
@@ -601,7 +661,7 @@ def trial(inp: CombinedPileCapInput, lay: Layout, D: float, dia: int, cover: flo
             faces.append(OneWay(x_f, f"{side} face of column {c.k}", v_f, m_f, steel, d, v_f * 1e3 / (B * d), is456.tau_c_max(fck)))
             x_s = x_f + sg * (bottom.d if beam.moment(x_f + sg * bottom.d) >= 0 or top is None else top.d)
             where = f"{side} of column {c.k}"
-            other = [o for o in lay.cols if o is not c and sg * (o.x - c.x) > 0]
+            other = sorted((o for o in lay.cols if o is not c and sg * (o.x - c.x) > 0), key=lambda o: sg * (o.x - c.x))  # the nearest first
             if abs(x_s) >= L / 2.0 - 1e-9:
                 skipped.append(f"{where}: within d of the end")
                 continue
@@ -672,7 +732,7 @@ def outline(rects: list[tuple[float, float, float]], half_l: float, half_b: floa
 
 
 def punch_zones(inp: CombinedPileCapInput, lay: Layout, ru: list[float], d: float) -> list[Punch]:
-    """Punching at d/2 from the faces of each column, the two perimeters taken as one where they meet. The punching load is the
+    """Punching at d/2 from the faces of each column, neighbouring perimeters taken as one where they meet (interpretation 240). The punching load is the
     columns' factored loads less the reactions of the piles within, each shared by Cl. 34.2.4.2 on its distance beyond the
     perimeter (interpretations 163, 238). A closed perimeter carries by shear the share of the moment about its centroid
     (Cl. 31.3.3, 31.6.2.2, interpretation 133): the columns' moments, their loads' offsets and the piles within; a perimeter cut by
@@ -753,7 +813,7 @@ def _carries(inp: CombinedPileCapInput, rs: list[float]) -> bool:
 
 def refusal(inp: CombinedPileCapInput, lay: Layout) -> str | None:
     """Why a layout cannot be designed here, or None."""
-    if lay.ny == 1 and (inp.m1_across_knm or inp.m2_across_knm):
+    if lay.ny == 1 and any(c.mb for c in lay.cols):
         return "Piles in one row along L cannot resist a moment across: choose a layout with two or three rows."
     for c in lay.cols:
         if any(q < -1e-9 for _, q in row_shares(lay, c, 1.0)):
@@ -769,7 +829,8 @@ def choose(inp: CombinedPileCapInput, cover: float) -> Entry | str:
     """The layout: the one entered, or the fewest piles that carry the service loads with a cap that passes, the least concrete
     among layouts of one number of piles (interpretation 236). A message where none is found."""
     gf = inp.load_factor
-    keys = LAYOUTS if inp.layout == "auto" else (inp.layout,)
+    keys = tuple(k for k in LAYOUTS if int(k.split("x")[0]) <= most_along(inp)) if inp.layout == "auto" else (inp.layout,)
+    most = 3 * most_along(inp)
     fallback: Entry | None = None
     found = tried = 0
     for n in sorted({a * b for a, b in ROWS}):
@@ -809,10 +870,10 @@ def choose(inp: CombinedPileCapInput, cover: float) -> Entry | str:
     if fallback is not None:
         return fallback
     if not tried:
-        return "No layout up to 18 piles carries the loads: check the loads and the safe load on a pile, or use larger piles."
+        return f"No layout up to {most} piles carries the loads: check the loads and the safe load on a pile, or use larger piles."
     if not found:
         return _no_section(inp)
-    return "No layout up to 18 piles carries the loads with a cap that passes: check the loads and the safe load on a pile, or use larger piles."
+    return f"No layout up to {most} piles carries the loads with a cap that passes: check the loads and the safe load on a pile, or use larger piles."
 
 
 def _volume(e: Entry) -> float:
@@ -848,9 +909,20 @@ def design_combined_pile_cap(inp: CombinedPileCapInput) -> dict[str, Any]:
                    f"{pc.SPACING_FACTOR[inp.pile_action]:g} x {_n(dp, 0)} = {_n(s_code, 0)}", default_spacing(inp), "mm", 0)
     else:
         sheet.step("Input", "Pile spacing, centre to centre, along and across", "s", "", inp.pile_spacing_mm, "mm", 0)
-    sheet.step("Statics", "The resultant of the columns' service loads, from column 1 (interpretation 236)", "e = s_c P_2 / (P_1 + P_2)",
-               f"{_n(inp.spacing_mm, 0)} x {_n(inp.p2_service_kn, 1)} / ({_n(inp.p1_service_kn, 1)} + {_n(inp.p2_service_kn, 1)})", inp.resultant(), "mm", 1)
+    ps, offs = [inp.column(k)[3] for k in range(1, inp.columns + 1)], inp.offsets()
+    if inp.columns == 2:
+        sheet.step("Statics", "The resultant of the columns' service loads, from column 1 (interpretation 236)", "e = s_c P_2 / (P_1 + P_2)",
+                   f"{_n(inp.spacing_mm, 0)} x {_n(inp.p2_service_kn, 1)} / ({_n(inp.p1_service_kn, 1)} + {_n(inp.p2_service_kn, 1)})", inp.resultant(),
+                   "mm", 1)
+    else:
+        sheet.step("Statics", "The resultant of the columns' service loads, from column 1, X_k being column k's centre from column 1's "
+                   "(interpretations 236, 240)", "e = sum P_k X_k / sum P_k",
+                   f"({' + '.join(f'{_n(q, 1)} x {_n(x, 0)}' for q, x in zip(ps, offs, strict=True))}) / {_n(sum(ps), 1)}", inp.resultant(), "mm", 1)
     sheet.step("Geometry", "The piles' centroid and the cap's centre on it, set out from column 1 to the nearest 25 mm", "a", "", setout(inp), "mm", 0)
+    if inp.layout == "auto":
+        sheet.step("Geometry", "The most piles in a row along that fewest piles tries: as many as fit at the spacing between the outer columns' "
+                   "centres and one more, not fewer than 6 nor more than 8 (interpretation 240)", "n_x,max = min(max(floor(X / s) + 2, 6), 8)",
+                   f"X = {_n(offs[-1], 0)}, s = {_n(pile_spacing(inp), 0)}", most_along(inp), "", 0)
     got = choose(inp, cover)
     if isinstance(got, str):
         return _stopped(sheet, got)
@@ -858,9 +930,8 @@ def design_combined_pile_cap(inp: CombinedPileCapInput) -> dict[str, Any]:
     t = t_ok or report
     assert t is not None
     L, B, D = lay.L, lay.B, t.D
-    c1, c2 = lay.cols
     if inp.layout == "auto":
-        sheet.step("Selected", "Layout: the fewest piles, 2 to 18 in turn, whose piles carry the service loads and whose cap passes; of one number of "
+        sheet.step("Selected", f"Layout: the fewest piles, 2 to {3 * most_along(inp)} in turn, whose piles carry the service loads and whose cap passes; of one number of "
                    "piles, the layout with the least concrete (interpretation 236)", "n", lay.label(), lay.n, "", 0)
     else:
         sheet.step("Input", f"Layout: {lay.label()}", "n", "", lay.n, "", 0)
@@ -875,18 +946,20 @@ def design_combined_pile_cap(inp: CombinedPileCapInput) -> dict[str, Any]:
                "beyond each column; rounded up to 50 mm (interpretation 236)",
                "L = max(x_ext + D_p + 2 e, 2 (max |x_c| + D_c/2 + 100)), B = max(y_ext + D_p + 2 e, max b_c + 200)",
                f"x_ext = {_n(ext_x, 0)}, y_ext = {_n(ext_y, 0)}, max |x_c| + D_c/2 = {_n(reach, 0)}", f"{_n(L, 0)} x {_n(B, 0)}", "mm")
-    sheet.step("Geometry", "The columns' centres from the cap's centre, along L", "x_1, x_2", "", f"{_n(c1.x, 0)}, {_n(c2.x, 0)}", "mm")
+    sheet.step("Geometry", "The columns' centres from the cap's centre, along L", ", ".join(f"x_{c.k}" for c in lay.cols), "",
+               ", ".join(_n(c.x, 0) for c in lay.cols), "mm")
 
     sheet.section("3. Loads on the piles")
     mx, my = load_moments(lay)
     sheet.step("IS 875 (Part 1):1987", "Own weight of the cap", "W = gamma L B D",
                f"{_n(inp.unit_weight_kn_m3, 0)} x {_n(L / 1000, 3)} x {_n(B / 1000, 3)} x {_n(D / 1000, 3)}", w, "kN", 1)
     sheet.step("Statics", "Service moment along about the piles' centroid: the columns' loads at their offsets and their moments along",
-               "M_x = sum (P_c x_c + M_c)", f"{_n(c1.p, 1)} x {_n(c1.x / 1000, 3)} + {_n(c2.p, 1)} x {_n(c2.x / 1000, 3)} + {_n(c1.m, 1)} + {_n(c2.m, 1)}",
+               "M_x = sum (P_c x_c + M_c)", " + ".join([f"{_n(c.p, 1)} x {_n(c.x / 1000, 3)}" for c in lay.cols] + [_n(c.m, 1) for c in lay.cols]),
                mx, "kN m", 2)
     if my:
-        sheet.step("Statics", "Service moment across: the columns' moments across", "M_y = sum M_b,c", f"{_n(c1.mb, 1)} + {_n(c2.mb, 1)}", my, "kN m", 2)
-    sheet.step("Statics", "Rigid cap (interpretations 160, 236): the service load on each pile", "R_i = (P_1 + P_2 + W)/n + M_x x_i / sum x^2 + M_y y_i / sum y^2",
+        sheet.step("Statics", "Service moment across: the columns' moments across", "M_y = sum M_b,c", " + ".join(_n(c.mb, 1) for c in lay.cols), my,
+                   "kN m", 2)
+    sheet.step("Statics", "Rigid cap (interpretations 160, 236): the service load on each pile", "R_i = (sum P_c + W)/n + M_x x_i / sum x^2 + M_y y_i / sum y^2",
                f"sum x^2 = {_n(lay.sum_x2 / 1e6, 3)} m2, sum y^2 = {_n(lay.sum_y2 / 1e6, 3)} m2", f"{_n(max(rs), 1)}, {_n(min(rs), 1)}", "kN")
     sheet.check("pile_load", PILES, "Largest load on a pile within its safe load", "R_max", max(rs), "<=", "Q_safe", inp.safe_load_kn, "kN", 1)
     if inp.uplift_kn:

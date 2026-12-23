@@ -572,12 +572,15 @@ def test_pile_cap_goes_through_the_same_life_cycle(client, team, project):
 
 def test_combined_pile_cap_goes_through_the_same_life_cycle(client, team, project):
     cp = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=team["viewer"]).json()}["combined_pile_cap"]
-    assert cp["title"] == "RCC pile cap for two columns" and cp["defaults"]["layout"] == "auto" and cp["defaults"]["p2_service_kn"] == 3500
+    assert cp["title"] == "RCC pile cap for columns in a line" and cp["defaults"]["layout"] == "auto" and cp["defaults"]["p2_service_kn"] == 3500
     assert "IS 2911 (Part 1/Sec 2):2010" in cp["code_basis"] and any("interpretation 237" in x for x in cp["limitations"])
-    assert cp["engine_version"] == "1.0.0" and cp["defaults"]["depth_mm"] is None
+    assert any("interpretation 240" in x for x in cp["limitations"])
+    assert cp["engine_version"] == "1.1.0" and cp["defaults"]["depth_mm"] is None and cp["defaults"]["columns"] == 2
     props = cp["input_schema"]["properties"]
     assert props["layout"]["group"] == "Piles" and props["layout"]["labels"]["4x2"] == "8 piles, 2 rows of 4 along L"
+    assert props["layout"]["labels"]["8x2"] == "16 piles, 2 rows of 8 along L"
     assert props["p1_service_kn"]["group"] == "Column 1 (left)" and props["spacing_mm"]["group"] == "Columns"
+    assert props["p3_service_kn"]["show_if"] == {"columns": [3, 4]} and props["spacing34_mm"]["show_if"] == {"columns": [4]}
 
     calc = client.post("/api/v1/structural/combined_pile_cap/calculate", headers=team["viewer"], json={}).json()
     assert calc["status"] == "ok" and calc["key_results"][0]["value"] == "8 (4 x 2) at 1500" and calc["key_results"][1]["value"] == "5300 x 2300 x 1100"
@@ -589,6 +592,12 @@ def test_combined_pile_cap_goes_through_the_same_life_cycle(client, team, projec
     assert stop["status"] == "stopped" and "cannot resist a moment across" in stop["stop_message"]
     r = client.post("/api/v1/structural/combined_pile_cap/calculate", headers=team["viewer"], json={"spacing_mm": 800})
     assert r.status_code == 422 and "at least 300 mm apart" in r.json()["error"]["message"]
+    three = client.post("/api/v1/structural/combined_pile_cap/calculate", headers=team["viewer"], json={"columns": 3}).json()
+    assert three["status"] == "ok" and three["key_results"][0]["value"] == "10 (5 x 2) at 1500" and len(three["data"]["bands"]) == 3
+    four = client.post("/api/v1/structural/combined_pile_cap/calculate", headers=team["viewer"], json={"columns": 4}).json()
+    assert four["status"] == "ok" and four["key_results"][0]["value"] == "14 (7 x 2) at 1500"
+    r = client.post("/api/v1/structural/combined_pile_cap/calculate", headers=team["viewer"], json={"columns": 3, "spacing23_mm": 700})
+    assert r.status_code == 422 and "Columns 2 and 3 must stand at least 300 mm apart" in r.json()["error"]["message"]
 
     d, revised, wb, doc = _life_cycle(client, team, project, "combined_pile_cap", "CPC1", {"p2_service_kn": 3800})
     assert revised["result"]["data"]["r_max"] > d["result"]["data"]["r_max"]

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Independent hand check of the pile cap for two columns (STR-065).
+"""Independent hand check of the pile cap for columns in a line: two (STR-065), three or four (STR-072).
 
 From the clauses of IS 456:2000 and IS 2911 (Part 1/Sec 2):2010, by a different route where one exists:
 
   * the piles set out from their rows, the group on the loads' resultant to the nearest 25 mm, the plan from the piles' extent
-    and the columns' reach (engine: the same rules, written apart; interpretation 236);
+    and the columns' reach (engine: the same rules, written apart; interpretation 236); the most piles along by counting those that
+    fit between the outer columns' centres (interpretation 240);
   * the piles' reactions as the plane R = a + b x + c y that balances the loads and both moments about any point, by Cramer's rule
     (check_pile_cap.plane; engine: P/n + M x / sum x^2 about the centroid);
   * the moments along from the free body to the RIGHT of each section, a clockwise couple there hogging it (engine: the left);
@@ -14,8 +15,10 @@ From the clauses of IS 456:2000 and IS 2911 (Part 1/Sec 2):2010, by a different 
   * steel by bisection on the stress block of Cl. 38.1, Table 19 written out (check_pile_cap);
   * one-way shear from the free body on the column's side of the section, the piles shared by Cl. 34.2.4.2 as min(max(1/2 + u/D_p,
     0), 1) (engine: the side away from the column; interpretation 238);
-  * punching: b_0 as the union's perimeter, per(A) + per(B) - per(A and B), less its parts on the cap's edges (engine: the outline
-    built piece by piece); the share of the moments by the closed form J_c = d a_1^3/6 + a_1 d^3/6 + d a_2 a_1^2/2 for one column;
+  * punching: the perimeters that meet grouped by testing every pair (engine: a sweep along the cap); b_0 as the union's perimeter by
+    inclusion and exclusion over every subset of the rectangles, which holds for axis-parallel rectangles because the number of
+    pieces of each slice does, less its parts on the cap's edges (engine: the outline built piece by piece); the share of the
+    moments by the closed form J_c = d a_1^3/6 + a_1 d^3/6 + d a_2 a_1^2/2 where the perimeter is one rectangle;
   * the arc of a pile's perimeter within the cap by sampling the circle (check_pile_cap.arc);
   * the depth, the bar and the layout searched again: the engine's depth passes by hand and 50 mm less fails with every bar; under
     "fewest piles", every layout with fewer piles fails and none of as many passes with less concrete;
@@ -26,6 +29,7 @@ Run:  python tests/handcheck/check_combined_pile_cap.py
 
 from __future__ import annotations
 
+import itertools
 import math
 import pathlib
 import sys
@@ -42,6 +46,9 @@ from app.modules.structural.domain.combined_pile_cap import CombinedPileCapInput
 BASE = dict(
     mark="CPC1", column1_width_mm=500, column1_depth_mm=500, column1_bar_dia_mm=20, p1_service_kn=2500, m1_along_knm=0, m1_across_knm=0,
     column2_width_mm=600, column2_depth_mm=600, column2_bar_dia_mm=20, p2_service_kn=3500, m2_along_knm=0, m2_across_knm=0, spacing_mm=3600,
+    columns=2, column3_width_mm=500, column3_depth_mm=500, column3_bar_dia_mm=20, p3_service_kn=2500, m3_along_knm=0, m3_across_knm=0,
+    column4_width_mm=500, column4_depth_mm=500, column4_bar_dia_mm=20, p4_service_kn=2500, m4_along_knm=0, m4_across_knm=0, spacing23_mm=3600,
+    spacing34_mm=3600,
     load_factor=1.5, unit_weight_kn_m3=25, layout="auto", pile_dia_mm=500, pile_action="friction", pile_spacing_mm=None, safe_load_kn=1000,
     uplift_kn=0, embedment_mm=75, pile_bar_dia_mm=16, overhang_mm=150, depth_mm=None, founding_depth_mm=None, pcc_thickness_mm=75, pcc_margin_mm=150,
     working_space_mm=0, side_slope=0, fck=25, fy=415, exposure="moderate", clear_cover_mm=None, max_aggregate_mm=20, bar_dia_mm=None,
@@ -82,12 +89,31 @@ CASES: list[tuple[str, dict] | tuple[str, dict, set[str]]] = [
     ("five in a row, entered", dict(layout="5x1", p1_service_kn=1600, p2_service_kn=2200, spacing_mm=4500)),
     ("six by two, heavy", dict(p1_service_kn=5000, p2_service_kn=6000, spacing_mm=5000, column1_width_mm=700, column1_depth_mm=700,
                                column2_width_mm=750, column2_depth_mm=750)),
+    # three and four columns (STR-072, interpretation 240)
+    ("three columns", dict(columns=3)),
+    ("three columns light, one row", dict(columns=3, p1_service_kn=600, p2_service_kn=800, p3_service_kn=600, spacing_mm=2000, spacing23_mm=2000,
+                                          column1_width_mm=400, column1_depth_mm=400, column2_width_mm=400, column2_depth_mm=400,
+                                          column3_width_mm=400, column3_depth_mm=400)),
+    ("three columns close, one perimeter round all three", dict(columns=3, spacing_mm=1000, spacing23_mm=1000, p1_service_kn=1500,
+                                                                p2_service_kn=1800, p3_service_kn=1500)),
+    ("three columns close, deep entered: the outer perimeters meet too", dict(columns=3, spacing_mm=1000, spacing23_mm=1000, p1_service_kn=1500,
+                                                                             p2_service_kn=1800, p3_service_kn=1500, depth_mm=1800)),
+    ("three columns, moments both ways", dict(columns=3, m1_along_knm=200, m2_along_knm=-150, m3_along_knm=300, m1_across_knm=100,
+                                              m2_across_knm=150, m3_across_knm=-120)),
+    ("three columns at unequal spacings, end bearing", dict(columns=3, spacing_mm=2400, spacing23_mm=4200, pile_action="end_bearing",
+                                                           safe_load_kn=1400, p3_service_kn=3000)),
+    ("four columns", dict(columns=4)),
+    ("four columns at 3000, the middle ones heavy", dict(columns=4, spacing_mm=3000, spacing23_mm=3000, spacing34_mm=3000, p1_service_kn=1500,
+                                                         p2_service_kn=3000, p3_service_kn=3000, p4_service_kn=1500)),
+    ("four columns, 8 x 2 entered", dict(columns=4, layout="8x2")),
+    ("two columns far apart, rows of up to 8 tried", dict(spacing_mm=9000)),
 ]
 
 STOPS = [
     ("one row with a moment across", dict(layout="4x1", m1_across_knm=50), "Piles in one row along L cannot resist a moment across"),
     ("a row in tension under a column", dict(layout="4x2", m2_across_knm=3000), "Column 2's moment across puts a row of piles"),
     ("no layout carries", dict(safe_load_kn=100), "No layout up to 18 piles carries the loads"),
+    ("four columns, no layout carries", dict(columns=4, safe_load_kn=300), "No layout up to 24 piles carries the loads"),
 ]
 
 EARTH = [
@@ -98,22 +124,45 @@ EARTH = [
      None),
 ]
 
-ROWS = ((2, 1), (3, 1), (4, 1), (2, 2), (5, 1), (6, 1), (3, 2), (4, 2), (3, 3), (5, 2), (6, 2), (4, 3), (5, 3), (6, 3))
+ROWS = tuple((nx, ny) for ny in (1, 2, 3) for nx in range(2, 9) if nx >= ny)
 DIAS = rect.DIAS
 
 
+def centres(s: dict) -> list[float]:
+    """Each column's centre from column 1's: the spacings added in turn."""
+    out, x = [0.0], 0.0
+    for key in ("spacing_mm", "spacing23_mm", "spacing34_mm")[:s["columns"] - 1]:
+        x += s[key]
+        out.append(x)
+    return out
+
+
 def setout(s: dict) -> float:
-    e = s["spacing_mm"] * s["p2_service_kn"] / (s["p1_service_kn"] + s["p2_service_kn"])
+    """The resultant of the service loads from column 1, as the balance of moments about column 1, to the nearest 25 mm."""
+    ps = [s[f"p{k}_service_kn"] for k in range(1, s["columns"] + 1)]
+    e = sum(p * x for p, x in zip(ps, centres(s), strict=True)) / sum(ps)
     return math.floor(e / 25 + 0.5) * 25
+
+
+def pile_spacing(s: dict) -> float:
+    return s["pile_spacing_mm"] or math.ceil((3.0 if s["pile_action"] == "friction" else 2.5) * s["pile_dia_mm"] / 50 - 1e-9) * 50
+
+
+def most_along(s: dict) -> int:
+    """Count the piles that fit at the spacing from one outer column's centre to the other's, add one, keep within 6 to 8."""
+    span, sp, n = centres(s)[-1], pile_spacing(s), 1
+    while n * sp <= span + 1e-9:
+        n += 1
+    return min(max(n + 1, 6), 8)
 
 
 def hand_layout(s: dict, key: str) -> dict:
     nx, ny = (int(v) for v in key.split("x"))
     dp, e = s["pile_dia_mm"], s["overhang_mm"]
-    sp = s["pile_spacing_mm"] or math.ceil((3.0 if s["pile_action"] == "friction" else 2.5) * dp / 50 - 1e-9) * 50
+    sp = pile_spacing(s)
     a = setout(s)
     cols = []
-    for k, x in ((1, -a), (2, s["spacing_mm"] - a)):
+    for k, x in enumerate((xc - a for xc in centres(s)), start=1):
         b, D = s[f"column{k}_width_mm"], s[f"column{k}_depth_mm"]
         cols.append(dict(k=k, x=x, b=b, D=D, lo=x - D / 2, hi=x + D / 2, p=s[f"p{k}_service_kn"], m=s[f"m{k}_along_knm"], mb=s[f"m{k}_across_knm"],
                          bar=s[f"column{k}_bar_dia_mm"]))
@@ -161,24 +210,22 @@ def k_share(u: float, dp: float) -> float:
 
 
 def union_b0(rects: list[tuple[float, float, float]], L: float, B: float) -> tuple[float, bool]:
-    """The perimeter of the union of one or two rectangles (lo, hi, half-height), clipped to the cap, less its parts on the cap's
-    edges; and whether none of it lies there."""
+    """The perimeter of the union of rectangles (lo, hi, half-height) centred on the axis, clipped to the cap, by inclusion and
+    exclusion over every subset (each meet a rectangle again), less its parts on the cap's edges; and whether none of it lies there."""
     cl = [(max(lo, -L / 2), min(hi, L / 2), min(h, B / 2)) for lo, hi, h in rects]
 
     def per(r: tuple[float, float, float]) -> float:
         return 2 * (r[1] - r[0]) + 4 * r[2]
 
-    total = sum(per(r) for r in cl)
-    if len(cl) == 2:
-        (a0, a1, ah), (b0_, b1, bh) = sorted(cl)
-        if b0_ < a1:
-            total -= per((b0_, min(a1, b1), min(ah, bh)))
+    total = 0.0
+    for size in range(1, len(cl) + 1):
+        for sub in itertools.combinations(cl, size):
+            meet = (max(r[0] for r in sub), min(r[1] for r in sub), min(r[2] for r in sub))
+            if meet[1] > meet[0] + 1e-9:
+                total += (-1) ** (size + 1) * per(meet)
     edge = 0.0
-    for lo, hi, h in cl:
-        if lo <= -L / 2 + 1e-9:
-            edge += 2 * h
-        if hi >= L / 2 - 1e-9:
-            edge += 2 * h
+    for end in (-1, 1):  # the union's slice at each end of the cap is as tall as the tallest rectangle reaching it
+        edge += 2 * max((h for lo, hi, h in cl if (lo <= -L / 2 + 1e-9 if end < 0 else hi >= L / 2 - 1e-9)), default=0.0)
     full = sorted((lo, hi) for lo, hi, h in cl if h >= B / 2 - 1e-9)
     run, last = 0.0, -math.inf
     for lo, hi in full:
@@ -259,10 +306,13 @@ def hand_trial(s: dict, key: str, D: float, dia: int) -> dict:
         fail("compression steel")
         return h
 
-    # across: the bands under the columns, to the rows of piles
-    mid, reach = (cols[0]["hi"] + cols[1]["lo"]) / 2, L / 2 - c - dia / 2  # the bars' reach: the cover and half a bar from the ends
-    limits = [(max(cols[0]["lo"] - 0.75 * d_t, -reach), min(cols[0]["hi"] + 0.75 * d_t, mid)),
-              (max(cols[1]["lo"] - 0.75 * d_t, mid), min(cols[1]["hi"] + 0.75 * d_t, reach))]
+    # across: the bands under the columns, to the rows of piles, each stopped at the middle of the gap to a neighbour
+    reach = L / 2 - c - dia / 2  # the bars' reach: the cover and half a bar from the ends
+    limits = []
+    for cc in cols:
+        left = [(o["hi"] + cc["lo"]) / 2 for o in cols if o["x"] < cc["x"]]
+        right = [(cc["hi"] + o["lo"]) / 2 for o in cols if o["x"] > cc["x"]]
+        limits.append((max(cc["lo"] - 0.75 * d_t, max(left, default=-reach)), min(cc["hi"] + 0.75 * d_t, min(right, default=reach))))
     h["bands"] = []
     for cc, (lo, hi) in zip(cols, limits, strict=True):
         q = shares(lay, cc, gf)
@@ -332,8 +382,14 @@ def hand_trial(s: dict, key: str, D: float, dia: int) -> dict:
 
     # punching round each column, or both where the perimeters meet
     dm = (d_l + d_t) / 2
-    rects = sorted(((cc, cc["x"] - (cc["D"] + dm) / 2, cc["x"] + (cc["D"] + dm) / 2, (cc["b"] + dm) / 2) for cc in cols), key=lambda r: r[1])
-    zones = [[rects[0], rects[1]]] if rects[1][1] < rects[0][2] - 1e-9 else [[rects[0]], [rects[1]]]
+    rects = [(cc, cc["x"] - (cc["D"] + dm) / 2, cc["x"] + (cc["D"] + dm) / 2, (cc["b"] + dm) / 2) for cc in cols]
+    # the perimeters that meet, by testing every pair and joining their groups
+    group = list(range(len(rects)))
+    for i, j in itertools.combinations(range(len(rects)), 2):
+        if rects[i][1] < rects[j][2] - 1e-9 and rects[j][1] < rects[i][2] - 1e-9:
+            gi, gj = group[i], group[j]
+            group = [gi if g == gj else g for g in group]
+    zones = [[r for r, g in zip(rects, group, strict=True) if g == key] for key in sorted(set(group))]
     h["punch"] = {}
     for z in zones:
         zc = [r[0] for r in z]
@@ -346,7 +402,7 @@ def hand_trial(s: dict, key: str, D: float, dia: int) -> dict:
                                                                                 for cc in zc) * 0.25 * math.sqrt(fck)}
         o["tau_v"] = vp * 1e3 / (b0 * dm) if b0 > 0 else None
         o["tau"] = o["tau_v"]
-        one = len(z) == 1 or abs(z[0][3] - z[1][3]) < 1e-9  # one rectangle: a column's, or two of one width merged
+        one = all(abs(r[3] - z[0][3]) < 1e-9 for r in z)  # one rectangle: a column's, or columns of one width merged
         o["one"] = closed and one
         if closed and one:
             lo, hi, hh = min(r[1] for r in z), max(r[2] for r in z), z[0][3]
@@ -533,7 +589,9 @@ def fewest(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         if nx * ny > n_chosen:
             continue
         lay = hand_layout(s, key)
-        if ny == 1 and (s["m1_across_knm"] or s["m2_across_knm"]):
+        if nx > most_along(s) and s["layout"] == "auto":
+            continue
+        if ny == 1 and any(s[f"m{k}_across_knm"] for k in range(1, s["columns"] + 1)):
             continue
         if any(q < -1e-9 for cc in lay["cols"] for _, q in shares(lay, cc, 1.0)):
             continue
@@ -562,7 +620,7 @@ def earth(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     Df = s.get("founding_depth_mm")
     if Df is not None and Df >= D:
         want["excavation_m3"] = prismoid(L + 2 * m + 2 * w, B + 2 * m + 2 * w, Df + t, slope) / 1e9
-        stubs = sum(s[f"column{k}_width_mm"] * s[f"column{k}_depth_mm"] for k in (1, 2)) * (Df - D) / 1e9
+        stubs = sum(s[f"column{k}_width_mm"] * s[f"column{k}_depth_mm"] for k in range(1, s["columns"] + 1)) * (Df - D) / 1e9
         want["backfill_m3"] = want["excavation_m3"] - want["pcc_m3"] - want["concrete_m3"] - stubs
     elif "excavation_m3" in q or "backfill_m3" in q:
         return 1, [f"{name}: earthwork measured without a founding depth below the cap's top"]
@@ -579,10 +637,14 @@ def earth(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     items = [i for i in items if i[2] > 0]
     # the bars across outside the bands: from each band's edge to the ends at the spacing, and no gap wider than it between the bands
     s_d = d["dist"]["s"]
-    (lo1, hi1), (lo2, hi2) = ((b["lo"] + L / 2, b["hi"] + L / 2) for b in d["bands"])
-    count = max(math.floor((lo1 - c) / s_d + 1e-9), 0) + max(math.ceil((lo2 - hi1) / s_d - 1e-9) - 1, 0) + max(math.floor((L - c - hi2) / s_d + 1e-9), 0)
+    spans = [(b["lo"] + L / 2, b["hi"] + L / 2) for b in d["bands"]]
+    lo1, hi2 = spans[0][0], spans[-1][1]
+    count = max(math.floor((lo1 - c) / s_d + 1e-9), 0) + max(math.floor((L - c - hi2) / s_d + 1e-9), 0)
+    count += sum(max(math.ceil((nxt[0] - prev[1]) / s_d - 1e-9) - 1, 0) for prev, nxt in zip(spans, spans[1:], strict=False))
     if any(x < c + dia / 2 - 1e-6 or x > L - c - dia / 2 + 1e-6 for x in (lo1, hi2)):
         bad.append(f"{name}: a band reaches past the bars' reach ({lo1}, {hi2})")
+    if any(nxt[0] < prev[1] - 1e-6 for prev, nxt in zip(spans, spans[1:], strict=False)):
+        bad.append(f"{name}: bands overlap {spans}")
     if count != r["dist"]["count"]:
         bad.append(f"{name}: bars across outside the bands engine {r['dist']['count']} hand {count}")
     if len(items) != len(res["bbs"]["items"]):
@@ -607,6 +669,12 @@ def _no_column(self, x_s: float, sg: float, dp: float) -> float:
     return sum(r * pc.share(sg * (xk - x_s), dp) for xk, r in self.lines)
 
 
+def _first_two(self, x_s: float, sg: float, dp: float) -> float:
+    from app.modules.structural.domain import pile_cap as pc
+    v = sum(r * pc.share(sg * (xk - x_s), dp) for xk, r in self.lines)
+    return v - sum(pu for c, pu in list(zip(self.cols, self.pu, strict=True))[:2] if sg * (c.x - x_s) > 0 and (c.lo >= x_s or c.hi <= x_s))
+
+
 FAULTS = [
     ("the piles shared by their centres alone, not Cl. 34.2.4.2", "app.modules.structural.domain.pile_cap.share",
      lambda u, dp: 1.0 if u > 0 else 0.0, "base"),
@@ -619,6 +687,12 @@ FAULTS = [
     ("the group centred between the columns, not on the loads", f"{CPC}.setout", lambda inp: inp.spacing_mm / 2, "base"),
     ("the columns' moments left out of the reactions", f"{CPC}.load_moments", lambda lay: (sum(c.p * c.x / 1000 for c in lay.cols), 0.0),
      "moments both ways"),
+    ("the bands not stopped at the middle of the gap to a neighbour", f"{CPC}.band_limits",
+     lambda lay, d, reach: [(max(c.lo - 0.75 * d, -reach), min(c.hi + 0.75 * d, reach)) for c in lay.cols], "three columns close, one perimeter round all three"),
+    ("the resultant of the first two columns only", f"{CPC}.setout",
+     lambda inp: math.floor(inp.spacing_mm * inp.p2_service_kn / (inp.p1_service_kn + inp.p2_service_kn) / 25 + 0.5) * 25, "three columns"),
+    ("rows of up to 6 piles only under a long line of columns", f"{CPC}.ALONG", (6, 6), "four columns"),
+    ("only the first two columns in the far side's shear", f"{CPC}.Beam.far_shear", _first_two, "four columns"),
 ]
 
 
@@ -656,7 +730,7 @@ def main() -> int:
                 bad.append(f"{name}: engine {res['status']} {failed}, hand {h['fail']}")
         elif set(failed) != must_fail:
             bad.append(f"{name}: engine fails {failed}, expected {sorted(must_fail)}")
-        if s["layout"] == "auto" and name.startswith(("lighter", "four", "small")):
+        if s["layout"] == "auto" and not s["depth_mm"] and name.startswith(("lighter", "four", "small", "three columns", "two columns far")):
             n, b2 = fewest(name, s, res)
             n_cases += n
             bad += b2

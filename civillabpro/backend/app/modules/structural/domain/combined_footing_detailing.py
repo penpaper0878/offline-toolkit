@@ -20,10 +20,11 @@ def _ceil5(x: float) -> float:
 
 
 def distribution_counts(L: float, cover: float, bands: list[dict[str, Any]], s: float) -> list[dict[str, Any]]:
-    """Bars across outside the bands at spacing s: from each band's edge outwards to the ends, and between the bands."""
-    (lo1, hi1), (lo2, hi2) = (bands[0]["lo"], bands[0]["hi"]), (bands[1]["lo"], bands[1]["hi"])
+    """Bars across outside the bands at spacing s: from the end bands' outer edges outwards to the ends, and between each pair of
+    neighbouring bands."""
+    gaps = [(bands[i]["hi"], bands[i + 1]["lo"], "middle") for i in range(len(bands) - 1)]
     out = []
-    for lo, hi, kind in ((cover, lo1, "end"), (hi1, lo2, "middle"), (hi2, L - cover, "end")):
+    for lo, hi, kind in ((cover, bands[0]["lo"], "end"), *gaps, (bands[-1]["hi"], L - cover, "end")):
         ln = hi - lo
         if ln <= 0:
             n = 0

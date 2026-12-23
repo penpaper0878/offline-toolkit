@@ -286,7 +286,7 @@ ELEMENTS: dict[str, ElementSpec] = {
         design=pile_cap.design_pile_cap,
         limitations=(
             "One rectangular column at the centre of a cap of uniform depth; layouts of 2 or 3 piles in a row, 3 in a triangle, 2 x 2, "
-            "five, 3 x 2, 3 x 3, 4 x 3 and 4 x 4 at one spacing. For two columns use the pile cap for two columns.",
+            "five, 3 x 2, 3 x 3, 4 x 3 and 4 x 4 at one spacing. For two to four columns in a line use the pile cap for columns in a line.",
             "Three piles in a triangle (interpretation 206): an equilateral triangle with P3 on the column's B axis, one orientation; "
             "the three bands alike and sized for the worst of them; bending and shear on sections every 30 degrees, a band counted at "
             "the cosine of its angle to the section; no top bars, so a pile in tension is refused.",
@@ -300,22 +300,27 @@ ELEMENTS: dict[str, ElementSpec] = {
     ),
     combined_pile_cap.ELEMENT_TYPE: ElementSpec(
         type=combined_pile_cap.ELEMENT_TYPE,
-        title="RCC pile cap for two columns",
-        description="Cap on 2 to 18 piles in rows under two columns: the piles' group on the loads' resultant, the fewest piles that carry the "
+        title="RCC pile cap for columns in a line",
+        description="Cap on 2 to 24 piles in rows under two, three or four columns in a line: the piles' group on the loads' resultant, the "
+                    "fewest piles that carry the "
                     "loads with a cap that passes and the least concrete among them; the cap along as a beam on the lines of piles with the "
                     "greatest sagging and hogging at a column's face or a line of piles, bottom and top bars; bands across under each column to "
-                    "the rows of piles; one-way shear with the piles shared by Cl. 34.2.4.2 and the other column in the free body; punching "
-                    "round each column, or both where their perimeters meet, less the piles within; punching round the most loaded pile; "
+                    "the rows of piles; one-way shear with the piles shared by Cl. 34.2.4.2 and the other columns in the free body; punching "
+                    "round each column, or neighbouring columns together where their perimeters meet, less the piles within; punching round "
+                    "the most loaded pile; "
                     "bearing under the columns, the bars anchored, and side-face bars in a cap deeper than 750 mm.",
         engine_version=combined_pile_cap.ENGINE_VERSION,
         code_basis=combined_pile_cap.CODE_BASIS,
         input_model=combined_pile_cap.CombinedPileCapInput,
         design=combined_pile_cap.design_combined_pile_cap,
         limitations=(
-            "Two rectangular columns on the cap's long axis; service loads and moments along and across, one load case. Lateral loads, "
-            "negative skin friction and the group's settlement are not covered. Caps for three or more columns are not covered.",
-            "Piles in 1 to 3 rows of 2 to 6 at one spacing, the group set out on the loads' resultant to the nearest 25 mm and the cap "
-            "symmetric about it (interpretation 236). The fewest piles govern; enter a layout to compare a wider, shallower cap.",
+            "Two, three or four rectangular columns on the cap's long axis; service loads and moments along and across, one load case. "
+            "Lateral loads, negative skin friction and the group's settlement are not covered. Columns off the axis, or more than four, are "
+            "not covered.",
+            "Piles in 1 to 3 rows of 2 to 8 at one spacing, the group set out on the loads' resultant to the nearest 25 mm and the cap "
+            "symmetric about it (interpretation 236); the fewest piles tries rows of up to 6, or up to 8 under a long line of columns "
+            "(interpretation 240). One group under the whole line: separate groups under each column are not designed. The fewest piles "
+            "govern; enter a layout to compare a wider, shallower cap.",
             "Rigid cap: each pile takes the plane's share of the loads and moments. Along, a beam on the lines of piles; across, a band "
             "under each column carries its load to the rows as a rigid cross beam (interpretation 237). Deep-beam action (Cl. 29) and "
             "strut-and-tie models are not used, so a short, deep cap is designed as a beam.",

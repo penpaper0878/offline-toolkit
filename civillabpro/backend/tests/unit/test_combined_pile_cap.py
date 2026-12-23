@@ -1,6 +1,7 @@
-"""Pile cap for two columns (STR-065): the layouts and the group on the loads' resultant, rigid-cap reactions, the cap along as a beam
-on the lines of piles, bands across to the rows, one-way shear with the other column in the free body, punching round each column or
-both, the search for the layout and depth, refusals and stops, and the outputs."""
+"""Pile cap for columns in a line, two (STR-065), three or four (STR-072): the layouts and the group on the loads' resultant, rigid-cap
+reactions, the cap along as a beam on the lines of piles, bands across to the rows, one-way shear with the other columns in the free
+body, punching round each column or neighbouring columns together, the search for the layout and depth with the most piles along,
+refusals and stops, and the outputs."""
 
 import itertools
 import json
@@ -253,3 +254,117 @@ def test_sweep_never_breaks_and_ok_results_are_self_consistent():
             assert pz["tau"] is None or math.isnan(pz["tau"]) or pz["tau"] <= pz["allow"] + 1e-9
         assert (d["side"] is not None) == (d["D"] > 750) and d["D"] - 75 >= 300
     assert n == 96 and n_ok >= 30
+
+
+def test_three_columns_worked_example():
+    r = design_combined_pile_cap(CombinedPileCapInput(columns=3))
+    d = r["data"]
+    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 51
+    # the resultant (3500 x 3600 + 2500 x 7200) / 8500 = 3600 from column 1: the columns at -3600, 0 and 3600
+    assert d["setout"] == 3600 and [c["x"] for c in d["columns"]] == [-3600, 0, 3600]
+    # ten piles 5 x 2 at 1500: L from column 3's reach, 2 x (3600 + 250 + 100); no moment about the centroid, 1.5 x 8500 / 10 each
+    assert (d["layout"], d["L"], d["B"], d["D"], d["dia"]) == ("5x2", 7900, 2300, 1550, 16)
+    assert d["m_x"] == pytest.approx(0) and all(p["r_u"] == pytest.approx(1275) for p in d["piles"])
+    # the moments along: lines of two piles at 2550 kN; columns 1 and 3 stand beyond the end lines, so the cap hogs throughout
+    m = {s["x"]: s["m"] for s in d["sections"]}
+    assert m[-3000] == pytest.approx(-3750 * 0.6)
+    assert m[-1500] == pytest.approx(2550 * 1.5 - 3750 * 2.1)
+    assert m[-300] == pytest.approx(2550 * 2.7 + 2550 * 1.2 - 3750 * 3.3)
+    assert m[1500] == pytest.approx(m[-1500]) and d["top"]["m"] == pytest.approx(4050) and d["bottom"]["m"] == pytest.approx(0)
+    # the bands: column 2's load to the rows at +/-750, its band 0.75 d each side of it, short of the middles of the gaps (-1825, 1825)
+    b1, b2, b3 = d["bands"]
+    assert b2["m"] == pytest.approx(5250 / 2 * (0.75 - 0.3)) and b1["m"] == b3["m"] == pytest.approx(3750 / 2 * (0.75 - 0.25))
+    assert b2["lo"] == pytest.approx(-300 - 0.75 * d["d_t"]) and b2["hi"] == pytest.approx(300 + 0.75 * d["d_t"]) and b1["hi"] < -1825
+    # one-way shear at d from each inner face: right of column 1, its 3750 less the end line's 2550; the middle column's faces the same
+    # by the free body on the other side; the outer faces lie within d of the ends
+    ow = {o["where"]: o for o in d["one_way"]}
+    assert set(ow) == {"right of column 1", "left of column 2", "right of column 2", "left of column 3"}
+    assert all(o["v"] == pytest.approx(1200) for o in ow.values()) and len(d["skipped"]) == 2
+    # punching: column 2's perimeter closed, its two piles (centred 750 off the axis, reaching 1000) within its half-width 1029.5
+    p1, p2, p3 = d["punching"]
+    dm = (d["d_l"] + d["d_t"]) / 2  # 1459
+    assert (p1["cols"], p2["cols"], p3["cols"], p2["closed"], p1["closed"]) == ([1], [2], [3], True, False)
+    assert p2["b0"] == pytest.approx(4 * (600 + dm)) and p2["within"] == pytest.approx(2 * 1275) and p2["vp"] == pytest.approx(2700)
+    # column 1's half-width 979.5 takes the piles' share by Cl. 34.2.4.2, (979.5 - 500) / 500 of each; its perimeter cut by the end
+    assert p1["within"] == pytest.approx(2 * 1275 * ((500 + dm) / 2 - 500) / 500)
+    assert p1["b0"] == pytest.approx(2 * (3950 - 3600 + (500 + dm) / 2) + (500 + dm))
+    kr = {k["label"]: k["value"] for k in r["key_results"]}
+    assert kr["Bars across"] == "17-T16 @ 100 under column 1, 28-T16 @ 100 under column 2, 17-T16 @ 100 under column 3"
+    assert r["drawing"]["title"].startswith("Pile cap CPC1 for three columns")
+
+
+def test_most_piles_along_and_four_columns():
+    # as many as fit at the spacing between the outer columns' centres, and one more; not fewer than 6 nor more than 8
+    for ov, want in ((dict(), 6), (dict(columns=3), 6), (dict(spacing_mm=6000), 6), (dict(spacing_mm=7500), 7), (dict(spacing_mm=9000), 8),
+                     (dict(columns=4), 8), (dict(spacing_mm=6000, pile_spacing_mm=1000), 8)):
+        assert cpc.most_along(CombinedPileCapInput(**ov)) == want, ov
+    four = design_combined_pile_cap(CombinedPileCapInput(columns=4))
+    d = four["data"]
+    assert four["status"] == "ok" and (d["layout"], d["n"], d["L"]) == ("7x2", 14, 11850) and len(d["bands"]) == 4
+    assert [c["x"] for c in d["columns"]] == pytest.approx([x - d["setout"] for x in (0, 3600, 7200, 10800)])
+    # rows of six cannot reach under the outer columns: no depth up to 3 m passes, so the search goes on to rows of seven
+    six = design_combined_pile_cap(CombinedPileCapInput(columns=4, layout="6x2"))
+    assert six["status"] == "stopped" and six["stop_message"].startswith("No depth up to 3 m")
+    weak = design_combined_pile_cap(CombinedPileCapInput(columns=4, safe_load_kn=300))
+    assert weak["status"] == "stopped" and weak["stop_message"].startswith("No layout up to 24 piles carries the loads:")
+
+
+def test_three_close_columns_punch_as_one_and_bands_stop_at_the_gaps():
+    r = design_combined_pile_cap(CombinedPileCapInput(columns=3, spacing_mm=1000, spacing23_mm=1000, p1_service_kn=1500, p2_service_kn=1800,
+                                                      p3_service_kn=1500))
+    d = r["data"]
+    assert r["status"] == "ok" and len(d["punching"]) == 1 and d["punching"][0]["cols"] == [1, 2, 3]
+    assert d["punching"][0]["vp"] == pytest.approx(1.5 * 4800 - d["punching"][0]["within"])
+    c1, c2, c3 = d["columns"]
+    b1, b2, b3 = d["bands"]
+    # each band stopped at the middle of the clear gap to its neighbour
+    assert b1["hi"] == pytest.approx((c1["x"] + 250 + c2["x"] - 300) / 2) == pytest.approx(b2["lo"])
+    assert b2["hi"] == pytest.approx((c2["x"] + 300 + c3["x"] - 250) / 2) == pytest.approx(b3["lo"])
+    assert [s["count"] for s in r["reinforcement"]["dist"]["segments"]][1:3] == [0, 0]
+    assert "column 1, column 2 and column 3" in json.dumps(r["sheet"])
+
+
+def test_outline_of_three_perimeters():
+    # a chain of three: A meets B, B meets C, A and C apart; the union's perimeter by inclusion and exclusion
+    rects = [(-1000, 200, 500), (0, 1400, 600), (1200, 2400, 500)]
+    pieces, closed = cpc.outline(rects, 6000, 3000)
+    per = [2 * (hi - lo) + 4 * h for lo, hi, h in rects]
+    assert closed and sum(p.length for p in pieces) == pytest.approx(sum(per) - (2 * 200 + 4 * 500) - (2 * 200 + 4 * 500)) == pytest.approx(9200)
+
+
+def test_three_and_four_column_validation():
+    with pytest.raises(ValidationError, match="Columns 2 and 3 must stand at least 300 mm apart"):
+        CombinedPileCapInput(columns=3, spacing23_mm=700)
+    with pytest.raises(ValidationError, match="Columns 3 and 4 must stand at least 300 mm apart"):
+        CombinedPileCapInput(columns=4, spacing34_mm=700)
+    CombinedPileCapInput(columns=2, spacing23_mm=700)  # column 3's spacing is not read for two columns
+    off = design_combined_pile_cap(CombinedPileCapInput(columns=3, layout="5x1", m3_across_knm=60))
+    assert off["status"] == "stopped" and off["stop_message"].startswith("Piles in one row along L cannot resist a moment across")
+
+
+def test_sweep_three_and_four_columns():
+    grid = itertools.product((3, 4), ((1800, 2400, 1800), (2500, 3500, 3000)), ((2400, 3000), (3600, 4800)), ((0, 0), (200, 80)),
+                             ("friction", "end_bearing"))
+    n = n_ok = 0
+    for cols, (p1, p2, p3), (s1, s2), (m, mb), action in grid:
+        inp = CombinedPileCapInput(columns=cols, p1_service_kn=p1, p2_service_kn=p2, p3_service_kn=p3, p4_service_kn=p1, spacing_mm=s1,
+                                   spacing23_mm=s2, spacing34_mm=s1, m2_along_knm=m, m3_along_knm=-m, m1_across_knm=mb, m4_across_knm=mb,
+                                   pile_action=action, safe_load_kn=1000 if action == "friction" else 1400)
+        r = design_combined_pile_cap(inp)
+        n += 1
+        json.dumps(r, allow_nan=False)
+        if r["status"] == "stopped":
+            assert r["stop_message"].startswith(("No layout up to", "No depth up to 3 m")), r["stop_message"]
+            continue
+        d = r["data"]
+        if r["status"] == "not_ok":
+            assert set(_failed(r)) <= {f"bearing_{k}" for k in range(1, 5)}, _failed(r)
+            continue
+        n_ok += 1
+        assert len(d["columns"]) == cols and len(d["bands"]) == cols and d["r_max"] <= inp.safe_load_kn + 1e-6
+        assert all(b0["hi"] <= b1["lo"] + 1e-6 for b0, b1 in itertools.pairwise(d["bands"]))
+        assert sorted(c for pz in d["punching"] for c in pz["cols"]) == list(range(1, cols + 1))
+        assert int(d["layout"].split("x")[0]) <= cpc.most_along(inp)
+        for o in d["one_way"]:
+            assert o["tau"] <= o["tc"] + 1e-9
+    assert n == 32 and n_ok >= 28

@@ -1,6 +1,6 @@
-# Module note: RCC pile cap for two columns (STR-065)
+# Module note: RCC pile cap for columns in a line (STR-065, STR-072)
 
-Built 23 December 2026. A new structural element, the **RCC pile cap for two columns** (`combined_pile_cap`, engine 1.0.0). It designs a rectangular cap on 2 to 18 piles in rows under two columns on its long axis:
+Built 23 December 2026. A new structural element, the **RCC pile cap for two columns** (`combined_pile_cap`, engine 1.0.0), and on the same day extended to three or four columns in a line as the **RCC pile cap for columns in a line** (STR-072, engine 1.1.0; see [Three and four columns](#three-and-four-columns-str-072)). It designs a rectangular cap on 2 to 24 piles in rows under two to four columns on its long axis:
 * the piles' group on the loads' resultant, the layout, the plan and the depth;
 * the piles' reactions under a rigid cap;
 * the cap along as a beam on the lines of piles, with bottom and top bars, and bands across under each column;
@@ -12,7 +12,7 @@ It is designed to IS 456:2000 (Section 34, footings on piles). The provisions of
 | Item | State |
 |---|---|
 | STR-065 a pile cap for two columns | done |
-| STR-072 caps for three or more columns in a line | open (later) |
+| STR-072 caps for three or four columns in a line | done (engine 1.1.0, interpretation 240) |
 
 ## What it does
 
@@ -77,9 +77,25 @@ Other cases:
 * **4000 and 5000 kN, 4000 apart**: 5 x 2, 6800 x 2300 x 1550; bearing under the 500 x 500 column 1 fails at 1.067, the only check that fails.
 * **A moment across on one row** stops the design; **a safe load of 100 kN** stops it with "No layout up to 18 piles carries the loads".
 
+## Three and four columns (STR-072)
+
+Engine 1.1.0, interpretation 240. **Columns** offers two, three or four; columns 3 and 4 have their own groups of inputs, and the spacings 2 to 3 and 3 to 4 appear as they are needed. Every rule of engine 1.0.0 applies to each column, band and pair of neighbours:
+* the resultant sum P_k X_k / sum P_k from column 1;
+* a band under each column, stopped at the middle of the clear gap to each neighbour, and bars across outside the bands at each end and in each gap;
+* one-way shear at d from each face, the loads of every other column on the far side in the free body, a section reaching a column's face not taken;
+* punching round each column, or round any chain of columns whose perimeters meet.
+
+Under a long line, rows of six piles fall short of the outer columns, which then stand on cantilevers whose whole load crosses the shear section. So "fewest piles" tries rows of up to min(max(floor(X / s) + 2, 6), 8) piles, X between the outer columns' centres. Two columns closer than 5 s (7500 mm at 1500) try rows of six as before.
+
+* **Three columns** (the defaults with column 3 500 x 500 with 2500 kN, 3600 from column 2): the resultant (3500 x 3600 + 2500 x 7200) / 8500 = 3600, on column 2. 5 x 2 at 1500, 7900 x 2300 x 1550: columns 1 and 3 stand 600 beyond the end lines of piles, so the cap hogs throughout, -2250 kN m over the end lines and -4050 over the lines at +-1500: 17-T25 @ 130 on top, the bottom bars the minimum, 22-T16 @ 100. Bands 17, 28 and 17-T16 @ 100. One-way shear 1200 kN at each of the four inner sections, 0.357 against 0.359 N/mm2. Punching round column 2, 5250 less its two piles within (2550), 0.225 against 1.25. 51 checks pass; 1701 kg of steel, 28.164 m3 of concrete.
+* **Four columns** (column 4 also 500 x 500 with 2500 kN, 3600 from column 3): rows of up to eight. Rows of six stop: no depth up to 3 m passes, because one-way shear fails. 7 x 2 at 1500, 11850 x 2300 x 1350, the piles 847 to 856 kN; 19-T16 @ 110 bottom, 22-T32 @ 100 top; bands 16, 21, 20 and 13-T16 @ 120; 61 checks pass.
+* **Three columns 1000 apart** (1500, 1800, 1500 kN): 3 x 2, 3800 x 2300 x 800; the three perimeters meet in a chain and are punched as one, 0.862 against 1.25; every one-way section reaches a neighbour's face or lies within d of an end.
+* **Four columns at 3000**, all 2500 kN: 6 x 2, 9700 x 2300 x 1100.
+
 ## Limits
 
-* Two rectangular columns on the cap's long axis, one load case of service loads and moments. Lateral loads, negative skin friction and the group's settlement are not covered. Caps for three or more columns are STR-072.
+* Two, three or four rectangular columns on the cap's long axis, one load case of service loads and moments. Lateral loads, negative skin friction and the group's settlement are not covered. Columns off the axis, or more than four, are not covered.
+* One group of piles under the whole line, rigid; separate groups under each column joined by a tie beam are not designed (interpretation 240 lists this to cross-check).
 * Rows at one spacing; the cap symmetric about the piles' centroid; uniform depth and no shear reinforcement.
 * Rigid cap; the beam along and the bands across (interpretation 237). Deep-beam action (Cl. 29) and strut-and-tie models are not used, so a short, deep cap is designed as a beam.
 * No top bars across, so a row of piles in tension under a column is refused.
@@ -87,7 +103,7 @@ Other cases:
 
 ## Tests
 
-* Hand check `tests/handcheck/check_combined_pile_cap.py`: the worked example (175 values) and 21 other cases (3053 values), the take-off of 4 cases (53 values) and 3 stop states, by independent routes: the reactions by Cramer's rule, the moments from the right-hand free body and sampled every 5 mm, the rows' shares by the normal equations, steel by bisection, the shear from the column's side, the punching perimeter as per(A) + per(B) - per(A and B) and J_c in closed form, the arc sampled; the depth, the bar and the layout searched again. 8 planted faults are caught.
-* `tests/unit/test_combined_pile_cap.py` (13 tests): the worked example by hand, layouts, reactions, the beam's statics, the outline of two perimeters, punching as one, fewest piles, entered depth and layout, uplift, refusals and stops, the bands' reach, the outputs, and a sweep of 96 caps.
-* `tests/api/test_structural.py`: the element's schema, calculate, a stop and a refusal, save, revise, approve, PDF, workbook and DXF.
+* Hand check `tests/handcheck/check_combined_pile_cap.py`: the worked example (175 values) and 31 other cases (5235 values, ten of them for three or four columns), the take-off of 4 cases (53 values) and 4 stop states, by independent routes: the reactions by Cramer's rule, the moments from the right-hand free body and sampled every 5 mm, the rows' shares by the normal equations, steel by bisection, the shear from the column's side, the perimeters that meet grouped by testing every pair, the union's perimeter by inclusion and exclusion over every subset of the rectangles and J_c in closed form, the arc sampled; the depth, the bar and the layout searched again, the most piles along by counting those that fit. 12 planted faults are caught, four of them of three or four columns (the bands not stopped at the gaps, the resultant of the first two columns, rows of six only, the far side's shear with two columns only).
+* `tests/unit/test_combined_pile_cap.py` (19 tests): the worked examples of two and three columns by hand, layouts, reactions, the beam's statics, the outline of two and of three perimeters, punching as one round two and round three, fewest piles and the most piles along, four columns, entered depth and layout, uplift, refusals and stops, the bands' reach, the outputs, a sweep of 96 caps of two columns and one of 32 of three and four.
+* `tests/api/test_structural.py`: the element's schema with the columns' choice, calculate for two, three and four columns, a stop and two refusals, save, revise, approve, PDF, workbook and DXF.
 * The walkthrough opens the element and waits for "8 (4 x 2) at 1500"; the desktop smoke test designs it.

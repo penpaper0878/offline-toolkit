@@ -1,4 +1,4 @@
-"""Pile cap for two columns, detailing: the bar layout, the bar bending schedule, the quantities, the plan and two sections.
+"""Pile cap for columns in a line, detailing: the bar layout, the bar bending schedule, the quantities, the plan and two sections.
 
 The bars along are the bottom layer, on the pile heads, bent up at both ends to the top cover; the bars across lie on them, in a band
 under each column and at the minimum spacing outside the bands, also bent up at both ends. Top bars along, where the cap hogs, lie
@@ -132,11 +132,12 @@ def band_positions(band: dict[str, Any], L: float, c: float) -> list[float]:
 
 
 def dist_positions(reinf: dict[str, Any]) -> list[float]:
-    """The bars across outside the bands: from each band's edge outwards at the spacing, and evenly between the bands."""
+    """The bars across outside the bands: from the end bands' outer edges outwards at the spacing, and evenly between neighbouring
+    bands."""
     s = reinf["dist"]["spacing"]
-    e1, mid, e2 = reinf["dist"]["segments"]
+    e1, *mids, e2 = reinf["dist"]["segments"]
     xs = [e1["hi"] - (i + 1) * s for i in range(e1["count"])]
-    if mid["count"]:
+    for mid in mids:
         step = (mid["hi"] - mid["lo"]) / (mid["count"] + 1)
         xs += [mid["lo"] + (i + 1) * step for i in range(mid["count"])]
     return xs + [e2["lo"] + (i + 1) * s for i in range(e2["count"])]
@@ -159,7 +160,7 @@ def drawing(inp: CombinedPileCapInput, reinf: dict[str, Any]) -> dict[str, Any]:
     dig = dig_of(inp)
     pcc, margin = dig.pcc_thickness, dig.pcc_margin
     leg_l, leg_b, leg_t = legs(reinf)
-    model = DrawingModel(f"Pile cap {inp.mark} for two columns: reinforcement details")
+    model = DrawingModel(f"Pile cap {inp.mark} for {('two', 'three', 'four')[len(cols) - 2]} columns: reinforcement details")
 
     # ------------------------------------------------------------------ plan, the origin at the cap's lower left corner
     plan = model.view("plan", "Plan", "to scale")
@@ -197,7 +198,8 @@ def drawing(inp: CombinedPileCapInput, reinf: dict[str, Any]) -> dict[str, Any]:
     xs = sorted({round(x, 3) for x, _ in piles})
     for a, b2 in zip(xs, xs[1:], strict=False):
         plan.dim(a, B, b2, B, 1.4 * th, f"{b2 - a:.0f}", th)
-    plan.dim(cols[0]["x"], B, cols[1]["x"], B, 2.8 * th, f"{cols[1]['x'] - cols[0]['x']:.0f}", th)
+    for c0, c1 in zip(cols, cols[1:], strict=False):  # the columns' spacings
+        plan.dim(c0["x"], B, c1["x"], B, 2.8 * th, f"{c1['x'] - c0['x']:.0f}", th)
     ys = sorted({round(y, 3) for _, y in piles})
     for a, b2 in zip(ys, ys[1:], strict=False):
         plan.dim(L, a, L, b2, 2.2 * th, f"{b2 - a:.0f}", th)
@@ -235,9 +237,10 @@ def drawing(inp: CombinedPileCapInput, reinf: dict[str, Any]) -> dict[str, Any]:
     sec.leader(0.2 * L, y_b, 0.12 * L, -pcc - below - 0.8 * ts, f"{bot['label']} along, bent up", ts)
     sec.dim(0, -pcc, L, -pcc, -1.6 * ts - below, f"{L:.0f}", ts)
     sec.dim(L, 0, L, D, 1.6 * ts, f"D = {D:.0f}", ts)
-    sec.dim(cols[0]["x"], D + stub, cols[1]["x"], D + stub, 1.2 * ts, f"{cols[1]['x'] - cols[0]['x']:.0f}", ts)
+    for c0, c1 in zip(cols, cols[1:], strict=False):
+        sec.dim(c0["x"], D + stub, c1["x"], D + stub, 1.2 * ts, f"{c1['x'] - c0['x']:.0f}", ts)
 
-    # ------------------------------------------------------------------ section across, through the heavier column
+    # ------------------------------------------------------------------ section across, through the largest column
     heavy = max(cols, key=lambda col: col["b"] * col["D"])
     band = next(b for b in bands if b["column"] == heavy["column"])
     acr = model.view("section_b", f"Section across, through column {heavy['column']}", "to scale")

@@ -968,7 +968,7 @@ A rectangular cap on 2 to 18 piles in rows under two columns on its long axis (`
 |---|---|---|
 | Cl. 34.1.2 | thickness above the tops of the piles at least 300 mm | `least_depth`, check `edge` |
 | Cl. 34.2.3.1, 34.2.3.2(a), Annex G-1.1(c) | bending along at the columns' faces and over the lines of piles outside them, the greatest sagging and hogging (interpretation 237) | `Beam`, `_along`, checks `mulim_bottom`, `mulim_top` |
-| Cl. 34.2.3.1, Annex G-1.1(c) | bending across at each column's face in its band, from the rows of piles beyond (interpretation 237) | `trial`, checks `mulim_band_1`, `mulim_band_2` |
+| Cl. 34.2.3.1, Annex G-1.1(c) | bending across at each column's face in its band, from the rows of piles beyond (interpretation 237) | `trial`, checks `mulim_band_1` to `mulim_band_4` |
 | Cl. 34.3.1, 26.5.2.1, 26.3.3(b) | the bars along uniform across the width, not less than the minimum for slabs; the bands' steel; the minimum across outside the bands; spacing | checks `as_bottom`, `as_top`, `as_band_*`, `as_across`, `spacing_*` |
 | Cl. 34.2.4.1(a), 34.2.4.2, Table 19 | one-way shear along at d from each column's face, from the side away from the column, the piles shared; across in each band (interpretation 238) | `Beam.far_shear`, checks `shear_left_*`, `shear_right_*`, `shear_band_*` |
 | Cl. 40.2.3, Table 20 | the shear at the columns' faces, along and across, within tau_c,max (interpretation 162) | checks `shear_face`, `shear_band_face_*` |
@@ -977,7 +977,7 @@ A rectangular cap on 2 to 18 piles in rows under two columns on its long axis (`
 | Cl. 26.2.1, 26.2.1.1, 26.2.2.1(b), 34.2.4.3 | the bars along developed beyond every section of their sign for the stress there; the bands beyond the columns' faces; the columns' bars in compression; the piles' in tension (interpretation 164) | checks `anchorage_bottom`, `anchorage_top`, `anchorage_band_*`, `anchorage_column`, `anchorage_pile` |
 | Cl. 26.5.1.3 | side-face bars where the cap is deeper than 750 mm (interpretation 192) | checks `side_area`, `side_spacing` |
 | Cl. 26.4.2.2, Table 16, Table 5 | cover in a footing; the grade for the exposure | checks `cover`, `grade` |
-| Cl. 34.4 | bearing at the base of each column | checks `bearing_1`, `bearing_2` |
+| Cl. 34.4 | bearing at the base of each column | checks `bearing_1` to `bearing_4` |
 | Table 18; IS 875 (Part 1) | the factored reactions; the cap's own weight on the piles | `reactions`, `own_weight` |
 | IS 2911 (Part 1/Sec 2) | the least spacing, the overhang, the embedment, the cover of 60 mm, the safe load and uplift (interpretation 165) | checks `spacing_piles`, `overhang`, `embedment`, `cover_piles`, `pile_load`, `uplift` |
 
@@ -1007,6 +1007,25 @@ A rectangular cap on 2 to 18 piles in rows under two columns on its long axis (`
 * Cl. 34.2.4.2: whether the straight-line share is meant for a free body with a second column on it, and for counting piles within a punching perimeter (interpretation 238).
 * Whether a handbook takes two columns' punching perimeters as one where they meet, and how it sets the punching load (interpretation 238).
 * Whether IS 2911 or a handbook in Indian use asks that the piles' group stand on the loads' resultant, and to what tolerance (interpretation 236).
+
+### Pile cap for columns in a line, engine 1.1.0: three or four columns (STR-072)
+
+The element is renamed the pile cap for columns in a line. It takes two, three or four columns on the cap's long axis; the clauses taken are those of engine 1.0.0 above, each applied to every column, band and pair of neighbours. The checks of the bands and the columns' bearing run to `_3` and `_4`.
+
+240. **Three or four columns in a line.**
+    * **The columns.** Two, three or four on the cap's long axis, numbered from the left, each with its own size, bars, load and moments, spaced s_12, s_23 and s_34 centre to centre and at least 300 mm apart face to face. Columns off the axis are not covered.
+    * **The group on the loads.** The resultant of the service loads from column 1 is e = sum P_k X_k / sum P_k, X_k being column k's centre from column 1's; rounded to 25 mm and the cap set out on it as interpretation 236, which it reduces to for two columns. The reactions are interpretation 236's, the loads and moments summed over every column.
+    * **The most piles along.** Fewest piles tries rows of up to n_x,max = min(max(floor(X / s) + 2, 6), 8) piles, X being the distance between the outer columns' centres and s the piles' spacing. That is, as many piles as fit between the outer columns' centres at the spacing, plus one more so that the row reaches under them; not fewer than engine 1.0.0's six nor more than eight, so up to 24 piles in three rows. The reason: under a long line, a row of six falls short of the outer columns. They then stand on cantilevers, and each one's whole load crosses the shear section inside it. The four-column default (three spacings of 3600 mm) fails in one-way shear with rows of six at every depth up to 3 m, and designs on 7 x 2. For two columns n_x,max is six while X is less than 5 s (7500 mm with piles at 1500), so engine 1.0.0's designs stand. Two columns farther apart may now take a row of seven or eight where that gives the fewest piles. An entered layout may be any of the twenty.
+    * **The bands across.** Each column's band (interpretation 237) stops at the middle of the clear gap to each neighbour, so no two bands overlap. The bars across outside the bands run outwards at their spacing from the end bands' outer edges, and lie evenly in each gap between neighbouring bands.
+    * **One-way shear along.** The section is at d from each face of each column. The free body on the side away from the column holds the piles there, less the loads of every other column standing wholly on that side (interpretation 238). A section that reaches the face of any column on that side is not taken; the nearest such column is named.
+    * **Punching.** The perimeters at d/2 are grouped wherever two of them meet, through a chain: three columns punch as one where column 1's perimeter meets column 2's and column 2's meets column 3's, even if column 1's and column 3's are apart. The union's outline and the piles within it are as interpretation 238. k_s is the least of the group's columns'.
+    * **The drawing** dimensions each of the columns' spacings and cuts the section across through the largest column.
+
+### Pile cap for columns in a line: to cross-check against a printed copy
+
+* Whether a handbook in Indian use limits the number of piles in a row, or the length of a cap, under a line of columns. Also, whether it would rather design separate groups under each column joined by a tie beam than one long cap (interpretation 240).
+* Whether the bands under neighbouring columns should stop at the middle of the gap between them, or overlap and be added (interpretations 237, 240).
+* Whether a long cap under several columns is designed as a continuous beam on the piles' lines with its stiffness against the piles' settlement, rather than as rigid (interpretations 236, 240).
 
 ### Retaining wall engine 1.0.0: clauses taken (STR-023)
 

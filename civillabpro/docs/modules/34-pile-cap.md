@@ -7,7 +7,7 @@ Built 17 December 2026; released in 0.12.0 on 21 December 2026. Top bars and sid
 | STR-021 pile cap (truss and bending methods) | done |
 | STR-051 top bars where piles in tension bend the cap upward; side-face bars in deep caps | done |
 | STR-050 three piles in a triangle, the cap's corners cut | done |
-| STR-065 caps for two columns | done: a separate element, the pile cap for two columns ([note 45](45-combined-pile-cap.md)) |
+| STR-065 caps for two columns | done: a separate element, the pile cap for two columns ([note 45](45-combined-pile-cap.md)), since STR-072 the pile cap for columns in a line (two to four) |
 
 ## What it does
 
