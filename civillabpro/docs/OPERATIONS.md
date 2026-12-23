@@ -1,4 +1,4 @@
-# Operations: data, project files, backup, restore, moving projects, logs, metrics, mail and sign-in limits
+# Operations: data, project files, backup, restore, moving projects, logs, metrics, mail, sign-in limits and two-factor sign-in
 
 What to keep, how to keep it, and how to bring it back, for each way CivilLabPro OS runs; and how to see what the server is doing.
 
@@ -26,7 +26,7 @@ The signing key (`CLP_JWT_SECRET`; on the desktop, `secret.key` in the data fold
 
 1. The organisation's owner opens **Data and backup** (sidebar; on the desktop also File, Back up data) and chooses **Download a backup**.
 2. The server writes a consistent copy with SQLite's `VACUUM INTO` while it keeps running, puts the contents of every project file the copy lists into it (a table `clp_backup_files`), and the browser saves it as `civillabpro-backup-<date>.db`. The backup is still one file; it is larger by the size of the files.
-3. Keep copies somewhere other than the computer they came from.
+3. Keep copies somewhere other than the computer they came from, and guard them as the data itself: a backup holds every project, and the keys of everyone's two-factor sign-in (IDN-015, D82).
 
 A file whose contents are already missing or damaged in the store is left out of the backup, and the audit trail says how many ("Database backed up with 12 files, 1 of them missing or damaged in the file storage and left out").
 
@@ -173,13 +173,22 @@ Who may send links:
 
 To check the settings, invite yourself at another address. If the mail does not arrive, the dialog shows why and the log has the server's answer.
 
+## Two-factor sign-in
+
+Each person may turn on two-factor sign-in on **Your account** (IDN-015, docs/modules/40-two-factor.md): signing in then asks for a code from an authenticator app as well as the password. There is nothing to set up on the server, but:
+
+* **Keep the server's clock right.** The codes are worked out from the time; the server takes a code for its own 30 seconds and one either side. A server clock more than about a minute out refuses every code. Run NTP (`timedatectl set-ntp true` on most Linux servers; a container takes the host's clock). Phones set their clocks automatically.
+* **A person who has lost the phone** signs in with one of their ten recovery codes. One who has lost the phone and the codes asks an owner or administrator, who resets it on **Users and roles** (the phone-with-a-cross button). Their sessions end; they sign in with the password alone and can set it up again. An owner's is reset only by another owner. With a single owner who has lost both, there is no one to reset it: keep a second owner, or keep the recovery codes with the organisation's papers.
+* **Wrong codes count as failed sign-ins**, against the account (`CLP_MAX_FAILED_LOGINS`, `CLP_LOCKOUT_MINUTES`) and against the address (below).
+* **The keys are in the database** (D82), not encrypted: guard database backups and dumps as the data itself.
+
 ## Sign-in limits
 
 Each account is locked for 15 minutes after five failed sign-ins (`CLP_MAX_FAILED_LOGINS`, `CLP_LOCKOUT_MINUTES`). On top of that, the server limits what one address may do at the sign-in endpoints in a window of 15 minutes:
 
 | Limit | What counts | Default | Setting |
 |---|---|---|---|
-| Failed sign-ins | a refused sign-in, or a refused check or use of an invitation or reset link | 20 | `CLP_AUTH_FAILURES_PER_ADDRESS` |
+| Failed sign-ins | a refused sign-in or two-factor code, or a refused check or use of an invitation or reset link | 20 | `CLP_AUTH_FAILURES_PER_ADDRESS` |
 | Reset requests | every **Forgot your password?** request | 5 | `CLP_AUTH_RESETS_PER_ADDRESS` |
 | Registrations | every new organisation | 10 | `CLP_AUTH_REGISTRATIONS_PER_ADDRESS` |
 

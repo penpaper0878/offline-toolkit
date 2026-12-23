@@ -7,9 +7,11 @@ import { useForm } from "react-hook-form";
 import { Navigate, Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import { useAuthOptions } from "../api/hooks";
-import type { TokenPair } from "../api/types";
+import type { TokenPair, TwoFactorChallenge } from "../api/types";
 import { AuthLayout } from "../components/AuthLayout";
+import { TwoFactorStep } from "../components/TwoFactorStep";
 import { ORG_KINDS } from "../lib/organisation";
+import { isChallenge } from "../lib/twofactor";
 import { useAuth } from "../stores/auth";
 
 interface Form { email: string; password: string; full_name: string; organization_name: string; organization_kind: string }
@@ -18,6 +20,7 @@ interface Form { email: string; password: string; full_name: string; organizatio
 export function LoginPage() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [failure, setFailure] = useState("");
+  const [challenge, setChallenge] = useState<TwoFactorChallenge | null>(null); // the password was right; a code is asked for (IDN-015)
   const { accessToken, setTokens } = useAuth();
   const options = useAuthOptions();
   const navigate = useNavigate();
@@ -25,15 +28,26 @@ export function LoginPage() {
   const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm<Form>({ defaultValues: { organization_kind: "consultant" } });
 
   if (accessToken) return <Navigate to={(location.state as { from?: string } | null)?.from ?? "/"} replace />;
+  const signedIn = (tokens: TokenPair) => {
+    setTokens(tokens);
+    navigate((location.state as { from?: string } | null)?.from ?? "/", { replace: true });
+  };
+  if (challenge) {
+    return (
+      <AuthLayout>
+        <TwoFactorStep challenge={challenge} onSignedIn={signedIn} onRestart={(message) => { setChallenge(null); setFailure(message ?? ""); }} />
+      </AuthLayout>
+    );
+  }
 
   const submit = handleSubmit(async (f) => {
     setFailure("");
     try {
-      const tokens = mode === "login"
-        ? await api<TokenPair>("/auth/login", { method: "POST", form: { username: f.email, password: f.password }, auth: false })
+      const out = mode === "login"
+        ? await api<TokenPair | TwoFactorChallenge>("/auth/login", { method: "POST", form: { username: f.email, password: f.password }, auth: false })
         : await api<TokenPair>("/auth/register", { method: "POST", body: f, auth: false });
-      setTokens(tokens);
-      navigate((location.state as { from?: string } | null)?.from ?? "/", { replace: true });
+      if (isChallenge(out)) { setChallenge(out); return; }
+      signedIn(out);
     } catch (e) {
       const err = e as ApiError;
       for (const d of err.details ?? []) if (d.field) setError(d.field as keyof Form, { message: d.message });

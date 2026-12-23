@@ -15,7 +15,7 @@ PostgreSQL 16 with PostGIS on servers; SQLite for the offline desktop install. O
 | Migrations | one revision per change, reversible, checked against the models in CI on both engines |
 | Types | only types that exist on both engines; spatial columns are added by PostgreSQL-only migrations with a GeoJSON fallback column |
 
-## Part 1: implemented (revisions 0001 to 0011)
+## Part 1: implemented (revisions 0001 to 0012)
 
 ```mermaid
 erDiagram
@@ -70,8 +70,12 @@ erDiagram
 | role | varchar(20) | owner, admin, engineer, reviewer, viewer |
 | is_active | boolean | |
 | failed_logins | integer | consecutive failures |
-| locked_until | timestamptz null | lockout after five failures |
+| locked_until | timestamptz null | lockout after five failures (of the password or of a two-factor code) |
 | last_login_at | timestamptz null | |
+| totp_secret | varchar(64) null | two-factor sign-in (0012, IDN-015): the authenticator's key in base32; set while being set up, kept while on; not encrypted (D82) |
+| totp_enabled_at | timestamptz null | when two-factor sign-in was turned on; null while it is off |
+| totp_last_step | bigint | the last 30-second step whose code was used, so no code is taken twice |
+| totp_recovery | json | SHA-256 digests of the unused recovery codes |
 | created_at, updated_at | timestamptz | |
 
 ### refresh_tokens

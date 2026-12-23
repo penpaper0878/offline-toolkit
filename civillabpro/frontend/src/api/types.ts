@@ -2,15 +2,24 @@
 
 /** `refresh_token` is null for this client: it asks for the token as an httpOnly cookie (IDN-012). */
 export interface TokenPair { access_token: string; refresh_token: string | null; token_type: "bearer"; expires_in: number }
+/** The password was right and the account asks for a code too (IDN-015): sent back with the code to /auth/login/two-factor. */
+export interface TwoFactorChallenge { two_factor_required: true; challenge: string; expires_in: number }
+/** A new key for an authenticator app: in base32 to type in, as the otpauth address, and as a QR code (SVG). */
+export interface TwoFactorSetup { secret: string; uri: string; qr_svg: string }
+export interface RecoveryCodes { codes: string[] }
 export type Role = "owner" | "admin" | "engineer" | "reviewer" | "viewer";
-/** `invited`: invited and not yet joined, so no password is set until the invitation's link is used (IDN-014). */
-export interface User { id: string; email: string; full_name: string; designation: string; role: Role; is_active: boolean; invited: boolean; last_login_at: string | null; created_at: string }
+/** `invited`: invited and not yet joined, so no password is set until the invitation's link is used (IDN-014). `two_factor`: signing
+ * in asks for a code from an authenticator app as well (IDN-015). */
+export interface User {
+  id: string; email: string; full_name: string; designation: string; role: Role; is_active: boolean; invited: boolean; two_factor?: boolean;
+  last_login_at: string | null; created_at: string;
+}
 export type OrgKind = "consultant" | "contractor" | "government" | "laboratory" | "academic";
 /** The organisation and its letterhead (PLAT-017). `logo_digest` is set when there is a logo, and changes with it. */
 export interface Organization {
   id: string; name: string; kind: OrgKind; address: string; contact: string; logo_digest: string | null; created_at: string; updated_at: string;
 }
-export interface Me extends User { organization: Organization; permissions: string[] }
+export interface Me extends User { organization: Organization; permissions: string[]; recovery_codes_left?: number; two_factor_since?: string | null }
 export interface RoleInfo { role: Role; label: string; permissions: string[] }
 /** What the sign-in page may offer (IDN-014). */
 export interface AuthOptions { self_registration: boolean; password_reset_by_mail: boolean }

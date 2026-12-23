@@ -41,6 +41,42 @@ class RefreshIn(BaseModel):
     refresh_token: str = Field(min_length=20, max_length=200)
 
 
+class TwoFactorChallenge(BaseModel):
+    """The password was right and the account has two-factor sign-in on (IDN-015): send the challenge back to
+    ``/auth/login/two-factor`` with a code within ``expires_in`` seconds. Answered with status 202 in place of the tokens."""
+
+    two_factor_required: Literal[True] = True
+    challenge: str
+    expires_in: int
+
+
+class TwoFactorLoginIn(BaseModel):
+    challenge: str = Field(min_length=20, max_length=2000)
+    code: str = Field(min_length=1, max_length=40, description="The 6-digit code from the authenticator app, or a recovery code")
+
+
+class PasswordConfirm(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+
+
+class TwoFactorSetupOut(BaseModel):
+    secret: str = Field(description="The key in base32, to type into an app that cannot read the QR code")
+    uri: str = Field(description="The otpauth:// address the QR code holds")
+    qr_svg: str = Field(description="The QR code as an SVG image")
+
+
+class TwoFactorCodeIn(BaseModel):
+    code: str = Field(min_length=1, max_length=40)
+
+
+class TwoFactorOffIn(PasswordConfirm):
+    code: str = Field(min_length=1, max_length=40, description="A code from the authenticator app, or a recovery code")
+
+
+class RecoveryCodesOut(BaseModel):
+    codes: list[str] = Field(description="Shown once: each signs in once in place of a code")
+
+
 class OrganizationOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
@@ -99,6 +135,7 @@ class UserOut(BaseModel):
     role: Role
     is_active: bool
     invited: bool = Field(False, description="Invited and not yet joined: no password is set until the invitation is accepted")
+    two_factor: bool = Field(False, description="Signing in asks for a code from an authenticator app as well (IDN-015)")
     last_login_at: datetime | None
     created_at: datetime
 
@@ -106,6 +143,8 @@ class UserOut(BaseModel):
 class MeOut(UserOut):
     organization: OrganizationOut
     permissions: list[str]
+    recovery_codes_left: int = 0
+    two_factor_since: datetime | None = None
 
 
 class UserCreate(BaseModel):

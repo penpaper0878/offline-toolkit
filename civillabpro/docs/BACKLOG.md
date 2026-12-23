@@ -156,9 +156,10 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | IDN-012 | Refresh token in an httpOnly cookie for the web deployment | done | 0.9.0: with `X-CLP-Session: cookie` the auth endpoints set the refresh token as an httpOnly, SameSite=Strict cookie for `/api/v1/auth` (Secure over HTTPS) and leave it out of the body; without the header, body mode as before for scripts; the client (the desktop's too, being same-origin) keeps only a hint, and moves a token an earlier version stored into the cookie once; module note 23 |
 | IDN-013 | OIDC single sign-on (Google, Microsoft, government SSO) | later | |
 | IDN-014 | Password reset by email; invitations | done | 0.9.0: a mail port (SMTP), one-time links, the link handed over where there is no mail ([note](modules/24-invitations.md)) |
-| IDN-015 | Two-factor authentication (TOTP) | later | |
+| IDN-015 | Two-factor authentication (TOTP) | done (23 December 2026) | [note 40](modules/40-two-factor.md), D82: optional per person; RFC 6238 codes from an authenticator app after the password, ten single-use recovery codes, wrong codes counted by the lockout and the address limit, a reset link asking for the code; **Your account** (two-factor and the password); an administrator's reset for a lost phone |
 | IDN-016 | Rate limiting on auth endpoints | done | 0.11.0: per-address limits in the server, beside the account lockout: 20 failed sign-ins or link uses, 5 reset requests, 10 registrations per 15 minutes, then 429 with `Retry-After`; successful sign-ins and refreshes not counted; per process, in memory; off on the desktop; the proxy's trust list a deploy setting, with an nginx block in OPERATIONS.md; [note](modules/27-sign-in-limits.md) |
 | IDN-017 | Digital signature (DSC) on issued reports | later | with LIMS |
+| IDN-018 | An organisation's rule that everyone signs in with two factors, the first sign-in after it setting it up | later | from IDN-015 |
 
 ## Epic UI: client
 

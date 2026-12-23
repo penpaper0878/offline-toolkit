@@ -28,8 +28,8 @@ from app.core.database import utcnow
 from app.core.errors import Conflict, Forbidden, NotFound
 from app.modules.identity.models import PasswordLink, RefreshToken, User
 from app.modules.identity.permissions import ROLE_LABELS, Role
-from app.modules.identity.schemas import InvitationIn, TokenPair
-from app.modules.identity.service import _issue_tokens, audit
+from app.modules.identity.schemas import InvitationIn, TokenPair, TwoFactorChallenge
+from app.modules.identity.service import _issue_tokens, audit, challenge
 
 log = logging.getLogger("clp.mail")
 Purpose = Literal["invitation", "reset"]
@@ -171,17 +171,20 @@ def check(db: Session, token: str) -> dict[str, Any]:
             "expires_at": link.expires_at}
 
 
-def use(db: Session, token: str, password: str, user_agent: str = "") -> TokenPair:
-    """Set the password, end every other link and every session of the user, and sign them in."""
+def use(db: Session, token: str, password: str, user_agent: str = "") -> TokenPair | TwoFactorChallenge:
+    """Set the password, end every other link and every session of the user, and sign them in; for an account with two-factor
+    sign-in on, the new password is set and the challenge given, to be completed with a code (IDN-015): a reset link is no way
+    round the second factor. Its count of failed attempts is then left as it was."""
     link, user = _live(db, token)
     now = utcnow()
     joined = user.invited
     user.password_hash = security.hash_password(password)
-    user.failed_logins, user.locked_until, user.last_login_at = 0, None, now
+    if not user.two_factor:
+        user.failed_logins, user.locked_until, user.last_login_at = 0, None, now
     db.execute(update(PasswordLink).where(PasswordLink.user_id == user.id, PasswordLink.used_at.is_(None)).values(used_at=now))
     db.execute(update(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None)).values(revoked_at=now))
     if joined:
         audit(db, user, "user.joined", "user", user.id, f"{user.full_name} accepted the invitation")
     else:
         audit(db, user, "user.password_reset", "user", user.id, f"{user.full_name} set a new password from a reset link")
-    return _issue_tokens(db, user, user_agent)
+    return challenge(user) if user.two_factor else _issue_tokens(db, user, user_agent)

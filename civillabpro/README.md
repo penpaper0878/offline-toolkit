@@ -43,7 +43,7 @@ The remaining modules are designed and scheduled; see the roadmap.
 
 ## What works today
 
-* Organisations, users, five roles, an audit trail, tenant isolation; a project can be restricted to its members. People are invited by a link and choose their own password; a forgotten password is reset by a link, mailed, or handed over by an administrator where no mail server is set. Sign-in is guarded by each account's lockout and, on a server, by limits per address on failed sign-ins, reset requests and registrations.
+* Organisations, users, five roles, an audit trail, tenant isolation; a project can be restricted to its members. People are invited by a link and choose their own password; a forgotten password is reset by a link, mailed, or handed over by an administrator where no mail server is set. Sign-in is guarded by each account's lockout and, on a server, by limits per address on failed sign-ins, reset requests and registrations. Each person may turn on two-factor sign-in with an authenticator app (with recovery codes), and changes their own password, on **Your account**.
 * Projects, with a settings page for their details, and the project's files (drawings, soil reports, letters, photographs) kept with it: in a folder on the desktop or a small server, in an S3-compatible bucket on a larger one; each checked against its digest when read.
 * Beam design: rectangular, T and L sections; flexure, shear, torsion, deflection and detailing checks, each line with its clause and each limit with a verdict; bars curtailed and stirrups zoned along the span, with the anchorage at the supports checked (Cl. 26.2.3).
 * Continuous beam design: equal spans by Tables 12 and 13, or any spans, point loads and cantilever ends by elastic analysis with redistribution, the supports at their centre lines or (monolithic) at their faces; spans of their own sections, a deeper span's stiffness entering the analysis; both methods on one pipeline of bars, cut-offs, anchorage and stirrup bands; one schedule and an elevation of every span.
@@ -277,7 +277,8 @@ node e2e/walkthrough.js <folder for screenshots>      # both servers running; CI
 | [docs/modules/37-dog-legged-stair.md](docs/modules/37-dog-legged-stair.md) | a whole dog-legged stair, both flights and the mid landing (STR-057) |
 | [docs/modules/38-open-well-stair.md](docs/modules/38-open-well-stair.md) | quarter-turn and open-well stairs, two, three or four flights turning at quarter landings (STR-058, STR-059) |
 | [docs/modules/39-stair-across.md](docs/modules/39-stair-across.md) | a stair whose steps span across, between walls or stringer beams, or cantilevered (STR-055) |
-| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Backup, restore and moving projects between installations; logs, metrics, mail and sign-in limits |
+| [docs/modules/40-two-factor.md](docs/modules/40-two-factor.md) | two-factor sign-in with an authenticator app, recovery codes, and Your account (IDN-015) |
+| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Backup, restore and moving projects between installations; logs, metrics, mail, sign-in limits and two-factor sign-in |
 
 ## A note on engineering use
 

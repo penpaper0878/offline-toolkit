@@ -1,6 +1,7 @@
 import ContentCopyOutlined from "@mui/icons-material/ContentCopyOutlined";
 import ForwardToInboxOutlined from "@mui/icons-material/ForwardToInboxOutlined";
 import PersonAddAltOutlined from "@mui/icons-material/PersonAddAltOutlined";
+import PhonelinkEraseOutlined from "@mui/icons-material/PhonelinkEraseOutlined";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
@@ -52,6 +53,7 @@ export function UsersPage() {
   const invite = useInvalidatingMutation(({ full_name, email, designation, role }: Form) =>
     api<InvitationOut>("/users/invitations", { method: "POST", body: { full_name, email, designation, role } }));
   const sendLink = useInvalidatingMutation((u: User) => api<LinkOut>(`/users/${u.id}/password-link`, { method: "POST" }));
+  const resetTwoFactor = useInvalidatingMutation((u: User) => api<User>(`/users/${u.id}/two-factor/reset`, { method: "POST" }));
   const update = useInvalidatingMutation(({ id, ...body }: { id: string; role?: Role; is_active?: boolean }) => api<User>(`/users/${id}`, { method: "PATCH", body }));
   const assignable = (roles.data ?? []).filter((r) => r.role !== "owner" || me?.role === "owner");
 
@@ -103,6 +105,7 @@ export function UsersPage() {
                       <td className="py-1.5 px-3 font-semibold">
                         {u.full_name}{u.designation && <span className="font-normal text-[var(--clp-ink-3)]">, {u.designation}</span>}
                         {u.invited && <Chip size="small" label="Invited" variant="outlined" color="warning" className="!ml-2 !h-5 !text-[11px]" />}
+                        {u.two_factor && <Chip size="small" label="Two-factor" variant="outlined" color="success" className="!ml-2 !h-5 !text-[11px]" />}
                       </td>
                       <td className="py-1.5 px-2 text-[var(--clp-ink-2)]">{u.email}</td>
                       <td className="py-1.5 px-2">
@@ -112,7 +115,15 @@ export function UsersPage() {
                       </td>
                       <td className="py-1.5 px-2 text-[var(--clp-ink-2)] whitespace-nowrap">{u.invited ? "Not yet joined" : u.last_login_at ? fmtDateTime(u.last_login_at) : "Never"}</td>
                       <td className="py-1.5 px-2 text-right"><Switch size="small" checked={u.is_active} disabled={locked} onChange={(e) => update.mutate({ id: u.id, is_active: e.target.checked }, { onError: fail })} slotProps={{ input: { "aria-label": `${u.full_name} active` } }} /></td>
-                      <td className="py-1.5 px-3 text-right">
+                      <td className="py-1.5 px-3 text-right whitespace-nowrap">
+                        {u.two_factor && (
+                          <Tooltip title="Reset two-factor sign-in, for a lost phone"><span>
+                            <IconButton size="small" disabled={locked || resetTwoFactor.isPending} aria-label={`Reset the two-factor sign-in of ${u.full_name}`} onClick={() => {
+                              if (window.confirm(`Turn off the two-factor sign-in of ${u.full_name}? Do this only when they have lost both the phone and their recovery codes. Their sessions end; they sign in with the password and can set it up again.`)) {
+                                resetTwoFactor.mutate(u, { onSuccess: () => notify(`Two-factor sign-in of ${u.full_name} reset`, "success"), onError: fail });
+                              }
+                            }}><PhonelinkEraseOutlined fontSize="small" /></IconButton></span>
+                          </Tooltip>)}
                         <Tooltip title={u.invited ? "Send the invitation again" : "Send a link to set a new password"}>
                           <span>
                             <IconButton size="small" disabled={locked || !u.is_active || sendLink.isPending} onClick={() => resend(u)}

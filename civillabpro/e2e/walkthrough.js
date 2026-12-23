@@ -6,7 +6,7 @@
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
 // clause from a calculation (with an entry, a note and a bookmark), restrict the project to its members and open it again,
 // keep files with a project, export and import a project (its files with it), back up the database (the files in it), download each report / schedule / drawing, switch theme, search, use the calculator,
-// reload.
+// turn on two-factor sign-in and sign in with a code and with a recovery code, turn it off, reload.
 //
 //   1. start the API, on a fresh database (the backup step needs one organisation alone), and the web client (see README.md)
 //   2. node e2e/walkthrough.js <folder for screenshots> [base URL, default http://127.0.0.1:5173]
@@ -44,7 +44,8 @@ let browser = null;
   await page.getByRole('button', { name: /Create an organisation/ }).click();
   await page.getByLabel('Organisation', { exact: true }).fill('Sahyadri Consultants');
   await page.getByLabel('Your name').fill('Asha Kulkarni');
-  await page.getByLabel('Email').fill(`asha${Date.now()}@sahyadri.example`);
+  const ownerEmail = `asha${Date.now()}@sahyadri.example`;
+  await page.getByLabel('Email').fill(ownerEmail);
   await page.getByLabel('Password').fill('Structure2026');
   const [registered] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/api/v1/auth/register')),
     page.getByRole('button', { name: 'Create organisation' }).click()]);
@@ -928,6 +929,65 @@ let browser = null;
   await page.getByRole('heading', { name: 'Users and roles' }).waitFor();
   await page.waitForTimeout(400);
   await shot('14-users');
+
+  step('two-factor sign-in: on with a code worked out from the key shown, a sign-in with a code, one with a recovery code, then off (IDN-015)');
+  // RFC 6238 as an authenticator app works it: HMAC-SHA-1 of the 30-second step, truncated to six digits
+  const totp = (secret, at = Date.now()) => {
+    const b32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    const bits = [...secret.replace(/\s/g, '')].map((ch) => b32.indexOf(ch).toString(2).padStart(5, '0')).join('');
+    const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+    const msg = Buffer.alloc(8);
+    msg.writeBigUInt64BE(BigInt(Math.floor(at / 30000)));
+    const mac = require('crypto').createHmac('sha1', key).update(msg).digest();
+    return String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1e6).padStart(6, '0');
+  };
+  const signOutAndIn = async (code, picture) => {
+    await page.getByRole('button', { name: 'Account', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
+    await page.waitForURL('**/login');
+    await page.getByLabel('Email').fill(ownerEmail);
+    await page.getByLabel('Password').fill('Structure2026');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByRole('heading', { name: 'Two-factor sign-in' }).waitFor({ timeout: 10000 });
+    await page.getByLabel('Code', { exact: true }).fill(code);
+    if (picture) await shot(picture);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByRole('heading', { name: 'Your account' }).waitFor({ timeout: 10000 }); // back where they signed out
+  };
+  await page.getByRole('button', { name: 'Account', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Your account' }).click();
+  await page.getByRole('heading', { name: 'Your account' }).waitFor();
+  await page.getByRole('button', { name: 'Turn on', exact: true }).click();
+  const twoFactor = page.getByRole('dialog');
+  await twoFactor.getByLabel('Your password').fill('Structure2026');
+  await twoFactor.getByRole('button', { name: 'Continue' }).click();
+  await twoFactor.getByRole('img', { name: /QR code/ }).waitFor({ timeout: 10000 });
+  const key = (await twoFactor.getByLabel('Key', { exact: true }).textContent()).replace(/\s/g, '');
+  if (!/^[A-Z2-7]{32}$/.test(key)) throw new Error(`the key shown is not base32: ${key}`);
+  await page.waitForTimeout(300);
+  await shot('15-two-factor-scan');
+  await twoFactor.getByLabel('Code from the app').fill(totp(key));
+  await twoFactor.getByRole('button', { name: 'Turn on', exact: true }).click();
+  const codes = await twoFactor.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem').allTextContents();
+  if (codes.length !== 10 || !codes.every((c) => /^[a-z2-9]{5}-[a-z2-9]{5}$/.test(c))) throw new Error(`recovery codes: ${codes.join(' ')}`);
+  await shot('15b-recovery-codes');
+  await twoFactor.getByRole('button', { name: 'I have kept them' }).click();
+  await page.getByText('10 recovery codes left.').waitFor({ timeout: 10000 });
+  await signOutAndIn(totp(key, Date.now() + 30000), '15c-two-factor-code'); // the next step's code: the one that turned it on is spent
+  await page.getByText('10 recovery codes left.').waitFor({ timeout: 10000 });
+  await signOutAndIn(codes[0].toUpperCase());
+  await page.getByText('9 recovery codes left.').waitFor({ timeout: 10000 });
+  await page.goto(BASE + '/admin/users');
+  await page.getByText('Two-factor', { exact: true }).first().waitFor({ timeout: 10000 });
+  await page.goto(BASE + '/account');
+  await page.getByText('9 recovery codes left.').waitFor({ timeout: 10000 });
+  await page.getByRole('button', { name: 'Turn off' }).click();
+  await twoFactor.getByLabel('Your password').fill('Structure2026');
+  await twoFactor.getByLabel('Code', { exact: true }).fill(codes[1]);
+  await twoFactor.getByRole('button', { name: 'Turn off' }).click();
+  await page.getByText('Off.', { exact: true }).waitFor({ timeout: 10000 });
+  await page.goto(BASE + '/admin/users');
+  await page.getByRole('heading', { name: 'Users and roles' }).waitFor();
 
   step('reload restores session');
   // the refresh token is an httpOnly cookie for the auth endpoints alone, out of reach of the page's script (IDN-012)

@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response, status
+from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -11,7 +12,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import current_user, require
 from app.core.errors import Conflict, Invalid, Unauthorized
-from app.modules.identity import links, service
+from app.modules.identity import links, service, twofactor
 from app.modules.identity.logo import MAX_BYTES
 from app.modules.identity.models import Organization, User
 from app.modules.identity.permissions import ROLE_LABELS, ROLE_PERMISSIONS, P, permissions_of
@@ -27,11 +28,18 @@ from app.modules.identity.schemas import (
     OrganizationOut,
     OrganizationUpdate,
     PasswordChange,
+    PasswordConfirm,
     PasswordSetIn,
+    RecoveryCodesOut,
     RefreshIn,
     RegisterIn,
     ResetRequestIn,
     TokenPair,
+    TwoFactorChallenge,
+    TwoFactorCodeIn,
+    TwoFactorLoginIn,
+    TwoFactorOffIn,
+    TwoFactorSetupOut,
     UserCreate,
     UserOut,
     UserUpdate,
@@ -89,10 +97,25 @@ def register(data: RegisterIn, request: Request, response: Response, db: Session
     return _issue(request, response, service.register(db, data, _agent(request)))
 
 
-@auth.post("/login", response_model=TokenPair, summary="OAuth2 password grant: username is the email")
+CHALLENGED = {202: {"model": TwoFactorChallenge, "description": "The password is right and the account asks for a code: send the challenge "
+                                                              "to /auth/login/two-factor (IDN-015)"}}
+
+
+def _tokens_or_challenge(request: Request, response: Response, result: TokenPair | TwoFactorChallenge) -> TokenPair | Response:
+    if isinstance(result, TwoFactorChallenge):
+        return JSONResponse(result.model_dump(), status_code=status.HTTP_202_ACCEPTED)
+    return _issue(request, response, result)
+
+
+@auth.post("/login", response_model=TokenPair, responses=CHALLENGED, summary="OAuth2 password grant: username is the email")
 def login(request: Request, response: Response, form: OAuth2PasswordRequestForm = Depends(),
-          db: Session = Depends(get_db, scope="function")) -> TokenPair:
-    return _issue(request, response, service.login(db, form.username, form.password, _agent(request)))
+          db: Session = Depends(get_db, scope="function")) -> TokenPair | Response:
+    return _tokens_or_challenge(request, response, service.login(db, form.username, form.password, _agent(request)))
+
+
+@auth.post("/login/two-factor", response_model=TokenPair, summary="The second step of signing in: the challenge and a code (IDN-015)")
+def login_two_factor(data: TwoFactorLoginIn, request: Request, response: Response, db: Session = Depends(get_db, scope="function")) -> TokenPair:
+    return _issue(request, response, twofactor.complete_sign_in(db, data.challenge, data.code, _agent(request)))
 
 
 @auth.post("/refresh", response_model=TokenPair, summary="Rotate the refresh token (from the body, or the cookie with X-CLP-Session: cookie)")
@@ -137,15 +160,37 @@ def check_link(data: LinkTokenIn, db: Session = Depends(get_db, scope="function"
     return links.check(db, data.token)
 
 
-@auth.post("/password-reset/confirm", response_model=TokenPair, summary="Set the password from an invitation or reset link, and sign in")
-def use_link(data: PasswordSetIn, request: Request, response: Response, db: Session = Depends(get_db, scope="function")) -> TokenPair:
-    return _issue(request, response, links.use(db, data.token, data.password, _agent(request)))
+@auth.post("/password-reset/confirm", response_model=TokenPair, responses=CHALLENGED,
+           summary="Set the password from an invitation or reset link, and sign in")
+def use_link(data: PasswordSetIn, request: Request, response: Response, db: Session = Depends(get_db, scope="function")) -> TokenPair | Response:
+    return _tokens_or_challenge(request, response, links.use(db, data.token, data.password, _agent(request)))
 
 
 @auth.get("/me", response_model=MeOut)
 def me(user: User = Depends(current_user)) -> MeOut:
     return MeOut.model_validate({**UserOut.model_validate(user).model_dump(), "organization": user.organization,
-                                 "permissions": sorted(p.value for p in permissions_of(user.role))})
+                                 "permissions": sorted(p.value for p in permissions_of(user.role)),
+                                 "recovery_codes_left": user.recovery_codes_left, "two_factor_since": user.totp_enabled_at})
+
+
+@auth.post("/two-factor/setup", response_model=TwoFactorSetupOut, summary="A new key for an authenticator app, with its QR code (IDN-015)")
+def two_factor_setup(data: PasswordConfirm, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, str]:
+    return twofactor.set_up(db, user, data.password)
+
+
+@auth.post("/two-factor/enable", response_model=RecoveryCodesOut, summary="Turn two-factor sign-in on with a code from the app")
+def two_factor_enable(data: TwoFactorCodeIn, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, list[str]]:
+    return {"codes": twofactor.turn_on(db, user, data.code)}
+
+
+@auth.post("/two-factor/recovery-codes", response_model=RecoveryCodesOut, summary="New recovery codes; the old ones stop working")
+def two_factor_codes(data: PasswordConfirm, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> dict[str, list[str]]:
+    return {"codes": twofactor.renew_codes(db, user, data.password)}
+
+
+@auth.post("/two-factor/disable", status_code=status.HTTP_204_NO_CONTENT, summary="Turn two-factor sign-in off (the password and a code)")
+def two_factor_disable(data: TwoFactorOffIn, user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> None:
+    twofactor.turn_off(db, user, data.password, data.code)
 
 
 @auth.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
@@ -176,6 +221,11 @@ def invite(data: InvitationIn, request: Request, user: User = Depends(require(P.
 def password_link(user_id: uuid.UUID, request: Request, user: User = Depends(require(P.USER_MANAGE)),
                   db: Session = Depends(get_db, scope="function")) -> dict[str, object]:
     return links.send_link(db, user, user_id, _base(request))
+
+
+@users.post("/{user_id}/two-factor/reset", response_model=UserOut, summary="Turn off a user's two-factor sign-in, for a lost device (IDN-015)")
+def reset_two_factor(user_id: uuid.UUID, user: User = Depends(require(P.USER_MANAGE)), db: Session = Depends(get_db, scope="function")) -> User:
+    return twofactor.reset(db, user, user_id)
 
 
 @users.patch("/{user_id}", response_model=UserOut)

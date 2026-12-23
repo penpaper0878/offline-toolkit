@@ -48,6 +48,7 @@ function Palette() {
       { id: "c-est", title: "Go to Quantity estimation", icon: <BoltOutlined fontSize="small" />, group: "Commands", run: go("/estimation") },
       { id: "c-std", title: "Go to Standards library", icon: <BoltOutlined fontSize="small" />, group: "Commands", run: go("/standards") },
       ...(can("project:write") ? [{ id: "c-new", title: "New project", icon: <BoltOutlined fontSize="small" />, group: "Commands", run: go("/projects?new=1") }] : []),
+      { id: "c-account", title: "Your account: password and two-factor sign-in", icon: <BoltOutlined fontSize="small" />, group: "Commands", run: go("/account") },
       ...(can("user:manage") ? [{ id: "c-users", title: "Users and roles", icon: <BoltOutlined fontSize="small" />, group: "Commands", run: go("/admin/users") }] : []),
       ...(can("project:write") ? [{ id: "c-data", title: "Data and backup", icon: <BoltOutlined fontSize="small" />, group: "Commands", run: go("/admin/data") }] : []),
       ...(can("org:manage") ? [{ id: "c-org", title: "Organisation and letterhead", icon: <BoltOutlined fontSize="small" />, group: "Commands", run: go("/admin/organisation") }] : []),

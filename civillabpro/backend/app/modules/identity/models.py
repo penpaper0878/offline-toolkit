@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, ForeignKey, Index, Integer, LargeBinary, String, Uuid
+from sqlalchemy import BigInteger, Boolean, ForeignKey, Index, Integer, LargeBinary, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, IdMixin, JSONDoc, TimestampMixin, UTCDateTime, utcnow
@@ -38,8 +38,23 @@ class User(IdMixin, TimestampMixin, Base):
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # Two-factor sign-in (IDN-015): the authenticator's key (base32; set while being set up, kept once on), when it was turned on,
+    # the last time step whose code was used (a code is not accepted twice), and the digests of the unused recovery codes.
+    totp_secret: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    totp_enabled_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    totp_last_step: Mapped[int] = mapped_column(BigInteger, default=0)
+    totp_recovery: Mapped[list[str]] = mapped_column(JSONDoc, default=list)
 
     organization: Mapped[Organization] = relationship(lazy="joined")
+
+    @property
+    def two_factor(self) -> bool:
+        """Signing in asks for a code from an authenticator app as well as the password (IDN-015)."""
+        return self.totp_enabled_at is not None
+
+    @property
+    def recovery_codes_left(self) -> int:
+        return len(self.totp_recovery or []) if self.two_factor else 0
 
     @property
     def invited(self) -> bool:

@@ -6,6 +6,7 @@ import FolderOpenOutlined from "@mui/icons-material/FolderOpenOutlined";
 import KeyboardOutlined from "@mui/icons-material/KeyboardOutlined";
 import LightModeOutlined from "@mui/icons-material/LightModeOutlined";
 import LogoutOutlined from "@mui/icons-material/LogoutOutlined";
+import ManageAccountsOutlined from "@mui/icons-material/ManageAccountsOutlined";
 import MenuBookOutlined from "@mui/icons-material/MenuBookOutlined";
 import MenuOpenOutlined from "@mui/icons-material/MenuOpenOutlined";
 import ReceiptLongOutlined from "@mui/icons-material/ReceiptLongOutlined";
@@ -116,6 +117,7 @@ export function Ribbon() {
             <div className="text-[var(--clp-ink-2)]">{me?.email}</div>
             <div className="text-[var(--clp-ink-2)] capitalize">{me?.role} at {me?.organization.name}</div>
           </div>
+          <MenuItem onClick={() => { setAnchor(null); navigate("/account"); }}><ManageAccountsOutlined fontSize="small" className="mr-2" />Your account</MenuItem>
           <MenuItem onClick={signOut}><LogoutOutlined fontSize="small" className="mr-2" />Sign out</MenuItem>
         </Menu>
       </div>

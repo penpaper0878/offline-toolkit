@@ -15,6 +15,7 @@ import { useAuth } from "./stores/auth";
 const DashboardPage = lazy(() => import("./pages/DashboardPage").then((m) => ({ default: m.DashboardPage })));
 const DesignWorkspacePage = lazy(() => import("./pages/DesignWorkspacePage").then((m) => ({ default: m.DesignWorkspacePage })));
 const UsersPage = lazy(() => import("./pages/UsersPage").then((m) => ({ default: m.UsersPage })));
+const AccountPage = lazy(() => import("./pages/AccountPage").then((m) => ({ default: m.AccountPage })));
 const DataPage = lazy(() => import("./pages/DataPage").then((m) => ({ default: m.DataPage })));
 const EstimationPage = lazy(() => import("./pages/EstimationPage").then((m) => ({ default: m.EstimationPage })));
 const EstimatePage = lazy(() => import("./pages/EstimatePage").then((m) => ({ default: m.EstimatePage })));
@@ -81,6 +82,7 @@ export function App() {
           <Route path="standards/cite" element={<CitePage />} />
           <Route path="standards/:standardId" element={<StandardPage />} />
           <Route path="standards/:standardId/clauses/:clause" element={<ClausePage />} />
+          <Route path="account" element={<AccountPage />} />
           <Route element={<RequirePermission permission="user:manage" />}>
             <Route path="admin/users" element={<UsersPage />} />
           </Route>

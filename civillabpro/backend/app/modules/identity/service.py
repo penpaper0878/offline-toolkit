@@ -16,7 +16,7 @@ from app.core.errors import Conflict, Forbidden, Invalid, Locked, NotFound, Unau
 from app.modules.identity.logo import normalise_logo
 from app.modules.identity.models import AuditLog, Organization, RefreshToken, User
 from app.modules.identity.permissions import Role
-from app.modules.identity.schemas import OrganizationUpdate, RegisterIn, TokenPair, UserCreate, UserUpdate
+from app.modules.identity.schemas import OrganizationUpdate, RegisterIn, TokenPair, TwoFactorChallenge, UserCreate, UserUpdate
 
 
 def audit(db: Session, user: User, action: str, entity_type: str, entity_id: uuid.UUID | None, summary: str, detail: dict[str, Any] | None = None,
@@ -31,6 +31,29 @@ def _issue_tokens(db: Session, user: User, user_agent: str = "") -> TokenPair:
     token, token_hash, expires = security.new_refresh_token()
     db.add(RefreshToken(user_id=user.id, token_hash=token_hash, expires_at=expires, user_agent=user_agent[:300]))
     return TokenPair(access_token=access, refresh_token=token, expires_in=ttl)
+
+
+def challenge(user: User) -> TwoFactorChallenge:
+    """The password was right; the account asks for a second factor (IDN-015)."""
+    token, ttl = security.create_challenge(user.id, user.password_hash)
+    return TwoFactorChallenge(challenge=token, expires_in=ttl)
+
+
+def check_lock(user: User) -> None:
+    now = utcnow()
+    if user.locked_until and user.locked_until > now:
+        minutes = max(1, int((user.locked_until - now).total_seconds() // 60) + 1)
+        raise Locked(f"Too many failed attempts. Try again in {minutes} minute(s).")
+
+
+def count_failure(db: Session, user: User) -> None:
+    """A wrong password or code: counted against the account, which is locked for a while after too many."""
+    s = get_settings()
+    user.failed_logins += 1
+    if user.failed_logins >= s.max_failed_logins:
+        user.locked_until = utcnow() + timedelta(minutes=s.lockout_minutes)
+        user.failed_logins = 0
+    db.commit()  # the counter must survive the error response
 
 
 def register(db: Session, data: RegisterIn, user_agent: str = "") -> TokenPair:
@@ -50,28 +73,24 @@ def register(db: Session, data: RegisterIn, user_agent: str = "") -> TokenPair:
     return _issue_tokens(db, user, user_agent)
 
 
-def login(db: Session, email: str, password: str, user_agent: str = "") -> TokenPair:
-    s = get_settings()
+def login(db: Session, email: str, password: str, user_agent: str = "") -> TokenPair | TwoFactorChallenge:
+    """Tokens; or, for an account with two-factor sign-in on, the challenge to send back with a code (IDN-015). The failed
+    attempts are cleared only when the sign-in is complete, so the right password does not reset the count of wrong codes."""
     user = db.scalar(select(User).where(User.email == email.strip().lower()))
     if user is None:
         security.hash_password(password)  # spend the same time whether or not the account exists
         raise Unauthorized("Incorrect email or password.")
-    now = utcnow()
-    if user.locked_until and user.locked_until > now:
-        minutes = max(1, int((user.locked_until - now).total_seconds() // 60) + 1)
-        raise Locked(f"Too many failed attempts. Try again in {minutes} minute(s).")
+    check_lock(user)
     if not security.verify_password(password, user.password_hash):
-        user.failed_logins += 1
-        if user.failed_logins >= s.max_failed_logins:
-            user.locked_until = now + timedelta(minutes=s.lockout_minutes)
-            user.failed_logins = 0
-        db.commit()  # the counter must survive the error response
+        count_failure(db, user)
         raise Unauthorized("Incorrect email or password.")
     if not user.is_active:
         raise Forbidden("This account is deactivated.")
-    user.failed_logins, user.locked_until, user.last_login_at = 0, None, now
     if security.password_needs_rehash(user.password_hash):
         user.password_hash = security.hash_password(password)
+    if user.two_factor:
+        return challenge(user)
+    user.failed_logins, user.locked_until, user.last_login_at = 0, None, utcnow()
     return _issue_tokens(db, user, user_agent)
 
 
