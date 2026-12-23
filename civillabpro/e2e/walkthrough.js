@@ -1,6 +1,6 @@
 // End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam (check its deflection and
 // crack width by calculation, revise it and compare the revisions with the screen and with each other, print it from the browser), a column, a circular column with a helix, a slab (its deflection calculated), a floor of slab panels (its deflection calculated),
-// isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a pile cap, a continuous beam (by coefficients and by elastic analysis, its deflection calculated), save, import a schedule of rates,
+// isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a pile cap, a pile cap for two columns, a continuous beam (by coefficients and by elastic analysis, its deflection calculated), save, import a schedule of rates,
 // write a rate analysis, reprice it and see an estimate priced from it offered the new rate, write an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
 // the link, the reviewer sets a password from it) who issues it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
@@ -291,7 +291,9 @@ let browser = null;
     { name: 'trapezoidal-footing', link: /New RCC trapezoidal footing/, key: '4925 x 3300/1500 x 1050', first: 'Plan',
       second: 'Section along the footing' },
     { name: 'strap-footing', link: /New RCC strap footing/, key: '1600 x 3200 x 700', first: 'Plan', second: 'Section along the strap' },
-    { name: 'pile-cap', link: /New RCC pile cap/, key: '4 (2 x 2) at 1500', first: 'Plan', second: 'Section along L' },
+    { name: 'pile-cap', link: /^New RCC pile cap$/, key: '4 (2 x 2) at 1500', first: 'Plan', second: 'Section along L' },
+    { name: 'combined-pile-cap', link: /New RCC pile cap for two columns/, key: '8 (4 x 2) at 1500', first: 'Plan',
+      second: 'Section along L, on the line of the columns' },
     { name: 'retaining-wall', link: /New RCC retaining wall/, key: '3500 x 350', first: 'Section through the wall',
       second: 'Elevation of the earth face' },
     { name: 'staircase', link: /New RCC staircase/, key: 'T12 @ 120', first: 'Section along the flight', second: 'Section across the waist' },

@@ -7,7 +7,7 @@ Built 17 December 2026; released in 0.12.0 on 21 December 2026. Top bars and sid
 | STR-021 pile cap (truss and bending methods) | done |
 | STR-051 top bars where piles in tension bend the cap upward; side-face bars in deep caps | done |
 | STR-050 three piles in a triangle, the cap's corners cut | done |
-| STR-065 caps for two or more columns | open |
+| STR-065 caps for two columns | done: a separate element, the pile cap for two columns ([note 45](45-combined-pile-cap.md)) |
 
 ## What it does
 
@@ -189,7 +189,7 @@ Other cases:
 ## Limits
 
 * One column at the cap's centre. The piles are in rows and columns at one spacing, or five, under a rectangular cap; or three in an equilateral triangle, P3 on the B axis, under a cap with its corners cut.
-* Caps for two or more columns are not covered (STR-065).
+* Caps for two columns are the separate element of [note 45](45-combined-pile-cap.md) (STR-065); three or more columns are STR-072.
 * On three piles the bands are alike, sized for the worst, and there are no top bars: a pile in tension is refused (interpretation 206).
 * Vertical load and moments only. Lateral loads on the piles, and the piles themselves, are not designed.
 * The bars are uniform across the cap. Top bars are given only where a face hogs, and the punching round a pile in tension is not checked (interpretation 191).
