@@ -214,10 +214,18 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * A throwaway local PostgreSQL cluster must not live in the scratchpad: its folder permissions get reset and the server aborts. Use the postgres user's home, `/var/lib/postgresql/`.
 * The repository root `.gitignore` ignores `fonts/` and `models/` for the other project; `civillabpro/.gitignore` re-includes them.
 * **SQLite migrations rebuild tables.** Alembic's batch mode copies, drops and renames a table for most changes (a column whose server default is an expression, such as `sa.false()`, among them). `alembic/env.py` turns SQLite's foreign keys off for a migration and refuses to commit one that leaves a dangling reference; without that, dropping the old `projects` deleted every design and estimate by cascade (the IDN-010 log entry). Prefer constant server defaults (`"0"`), and add a migration test with child rows for any change to a table others refer to.
+* A new import of a third-party package, or of a part of one not imported before, can break the desktop bundle even though every test passes from the checkout (the QR code's reportlab barcode package did, see the log). The desktop workflow does not run on backend changes: build the bundle (`python desktop/scripts/build_server.py` from a venv with the `desktop` extra) and start it, or dispatch the workflow.
 * Run a change to the server bundle against the bundled binary, not only from the checkout: `desktop/build/clp-server/clp-server --port 8013` with `CLP_ENV=production CLP_ALLOW_SQLITE=1 CLP_DATABASE_URL=sqlite:///... CLP_JWT_SECRET=<64 characters>`. A package that reads files relative to its own code can work from the checkout and on Windows, and still fail in the Linux bundle.
 * Library versions at 0.1.0 are recent majors (React 19, MUI 9, Vite 8, Tailwind 4, TypeScript 7, dockview-react 8, recharts 3, FastAPI 0.16x, SQLAlchemy 2.1). Check the installed typings before assuming an older API.
 
 ## Log
+
+### Since 0.12.0 (23 December 2026): the desktop bundle's server failed to start (a fix)
+
+* Found when STR-065 touched `desktop/main.js` and so ran the desktop workflow, the first run since STR-055: on Linux and Windows the packaged app's smoke test stopped with "The calculation server stopped (exit code 1)".
+* Cause: the two-factor QR code (IDN-015, `app/modules/identity/qr.py`) imports reportlab's QR encoder, and reportlab's barcode package imports its codes by name from strings (`barcode/widgets.py`), which PyInstaller cannot follow; the bundled server raised `ModuleNotFoundError: reportlab.graphics.barcode.code128` at start. The backend tests and the walkthrough run from the checkout, where every module is there, so nothing else caught it.
+* Fix: `desktop/scripts/build_server.py` collects `reportlab.graphics.barcode`'s submodules. Checked here on the rebuilt bundle (`desktop/build/clp-server/clp-server`): it starts, sets up two factors with the QR code, and designs all 17 elements with their PDF, Word, Excel and DXF.
+* Lesson, in the environment notes: the desktop workflow runs only on changes to the desktop, `serve.py` and `pyproject.toml`; a new import of a third-party package needs the bundle built and started here, or the workflow dispatched.
 
 ### Since 0.12.0 (23 December 2026): STR-065 the pile cap for two columns
 

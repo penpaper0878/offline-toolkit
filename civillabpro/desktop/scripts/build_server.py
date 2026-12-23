@@ -31,6 +31,9 @@ def main() -> int:
         # the app imports its modules by name (routers, the model registry, the engines) and reads its own fonts
         "--collect-submodules", "app", "--collect-data", "app",
         "--collect-submodules", "uvicorn", "--collect-data", "reportlab", "--collect-data", "ezdxf", "--collect-data", "docx",
+        # reportlab's barcode package imports its codes by name from strings (barcode/widgets.py) when the two-factor
+        # QR code (app/modules/identity/qr.py) imports its encoder, so PyInstaller cannot find them by itself
+        "--collect-submodules", "reportlab.graphics.barcode",
         # python-docx reads its templates at docx/parts/../templates, which needs docx/parts to be a folder (see the file)
         "--add-data", f"{ROOT / 'desktop' / 'scripts' / 'docx-parts.txt'}{SEP}docx/parts",
         # not used by a desktop install: PostgreSQL's driver, uvicorn's optional event loop, reloader and websockets, test tools
