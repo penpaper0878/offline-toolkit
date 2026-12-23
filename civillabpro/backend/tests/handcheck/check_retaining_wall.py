@@ -54,6 +54,9 @@ import sys
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+from earthwork_by_hand import dig, prismoid  # noqa: E402  (earthwork by hand)
 
 from app.modules.structural.domain.retaining_wall import RetainingWallInput, design_retaining_wall  # noqa: E402
 from app.modules.structural.domain.retaining_wall import _with as _WITH  # noqa: E402
@@ -75,7 +78,8 @@ from app.modules.structural.domain.retaining_wall import water_depth as _WD  # n
 
 BASE = dict(
     mark="RW1", length_mm=10000, wall="cantilever", counterfort_spacing_mm=3000, counterfort_thickness_mm=300, retained_height_mm=4000, soil_unit_weight_kn_m3=18, phi_deg=30, backfill_slope_deg=0, surcharge_kn_m2=10,
-    sbc_kn_m2=200, friction=0.5, founding_depth_mm=None, stem_top_mm=200, stem_base_mm=None, base_thickness_mm=None, toe_mm=None,
+    sbc_kn_m2=200, friction=0.5, founding_depth_mm=None, pcc_thickness_mm=75, pcc_margin_mm=150, working_space_mm=0,
+    side_slope=0, stem_top_mm=200, stem_base_mm=None, base_thickness_mm=None, toe_mm=None,
     heel_mm=None, steel_cost_ratio=10, load_factor=1.5, concrete_unit_weight_kn_m3=25, fck=25, fy=415, exposure="moderate", clear_cover_mm=None,
     max_aggregate_mm=20, stem_bar_dia_mm=None, base_bar_dia_mm=None, sliding_resistance="friction", key_depth_mm=None,
     water="drained", water_table_mm=0, saturated_unit_weight_kn_m3=20, earthquake="none", alpha_h=0.1, alpha_v=None, bearing_increase_pct=0,
@@ -120,6 +124,11 @@ CASES: list[tuple[str, dict] | tuple[str, dict, set[str]]] = [
     ("shear key, tall wall", dict(sliding_resistance="key", retained_height_mm=7000, stem_top_mm=250)),
     ("shear key, Fe250 M20", dict(sliding_resistance="key", fy=250, fck=20, exposure="mild")),
     ("shear key, poor soil founded deep", dict(sliding_resistance="key", sbc_kn_m2=120, friction=0.4, phi_deg=26, founding_depth_mm=1800)),
+    ("a working space and sloping sides", dict(founding_depth_mm=2000, working_space_mm=600, side_slope=0.5)),
+    ("shear key under a thick levelling course, steep sides", dict(sliding_resistance="key", key_depth_mm=400, pcc_thickness_mm=150, pcc_margin_mm=300,
+                                                                  side_slope=1.0)),
+    ("shear key within the levelling course", dict(sliding_resistance="key", key_depth_mm=300, pcc_thickness_mm=300)),
+    ("shear key, no levelling course", dict(sliding_resistance="key", pcc_thickness_mm=0, working_space_mm=300, side_slope=0.25)),
     ("base too narrow entered", dict(toe_mm=300, heel_mm=1500), {"overturning", "sliding", "middle_third", "bearing"}),
     ("water up to the top", dict(water="water_table", water_table_mm=0)),
     ("water table 2 m down", dict(water="water_table", water_table_mm=2000)),
@@ -1601,9 +1610,11 @@ def take_off(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     steel = sum(kg(dia, n, cl) for dia, n, cl in want)
     section = (tt + tb) / 2 * h + B * db + kw * ka
     tg = tt + (tb - tt) * hr / h
-    plan = (B + 300) * (Lw + 300)
-    exc = (plan * (df + 75) + kw * Lw * (ka - 75 if ky is not None else 0.0)) / 1e9  # the key's trench below the levelling course
-    pcc = (plan - kw * Lw) * 75 / 1e9  # the key passes through the levelling course
+    pt, pm, pw, slope = dig(s)
+    plan = (B + 2 * pm) * (Lw + 2 * pm)
+    pit = prismoid(B + 2 * pm + 2 * pw, Lw + 2 * pm + 2 * pw, df + pt, slope)  # one pit all round the panel
+    exc = (pit + kw * Lw * max(ka - pt, 0.0)) / 1e9  # the key's trench below the levelling course
+    pcc = (plan * pt - kw * Lw * min(ka, pt)) / 1e9  # the key passes through the levelling course
     below = (B * db + kw * ka + (tb + tg) / 2 * (df - db)) * Lw / 1e9  # the concrete below the ground in front
     figures = {
         "steel_kg": (steel, 0.05 + 1e-3 * steel),

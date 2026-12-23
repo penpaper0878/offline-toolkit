@@ -48,13 +48,14 @@ from app.engineering import is456_slabs as sl
 from app.engineering import polygon as pg
 from app.engineering.rebar import bar_area, bend_radius
 from app.engineering.trace import CalcSheet
+from app.modules.structural.domain import earthwork as ew
 from app.modules.structural.domain import footing as iso
 from app.modules.structural.domain.footing import BEND_90_VALUE, FOOTING_MIN_COVER, PRACTICAL_MIN_SPACING, bars_across
 
 _f, _n = iso._f, iso._n
 
 ELEMENT_TYPE = "pile_cap"
-ENGINE_VERSION = "1.2.0"
+ENGINE_VERSION = "1.3.0"
 PILES = "IS 2911 (Part 1/Sec 2):2010"
 CODE_BASIS = ("IS 456:2000", PILES, "IS 875 (Part 1):1987", "IS 2502:1963")
 REF = is456.CODE
@@ -121,6 +122,10 @@ class PileCapInput(BaseModel):
     depth_mm: float | None = _f(None, "Depth D", "Size", "mm", ge=300, le=3000, description="Blank: the least depth that passes")
     founding_depth_mm: float | None = _f(None, "Founding depth", "Size", "mm", blank="none", ge=300, le=10000,
                                          description="Ground to the underside of the cap, for the excavation and backfill. Blank: not measured")
+    pcc_thickness_mm: float = ew.pcc_thickness_field("the cap")
+    pcc_margin_mm: float = ew.pcc_margin_field("the cap")
+    working_space_mm: float = ew.working_space_field()
+    side_slope: float = ew.side_slope_field()
 
     fck: Literal[20, 25, 30, 35, 40] = _f(25, "Concrete grade", "Materials", "N/mm2", labels={str(g): f"M{g}" for g in (20, 25, 30, 35, 40)})
     fy: Literal[250, 415, 500, 550] = _f(415, "Steel", "Materials", "N/mm2", labels={str(g): f"Fe {g}" for g in is456.STEEL_GRADES})

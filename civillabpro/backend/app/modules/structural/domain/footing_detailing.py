@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from app.engineering.drawing import DrawingModel
 from app.engineering.rebar import bar_unit_weight
-from app.modules.structural.domain.earthwork import PCC_THICKNESS_MM, basis, earthwork
+from app.modules.structural.domain.earthwork import basis, box, dig_of, earthwork
 from app.modules.structural.domain.footing import BEND_LEG_DIAMETERS
 from app.modules.structural.domain.footing_outline import STEEP_SLOPE, Outline
 
@@ -67,7 +67,8 @@ def quantities(inp: FootingInput, reinf: dict[str, Any], bbs: dict[str, Any], fo
     L, B, D = out.L, out.B, out.D
     concrete = out.volume() * 1e-9
     steel = bbs["total_weight_kg"]
-    ew = earthwork([(L, B)], [], concrete, [(inp.column_width_mm, inp.column_depth_mm, D)], founding_mm)
+    dig = dig_of(inp)
+    ew = earthwork([box(0, L, 0, B)], [], concrete, [(inp.column_width_mm, inp.column_depth_mm, D)], founding_mm, dig)
     if out.top == "flat":
         line = "Reinforced concrete of the footing; formwork to its four sides."
     elif out.top == "stepped":
@@ -84,7 +85,7 @@ def quantities(inp: FootingInput, reinf: dict[str, Any], bbs: dict[str, Any], fo
         "steel_kg": round(steel, 1),
         "steel_kg_per_m3": round(steel / concrete, 1) if concrete > 0 else None,
         **ew.quantities(),
-        "basis": [line, *basis(ew, founding_mm)],
+        "basis": [line, *basis(ew, founding_mm, dig=dig)],
     }
 
 
@@ -127,8 +128,10 @@ def drawing(inp: FootingInput, reinf: dict[str, Any]) -> dict[str, Any]:
     # ------------------------------------------------------------------ section along L
     sec = model.view("elevation", "Section along L", "to scale")
     ts = max(L / 32.0, 0.12 * D)
-    pcc = PCC_THICKNESS_MM
-    sec.rect(-150, -pcc, L + 300, pcc, "support")  # levelling course
+    dig = dig_of(inp)
+    pcc, m = dig.pcc_thickness, dig.pcc_margin
+    if pcc > 0:
+        sec.rect(-m, -pcc, L + 2 * m, pcc, "support")  # levelling course
     if out.top == "flat":
         sec.rect(0, 0, L, D, "concrete")
     else:
@@ -150,7 +153,8 @@ def drawing(inp: FootingInput, reinf: dict[str, Any]) -> dict[str, Any]:
     else:
         sec.dim(L, 0, L, out.De, 1.6 * ts, f"D_e = {out.De:.0f}", ts)
         sec.dim(0, 0, 0, D, -1.6 * ts, f"D = {D:.0f}", ts)
-    sec.text(L / 2, -pcc - 3.6 * ts, f"{pcc:.0f} mm levelling course", 0.8 * ts, "middle")
+    if pcc > 0:
+        sec.text(L / 2, -pcc - 3.6 * ts, f"{pcc:.0f} mm levelling course", 0.8 * ts, "middle")
     sec.leader((L + dc) / 2 - 50, D + 0.6 * stub, (L + dc) / 2 + 0.15 * L, D + 0.75 * stub, "column bars (with the column)", ts)
 
     model.notes = [

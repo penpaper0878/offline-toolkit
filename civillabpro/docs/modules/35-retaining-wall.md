@@ -97,6 +97,7 @@ IS 456:2000 has no section on retaining walls. The wall is designed from its gen
     * the levelling course;
     * the excavation from the ground in front to the underside of the levelling course, and its backfill. The fill retained behind the wall is measured with the site's earthwork.
     * with a key: its concrete, and its trench below the levelling course in the excavation; the levelling course less by the key's width.
+    * the levelling course's thickness and margin, a working space and side slopes are inputs (EST-011, interpretation 214): the pit all round the panel widened by the working space and sloping; a key in a course as thick as it or thicker needs no trench, the course left out where it passes.
   * Drawings:
     * a section through the wall with every bar, the cut-off, the ground and the backfill, and the shear key with its bars and depth;
     * an elevation of the earth face over the first 3 m, with the bars stopped.

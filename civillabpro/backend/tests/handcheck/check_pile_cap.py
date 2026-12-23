@@ -21,7 +21,9 @@ From the clauses of IS 456:2000 and IS 2911 (Part 1/Sec 2):2010, by a different 
     trying each size of 10 to 16 mm, at most 300 mm apart;
   * the depth, the bar and the layout searched again with all of the above: the engine's depth passes by hand and 50 mm less
     fails with every bar; a smaller bar fails at its depth; under "fewest piles", every layout with fewer piles fails, three in a
-    triangle by its own hand check (check_pile_cap_triangle.py).
+    triangle by its own hand check (check_pile_cap_triangle.py);
+  * the earthwork with a working space and sloping sides: the prismoid in closed form (engine: Simpson's rule over the widened
+    plan, EST-011).
 
 Run:  python tests/handcheck/check_pile_cap.py
 """
@@ -36,12 +38,15 @@ from unittest import mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
+from earthwork_by_hand import dig, prismoid  # noqa: E402  (earthwork by hand)
+
 from app.modules.structural.domain.pile_cap import PileCapInput, design_pile_cap  # noqa: E402
 
 BASE = dict(
     mark="PC1", column_width_mm=500, column_depth_mm=500, column_bar_dia_mm=20, p_service_kn=3000, m_l_service_knm=0, m_b_service_knm=0,
     load_factor=1.5, unit_weight_kn_m3=25, layout="auto", pile_dia_mm=500, pile_action="friction", pile_spacing_mm=None, safe_load_kn=1000,
-    uplift_kn=0, embedment_mm=75, pile_bar_dia_mm=16, overhang_mm=150, depth_mm=None, founding_depth_mm=None, fck=25, fy=415,
+    uplift_kn=0, embedment_mm=75, pile_bar_dia_mm=16, overhang_mm=150, depth_mm=None, founding_depth_mm=None, pcc_thickness_mm=75, pcc_margin_mm=150,
+    working_space_mm=0, side_slope=0, fck=25, fy=415,
     exposure="moderate", clear_cover_mm=None, max_aggregate_mm=20, bar_dia_mm=None,
 )
 
@@ -555,9 +560,16 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
 
 
 # Earthwork (interpretation 121) for the defaults founded at 1500: plan 2300 x 2300 x 800; levelling course 2.6 x 2.6 x 0.075 =
-# 0.507 m3; excavation 2.6 x 2.6 x 1.575 = 10.647 m3; backfill 10.647 - 0.507 - 4.232 - 0.5 x 0.5 x 0.7 = 5.733 m3.
+# 0.507 m3; excavation 2.6 x 2.6 x 1.575 = 10.647 m3; backfill 10.647 - 0.507 - 4.232 - 0.5 x 0.5 x 0.7 = 5.733 m3. With a working
+# space of 300 mm and sides at 1 in 2 (EST-011): the pit 3200 square at its bottom, 1575 deep, 1.575 x 3.2^2 + 0.5 x 1.575^2 x 6.4
+# + 4/3 x 0.25 x 1.575^3 = 16.128 + 7.938 + 1.302 = 25.368 m3; backfill 25.368 - 0.507 - 4.232 - 0.175 = 20.454 m3.
 EARTH: list[tuple[str, dict, dict[str, float] | None]] = [
     ("base founded at 1500", dict(founding_depth_mm=1500), {"pcc_m3": 0.507, "excavation_m3": 10.647, "backfill_m3": 5.733}),
+    ("base, working space 300, sides 1 in 2", dict(founding_depth_mm=1500, working_space_mm=300, side_slope=0.5),
+     {"pcc_m3": 0.507, "excavation_m3": 25.368, "backfill_m3": 20.454}),
+    ("no levelling course, sides 1 in 1", dict(founding_depth_mm=2000, pcc_thickness_mm=0, side_slope=1.0), None),
+    ("2 x 3 piles, 100 mm course 300 beyond, working space 600", dict(p_service_kn=5000, founding_depth_mm=2500, pcc_thickness_mm=100,
+                                                                      pcc_margin_mm=300, working_space_mm=600, side_slope=0.75), None),
     ("base, no founding depth", dict(), None),
     ("top bars both ways, side-face bars", dict(p_service_kn=1200, m_l_service_knm=1300, m_b_service_knm=1300, uplift_kn=600, safe_load_kn=1400,
                                                 layout="2x2"), None),
@@ -568,11 +580,12 @@ EARTH: list[tuple[str, dict, dict[str, float] | None]] = [
 def earth(name: str, s: dict, res: dict, worked: dict[str, float] | None) -> tuple[int, list[str]]:
     q, d = res["quantities"], res["data"]
     L, B, D = d["L"], d["B"], d["D"]
-    P = (L + 300) * (B + 300)
-    want = {"pcc_m3": P * 75 / 1e9, "concrete_m3": L * B * D / 1e9, "formwork_m2": 2 * (L + B) * D / 1e6}
+    t, m, w, slope = dig(s)
+    P = (L + 2 * m) * (B + 2 * m)
+    want = {"pcc_m3": P * t / 1e9, "concrete_m3": L * B * D / 1e9, "formwork_m2": 2 * (L + B) * D / 1e6}
     Df = s.get("founding_depth_mm")
     if Df is not None and Df >= D:
-        want["excavation_m3"] = P * (Df + 75) / 1e9
+        want["excavation_m3"] = prismoid(L + 2 * m + 2 * w, B + 2 * m + 2 * w, Df + t, slope) / 1e9
         want["backfill_m3"] = want["excavation_m3"] - want["pcc_m3"] - want["concrete_m3"] - s["column_width_mm"] * s["column_depth_mm"] * (Df - D) / 1e9
     elif "excavation_m3" in q or "backfill_m3" in q:
         return 1, [f"{name}: earthwork measured without a founding depth below the cap's top"]

@@ -244,7 +244,7 @@ def _ids(r):
 def test_passive_pressure_in_front_of_the_base():
     r = design_retaining_wall(RetainingWallInput(sliding_resistance="passive"))
     d = r["data"]
-    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 27 and r["engine_version"] == "1.8.0"
+    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 27 and r["engine_version"] == "1.9.0"
     assert d["kp"] == pytest.approx(3.0) == pytest.approx(rw.kp_rankine(30)) and d["key"] is None and "key" not in d["mesh"]
     # on the base's front face, 350 deep, its underside 1.25 m below the ground in front
     assert d["pp"] == pytest.approx(3 * 18 * 0.35 * (2 * 1.25 - 0.35) / 2)
@@ -466,7 +466,7 @@ def test_water_validation_and_stop():
 def test_water_outputs():
     r = design_retaining_wall(RetainingWallInput(**WET, water_table_mm=4500, sliding_resistance="passive"))
     json.dumps(r, allow_nan=False)
-    assert r["engine_version"] == "1.8.0" and r["reinforcement"]["water"] == 4500
+    assert r["engine_version"] == "1.9.0" and r["reinforcement"]["water"] == 4500
     view = r["drawing"]["views"][0]
     marks = [i for i in view["items"] if i["t"] == "line" and i["layer"] == "centerline"]
     assert len(marks) == 2 and all(i["y1"] == i["y2"] == r["data"]["H"] - 4500 for i in marks)  # behind, and in front below the ground
@@ -612,7 +612,7 @@ def test_earthquake_validation():
 def test_earthquake_outputs():
     r = design_retaining_wall(RetainingWallInput(**QUAKE, sliding_resistance="key", bearing_increase_pct=25))
     json.dumps(r, allow_nan=False)
-    assert r["status"] == "ok" and r["engine_version"] == "1.8.0" and "IS 1893 (Part 3):2014" in r["code_basis"]
+    assert r["status"] == "ok" and r["engine_version"] == "1.9.0" and "IS 1893 (Part 3):2014" in r["code_basis"]
     titles = [s["title"] for s in r["sheet"]["sections"]]
     assert titles[5:] == ["6. Earthquake", "7. Stem", "8. Heel and toe", "9. Development of the bars", "10. Shear key"]
     ids = {i["id"] for s in r["sheet"]["sections"] for i in s["items"] if i["kind"] == "check"}
@@ -800,7 +800,7 @@ def test_a_thinner_wider_base_that_costs_less():
     inp = RetainingWallInput(**TALL)
     r = design_retaining_wall(inp)
     d, w, q = r["data"], r["data"]["widened"], r["quantities"]
-    assert r["status"] == "ok" and _failed(r) == [] and r["engine_version"] == "1.8.0"
+    assert r["status"] == "ok" and _failed(r) == [] and r["engine_version"] == "1.9.0"
     assert (d["B"], d["db"], d["toe"]) == (4250, 550, 1000) and r["key_results"][0]["value"] == "4250 x 550"
     assert w == {"B0": 4050, "db0": 950, "toe0": 1300, "steel0": 3749.9, "concrete0": 58.95, "steel": q["steel_kg"],
                  "concrete": q["concrete_m3"], "ratio": 10}
@@ -921,7 +921,7 @@ def test_counterfort_validation_and_stop():
 def test_counterfort_worked_example():
     r = design_retaining_wall(RetainingWallInput(**CF6))
     d = r["data"]
-    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 52 and r["engine_version"] == "1.8.0"
+    assert r["status"] == "ok" and _failed(r) == [] and r["checks_total"] == 52 and r["engine_version"] == "1.9.0"
     assert (d["h"], d["db"], d["tb"], d["tt"], d["toe"], d["heel"], d["B"]) == (6700, 550, 250, 250, 1400, 3700, 5350)
     assert d["panel"] == {"n": 4, "s": 2620, "a": 1070} and d["widened"]["db0"] == 850
     h, s, gf = 6.7, 2.62, 1.5
@@ -1077,7 +1077,7 @@ def test_earthquake_with_water_to_the_top_by_closed_forms():
 def test_earthquake_with_water_part_way_down():
     r = design_retaining_wall(RetainingWallInput(**QW, water_table_mm=2000, sliding_resistance="key", friction=0.6, alpha_h=0.06))
     d = r["data"]
-    assert r["status"] == "ok" and _failed(r) == [] and r["engine_version"] == "1.8.0" and d["B"] == 6400 and d["db"] == 500
+    assert r["status"] == "ok" and _failed(r) == [] and r["engine_version"] == "1.9.0" and d["B"] == 6400 and d["db"] == 500
     hv, zw, g, gb = d["hv"] / 1000, 2.0, 18.0, 20.0 - rw.WATER
     f_dry, f_wet = g * zw ** 2 / 2, g * zw * (hv - zw) + gb * (hv - zw) ** 2 / 2
     for c in d["quake"]["cases"]:

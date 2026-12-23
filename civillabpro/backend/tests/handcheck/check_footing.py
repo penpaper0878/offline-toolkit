@@ -16,7 +16,9 @@ From the clauses of IS 456:2000, by a different route where one exists:
     interpretation 133): the closed-form J_c of a rectangular perimeter, d a1^3/6 + a1 d^3/6 + d a2 a1^2/2, and the two
     stresses added at the corner (engine: the property summed piece by piece over any outline);
   * plans enlarged to anchor the bars: the development length of a T10 bar against the projection
-    (engine: a search over depths and bar sizes at growing plans).
+    (engine: a search over depths and bar sizes at growing plans);
+  * the earthwork with a working space and sloping sides: the prismoid in closed form (engine: Simpson's rule over the
+    widened plan, EST-011).
 
 Run:  python tests/handcheck/check_footing.py
 """
@@ -31,9 +33,13 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
 from app.modules.structural.domain.footing import FootingInput, design_footing  # noqa: E402
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from earthwork_by_hand import dig, prismoid  # noqa: E402  (earthwork by hand)
+
 BASE = dict(
     mark="F1", column_width_mm=300, column_depth_mm=450, p_service_kn=800, m_l_service_knm=0, m_b_service_knm=0, load_factor=1.5,
-    self_weight_pct=10, sbc_kn_m2=200, founding_depth_mm=None, length_mm=None, width_mm=None, depth_mm=None, fck=25, fy=415, exposure="moderate",
+    self_weight_pct=10, sbc_kn_m2=200, founding_depth_mm=None, pcc_thickness_mm=75, pcc_margin_mm=150, working_space_mm=0, side_slope=0,
+    length_mm=None, width_mm=None, depth_mm=None, fck=25, fy=415, exposure="moderate",
     clear_cover_mm=None, max_aggregate_mm=20, bar_dia_mm=None, pressure_for_design="linear", top="flat", edge_depth_mm=None, top_margin_mm=75,
     step_offset_mm=None,
 )
@@ -264,8 +270,21 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
 # plan beside the footing, up to its top, and the whole plan above it to the ground, less the column there. By hand for the base
 # footing founded at 1500: plan 2500 x 2350; levelling course 0.441 m3 (0.440625); excavation 2.5 x 2.35 x 1.575 = 9.253 m3;
 # backfill (5.875 - 4.51) x 0.45 + 5.875 x 1.05 - 0.3 x 0.45 x 1.05 = 6.641 m3 (6.64125).
+# With a working space of 300 mm and sides at 1 in 2 (EST-011, interpretation 214) the pit is 3100 x 2950 at its bottom, 1575 deep:
+# 1.575 x 3.1 x 2.95 + 0.5 x 1.575^2 x (3.1 + 2.95) + 4/3 x 0.25 x 1.575^3 = 14.403 + 7.504 + 1.302 = 23.210 m3 (23.20959375); the
+# backfill gains all that the pit gains, 23.210 - 9.253 = 13.956, so 20.598 m3 (20.59771875). A 100 mm course 100 mm beyond:
+# 2400 x 2250, 0.540 m3; excavation 5.4 x 1.6 = 8.640 m3; backfill (5.4 - 4.51) x 0.45 + 5.4 x 1.05 - 0.14175 = 5.929 m3 (5.92875).
 EARTH: list[tuple[str, dict, dict[str, float] | None]] = [
     ("base founded at 1500", dict(founding_depth_mm=1500), {"pcc_m3": 0.440625, "excavation_m3": 9.253125, "backfill_m3": 6.64125}),
+    ("base, working space 300, sides 1 in 2", dict(founding_depth_mm=1500, working_space_mm=300, side_slope=0.5),
+     {"pcc_m3": 0.440625, "excavation_m3": 23.20959375, "backfill_m3": 20.59771875}),
+    ("base, 100 mm course 100 mm beyond", dict(founding_depth_mm=1500, pcc_thickness_mm=100, pcc_margin_mm=100),
+     {"pcc_m3": 0.54, "excavation_m3": 8.64, "backfill_m3": 5.92875}),
+    ("no levelling course, working space 600, sides 1 in 1", dict(founding_depth_mm=2000, pcc_thickness_mm=0, working_space_mm=600, side_slope=1.0),
+     None),
+    ("long footing, sides 1.5 to 1, wide course", dict(length_mm=4000, width_mm=2000, column_depth_mm=600, p_service_kn=1200, founding_depth_mm=2400,
+                                                       side_slope=1.5, pcc_thickness_mm=150, pcc_margin_mm=450), None),
+    ("thin course, no margin, working space only", dict(founding_depth_mm=1200, pcc_thickness_mm=50, pcc_margin_mm=0, working_space_mm=1000), None),
     ("base, no founding depth", dict(), None),
     ("long footing founded at 2400", dict(length_mm=4000, width_mm=2000, column_depth_mm=600, p_service_kn=1200, founding_depth_mm=2400), None),
     ("heavy, founded at the footing's top", dict(column_width_mm=400, column_depth_mm=400, p_service_kn=1800, sbc_kn_m2=250, founding_depth_mm=None), None),
@@ -276,12 +295,16 @@ EARTH: list[tuple[str, dict, dict[str, float] | None]] = [
 def earth(name: str, s: dict, res: dict, worked: dict[str, float] | None) -> tuple[int, list[str]]:
     q, d = res["quantities"], res["data"]
     L, B, D = d["L"], d["B"], d["D"]
-    P = (L + 300) * (B + 300)
-    want = {"pcc_m3": P * 75 / 1e9}
+    t, m, w, slope = dig(s)
+    P = (L + 2 * m) * (B + 2 * m)
+    want = {"pcc_m3": P * t / 1e9}
     Df = s.get("founding_depth_mm")
     if Df is not None and Df >= D:
-        want["excavation_m3"] = P * (Df + 75) / 1e9
-        want["backfill_m3"] = ((P - L * B) * D + P * (Df - D) - s["column_width_mm"] * s["column_depth_mm"] * (Df - D)) / 1e9
+        V = prismoid(L + 2 * m + 2 * w, B + 2 * m + 2 * w, Df + t, slope)
+        want["excavation_m3"] = V / 1e9
+        # the ring beside the footing up to its top, the plan above it to the ground less the column, and all the pit adds beyond
+        # the levelling course's plan
+        want["backfill_m3"] = ((P - L * B) * D + P * (Df - D) - s["column_width_mm"] * s["column_depth_mm"] * (Df - D) + V - P * (Df + t)) / 1e9
     elif "excavation_m3" in q or "backfill_m3" in q:
         return 1, [f"{name}: earthwork measured without a founding depth below the footing's top"]
     bad = [f"{name}: {k} engine {q.get(k)} hand {v:.4f}" for k, v in want.items() if q.get(k) is None or abs(q[k] - v) > 0.0005 + 1e-9]

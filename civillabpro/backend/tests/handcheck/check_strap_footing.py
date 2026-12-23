@@ -10,7 +10,10 @@ From the clauses of IS 456:2000, by a different route where one exists:
   * steel areas by bisection of the stress block (engine: Annex G closed form); tau_c by the SP 16 formula (engine: Table 19);
   * stirrup spacings from Cl. 40.4(a) and 26.5.1.6 recomputed;
   * pad 2 by the isolated footing's own hand check (check_footing.py), written independently of the isolated footing engine;
-  * pad 1, bearing and development recomputed line by line.
+  * pad 1, bearing and development recomputed line by line;
+  * the earthwork where the pads' pits and the strap's trench meet, with a working space and sloping sides: inclusion and
+    exclusion over the rectangles, each common part integrated exactly (engine: the union's area from boxes, Simpson's rule
+    between the depths where it changes form, EST-011).
 
 Run:  python tests/handcheck/check_strap_footing.py
 """
@@ -27,13 +30,17 @@ sys.path.insert(0, str(HERE.parents[1]))
 
 from app.modules.structural.domain.strap_footing import StrapFootingInput, design_strap_footing  # noqa: E402
 
+sys.path.insert(0, str(HERE))
+from earthwork_by_hand import dig, union_of_rectangles  # noqa: E402  (earthwork by hand)
+
 _spec = importlib.util.spec_from_file_location("check_footing", HERE / "check_footing.py")
 iso = importlib.util.module_from_spec(_spec)  # type: ignore[arg-type]
 _spec.loader.exec_module(iso)  # type: ignore[union-attr]
 
 BASE = dict(
     mark="SF1", column1_width_mm=400, column1_depth_mm=400, p1_service_kn=800, column2_width_mm=450, column2_depth_mm=450, p2_service_kn=1200,
-    spacing_mm=4500, left_end_mm=None, load_factor=1.5, self_weight_pct=10, sbc_kn_m2=200, founding_depth_mm=None, pad1_length_mm=None, pad1_width_mm=None,
+    spacing_mm=4500, left_end_mm=None, load_factor=1.5, self_weight_pct=10, sbc_kn_m2=200, founding_depth_mm=None, pcc_thickness_mm=75, pcc_margin_mm=150,
+    working_space_mm=0, side_slope=0, pad1_length_mm=None, pad1_width_mm=None,
     pad1_depth_mm=None, pad2_length_mm=None, pad2_width_mm=None, pad2_depth_mm=None, strap_width_mm=None, strap_depth_mm=None, fck=25, fy=415,
     exposure="moderate", clear_cover_mm=None, max_aggregate_mm=20, bar_dia_mm=None,
 )
@@ -262,8 +269,18 @@ def check(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
 # 2750 x 2750 = 7.5625 m2; levelling course 14.2125 x 0.075 = 1.0659 m3; excavation 14.2125 x 1.575 + 0.4 x (1.875 - 0.3) x 1.5
 # = 22.3847 + 0.945 = 23.3297 m3; backfill 14.2125 x 1.5 - 3.584 - 3.00125 - 0.4 x (1.6 x 0.1 + 2.025 x 0.3) - 0.4 x 0.3 x 0.8
 # + 0.4 x 1.575 x 0.7 - (0.16 + 0.2025) x 0.7 = 21.31875 - 6.58525 - 0.307 - 0.096 + 0.441 - 0.25375 = 14.5178 m3.
+# With a working space of 300 mm and vertical sides (EST-011, interpretation 214): the pits 2500 x 4100 = 10.25 m2 and
+# 3350 x 3350 = 11.2225 m2 at 1575; the strap's trench 1000 wide reaches from pad 1's pit at 1600 + 150 + 300 = 2050 to pad 2's at
+# 3475 - 450 = 3025, 975 long, at 1500 (narrower than either pit, so all of it beyond them): 21.4725 x 1.575 + 1.0 x 0.975 x 1.5
+# = 33.8192 + 1.4625 = 35.2817 m3 (35.2816875); the backfill gains all the pits add, 35.2817 - 23.3297, so 26.4698 m3 (26.46975).
 EARTH: list[tuple[str, dict, dict[str, float] | None]] = [
     ("base founded at 1500", dict(founding_depth_mm=1500), {"pcc_m3": 1.0659375, "excavation_m3": 23.3296875, "backfill_m3": 14.51775}),
+    ("base, working space 300", dict(founding_depth_mm=1500, working_space_mm=300),
+     {"pcc_m3": 1.0659375, "excavation_m3": 35.2816875, "backfill_m3": 26.46975}),
+    ("base, working space 300, sides 1 in 2: the pits meet", dict(founding_depth_mm=1500, working_space_mm=300, side_slope=0.5), None),
+    ("no levelling course, sides 1 in 1", dict(founding_depth_mm=2000, pcc_thickness_mm=0, side_slope=1.0), None),
+    ("long spacing, thick course, steep sides", dict(spacing_mm=7000, founding_depth_mm=2500, pcc_thickness_mm=150, pcc_margin_mm=300,
+                                                     working_space_mm=600, side_slope=0.25), None),
     ("base, no founding depth", dict(), None),
     ("long spacing founded at 2500", dict(spacing_mm=7000, founding_depth_mm=2500), None),
     ("strap widened beyond column 1, founded at 1800", dict(column1_width_mm=300, column1_depth_mm=300, p1_service_kn=1600, p2_service_kn=1800,
@@ -279,17 +296,24 @@ def earth(name: str, s: dict, res: dict, worked: dict[str, float] | None) -> tup
     b, Ds, x_end = d["strap"]["b"], d["strap"]["D"], d["strap"]["x_end"]
     left2, right2 = d["x2"] - L2 / 2, d["x2"] + L2 / 2
     gap, over2, beyond = left2 - L1, min(x_end, right2) - left2, max(x_end - right2, 0.0)
-    P1, P2 = (L1 + 300) * (B1 + 300), (L2 + 300) * (B2 + 300)
-    want = {"pcc_m3": (P1 + P2) * 75 / 1e9}
+    t, m, w, slope = dig(s)
+    P1, P2 = (L1 + 2 * m) * (B1 + 2 * m), (L2 + 2 * m) * (B2 + 2 * m)
+    want = {"pcc_m3": (P1 + P2) * t / 1e9}
     Df = s.get("founding_depth_mm")
-    if gap < 300:
+    if gap < 2 * m:
         return 0, [f"{name}: the levelling courses overlap; choose a case with the pads further apart"]
     if Df is not None and Df >= max(D1, D2, Ds):
-        want["excavation_m3"] = ((P1 + P2) * (Df + 75) + b * (gap - 300 + max(beyond - 150, 0.0)) * Df) / 1e9
+        # the pits under the levelling courses and the strap's trench, centred on the strap's line; dug once where they meet
+        parts = [(-m, L1 + m, -B1 / 2 - m, B1 / 2 + m, Df + t), (left2 - m, right2 + m, -B2 / 2 - m, B2 / 2 + m, Df + t),
+                 (L1, left2, -b / 2, b / 2, Df)] + ([(right2, x_end, -b / 2, b / 2, Df)] if beyond > 0 else [])
+        V = union_of_rectangles(parts, w, slope)
+        want["excavation_m3"] = V / 1e9
+        trench = gap - 2 * m + max(beyond - m, 0.0)  # the strap's length beyond the levelling courses
         fill = P1 * Df - L1 * B1 * D1 + P2 * Df - L2 * B2 * D2
         fill -= b * (L1 * max(Ds - D1, 0.0) + over2 * max(Ds - D2, 0.0))  # the strap standing above each pad
-        fill -= b * (300 + min(beyond, 150.0)) * Ds  # the strap within the margins of the levelling courses
-        fill += b * (gap - 300 + max(beyond - 150, 0.0)) * (Df - Ds)  # the soil over the strap in its own trench
+        fill -= b * (2 * m + min(beyond, m)) * Ds  # the strap within the margins of the levelling courses
+        fill += b * trench * (Df - Ds)  # the soil over the strap in its own trench
+        fill += V - ((P1 + P2) * (Df + t) + b * trench * Df)  # all that the working space and the slopes add
         fill -= s["column1_width_mm"] * s["column1_depth_mm"] * (Df - max(Ds, D1)) + s["column2_width_mm"] * s["column2_depth_mm"] * (Df - max(Ds, D2))
         want["backfill_m3"] = fill / 1e9
     elif "excavation_m3" in q or "backfill_m3" in q:

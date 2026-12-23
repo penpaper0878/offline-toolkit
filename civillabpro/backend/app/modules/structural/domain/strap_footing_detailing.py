@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from app.engineering.drawing import DrawingModel
 from app.engineering.rebar import bar_unit_weight
-from app.modules.structural.domain.earthwork import PCC_MARGIN_MM, PCC_THICKNESS_MM, basis, earthwork
+from app.modules.structural.domain.earthwork import basis, box, dig_of, earthwork
 
 if TYPE_CHECKING:
     from app.modules.structural.domain.strap_footing import Pad1, Strap, StrapFootingInput
@@ -146,10 +146,11 @@ def quantities(inp: StrapFootingInput, reinf: dict[str, Any], bbs: dict[str, Any
     formwork = (2 * (L1 + B1) * D1 + 2 * (L2 + B2) * D2 + 2 * Ds * (left2 - L1) + 2 * max(Ds - D1, 0) * L1
                 + 2 * max(Ds - D2, 0) * over2 + (2 * Ds + b) * beyond) * 1e-6
     steel = bbs["total_weight_kg"]
-    m = PCC_MARGIN_MM
-    trenches = [(b, max(left2 - L1 - 2 * m, 0)), (b, max(x_end - right2 - m, 0))]  # between the pads, and past a short pad 2
+    dig = dig_of(inp)
+    # the strap between the pads, and past a short pad 2, dug to the founding level where no levelling course is under it
+    trenches = [box(L1, left2, -b / 2, b / 2)] + ([box(right2, x_end, -b / 2, b / 2)] if x_end > right2 else [])
     cols = [(inp.column1_width_mm, inp.column1_depth_mm, max(Ds, D1)), (inp.column2_width_mm, inp.column2_depth_mm, max(Ds, D2))]
-    ew = earthwork([(L1, B1), (L2, B2)], trenches, concrete, cols, founding_mm)
+    ew = earthwork([box(0, L1, -B1 / 2, B1 / 2), box(left2, right2, -B2 / 2, B2 / 2)], trenches, concrete, cols, founding_mm, dig)
     return {
         "length_m": round(x_end / 1000.0, 3),
         "concrete_m3": round(concrete, 3),
@@ -158,9 +159,11 @@ def quantities(inp: StrapFootingInput, reinf: dict[str, Any], bbs: dict[str, Any
         "steel_kg_per_m3": round(steel / concrete, 1) if concrete > 0 else None,
         **ew.quantities(),
         "basis": ["Reinforced concrete of the two pads and the strap; formwork to their sides.",
-                  *basis(ew, founding_mm, "the pads", "the columns, from the top of the strap", "the pads and the strap"),
-                  *([f"Between the levelling courses the strap's trench is its width, {b:.0f} mm, down to the founding level; the loose fill or gap "
-                     "that keeps the strap off the soil is not measured."] if founding_mm is not None else [])],
+                  *basis(ew, founding_mm, "the pads", "the columns, from the top of the strap", "the pads and the strap", dig),
+                  *([f"Between the levelling courses the strap's trench is its width, {b:.0f} mm"
+                     + (", and the working space each side," if dig.working_space > 0 else ",") + " down to the founding level; where it meets the "
+                     "pads' pits the ground is dug once; the loose fill or gap that keeps the strap off the soil is not measured."]
+                    if founding_mm is not None else [])],
     }
 
 
@@ -205,9 +208,11 @@ def drawing(inp: StrapFootingInput, reinf: dict[str, Any]) -> dict[str, Any]:
     # ------------------------------------------------------------------ elevation along the strap
     el = model.view("elevation", "Section along the strap", "to scale")
     te = max(x_end / 40.0, 0.12 * Ds)
-    pcc = PCC_THICKNESS_MM
-    el.rect(-150, -pcc, L1 + 300, pcc, "support")
-    el.rect(x2 - L2 / 2 - 150, -pcc, L2 + 300, pcc, "support")
+    dig = dig_of(inp)
+    pcc, m = dig.pcc_thickness, dig.pcc_margin
+    if pcc > 0:
+        el.rect(-m, -pcc, L1 + 2 * m, pcc, "support")
+        el.rect(x2 - L2 / 2 - m, -pcc, L2 + 2 * m, pcc, "support")
     el.rect(0, 0, L1, D1, "concrete")
     el.rect(x2 - L2 / 2, 0, L2, D2, "concrete")
     el.rect(0, 0, x_end, Ds, "concrete")
@@ -239,7 +244,8 @@ def drawing(inp: StrapFootingInput, reinf: dict[str, Any]) -> dict[str, Any]:
     # ------------------------------------------------------------------ section across pad 1
     sx = model.view("section", "Section across pad 1", "to scale")
     ts = max(B1 / 24.0, 0.12 * Ds)
-    sx.rect(-150, -pcc, B1 + 300, pcc, "support")
+    if pcc > 0:
+        sx.rect(-m, -pcc, B1 + 2 * m, pcc, "support")
     sx.rect(0, 0, B1, D1, "concrete")
     sx.rect((B1 - b) / 2, 0, b, Ds, "concrete")
     across = p1["across"]

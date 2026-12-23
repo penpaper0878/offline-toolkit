@@ -243,7 +243,7 @@ def _check(r, cid):
 def test_nothing_new_entered_changes_nothing():
     r = design_combined_footing(CombinedFootingInput())
     d = r["data"]
-    assert r["engine_version"] == "1.4.0" and "IS 875 (Part 1):1987" in r["code_basis"]
+    assert r["engine_version"] == "1.5.0" and "IS 875 (Part 1):1987" in r["code_basis"]
     assert d["stability"] is None and d["m_across"] == 0 and d["mb1"] == d["mb2"] == 0
     assert all(b["contact"] == d["B"] and b["mb"] == 0 for b in d["bands"])
     assert not any(s["title"].startswith("7.") for s in r["sheet"]["sections"])

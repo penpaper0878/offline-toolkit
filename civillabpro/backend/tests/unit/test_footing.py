@@ -334,7 +334,7 @@ def test_outline_geometry():
 
 def test_flat_footing_is_unchanged_by_the_new_options():
     r = design_footing(FootingInput())
-    assert r["engine_version"] == "1.5.0" and r["data"]["top"] == "flat" and r["data"]["D_edge"] == r["data"]["D"] == 450.0
+    assert r["engine_version"] == "1.6.0" and r["data"]["top"] == "flat" and r["data"]["D_edge"] == r["data"]["D"] == 450.0
     assert not any(k.endswith(("_step", "_slope")) or "_step_" in k or "_slope_" in k for k in checks(r))
     assert r["checks_total"] == 16 and r["quantities"]["concrete_m3"] == pytest.approx(2.2 * 2.05 * 0.45, abs=1e-3)
 

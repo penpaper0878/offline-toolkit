@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from app.engineering.drawing import DrawingModel
 from app.engineering.rebar import bar_unit_weight
 from app.modules.structural.domain.combined_footing_detailing import _band_positions, _ceil5, _dist_positions, distribution_counts
-from app.modules.structural.domain.earthwork import PCC_MARGIN_MM, PCC_THICKNESS_MM, basis, earthwork
+from app.modules.structural.domain.earthwork import basis, box, dig_of, earthwork
 
 if TYPE_CHECKING:
     from app.modules.structural.domain.trapezoidal_footing import Fan, Plan, TrapezoidalFootingInput, Trial
@@ -131,7 +131,9 @@ def quantities(inp: TrapezoidalFootingInput, reinf: dict[str, Any], bbs: dict[st
     side = math.hypot(L, (B1 - B2) / 2.0)
     steel = bbs["total_weight_kg"]
     cols = [(inp.column1_width_mm, inp.column1_depth_mm, D), (inp.column2_width_mm, inp.column2_depth_mm, D)]
-    ew = earthwork([(L, b_mean)], [], concrete, cols, founding_mm)  # the levelling course: (L + 2 m)(mean width + 2 m), m = PCC_MARGIN_MM
+    dig = dig_of(inp)
+    m = dig.pcc_margin
+    ew = earthwork([box(0, L, 0, b_mean)], [], concrete, cols, founding_mm, dig)  # the levelling course: (L + 2 m)(mean width + 2 m)
     return {
         "length_m": round(L / 1000.0, 3),
         "concrete_m3": round(concrete, 3),
@@ -140,9 +142,9 @@ def quantities(inp: TrapezoidalFootingInput, reinf: dict[str, Any], bbs: dict[st
         "steel_kg_per_m3": round(steel / concrete, 1) if concrete > 0 else None,
         **ew.quantities(),
         "basis": ["Reinforced concrete of the footing, a trapezoid (B_1 + B_2) L / 2 in plan; formwork to its two ends and two sloping sides.",
-                  *basis(ew, founding_mm, columns="the columns"),
-                  f"The levelling course reaches {PCC_MARGIN_MM:.0f} mm beyond each end and each sloping side, measured across: "
-                  f"(L + {2 * PCC_MARGIN_MM:.0f}) ((B_1 + B_2)/2 + {2 * PCC_MARGIN_MM:.0f}) in plan."],
+                  *basis(ew, founding_mm, columns="the columns", dig=dig),
+                  f"The levelling course reaches {m:.0f} mm beyond each end and each sloping side, measured across: "
+                  f"(L + {2 * m:.0f}) ((B_1 + B_2)/2 + {2 * m:.0f}) in plan; the excavation is taken on that rectangle."],
     }
 
 
@@ -211,8 +213,10 @@ def drawing(inp: TrapezoidalFootingInput, reinf: dict[str, Any]) -> dict[str, An
     # ------------------------------------------------------------------ section along L
     sec = model.view("elevation", "Section along the footing", "to scale")
     ts = max(L / 40.0, 0.12 * D)
-    pcc = PCC_THICKNESS_MM
-    sec.rect(0, -pcc, L + 150, pcc, "support")  # no levelling course beyond the property line
+    dig = dig_of(inp)
+    pcc, m = dig.pcc_thickness, dig.pcc_margin
+    if pcc > 0:
+        sec.rect(0, -pcc, L + m, pcc, "support")  # no levelling course beyond the property line
     sec.rect(0, 0, L, D, "concrete")
     stub = max(1.0 * D, 600.0)
     for col in cols:
@@ -246,7 +250,7 @@ def drawing(inp: TrapezoidalFootingInput, reinf: dict[str, Any]) -> dict[str, An
     sec.leader(0.70 * L, y_bot, 0.74 * L, -pcc - 2.6 * ts, f"bottom: {bot['label']}", ts)
     sec.dim(0, -pcc, L, -pcc, -1.4 * ts, f"{L:.0f}", ts)
     sec.dim(L, 0, L, D, 1.6 * ts, f"D = {D:.0f}", ts)
-    sec.text(L / 2, -pcc - 4.2 * ts, f"{pcc:.0f} mm levelling course; the ticks below mark the bands of bars across under the columns", 0.8 * ts,
+    sec.text(L / 2, -pcc - 4.2 * ts, (f"{pcc:.0f} mm levelling course; the ticks" if pcc > 0 else "The ticks") + " below mark the bands of bars across under the columns", 0.8 * ts,
              "middle")
 
     # ------------------------------------------------------------------ section across, under column 1 (the wider end)
@@ -254,7 +258,8 @@ def drawing(inp: TrapezoidalFootingInput, reinf: dict[str, Any]) -> dict[str, An
     col, band = cols[0], bands[0]
     Bc = width(reinf, col["x"])
     tb = max(Bc / 24.0, 0.12 * D)
-    x1v.rect(-150, -pcc, Bc + 300, pcc, "support")
+    if pcc > 0:
+        x1v.rect(-m, -pcc, Bc + 2 * m, pcc, "support")
     x1v.rect(0, 0, Bc, D, "concrete")
     x1v.polyline([((Bc - col["b"]) / 2, D), ((Bc - col["b"]) / 2, D + stub), ((Bc + col["b"]) / 2, D + stub), ((Bc + col["b"]) / 2, D)], closed=False,
                  layer="concrete")

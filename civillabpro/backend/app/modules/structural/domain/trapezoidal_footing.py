@@ -40,10 +40,11 @@ from app.engineering import is456_slabs as sl
 from app.engineering.rebar import bar_area, bend_radius
 from app.engineering.trace import CalcSheet
 from app.modules.structural.domain import combined_footing as cf
+from app.modules.structural.domain import earthwork as ew
 from app.modules.structural.domain.footing import FOOTING_BAR_DIAMETERS, FOOTING_MIN_COVER, bent_value
 
 ELEMENT_TYPE = "trapezoidal_footing"
-ENGINE_VERSION = "1.1.0"
+ENGINE_VERSION = "1.2.0"
 CODE_BASIS = ("IS 456:2000", "IS 2502:1963")
 REF = is456.CODE
 
@@ -93,6 +94,10 @@ class TrapezoidalFootingInput(BaseModel):
     sbc_kn_m2: float = _f(200, "Safe bearing pressure", "Soil", "kN/m2", gt=0, le=5000, description="Net, from the soil investigation")
     founding_depth_mm: float | None = _f(None, "Founding depth", "Soil", "mm", blank="none", ge=300, le=10000,
                                          description="Ground to the underside of the footing, for the excavation and backfill. Blank: not measured")
+    pcc_thickness_mm: float = ew.pcc_thickness_field()
+    pcc_margin_mm: float = ew.pcc_margin_field()
+    working_space_mm: float = ew.working_space_field()
+    side_slope: float = ew.side_slope_field()
 
     left_end_mm: float | None = _f(None, "Left end to column 1", "Size", "mm", ge=75, le=10000,
                                    description="From the left end, at the property line, to the centre of column 1. Blank: the column's face on the line")

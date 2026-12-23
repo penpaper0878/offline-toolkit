@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from app.engineering import polygon as pg
 from app.engineering.drawing import DrawingModel, View
 from app.engineering.rebar import bar_unit_weight
-from app.modules.structural.domain.earthwork import PCC_MARGIN_MM, PCC_THICKNESS_MM, basis, earthwork
+from app.modules.structural.domain.earthwork import basis, box, dig_of, earthwork
 
 if TYPE_CHECKING:
     from app.modules.structural.domain.pile_cap import PileCapInput
@@ -87,7 +87,8 @@ def quantities(inp: PileCapInput, reinf: dict[str, Any], bbs: dict[str, Any], fo
     L, B, D = reinf["L"], reinf["B"], reinf["D"]
     concrete = L * B * D * 1e-9
     steel = bbs["total_weight_kg"]
-    ew = earthwork([(L, B)], [], concrete, [(inp.column_width_mm, inp.column_depth_mm, D)], founding_mm)
+    dig = dig_of(inp)
+    ew = earthwork([box(0, L, 0, B)], [], concrete, [(inp.column_width_mm, inp.column_depth_mm, D)], founding_mm, dig)
     return {
         "length_m": round(L / 1000.0, 3),
         "concrete_m3": round(concrete, 3),
@@ -96,23 +97,24 @@ def quantities(inp: PileCapInput, reinf: dict[str, Any], bbs: dict[str, Any], fo
         "steel_kg_per_m3": round(steel / concrete, 1) if concrete > 0 else None,
         **ew.quantities(),
         "basis": ["Reinforced concrete of the cap, the pile heads within it not deducted; formwork to its four sides.",
-                  *basis(ew, founding_mm, "the cap"),
+                  *basis(ew, founding_mm, "the cap", dig=dig),
                   "The piles, cutting their heads to level and their bars are measured with the piles."],
     }
 
 
 def _section(view: View, span: float, D: float, c: float, dia: float, col: float, piles: list[float], dp: float, emb: float, leg: float,
-             across_n: int, across_s: float) -> None:
+             across_n: int, across_s: float, pcc: float, margin: float) -> None:
     """A section through the cap: the levelling course, the piles' heads, the bars along the section bent up at both ends, the bars
     across seen end on, and the column with its bars."""
     th = max(span / 32.0, 0.12 * D)
-    view.rect(-150, -PCC_THICKNESS_MM, span + 300, PCC_THICKNESS_MM, "support")
+    if pcc > 0:
+        view.rect(-margin, -pcc, span + 2 * margin, pcc, "support")
     view.rect(0, 0, span, D, "concrete")
     below = max(1.2 * dp, 600.0)
     for x in piles:  # the pile heads, embedded in the cap
         x0 = span / 2 + x - dp / 2
-        view.polyline([(x0, -PCC_THICKNESS_MM - below), (x0, emb), (x0 + dp, emb), (x0 + dp, -PCC_THICKNESS_MM - below)], closed=False, layer="support")
-        view.line(span / 2 + x, -PCC_THICKNESS_MM - below, span / 2 + x, D + 0.3 * th, "centerline")
+        view.polyline([(x0, -pcc - below), (x0, emb), (x0 + dp, emb), (x0 + dp, -pcc - below)], closed=False, layer="support")
+        view.line(span / 2 + x, -pcc - below, span / 2 + x, D + 0.3 * th, "centerline")
     yb = c + dia / 2
     view.polyline([(c + dia / 2, c + leg - dia / 2), (c + dia / 2, yb), (span - c - dia / 2, yb), (span - c - dia / 2, c + leg - dia / 2)], closed=False,
                   layer="rebar")
@@ -125,12 +127,12 @@ def _section(view: View, span: float, D: float, c: float, dia: float, col: float
     view.polyline([(x0, D), (x0, D + stub), (x1, D + stub), (x1, D)], closed=False, layer="concrete")
     for x in (x0 + 50, x1 - 50):  # column bars into the cap, on the bottom mats
         view.polyline([(x, D + stub), (x, yb + 1.5 * dia), (x + (-1 if x < span / 2 else 1) * 250, yb + 1.5 * dia)], closed=False, layer="stirrup")
-    view.dim(0, -PCC_THICKNESS_MM, span, -PCC_THICKNESS_MM, -1.6 * th - below, f"{span:.0f}", th)
+    view.dim(0, -pcc, span, -pcc, -1.6 * th - below, f"{span:.0f}", th)
     view.dim(span, 0, span, D, 1.6 * th, f"D = {D:.0f}", th)
     if len(piles) > 1:
         xs = sorted(set(round(x, 3) for x in piles))
         for a, b in zip(xs, xs[1:], strict=False):
-            view.dim(span / 2 + a, -PCC_THICKNESS_MM - below, span / 2 + b, -PCC_THICKNESS_MM - below, -0.6 * th, f"{b - a:.0f}", th)
+            view.dim(span / 2 + a, -pcc - below, span / 2 + b, -pcc - below, -0.6 * th, f"{b - a:.0f}", th)
     view.leader(x1 - 50, D + 0.6 * stub, x1 + 0.15 * span, D + 0.75 * stub, "column bars (with the column)", th)
     view.leader(span / 2 + piles[-1] + dp / 2, emb / 2, span / 2 + piles[-1] + dp / 2 + 0.12 * span, -0.6 * below, f"pile {dp:.0f} dia, {emb:.0f} into the cap",
                 th)
@@ -172,6 +174,8 @@ def drawing(inp: PileCapInput, reinf: dict[str, Any]) -> dict[str, Any]:
     bc, dc, dp = inp.column_width_mm, inp.column_depth_mm, reinf["pile_dia"]
     al, ab = reinf["along_l"], reinf["along_b"]
     piles = reinf["piles"]
+    dig = dig_of(inp)
+    pcc, margin = dig.pcc_thickness, dig.pcc_margin
     model = DrawingModel(f"Pile cap {inp.mark}: reinforcement details")
 
     # ------------------------------------------------------------------ plan: L along x, B along y, origin at the cap's corner
@@ -201,10 +205,10 @@ def drawing(inp: PileCapInput, reinf: dict[str, Any]) -> dict[str, Any]:
 
     leg_l, leg_b = legs(reinf)
     sec_l = model.view("section_l", "Section along L", "to scale")
-    _section(sec_l, L, D, c, dia, dc, sorted(set(round(x, 3) for x, _ in piles)), dp, reinf["embedment"], leg_l, ab["count"], ab["spacing"])
+    _section(sec_l, L, D, c, dia, dc, sorted(set(round(x, 3) for x, _ in piles)), dp, reinf["embedment"], leg_l, ab["count"], ab["spacing"], pcc, margin)
     _upper(sec_l, reinf, L, reinf.get("top_l"), reinf.get("top_b"), D - c - 0.5 * _top_dia(reinf), D - c - 1.5 * _top_dia(reinf))
     sec_b = model.view("section_b", "Section along B", "to scale")
-    _section(sec_b, B, D, c + dia, dia, bc, sorted(set(round(y, 3) for _, y in piles)), dp, reinf["embedment"], leg_b, al["count"], al["spacing"])
+    _section(sec_b, B, D, c + dia, dia, bc, sorted(set(round(y, 3) for _, y in piles)), dp, reinf["embedment"], leg_b, al["count"], al["spacing"], pcc, margin)
     _upper(sec_b, reinf, B, reinf.get("top_b"), reinf.get("top_l"), D - c - 1.5 * _top_dia(reinf), D - c - 0.5 * _top_dia(reinf))
     model.notes = [
         f"Concrete M{inp.fck}; bars Fe {inp.fy}. Clear cover {c:.0f} mm.",
@@ -213,7 +217,7 @@ def drawing(inp: PileCapInput, reinf: dict[str, Any]) -> dict[str, Any]:
         *(["Top bars inside the bottom bars' legs, along L the top layer and along B under them, bent down at both ends to the bottom mats."]
           if reinf.get("top_l") or reinf.get("top_b") else []),
         *([f"Side-face bars {reinf['side']['label']}, straight along each face between the bottom bars' legs."] if reinf.get("side") else []),
-        f"Cast the cap on a {PCC_THICKNESS_MM:.0f} mm levelling course.",
+        *([f"Cast the cap on a {pcc:.0f} mm levelling course."] if pcc > 0 else []),
         "All dimensions in millimetres. Do not scale from the drawing.",
     ]
     return model.to_dict()
@@ -319,11 +323,12 @@ def triangle_bar_schedule(inp: PileCapInput, reinf: dict[str, Any]) -> dict[str,
 
 
 def triangle_quantities(inp: PileCapInput, reinf: dict[str, Any], bbs: dict[str, Any], founding_mm: float | None = None) -> dict[str, Any]:
-    """The take-off of the cap on three piles: its plan's area and perimeter; the levelling course 150 mm beyond its six sides."""
+    """The take-off of the cap on three piles: its plan's area and perimeter; the levelling course beyond its six sides."""
     poly, D = _poly(reinf), reinf["D"]
     concrete = pg.area(poly) * D * 1e-9
     steel = bbs["total_weight_kg"]
-    ew = earthwork([], [], concrete, [(inp.column_width_mm, inp.column_depth_mm, D)], founding_mm, plans=(pg.area(pg.inset(poly, -PCC_MARGIN_MM)),))
+    dig = dig_of(inp)
+    ew = earthwork([poly], [], concrete, [(inp.column_width_mm, inp.column_depth_mm, D)], founding_mm, dig)
     return {
         "length_m": round(reinf["L"] / 1000.0, 3),
         "concrete_m3": round(concrete, 3),
@@ -332,7 +337,7 @@ def triangle_quantities(inp: PileCapInput, reinf: dict[str, Any], bbs: dict[str,
         "steel_kg_per_m3": round(steel / concrete, 1) if concrete > 0 else None,
         **ew.quantities(),
         "basis": ["Reinforced concrete of the cap, a triangle with its corners cut, the pile heads within it not deducted; formwork to its six sides.",
-                  *basis(ew, founding_mm, "the cap"),
+                  *basis(ew, founding_mm, "the cap", dig=dig),
                   "The piles, cutting their heads to level and their bars are measured with the piles."],
     }
 
@@ -343,6 +348,8 @@ def triangle_drawing(inp: PileCapInput, reinf: dict[str, Any]) -> dict[str, Any]
     poly, ps = _poly(reinf), _piles(reinf)
     D, c, dia, dp = reinf["D"], reinf["cover"], reinf["dia"], reinf["pile_dia"]
     bc, dc = inp.column_width_mm, inp.column_depth_mm
+    dig = dig_of(inp)
+    pcc, margin = dig.pcc_thickness, dig.pcc_margin
     bands, mesh = reinf["bands"], reinf["mesh"]
     md = mesh["dia"]
     x0, x1, y0, y1 = pg.extent(poly)
@@ -387,14 +394,15 @@ def triangle_drawing(inp: PileCapInput, reinf: dict[str, Any]) -> dict[str, Any]
                 y_mesh_along: float, y_mesh_ends: float, col: float | None) -> None:
         span = hi - lo
         ths = max(span / 32.0, 0.12 * D)
-        view.rect(-150, -PCC_THICKNESS_MM, span + 300, PCC_THICKNESS_MM, "support")
+        if pcc > 0:
+            view.rect(-margin, -pcc, span + 2 * margin, pcc, "support")
         view.rect(0, 0, span, D, "concrete")
         below = max(1.2 * dp, 600.0)
         for p in piles:
             xp = p - lo - dp / 2
-            view.polyline([(xp, -PCC_THICKNESS_MM - below), (xp, reinf["embedment"]), (xp + dp, reinf["embedment"]), (xp + dp, -PCC_THICKNESS_MM - below)],
+            view.polyline([(xp, -pcc - below), (xp, reinf["embedment"]), (xp + dp, reinf["embedment"]), (xp + dp, -pcc - below)],
                           closed=False, layer="support")
-            view.line(p - lo, -PCC_THICKNESS_MM - below, p - lo, D + 0.3 * ths, "centerline")
+            view.line(p - lo, -pcc - below, p - lo, D + 0.3 * ths, "centerline")
         if k_along is not None:  # the middle bar of the band along the section, bent up at both ends
             a, e, _ = tri.frame(ps, k_along)
             got = pg.span(inner, a[0], a[1], e[0], e[1])
@@ -417,7 +425,7 @@ def triangle_drawing(inp: PileCapInput, reinf: dict[str, Any]) -> dict[str, Any]
                 view.polyline([(x, D + stub), (x, c + 3 * dia + 2 * md), (x + (-1 if x < col - lo else 1) * 250, c + 3 * dia + 2 * md)], closed=False,
                               layer="stirrup")
             view.leader(xb - 50, D + 0.6 * stub, xb + 0.15 * span, D + 0.75 * stub, "column bars (with the column)", ths)
-        view.dim(0, -PCC_THICKNESS_MM, span, -PCC_THICKNESS_MM, -1.6 * ths - below, f"{span:.0f}", ths)
+        view.dim(0, -pcc, span, -pcc, -1.6 * ths - below, f"{span:.0f}", ths)
         view.dim(span, 0, span, D, 1.6 * ths, f"D = {D:.0f}", ths)
         view.leader(piles[-1] - lo + dp / 2, reinf["embedment"] / 2, piles[-1] - lo + dp / 2 + 0.12 * span, -0.6 * below,
                     f"pile {dp:.0f} dia, {reinf['embedment']:.0f} into the cap", ths)
@@ -442,7 +450,7 @@ def triangle_drawing(inp: PileCapInput, reinf: dict[str, Any]) -> dict[str, Any]
         "the top cover.",
         f"Mesh {mesh['label']} each way above the bands, straight, cut to the outline.",
         *([f"Side-face bars {reinf['side']['label']}, straight along each of the six faces."] if reinf.get("side") else []),
-        f"Cast the cap on a {PCC_THICKNESS_MM:.0f} mm levelling course.",
+        *([f"Cast the cap on a {pcc:.0f} mm levelling course."] if pcc > 0 else []),
         "All dimensions in millimetres. Do not scale from the drawing.",
     ]
     return model.to_dict()

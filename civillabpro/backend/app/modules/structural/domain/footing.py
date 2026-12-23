@@ -40,10 +40,11 @@ from app.engineering import is456_slabs as sl
 from app.engineering import rc_section as rc
 from app.engineering.rebar import bar_area, bend_radius
 from app.engineering.trace import CalcSheet
+from app.modules.structural.domain import earthwork as ew
 from app.modules.structural.domain.footing_outline import STEEP_SLOPE, Outline
 
 ELEMENT_TYPE = "footing"
-ENGINE_VERSION = "1.5.0"
+ENGINE_VERSION = "1.6.0"
 CODE_BASIS = ("IS 456:2000", "IS 2502:1963")
 REF = is456.CODE
 
@@ -98,6 +99,10 @@ class FootingInput(BaseModel):
     sbc_kn_m2: float = _f(200, "Safe bearing pressure", "Soil", "kN/m2", gt=0, le=5000, description="Net, from the soil investigation")
     founding_depth_mm: float | None = _f(None, "Founding depth", "Soil", "mm", blank="none", ge=300, le=10000,
                                          description="Ground to the underside of the footing, for the excavation and backfill. Blank: not measured")
+    pcc_thickness_mm: float = ew.pcc_thickness_field()
+    pcc_margin_mm: float = ew.pcc_margin_field()
+    working_space_mm: float = ew.working_space_field()
+    side_slope: float = ew.side_slope_field()
 
     length_mm: float | None = _f(None, "Length L", "Size", "mm", ge=500, le=20000, description="Blank: sized by the engine, equal projections")
     width_mm: float | None = _f(None, "Width B", "Size", "mm", ge=500, le=20000, description="Blank: sized by the engine, equal projections")

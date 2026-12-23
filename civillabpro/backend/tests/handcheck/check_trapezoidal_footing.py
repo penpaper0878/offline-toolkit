@@ -16,7 +16,9 @@ From the clauses of IS 456:2000, by a different route where one exists:
     as the rectangles' sides less what lies within another, J_c from its definition by Simpson's rule (punching_by_hand.py;
     engine: the strips' pieces, J_c in closed form);
   * schedule and take-off: each set of varying bars from the width at the mean of its places (the width is linear), the fanned
-    bars by the series for their length; concrete, formwork and the levelling course from the plan.
+    bars by the series for their length; concrete, formwork and the levelling course from the plan; the excavation on the
+    levelling course's rectangle, (L + 2 m) by the mean width + 2 m, with a working space and sloping sides by the prismoid in
+    closed form (engine: Simpson's rule over the widened plan, EST-011).
 
 A trapezoid of equal ends is the rectangular combined footing, whose engine is hand-checked on its own: the two engines are run on
 that footing's worked plan and must agree on every value.
@@ -35,12 +37,13 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from app.modules.structural.domain.trapezoidal_footing import TrapezoidalFootingInput, design_trapezoidal_footing  # noqa: E402
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from earthwork_by_hand import dig, prismoid  # noqa: E402  (earthwork by hand)
 from punching_by_hand import moments_by_hand  # noqa: E402  (punching outlines by hand)
 
 BASE = dict(
     mark="TF1", column1_width_mm=450, column1_depth_mm=450, p1_service_kn=1200, m1_service_knm=0, column2_width_mm=400, column2_depth_mm=400,
     p2_service_kn=900, m2_service_knm=0, spacing_mm=4500, load_factor=1.5, self_weight_pct=10, sbc_kn_m2=200, founding_depth_mm=None,
-    left_end_mm=None, length_mm=None, width_left_mm=None, width_right_mm=None, depth_mm=None,
+    pcc_thickness_mm=75, pcc_margin_mm=150, working_space_mm=0, side_slope=0, left_end_mm=None, length_mm=None, width_left_mm=None, width_right_mm=None, depth_mm=None,
     fck=25, fy=415, exposure="moderate", clear_cover_mm=None, max_aggregate_mm=20, bar_dia_mm=None,
 )
 
@@ -516,13 +519,15 @@ def schedule(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     # the take-off
     near("concrete", q["concrete_m3"], (B1 + B2) / 2 * L * D / 1e9, 0.00051)
     near("formwork", q["formwork_m2"], (B1 + B2 + 2 * math.sqrt(L ** 2 + ((B1 - B2) / 2) ** 2)) * D / 1e6, 0.0005)
-    pcc_plan = (L + 300) * ((B1 + B2) / 2 + 300)
-    near("levelling course", q["pcc_m3"], pcc_plan * 75 / 1e9, 0.0005)
+    t, m, w, slope = dig(s)
+    pcc_plan = (L + 2 * m) * ((B1 + B2) / 2 + 2 * m)
+    near("levelling course", q["pcc_m3"], pcc_plan * t / 1e9, 0.0005)
     Df = s.get("founding_depth_mm")
     if Df is not None and Df >= D:
         stubs = (s["column1_width_mm"] * s["column1_depth_mm"] + s["column2_width_mm"] * s["column2_depth_mm"]) * (Df - D)
-        near("excavation", q["excavation_m3"], pcc_plan * (Df + 75) / 1e9, 0.0005)
-        near("backfill", q["backfill_m3"], (pcc_plan * (Df + 75) - pcc_plan * 75 - (B1 + B2) / 2 * L * D - stubs) / 1e9, 0.0005)
+        V = prismoid(L + 2 * m + 2 * w, (B1 + B2) / 2 + 2 * m + 2 * w, Df + t, slope)
+        near("excavation", q["excavation_m3"], V / 1e9, 0.0005)
+        near("backfill", q["backfill_m3"], (V - pcc_plan * t - (B1 + B2) / 2 * L * D - stubs) / 1e9, 0.0005)
     return n, bad
 
 
@@ -644,7 +649,13 @@ def main() -> int:
             n_cases += n
             bad += b1
     n_earth = 0
-    for name, ov in (("base founded at 1800", dict(founding_depth_mm=1800)), ("steep taper founded at 2500", dict(CASES)["a steep taper"] | dict(founding_depth_mm=2500))):
+    founded = (("base founded at 1800", dict(founding_depth_mm=1800)), ("steep taper founded at 2500", dict(CASES)["a steep taper"] | dict(founding_depth_mm=2500)),
+                     ("working space 300, sides 1 in 2", dict(founding_depth_mm=1800, working_space_mm=300, side_slope=0.5)),
+                     ("no levelling course, sides 1 in 1", dict(founding_depth_mm=2000, pcc_thickness_mm=0, side_slope=1.0)),
+                     ("100 mm course 250 beyond, working space 600", dict(CASES)["a steep taper"] | dict(founding_depth_mm=2500, pcc_thickness_mm=100,
+                                                                                                         pcc_margin_mm=250, working_space_mm=600,
+                                                                                                         side_slope=0.25)))
+    for name, ov in founded:
         s = dict(BASE, **ov)
         n, b1 = schedule(name, s, design_trapezoidal_footing(TrapezoidalFootingInput(**s)))
         n_earth += n
@@ -669,7 +680,7 @@ def main() -> int:
     if bad:
         return 1
     print(f"OK: {n_total} results of the worked example and {n_cases} values of {len(CASES)} alternative-input cases agree with the "
-          f"independent hand check; {n_earth} schedule and earthwork values of 2 founded cases; {n_rect} values of a trapezoid of equal ends "
+          f"independent hand check; {n_earth} schedule and earthwork values of {len(founded)} founded cases; {n_rect} values of a trapezoid of equal ends "
           f"agree with the combined footing; {len(STOPS)} stop states and {len(REFUSED)} refusals correct; {len(caught)} faulty engines caught.")
     return 0
 

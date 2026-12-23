@@ -58,7 +58,7 @@ Built 17 December 2026; released in 0.12.0 on 21 December 2026. Top bars and sid
     * (a) the bars along L, the bottom layer, and (b) the bars along B on them, both bent up at the ends;
     * then, where there are any: the top bars along L and along B, bent down at the ends; and the side-face bars along L and along B, straight, on two faces each.
     The column's dowels and the piles' bars are scheduled with those members, and the schedule's notes say so.
-  * Quantities: the concrete of the cap (the pile heads not deducted) and the formwork to its four sides. The levelling course and, with a founding depth, the excavation and backfill are measured too. The piles are measured with the piles.
+  * Quantities: the concrete of the cap (the pile heads not deducted) and the formwork to its four sides. The levelling course and, with a founding depth, the excavation and backfill are measured too; the course's thickness and margin, a working space and side slopes are inputs (EST-011, interpretation 214), the triangle cap's pit widened with mitred corners. The piles are measured with the piles.
   * Drawings: the plan with the piles and both layers of bars; a section along L and one along B, showing the bars' legs, the top bars and side-face bars where there are any, and the piles' embedment.
 
 Worked example (the defaults):

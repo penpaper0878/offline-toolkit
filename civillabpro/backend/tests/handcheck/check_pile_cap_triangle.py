@@ -5,7 +5,7 @@ From the clauses of IS 456:2000 and IS 2911 (Part 1/Sec 2):2010, by a different 
 
   * the piles at 90, 210 and 330 degrees on the circle through them, radius s / sqrt 3 (engine: from the triangle's height);
   * the cap's corners built from each pile outward: the cut's middle t beyond the pile along its radius, its ends t / sqrt 3 either
-    side; the cap with every edge moved in by c is the same shape with t - c, and the levelling course with t + 150 (engine: the
+    side; the cap with every edge moved in by c is the same shape with t - c, and the levelling course with t + m (engine: the
     edges as half-planes, their corners where they meet); the area by the closed form 3 sqrt(3) (r + t)^2 - sqrt(3) t^2 and the
     perimeter 3 s + 4 sqrt(3) t (engine: the shoelace formula, the corners' distances); t for a large column by bisection on the
     column's corners lying within (engine: for each edge in closed form);
@@ -19,7 +19,9 @@ From the clauses of IS 456:2000 and IS 2911 (Part 1/Sec 2):2010, by a different 
   * the bars' runs, the mesh's bars and the room beyond the piles from the chord of the smaller cap; the side-face bars;
   * the depth and bar searched again: the engine's section passes by hand, 50 mm less fails with every bar, a smaller bar fails
     at its depth; under "fewest piles", two piles fail;
-  * the take-off: the concrete, formwork, levelling course and earthwork, and the schedule's bars, by hand.
+  * the take-off: the concrete, formwork, levelling course and earthwork, and the schedule's bars, by hand; the pit with a
+    working space and sloping sides from the cap's area widened by d, 3 sqrt(3) (r + t + d)^2 - sqrt(3) (t + d)^2, a quadratic
+    in the depth integrated by Simpson's rule on one interval, exact (engine: Simpson's rule over the mitred polygon, EST-011).
 
 Run:  python tests/handcheck/check_pile_cap_triangle.py
 """
@@ -35,6 +37,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import check_pile_cap as rect  # noqa: E402
+from earthwork_by_hand import dig, quadratic_pit  # noqa: E402  (earthwork by hand)
 
 from app.modules.structural.domain.pile_cap import PileCapInput, design_pile_cap  # noqa: E402
 
@@ -517,11 +520,16 @@ def take_off(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     g = geometry(s)
     D, c, dia = d["D"], d["cover"], d["dia"]
     r_in = g["s"] / (2 * SQ3)
-    pcc_plan = 3 * SQ3 * (r_in + g["t"] + 150) ** 2 - SQ3 * (g["t"] + 150) ** 2  # the same shape with t + 150
-    want = {"concrete_m3": g["area"] * D / 1e9, "formwork_m2": g["perimeter"] * D / 1e6, "pcc_m3": pcc_plan * 75 / 1e9}
+    t, m, w, slope = dig(s)
+
+    def widened(by: float) -> float:  # the cap's plan widened by ``by``: the same shape with its cut at t + by (a quadratic in by)
+        return 3 * SQ3 * (r_in + g["t"] + by) ** 2 - SQ3 * (g["t"] + by) ** 2
+
+    pcc_plan = widened(m)
+    want = {"concrete_m3": g["area"] * D / 1e9, "formwork_m2": g["perimeter"] * D / 1e6, "pcc_m3": pcc_plan * t / 1e9}
     Df = s.get("founding_depth_mm")
     if Df is not None and Df >= D:
-        want["excavation_m3"] = pcc_plan * (Df + 75) / 1e9
+        want["excavation_m3"] = quadratic_pit(widened, m + w, Df + t, slope) / 1e9
         want["backfill_m3"] = want["excavation_m3"] - want["pcc_m3"] - want["concrete_m3"] - s["column_width_mm"] * s["column_depth_mm"] * (Df - D) / 1e9
     bad = [f"{name}: {k} engine {q.get(k)} hand {v:.4f}" for k, v in want.items() if q.get(k) is None or abs(q[k] - v) > 0.0005 + 1e-9]
     # the schedule
@@ -570,6 +578,10 @@ EARTH: list[tuple[str, dict]] = [
     ("the base founded at 1500", dict(founding_depth_mm=1500)),
     ("deep, side-face bars, founded at 2500", dict(depth_mm=1300, founding_depth_mm=2500)),
     ("a large column: the plan grows, founded", dict(column_width_mm=1500, column_depth_mm=1500, p_service_kn=2000, founding_depth_mm=1800)),
+    ("working space 300, sides 1 in 2", dict(founding_depth_mm=1500, working_space_mm=300, side_slope=0.5)),
+    ("no levelling course, sides 1 in 1", dict(founding_depth_mm=2000, pcc_thickness_mm=0, side_slope=1.0)),
+    ("100 mm course 300 beyond, working space 600", dict(founding_depth_mm=2500, pcc_thickness_mm=100, pcc_margin_mm=300, working_space_mm=600,
+                                                         side_slope=0.75)),
 ]
 
 TR = "app.modules.structural.domain.pile_cap_triangle"

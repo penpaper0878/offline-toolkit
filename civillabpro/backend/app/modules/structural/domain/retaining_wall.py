@@ -52,6 +52,7 @@ from app.engineering import is456
 from app.engineering import is456_slabs as sl
 from app.engineering.rebar import bend_radius
 from app.engineering.trace import CalcSheet
+from app.modules.structural.domain import earthwork as ew
 from app.modules.structural.domain import footing as iso
 from app.modules.structural.domain.footing import BEND_90_VALUE, BEND_LEG_DIAMETERS, FOOTING_MIN_COVER, PRACTICAL_MIN_SPACING
 from app.modules.structural.domain.slab import Bars, spacing_for
@@ -59,7 +60,7 @@ from app.modules.structural.domain.slab import Bars, spacing_for
 _f, _n = iso._f, iso._n
 
 ELEMENT_TYPE = "retaining_wall"
-ENGINE_VERSION = "1.8.0"
+ENGINE_VERSION = "1.9.0"
 QUAKE = "IS 1893 (Part 3):2014"
 QUAKE_GENERAL = "IS 1893 (Part 1):2016"
 CODE_BASIS = ("IS 456:2000", "IS 875 (Part 1):1987", "IS 2502:1963", QUAKE, QUAKE_GENERAL)
@@ -170,6 +171,11 @@ class RetainingWallInput(BaseModel):
     bearing_increase_pct: float = _f(0, "Increase in the safe bearing pressure", "Earthquake", "%", show_if={"earthquake": ["seismic"]}, ge=0, le=50,
                                      description="In the earthquake's case, where IS 1893 (Part 1) permits it for the soil and the foundation "
                                                  "(commonly 25 or 50); 0: none")
+
+    pcc_thickness_mm: float = ew.pcc_thickness_field("the base")
+    pcc_margin_mm: float = ew.pcc_margin_field("the base")
+    working_space_mm: float = ew.working_space_field()
+    side_slope: float = ew.side_slope_field()
 
     stem_top_mm: float = _f(200, "Stem thickness at the top", "Size", "mm", ge=150, le=1000)
     stem_base_mm: float | None = _f(None, "Stem thickness at the base", "Size", "mm", ge=150, le=2000, description="Blank: the least that passes")

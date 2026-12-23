@@ -233,9 +233,22 @@ def test_earthwork_taken_from_a_footing_design(client, team, project):
     assert now["pcc"]["stale"] and now["pcc"]["design_now"]["value"] == 0.441  # a new revision, the same figure
     refresh = client.post(f"/api/v1/estimates/{est['id']}/refresh", headers=team["engineer"])
     assert refresh.status_code == 422 and "reports no such quantity" in refresh.json()["error"]["message"]
+    # the founding depth back, with a working space of 300 mm and the sides at 1 in 2 (EST-011): the pit and the backfill grow,
+    # the levelling course stays
+    client.put(f"/api/v1/designs/{footing['id']}", headers=team["engineer"],
+               json={"inputs": {**footing["inputs"], "working_space_mm": 300, "side_slope": 0.5}})
+    now = {i["id"]: i for i in client.get(f"/api/v1/estimates/{est['id']}", headers=team["viewer"]).json()["result"]["items"]}
+    assert now["excavation"]["design_now"]["value"] == 23.21 and now["backfill"]["design_now"]["value"] == 20.598
+    fresh = client.post(f"/api/v1/estimates/{est['id']}/refresh", headers=team["engineer"])
+    assert fresh.status_code == 200, fresh.text
+    got = {i["id"]: i for i in fresh.json()["result"]["items"]}
+    # 23.21 x 250 = 5802.50; 20.598 x 120 = 2471.76; 0.441 x 5200 = 2293.20
+    assert [(got[k]["quantity"], got[k]["amount"]) for k in ("excavation", "backfill", "pcc")] == [(23.21, 5802.5), (20.598, 2471.76), (0.441, 2293.2)]
+    basis = client.get(f"/api/v1/designs/{footing['id']}", headers=team["viewer"]).json()["result"]["quantities"]["basis"]
+    assert any("working space of 300 mm all round and its sides sloping 0.5 horizontal to 1 vertical" in b for b in basis)
 
 
-BASIC_2026 = """Code,Description,Unit,Rate
+BASIC_2026 ="""Code,Description,Unit,Rate
 B.1,Cement (ordinary Portland 43 grade),MT,7100
 B.2,Coarse sand,cum,2150
 L.4,Beldar,day,707

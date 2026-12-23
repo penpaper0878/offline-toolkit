@@ -51,6 +51,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import check_retaining_wall as cw  # noqa: E402  (the cantilever wall by hand)
+from earthwork_by_hand import dig, prismoid  # noqa: E402  (earthwork by hand)
 
 from app.modules.structural.domain.retaining_wall import RetainingWallInput, design_retaining_wall  # noqa: E402
 
@@ -70,6 +71,9 @@ CASES: list[tuple[str, dict] | tuple[str, dict, set[str]]] = [
     ("two layers under a slope", dict(layers="two", backfill_slope_deg=10)),
     ("cohesive soil under a slope, water table", dict(cohesion_kn_m2=6, backfill_slope_deg=10, water="water_table", water_table_mm=3000)),
     ("shear key", dict(sliding_resistance="key")),
+    ("shear key, thick levelling course, working space and sloping sides", dict(sliding_resistance="key", founding_depth_mm=2000, pcc_thickness_mm=150,
+                                                                                 pcc_margin_mm=300, working_space_mm=600, side_slope=0.5)),
+    ("no levelling course, sides 1 in 1", dict(pcc_thickness_mm=0, side_slope=1.0)),
     ("passive pressure in front", dict(sliding_resistance="passive")),
     ("Fe500 M30", dict(fy=500, fck=30)),
     ("Fe250 M20, mild", dict(fy=250, fck=20, exposure="mild")),
@@ -902,9 +906,10 @@ def take_off(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
     section = t * h + B * db + kw * ka
     ribs = ncf * cf["bw"] * cw.simpson(lambda y: heel * (1 - y / h), 0, h, 2)  # each counterfort's area by Simpson on its length
     g = min(max(df - db, 0.0), h)
-    plan = (B + 300) * (Lw + 300)
-    exc = (plan * (df + 75) + kw * Lw * (ka - 75 if ky is not None else 0.0)) / 1e9
-    pcc = (plan - kw * Lw) * 75 / 1e9
+    pt, pm, pw, slope = dig(s)
+    plan = (B + 2 * pm) * (Lw + 2 * pm)
+    exc = (prismoid(B + 2 * pm + 2 * pw, Lw + 2 * pm + 2 * pw, df + pt, slope) + kw * Lw * max(ka - pt, 0.0)) / 1e9
+    pcc = (plan * pt - kw * Lw * min(ka, pt)) / 1e9
     below = (B * db + kw * ka + t * (df - db)) * Lw / 1e9 + ncf * cf["bw"] * cw.simpson(lambda y: heel * (1 - y / h), 0, g, 2) / 1e9
     figures = {
         "steel_kg": (steel, 0.05 + 1e-3 * steel),

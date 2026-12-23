@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from app.engineering.drawing import DrawingModel
 from app.engineering.rebar import bar_unit_weight
-from app.modules.structural.domain.earthwork import PCC_THICKNESS_MM, basis, earthwork
+from app.modules.structural.domain.earthwork import basis, box, dig_of, earthwork
 
 if TYPE_CHECKING:
     from app.modules.structural.domain.combined_footing import CombinedFootingInput, Plan, Trial
@@ -108,7 +108,8 @@ def quantities(inp: CombinedFootingInput, reinf: dict[str, Any], bbs: dict[str, 
     concrete = L * B * D * 1e-9
     steel = bbs["total_weight_kg"]
     cols = [(inp.column1_width_mm, inp.column1_depth_mm, D), (inp.column2_width_mm, inp.column2_depth_mm, D)]
-    ew = earthwork([(L, B)], [], concrete, cols, founding_mm)
+    dig = dig_of(inp)
+    ew = earthwork([box(0, L, 0, B)], [], concrete, cols, founding_mm, dig)
     return {
         "length_m": round(L / 1000.0, 3),
         "concrete_m3": round(concrete, 3),
@@ -116,7 +117,7 @@ def quantities(inp: CombinedFootingInput, reinf: dict[str, Any], bbs: dict[str, 
         "steel_kg": round(steel, 1),
         "steel_kg_per_m3": round(steel / concrete, 1) if concrete > 0 else None,
         **ew.quantities(),
-        "basis": ["Reinforced concrete of the footing; formwork to its four sides.", *basis(ew, founding_mm, columns="the columns")],
+        "basis": ["Reinforced concrete of the footing; formwork to its four sides.", *basis(ew, founding_mm, columns="the columns", dig=dig)],
     }
 
 
@@ -190,8 +191,10 @@ def drawing(inp: CombinedFootingInput, reinf: dict[str, Any]) -> dict[str, Any]:
     # ------------------------------------------------------------------ section along L
     sec = model.view("elevation", "Section along the footing", "to scale")
     ts = max(L / 40.0, 0.12 * D)
-    pcc = PCC_THICKNESS_MM
-    sec.rect(-150, -pcc, L + 300, pcc, "support")
+    dig = dig_of(inp)
+    pcc, m = dig.pcc_thickness, dig.pcc_margin
+    if pcc > 0:
+        sec.rect(-m, -pcc, L + 2 * m, pcc, "support")
     sec.rect(0, 0, L, D, "concrete")
     stub = max(1.0 * D, 600.0)
     for col in cols:
@@ -223,7 +226,7 @@ def drawing(inp: CombinedFootingInput, reinf: dict[str, Any]) -> dict[str, Any]:
     sec.leader(0.70 * L, y_bot, 0.74 * L, -pcc - 2.6 * ts, f"bottom: {bot['label']}", ts)
     sec.dim(0, -pcc, L, -pcc, -1.4 * ts, f"{L:.0f}", ts)
     sec.dim(L, 0, L, D, 1.6 * ts, f"D = {D:.0f}", ts)
-    sec.text(L / 2, -pcc - 4.2 * ts, f"{pcc:.0f} mm levelling course; the ticks below mark the bands of bars across under the columns", 0.8 * ts,
+    sec.text(L / 2, -pcc - 4.2 * ts, (f"{pcc:.0f} mm levelling course; the ticks" if pcc > 0 else "The ticks") + " below mark the bands of bars across under the columns", 0.8 * ts,
              "middle")
 
     # ------------------------------------------------------------------ section across, under column 2
@@ -231,7 +234,8 @@ def drawing(inp: CombinedFootingInput, reinf: dict[str, Any]) -> dict[str, Any]:
     tb = max(B / 24.0, 0.12 * D)
     col = cols[1]
     band = bands[1]
-    x2.rect(-150, -pcc, B + 300, pcc, "support")
+    if pcc > 0:
+        x2.rect(-m, -pcc, B + 2 * m, pcc, "support")
     x2.rect(0, 0, B, D, "concrete")
     x2.polyline([((B - col["b"]) / 2, D), ((B - col["b"]) / 2, D + stub), ((B + col["b"]) / 2, D + stub), ((B + col["b"]) / 2, D)], closed=False,
                 layer="concrete")

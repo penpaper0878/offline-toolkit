@@ -298,11 +298,20 @@ let browser = null;
     await page.waitForTimeout(500);
     await shot(`${el.name}-1-plan`);
     if (el.name === 'footing') { // founded 1500 below the ground: the take-off adds the excavation and backfill (EST-007)
-      await page.getByLabel('Founding depth').fill('1500');
+      await page.getByLabel('Founding depth', { exact: true }).fill('1500');
       await page.getByText('Quantities', { exact: true }).first().click();
       await page.getByText('Excavation', { exact: true }).first().waitFor({ timeout: 10000 });
       await page.getByText(/^9\.253 m3$/).first().waitFor({ timeout: 10000 }); // 2.5 x 2.35 x 1.575
       await shot('footing-1b-earthwork');
+      // a working space of 300 and sides at 1 in 2 (EST-011): the pit 3100 x 2950 at its bottom, 1575 deep, by the prismoid 23.210 m3
+      await page.getByLabel('Working space', { exact: true }).fill('300');
+      await page.getByLabel('Side slope', { exact: true }).fill('0.5');
+      await page.getByText(/^23\.210? m3$/).first().waitFor({ timeout: 10000 });
+      await page.getByText(/^20\.598 m3$/).first().waitFor({ timeout: 10000 }); // the backfill gains all the pit gains
+      await shot('footing-1c-working-space');
+      await page.getByLabel('Working space', { exact: true }).fill('0');
+      await page.getByLabel('Side slope', { exact: true }).fill('0');
+      await page.getByText(/^9\.253 m3$/).first().waitFor({ timeout: 10000 });
     }
     if (el.name === 'slab-panels') { // a floor of six panels (STR-033): the support moments made equal (Cl. 24.4.1), or the larger taken
       await page.getByRole('table', { name: 'Bays along x', exact: true }).waitFor();

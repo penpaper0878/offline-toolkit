@@ -39,10 +39,11 @@ from app.engineering import is456, punching
 from app.engineering import is456_slabs as sl
 from app.engineering.rebar import bar_area, bend_radius
 from app.engineering.trace import CalcSheet
+from app.modules.structural.domain import earthwork as ew
 from app.modules.structural.domain.footing import FOOTING_BAR_DIAMETERS, FOOTING_MIN_COVER, PRACTICAL_MIN_SPACING, bars_across, bent_value
 
 ELEMENT_TYPE = "combined_footing"
-ENGINE_VERSION = "1.4.0"
+ENGINE_VERSION = "1.5.0"
 CODE_BASIS = ("IS 456:2000", "IS 875 (Part 1):1987", "IS 2502:1963")
 REF = is456.CODE
 
@@ -106,6 +107,10 @@ class CombinedFootingInput(BaseModel):
                                          description="Ground to the underside of the footing, for the excavation and backfill. Blank: not measured")
     friction: float = _f(0.5, "Friction at the base", "Soil", "", ge=0.2, le=1.0,
                          description="Coefficient of friction between the footing and the soil, for sliding, from the soil investigation")
+    pcc_thickness_mm: float = ew.pcc_thickness_field()
+    pcc_margin_mm: float = ew.pcc_margin_field()
+    working_space_mm: float = ew.working_space_field()
+    side_slope: float = ew.side_slope_field()
 
     left_end_mm: float | None = _f(None, "Left end to column 1", "Size", "mm", ge=75, le=10000,
                                    description="From the left end to the centre of column 1, e.g. at a property line. Blank: chosen by the engine")

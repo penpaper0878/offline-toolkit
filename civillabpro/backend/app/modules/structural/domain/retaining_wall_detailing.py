@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from app.engineering.drawing import DrawingModel, View
 from app.engineering.rebar import bar_unit_weight, bend_radius
-from app.modules.structural.domain.earthwork import PCC_THICKNESS_MM, Earthwork, basis, earthwork
+from app.modules.structural.domain.earthwork import Earthwork, basis, box, dig_of, earthwork
 
 if TYPE_CHECKING:
     from app.modules.structural.domain.retaining_wall import RetainingWallInput
@@ -151,11 +151,13 @@ def quantities(inp: RetainingWallInput, r: dict[str, Any], bbs: dict[str, Any]) 
     formwork = (front_length(r) + h + 2.0 * Db) * Lw * 1e-6 + 2.0 * section * 1e-6
     steel = bbs["total_weight_kg"]
     tg = tt + (tb - tt) * hr / h  # the stem's thickness at the ground in front
-    ew = earthwork([(B, Lw)], [], base_concrete, [((tb + tg) / 2.0, Lw, Db)], df)
+    dig = dig_of(inp)
+    ew = earthwork([box(0, B, 0, Lw)], [], base_concrete, [((tb + tg) / 2.0, Lw, Db)], df, dig)
     if ky is not None:  # the key passes through the levelling course into a trench below it, which its concrete fills
         trench = ky["w"] * Lw * 1e-9
-        ew = Earthwork(ew.pcc_m3 - trench * PCC_THICKNESS_MM,
-                       None if ew.excavation_m3 is None else ew.excavation_m3 + trench * (ky["a"] - PCC_THICKNESS_MM), ew.backfill_m3)
+        pcc = dig.pcc_thickness
+        ew = Earthwork(ew.pcc_m3 - trench * min(ky["a"], pcc),
+                       None if ew.excavation_m3 is None else ew.excavation_m3 + trench * max(ky["a"] - pcc, 0.0), ew.backfill_m3)
     return {
         "length_m": round(Lw / 1000.0, 3),
         "concrete_m3": round(concrete, 3),
@@ -166,11 +168,21 @@ def quantities(inp: RetainingWallInput, r: dict[str, Any], bbs: dict[str, Any]) 
         "basis": ["Reinforced concrete of the stem and the base of one panel" + (", and of the shear key" if ky is not None else "") +
                   "; formwork to both faces of the stem, the base's two edges and the panel's two ends" +
                   (", the key cast against the earth." if ky is not None else "."),
-                  *basis(ew, df, "the base", "the stem", "the base"),
-                  *([f"The shear key's trench, {ky['w']:.0f} mm wide and {ky['a'] - PCC_THICKNESS_MM:.0f} mm deep below the levelling course, "
-                     "the length of the panel, is in the excavation; the key's concrete fills it."] if ky is not None else []),
+                  *basis(ew, df, "the base", "the stem", "the base", dig),
+                  *([_key_basis(ky, dig.pcc_thickness)] if ky is not None else []),
                   "The fill retained behind the wall above the ground in front, the filter and the weep holes are measured with the site's earthwork."],
     }
+
+
+def _key_basis(ky: dict[str, Any], pcc: float) -> str:
+    """How the shear key meets the levelling course and the excavation (interpretation 214)."""
+    w, a = ky["w"], ky["a"]
+    within = ("; the levelling course is left out where the key passes" + (f", {a:.0f} of its {pcc:.0f} mm" if a < pcc else "")) if pcc > 0 else ""
+    if a > pcc:
+        below = "levelling course" if pcc > 0 else "base"
+        return (f"The shear key's trench, {w:.0f} mm wide and {a - pcc:.0f} mm deep below the {below}, the length of the panel, is in the "
+                f"excavation; the key's concrete fills it{within}.")
+    return f"The shear key, {a:.0f} mm deep, lies within the levelling course, no trench below it{within}."
 
 
 def _section(view: View, r: dict[str, Any], inp: RetainingWallInput) -> None:
@@ -180,19 +192,22 @@ def _section(view: View, r: dict[str, Any], inp: RetainingWallInput) -> None:
     xb = T + tb  # the earth face
     rise = heel * math.tan(math.radians(r["beta"]))
     ky = r.get("key")
-    if ky is None:
-        view.rect(-150, -PCC_THICKNESS_MM, B + 300, PCC_THICKNESS_MM, "support")
-    else:
-        view.rect(-150, -PCC_THICKNESS_MM, T + 150, PCC_THICKNESS_MM, "support")
-        view.rect(T + ky["w"], -PCC_THICKNESS_MM, B + 150 - T - ky["w"], PCC_THICKNESS_MM, "support")
+    dig = dig_of(inp)
+    pcc, m = dig.pcc_thickness, dig.pcc_margin
+    if pcc > 0 and ky is None:
+        view.rect(-m, -pcc, B + 2 * m, pcc, "support")
+    elif pcc > 0:
+        view.rect(-m, -pcc, T + m, pcc, "support")
+        view.rect(T + ky["w"], -pcc, B + m - T - ky["w"], pcc, "support")
+    if ky is not None:
         _key(view, r, th)
     view.polyline([(0, 0), (B, 0), (B, Db), (xb, Db), (xb, Db + h), (xb - tt, Db + h), (T, Db), (0, Db)], closed=True, layer="concrete")
     view.line(-0.25 * B, df, T, df, "support")  # the ground in front
     view.line(xb, Db + h, B + 0.25 * B, Db + h + rise * 1.25, "support")  # the backfill's surface
     if r.get("water") is not None:
-        _water(view, r, th)
+        _water(view, r, th, pcc)
     if r.get("layers"):
-        _layers(view, r, th)
+        _layers(view, r, th, pcc)
     # the stem's earth face bars: to the top, and the alternate bars stopped; the leg along the bottom towards the toe
     x = xb - c - st["dia"] / 2
     yb = c + st["dia"] / 2
@@ -222,7 +237,7 @@ def _section(view: View, r: dict[str, Any], inp: RetainingWallInput) -> None:
         view.circle(xl, yl + bot["dia"] / 2 + bs["dia"] / 2, bs["dia"] / 2, "rebar")
         view.circle(xl, yt - top["dia"] / 2 - bs["dia"] / 2, bs["dia"] / 2, "rebar")
     # dimensions; the labels stacked over the backfill, each with a leader to its bars
-    below = -PCC_THICKNESS_MM if ky is None else -ky["a"]
+    below = -pcc if ky is None else -ky["a"]
     view.dim(0, below, T, below, -1.6 * th, f"{T:.0f}", th)
     view.dim(T, below, xb, below, -2.8 * th, f"{tb:.0f}", th)
     view.dim(xb, below, B, below, -1.6 * th, f"{heel:.0f}", th)
@@ -249,11 +264,11 @@ def _section(view: View, r: dict[str, Any], inp: RetainingWallInput) -> None:
         view.leader(px, py, tb_x, y0 + (3.8 - 1.9 * k) * th, text, th)
 
 
-def _water(view: View, r: dict[str, Any], th: float) -> None:
+def _water(view: View, r: dict[str, Any], th: float, pcc: float) -> None:
     """The water table: level behind the wall, and in front where it lies below the ground there; a triangle marks it."""
     B, T, tb, df, H = r["B"], r["toe"], r["tb"], r["df"], r["H"]
     y = H - r["water"]
-    if y <= -PCC_THICKNESS_MM:
+    if y <= -pcc:
         return
     xb, x1 = T + tb, B + 0.25 * B
     view.line(xb, y, x1, y, "centerline")
@@ -264,7 +279,7 @@ def _water(view: View, r: dict[str, Any], th: float) -> None:
     view.text(x1 + 0.3 * th, y - 0.3 * th, f"water table, {r['water']:.0f} below the top", 0.8 * th)
 
 
-def _layers(view: View, r: dict[str, Any], th: float) -> None:
+def _layers(view: View, r: dict[str, Any], th: float, pcc: float) -> None:
     """The boundaries between the soil's layers, drawn behind the wall (and in front where below the ground there), each layer's
     properties written over the backfill (interpretation 204)."""
     B, T, tb, df, H = r["B"], r["toe"], r["tb"], r["df"], r["H"]
@@ -272,7 +287,7 @@ def _layers(view: View, r: dict[str, Any], th: float) -> None:
     up = (x1 - xb) * math.tan(math.radians(r.get("beta") or 0.0))  # behind the wall the layers run parallel to the backfill (interpretation 212)
     for i, ly in enumerate(r["layers"]):
         y = H - ly["top"]
-        if i > 0 and y > -PCC_THICKNESS_MM:
+        if i > 0 and y > -pcc:
             view.line(xb, y, x1, y + up, "support")
             if y < df:
                 view.line(-0.25 * B, y, T, y, "support")
@@ -348,7 +363,7 @@ def drawing(inp: RetainingWallInput, r: dict[str, Any]) -> dict[str, Any]:
         *({"passive": ["The design counts the passive pressure of the soil in front of the base: that soil must never be dug away."],
            "key": ["Cast the shear key against the undisturbed soil of its trench; the design counts the passive pressure in front of it, so the "
                    "soil in front must never be dug away."] if r.get("key") else []}.get(inp.sliding_resistance, [])),
-        f"Cast the base on a {PCC_THICKNESS_MM:.0f} mm levelling course.",
+        *([f"Cast the base on a {inp.pcc_thickness_mm:.0f} mm levelling course."] if inp.pcc_thickness_mm > 0 else []),
         "All dimensions in millimetres. Do not scale from the drawing.",
     ]
     return model.to_dict()
@@ -449,11 +464,13 @@ def counterfort_quantities(inp: RetainingWallInput, r: dict[str, Any], bbs: dict
     formwork = ((2.0 * h + 2.0 * Db) * Lw - n_cf * bw * h + 2.0 * section + n_cf * (heel * h + bw * math.hypot(h, heel))) * 1e-6
     steel = bbs["total_weight_kg"]
     g = min(max(df - Db, 0.0), h)  # the counterforts below the ground in front, from the base's top
-    ew = earthwork([(B, Lw)], [], B * Db * Lw * 1e-9, [(t, Lw, Db), (n_cf * bw, heel * (1.0 - g / (2.0 * h)), Db)], df)
+    dig = dig_of(inp)
+    ew = earthwork([box(0, B, 0, Lw)], [], B * Db * Lw * 1e-9, [(t, Lw, Db), (n_cf * bw, heel * (1.0 - g / (2.0 * h)), Db)], df, dig)
     if ky is not None:
         trench = ky["w"] * Lw * 1e-9
-        ew = Earthwork(ew.pcc_m3 - trench * PCC_THICKNESS_MM,
-                       None if ew.excavation_m3 is None else ew.excavation_m3 + trench * (ky["a"] - PCC_THICKNESS_MM), ew.backfill_m3)
+        pcc = dig.pcc_thickness
+        ew = Earthwork(ew.pcc_m3 - trench * min(ky["a"], pcc),
+                       None if ew.excavation_m3 is None else ew.excavation_m3 + trench * max(ky["a"] - pcc, 0.0), ew.backfill_m3)
     return {
         "length_m": round(Lw / 1000.0, 3),
         "concrete_m3": round(concrete, 3),
@@ -464,9 +481,8 @@ def counterfort_quantities(inp: RetainingWallInput, r: dict[str, Any], bbs: dict
         "basis": [f"Reinforced concrete of the stem, the base and the {n_cf} counterforts of one panel" + (", and of the shear key" if ky is not None
                   else "") + "; formwork to both faces of the stem less the counterforts' joints, the base's two edges, the panel's two ends, and each "
                   "counterfort's two sides and back edge" + (", the key cast against the earth." if ky is not None else "."),
-                  *basis(ew, df, "the base", "the stem and the counterforts", "the base"),
-                  *([f"The shear key's trench, {ky['w']:.0f} mm wide and {ky['a'] - PCC_THICKNESS_MM:.0f} mm deep below the levelling course, "
-                     "the length of the panel, is in the excavation; the key's concrete fills it."] if ky is not None else []),
+                  *basis(ew, df, "the base", "the stem and the counterforts", "the base", dig),
+                  *([_key_basis(ky, dig.pcc_thickness)] if ky is not None else []),
                   "The fill retained behind the wall above the ground in front, the filter and the weep holes are measured with the site's earthwork."],
     }
 
@@ -479,20 +495,23 @@ def _counterfort_section(view: View, r: dict[str, Any], inp: RetainingWallInput)
     xb = T + t  # the stem's earth face
     rise = heel * math.tan(math.radians(r["beta"]))
     ky = r.get("key")
-    if ky is None:
-        view.rect(-150, -PCC_THICKNESS_MM, B + 300, PCC_THICKNESS_MM, "support")
-    else:
-        view.rect(-150, -PCC_THICKNESS_MM, T + 150, PCC_THICKNESS_MM, "support")
-        view.rect(T + ky["w"], -PCC_THICKNESS_MM, B + 150 - T - ky["w"], PCC_THICKNESS_MM, "support")
+    dig = dig_of(inp)
+    pcc, m = dig.pcc_thickness, dig.pcc_margin
+    if pcc > 0 and ky is None:
+        view.rect(-m, -pcc, B + 2 * m, pcc, "support")
+    elif pcc > 0:
+        view.rect(-m, -pcc, T + m, pcc, "support")
+        view.rect(T + ky["w"], -pcc, B + m - T - ky["w"], pcc, "support")
+    if ky is not None:
         _key(view, r, th)
     view.polyline([(0, 0), (B, 0), (B, Db), (xb, Db + h), (xb - t, Db + h), (T, Db), (0, Db)], closed=True, layer="concrete")
     view.line(xb, Db, xb, Db + h, "centerline")  # the stem's earth face, beyond the counterfort
     view.line(-0.25 * B, df, T, df, "support")
     view.line(xb, Db + h, B + 0.25 * B, Db + h + rise * 1.25, "support")
     if r.get("water") is not None:
-        _water(view, r, th)
+        _water(view, r, th, pcc)
     if r.get("layers"):
-        _layers(view, r, th)
+        _layers(view, r, th, pcc)
     # the counterfort's bars, parallel to the back edge inside the ties, bent down at the heel's end and along the bottom towards the toe
     L = math.hypot(heel, h)
     e = c + cf["link"] + cf["dia"] / 2.0
@@ -539,7 +558,7 @@ def _counterfort_section(view: View, r: dict[str, Any], inp: RetainingWallInput)
         x = al[face]
         for i in range(max(2, count(B, c, x["dia"], x["spacing"]))):
             view.circle(c + x["dia"] / 2 + i * x["spacing"], y, x["dia"] / 2, "rebar")
-    below = -PCC_THICKNESS_MM if ky is None else -ky["a"]
+    below = -pcc if ky is None else -ky["a"]
     view.dim(0, below, T, below, -1.6 * th, f"{T:.0f}", th)
     view.dim(T, below, xb, below, -2.8 * th, f"{t:.0f}", th)
     view.dim(xb, below, B, below, -1.6 * th, f"{heel:.0f}", th)
@@ -609,7 +628,7 @@ def counterfort_drawing(inp: RetainingWallInput, r: dict[str, Any]) -> dict[str,
         *({"passive": ["The design counts the passive pressure of the soil in front of the base: that soil must never be dug away."],
            "key": ["Cast the shear key against the undisturbed soil of its trench; the design counts the passive pressure in front of it, so the "
                    "soil in front must never be dug away."] if r.get("key") else []}.get(inp.sliding_resistance, [])),
-        f"Cast the base on a {PCC_THICKNESS_MM:.0f} mm levelling course.",
+        *([f"Cast the base on a {inp.pcc_thickness_mm:.0f} mm levelling course."] if inp.pcc_thickness_mm > 0 else []),
         "All dimensions in millimetres. Do not scale from the drawing.",
     ]
     return model.to_dict()
