@@ -191,6 +191,8 @@ ELEMENTS: dict[str, ElementSpec] = {
             "carry-over (interpretation 153).",
             "One bar size for the floor; no openings, cantilevers, concentrated or patterned loads.",
             "Cl. 24.4.1 and Table 26 are as commonly published, not compared with a printed copy of the code (see the code register).",
+            "A side entered as continuous takes each panel's own Table 26 support moment, not distributed (the slab beyond is designed "
+            "separately); its top bars run 0.3 l each side of the beam and are scheduled with this floor (interpretation 233).",
         ),
     ),
     footing.ELEMENT_TYPE: ElementSpec(

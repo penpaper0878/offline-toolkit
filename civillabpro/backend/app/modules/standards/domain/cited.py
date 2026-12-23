@@ -780,6 +780,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         )),
         "Annex D-1.5": (("slab", "slab_panels"), (
             "Top bars over a common edge extend 0.3 of each panel's span from the face of the beam",
+            "Top bars over a continuous side of the floor extend 0.3 of the panel's span into it and as far beyond the beam into the slab beyond; they are scheduled with this floor, so the schedule of the slab beyond must leave them out",
             "Top steel over continuous edges extends 0.3 of the span from the face of the support",
         )),
         "Annex D-1.6": (("slab", "slab_panels", "staircase", "dog_legged_stair", "open_well_stair"), (

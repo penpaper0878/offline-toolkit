@@ -5,6 +5,7 @@ Built 16 December 2026; released in 0.11.0 on 16 December 2026. A new structural
 | Item | State |
 |---|---|
 | STR-033 adjacent slab panels (Cl. 24.4.1) | done |
+| STR-071 top bars over a continuous side of the floor | done (23 December 2026), engine 1.1.0 |
 
 ## What it does
 
@@ -20,6 +21,7 @@ Built 16 December 2026; released in 0.11.0 on 16 December 2026. A new structural
   * M = M_a - k_a/(k_a + k_b) (M_a - M_b): one distribution, no carry-over.
   * Each panel's span moments are adjusted so that the span moment plus the average support moment stays as Table 26 gave it (a discontinuous edge counts 0). A span moment of 0 or less stops the design (interpretation 155).
 * **Top bars over a common edge** (interpretation 156): 0.3 l into each panel (Annex D-1.5). Where the distributed moment is larger than the panel's own Table 26 value, the moment over that panel is taken as a parabola through the two support moments with the adjusted span moment as its peak; the bars run to its point of contraflexure plus the larger of d and 12 bar diameters, if that is further.
+* **A continuous side of the floor** (interpretation 233, STR-071, engine 1.1.0): the slab beyond is designed separately. Each panel along the side keeps its own Table 26 support moment there, not distributed, and gets top bars for it (locations `P1_top_x_cont` over its long edges, `P1_top_y_cont` over its short ones), 0.3 l into the panel and as far beyond the beam. They are scheduled with the panel ("P1: top bars over continuous long edges of the floor"), with distribution bars, and drawn in the plan and the sections; the schedule's notes say to leave them out of the slab beyond's. Engine 1.0.0 left these bars out, though the moment was in the panel's sums.
 * **Layers** (interpretation 158). Bottom: each panel's short span outer. Top: the bars along the way most panels' short spans run are outer throughout the floor.
 * **Every panel is checked**: flexure at each location, spacing, minimum steel, shear (a strip, w_u (l_x/2 - d)), deflection (Cl. 24.1 note 2 or Cl. 23.2.1), plus discontinuous-edge top steel (half the adjusted mid-span steel), edge strips at the minimum, and torsion steel at corners with a discontinuous edge (from the larger of the adjusted and the Table 26 short-span moment).
 * **One bar size** for the floor (interpretation 159).
@@ -58,10 +60,10 @@ A narrow bay beside a wide one (bays along x 2400 and 4800, along y 4800, D 170)
 
 ## Tests
 
-* Hand check `tests/handcheck/check_slab_panels.py`, by its own routes: Table 26 entered by its own interpolation (from `check_slab`); the joint moment by rotation equilibrium at the edge (theta = (M_a - M_b)/(k_a + k_b)); the adjusted spans by the sum; the point of contraflexure by bisection on H and then on the root; the steel, spacing, shear and deflection by the slab hand check's helpers. 356 results of the worked example and 3432 values of 14 other floors agree (2 with top bars extended past a point of contraflexure); 2 stop states; 3 faulty engines caught (the three-quarters to a discontinuous far edge left out, the spans not adjusted, no point of contraflexure).
+* Hand check `tests/handcheck/check_slab_panels.py`, by its own routes: Table 26 entered by its own interpolation (from `check_slab`); the joint moment by rotation equilibrium at the edge (theta = (M_a - M_b)/(k_a + k_b)); the adjusted spans by the sum; the point of contraflexure by bisection on H and then on the root; the steel, spacing, shear and deflection by the slab hand check's helpers. 368 results of the worked example and 3801 values of 15 other floors agree (2 with top bars extended past a point of contraflexure); 2 stop states; 4 faulty engines caught (the three-quarters to a discontinuous far edge left out, the spans not adjusted, no point of contraflexure, no top bars over a continuous side of the floor). Since STR-071 it works out the steel, length and count of the top bars over the continuous sides itself, and a row of three panels with a slab beyond north and south was added.
 * Unit tests:
   * `tests/unit/test_is456_slabs.py` (+6): the stiffness, the distribution, the span sum kept, the parabola's points, equal ends, a hogging span refused.
-  * `tests/unit/test_slab_panels.py` (107 with the parametrised cases): the grid, the worked example's moments and 116 checks, the span sum, the larger option, mirrored panels matching the slab element, the contraflexure extents, the top layer when most short spans run along y, refusals and stops (one bay, one-way bays, a span left hogging), the schedule, quantities and drawings, the check ids, and a sweep of floors.
+  * `tests/unit/test_slab_panels.py` (107 with the parametrised cases): the grid, the worked example's moments and 116 checks, the span sum, the larger option, mirrored panels matching the slab element, the contraflexure extents, the top layer when most short spans run along y, refusals and stops (one bay, one-way bays, a span left hogging), the schedule, quantities and drawings, the check ids, a sweep of floors, and (STR-071) a floor with two continuous sides: their top bars, moments, schedule, notes and drawing.
 * API test `test_slab_panels_go_through_the_same_life_cycle`: the schema, a calculation with both options, the one-bay refusal (422), and the shared life cycle (saving, revision, workbook, DXF) for a floor of three panels.
 * The browser walkthrough opens a new floor of panels: the bay tables, the largest support moment 10.86, then 11.32 with the larger option, and back.
 

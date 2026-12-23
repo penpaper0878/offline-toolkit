@@ -16,7 +16,10 @@ moments at each common edge and keeps the spans' Table 26 moments.
 
 Each panel is then checked as one panel is (slab.py): flexure per metre width (Annex G), minimum steel, bar size and spacing,
 shear (Cl. 40.2.1.1), deflection (Cl. 24.1 note 2 or Cl. 23.2.1), edge strips and torsion steel at corners (Annex D). The top
-bars over a common edge are one set, designed for its moment. One bar size for the floor.
+bars over a common edge are one set, designed for its moment. A side of the floor entered as continuous (the slab runs on
+beyond it, designed separately) takes each panel's own Table 26 support moment there, undistributed, and top bars for it that run
+0.3 of the span into the panel and as far beyond the beam, scheduled with this floor (STR-071, interpretation 233). One bar size
+for the floor.
 
 Worked example (the defaults): bays of 3.6, 4.2 and 3.6 m along x and 4.8 and 3.6 m along y on 230 mm beams, every side
 discontinuous, D = 150, M25 / Fe 415, finishes 1.5 + imposed 3.0 kN/m2. tests/handcheck/check_slab_panels.py reproduces it.
@@ -43,7 +46,7 @@ from app.modules.structural.domain.slab import (
 )
 
 ELEMENT_TYPE = "slab_panels"
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.1.0"
 CODE_BASIS = ("IS 456:2000", "IS 2502:1963")
 REF = is456.CODE
 MAX_BAYS = 6
@@ -204,6 +207,11 @@ def grid(inp: SlabPanelsInput) -> tuple[list[Panel], list[Common]]:
 
 def effective_cover(inp: SlabPanelsInput) -> float:
     return inp.clear_cover_mm if inp.clear_cover_mm is not None else is456.nominal_cover(inp.exposure)
+
+
+def outer_continuous(p: Panel, which: Literal["long", "short"]) -> list[Side]:
+    """The panel's long or short edges on a side of the floor entered as continuous: no panel of this floor beyond them."""
+    return [x for x in (p.long_edges if which == "long" else p.short_edges) if p.edges[x] == "continuous" and x not in p.shared]
 
 
 def primary_direction(panels: list[Panel]) -> Literal["x", "y"]:
@@ -384,6 +392,16 @@ def trial(inp: SlabPanelsInput, panels: list[Panel], commons: list[Common], dia:
         if corners:
             locs.append(Location(f"{m}_torsion", f"{m}: torsion steel at corners (each of four layers, full corners)", g_short, "top", None, d_out,
                                  torsion[m]["as_full"], 0.0, s_out, f"{REF}, Annex D-1.8"))
+        for key, along, moment, name in (("top_x_cont", g_short, st.table["neg_x"], "long"), ("top_y_cont", g_long, st.table["neg_y"], "short")):
+            if not outer_continuous(p, name):
+                continue
+            assert moment is not None  # a continuous edge has its coefficient in Table 26
+            d = d_top(along)
+            a_top = steel(moment, d)
+            if a_top is None:
+                return None
+            locs.append(Location(f"{m}_{key}", f"{m}: top bars over continuous {name} edges of the floor ({', '.join(SIDE_NAMES[x] for x in outer_continuous(p, name))})",
+                                 along, "top", moment, d, a_top, 0.0, sl.max_spacing_main(d), f"{REF}, Annex G"))
     for e in edges.values():
         a = steel(e.moment, e.d)
         if a is None:
@@ -527,6 +545,12 @@ def design_slab_panels(inp: SlabPanelsInput) -> dict[str, Any]:
                        f"{_n(e.m_a, 3)} - {_n(e.k_a / (e.k_a + e.k_b), 4)} x ({_n(e.m_a, 3)} - {_n(e.m_b, 3)})", e.moment, "kN m/m", 3)
         else:
             sheet.step("Practice", f"Edge {c.id}: the larger of {_n(e.m_a, 3)} ({c.a.mark}) and {_n(e.m_b, 3)} ({c.b.mark})", "M", "", e.moment, "kN m/m", 3)
+    outer = [(st.panel, x) for st in t.states.values() for x in ("W", "E", "S", "N")
+             if st.panel.edges[x] == "continuous" and x not in st.panel.shared]
+    if outer:
+        sheet.step("Practice", "At a side of the floor entered as continuous the slab beyond is designed separately: each panel's own Table 26 "
+                   "support moment is taken there, not distributed (" + "; ".join(f"{p.mark} {SIDE_NAMES[x]} {_n(t.states[p.mark].supports[x], 3)}"
+                                                                                    for p, x in outer) + " kN m/m)", "", "", "", "")
     if inp.support_moments == "distributed":
         for st in t.states.values():
             p = st.panel
@@ -623,6 +647,9 @@ def design_slab_panels(inp: SlabPanelsInput) -> dict[str, Any]:
                 sheet.step(f"{REF}, Cl. 24.4.1 (3), (4)", f"Edge {cid}, into {mark}: the top bars, all of them, run d or 12 bar diameters beyond it, "
                            "and not less than 0.3 l", "a = max(x_0 + max(d, 12 d_b), 0.3 l)",
                            f"max({_n(x['contraflexure'], 0)} + {_n(x['beyond'], 0)}, {_n(x['base'], 0)})", x["extent"], "mm", 0)
+    if outer:
+        sheet.step(f"{REF}, Annex D-1.5", "Top bars over a continuous side of the floor extend 0.3 of the panel's span into it and as far beyond the "
+                   "beam into the slab beyond; they are scheduled with this floor, so the schedule of the slab beyond must leave them out", "", "", "", "")
     if any(p.long_disc or p.short_disc for p in panels):
         sheet.step(f"{REF}, Annex D-1.6", "Top bars at discontinuous edges: half the mid-span steel, extending 0.1 of the span", "", "", "", "")
         sheet.step(f"{REF}, Annex D-1.8, D-1.9, D-1.10", "Torsion steel at corners with a discontinuous edge: in each of four layers, three-quarters of "
@@ -718,6 +745,7 @@ def _reinforcement(inp: SlabPanelsInput, t: Trial, ext: dict[str, dict[str, dict
         "bays_x": [r.clear_span_mm for r in inp.bays_x], "bays_y": [r.clear_span_mm for r in inp.bays_y],
         "panels": [
             {"mark": p.mark, "i": p.i, "j": p.j, "a": p.a, "b": p.b, "short": p.short, "edges": dict(p.edges),
+             "outer_continuous": {"long": outer_continuous(p, "long"), "short": outer_continuous(p, "short")},
              "lx": t.states[p.mark].lx, "ly": t.states[p.mark].ly,
              "spacing": {k[len(p.mark) + 1:]: v for k, v in sp.items() if k.startswith(f"{p.mark}_")},
              "torsion": t.torsion[p.mark] | ({"spacing": sp[f"{p.mark}_torsion"]} if f"{p.mark}_torsion" in sp else {})}

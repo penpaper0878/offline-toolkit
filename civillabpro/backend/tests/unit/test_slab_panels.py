@@ -140,6 +140,30 @@ def test_checks_name_their_panel_or_edge():
     assert {"as_P1_bottom_x", "s_P2_bottom_y", "as_P1-P2_top", "shear_P5", "deflection_P6", "grade", "cover", "s_min", "dia_max"} <= ids
 
 
+def test_a_continuous_side_of_the_floor_gets_top_bars_for_its_table_26_moment():
+    """STR-071: the slab beyond a side entered as continuous is designed separately; this floor still carries the support moment there."""
+    r = design_slab_panels(SlabPanelsInput(bays_x=bays(3600, 4200), bays_y=bays(4000, 3600), west_edge="continuous", south_edge="continuous"))
+    d, ids = r["data"], set(checks(r))
+    p1 = d["panels"]["P1"]  # 3600 x 4000: short along x, the west edge long, the south edge short
+    assert r["engine_version"] == "1.1.0" and r["status"] == "ok"
+    assert d["moments"]["P1_top_x_cont"] == pytest.approx(p1["supports"]["W"]) == pytest.approx(p1["final"]["W"])  # not distributed
+    assert d["moments"]["P1_top_y_cont"] == pytest.approx(p1["supports"]["S"])
+    assert {"as_P1_top_x_cont", "s_P1_top_y_cont", "as_P2_top_x_cont", "as_P3_top_x_cont"} <= ids and "as_P4_top_x_cont" not in ids
+    area = 1000 * math.pi * d["dia"] ** 2 / 4
+    assert area / d["spacing"]["P1_top_x_cont"] >= d["as_flex"]["P1_top_x_cont"] > 0
+    rows = {i["description"].split(", T")[0]: i for i in r["bbs"]["items"]}
+    top = rows["P1: top bars over continuous long edges of the floor"]
+    assert top["cutting_length_mm"] == math.ceil((0.6 * p1["lx"] + 230) / 5) * 5 and top["count"] == math.floor(4000 / d["spacing"]["P1_top_x_cont"]) + 1
+    assert "P4: top bars over continuous long edges of the floor" not in rows
+    assert any("leave them out of the schedule of the slab beyond" in n for n in r["bbs"]["notes"])
+    sec = next(s for s in r["sheet"]["sections"] if s["title"].startswith("5."))
+    assert any("designed separately" in it["title"] for it in sec["items"])
+    texts = [x for v in r["drawing"]["views"] for x in v["items"] if x["t"] == "text"]
+    assert sum(1 for t in texts if t["text"] == f"T{d['dia']} @ {d['spacing']['P1_top_x_cont']:.0f} T") >= 1
+    plain = design_slab_panels(SlabPanelsInput(bays_x=bays(3600, 4200), bays_y=bays(4000, 3600)))
+    assert not any("_cont" in k for k in plain["data"]["moments"])
+
+
 @pytest.mark.parametrize("xs, ys, sides, option, fy, D", list(itertools.product(
     [(3000, 4000), (3600, 4200, 3600), (5000,)], [(4500,), (3600, 4800)], [("discontinuous",) * 4, ("continuous", "discontinuous") * 2],
     ["distributed", "larger"], [415, 500], [150, 180])))

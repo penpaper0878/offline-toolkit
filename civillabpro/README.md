@@ -25,7 +25,7 @@ The remaining modules are designed and scheduled; see the roadmap.
 | Structural design: RCC column to IS 456:2000 | built (engine 1.0.0); clauses not compared with a printed copy of the code |
 | Structural design: RCC circular column with a helix or circular ties to IS 456:2000 | built (engine 1.0.0); clauses not compared with a printed copy of the code |
 | Structural design: RCC slab (one-way, two-way) to IS 456:2000; deflection and crack width by calculation | built (engine 1.1.0); Table 26 rows not all compared with a printed copy of the code |
-| Structural design: RCC slab panels, a floor of two-way panels with the support moments of adjacent panels made equal (Cl. 24.4.1) | built (engine 1.0.0); Cl. 24.4.1 as commonly published |
+| Structural design: RCC slab panels, a floor of two-way panels with the support moments of adjacent panels made equal (Cl. 24.4.1) | built (engine 1.1.0); Cl. 24.4.1 as commonly published |
 | Structural design: RCC isolated footing to IS 456:2000 (flat, sloped or stepped top) | built (engine 1.5.0) |
 | Structural design: RCC combined footing under two columns (moments both ways, horizontal shears) | built (engine 1.4.0) |
 | Structural design: RCC trapezoidal footing (two columns, the heavier at a property line) | built (engine 1.1.0) |

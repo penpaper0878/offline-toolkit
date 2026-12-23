@@ -4,7 +4,8 @@ Each panel's bars follow Annex D-1.4 to D-1.10, as for one panel (slab_detailing
 sides; top bars at a discontinuous edge extend 0.1 of the span and turn down into the beam; torsion mats at corners with a
 discontinuous edge extend one-fifth of the short span. The top bars over a common edge are one set across the beam, scheduled
 once, extending into each panel by 0.3 of its span (D-1.5) or beyond the point of contraflexure where Cl. 24.4.1 raised the
-panel's support moment. Bending deductions as IS 2502 practice.
+panel's support moment. Over a continuous side of the floor they extend 0.3 of the panel's span into it and as far beyond the
+beam, scheduled with the panel (interpretation 233). Bending deductions as IS 2502 practice.
 """
 
 from __future__ import annotations
@@ -81,6 +82,19 @@ def bar_schedule(inp: SlabPanelsInput, reinf: dict[str, Any]) -> dict[str, Any]:
                 add(m, f"{m}: top bars at discontinuous {name} edges, T{dia} at {s:.0f}", "L-bar, leg down into the beam",
                     n_disc * count_over(edge_len, s), {"A": a, "B": leg}, a + leg - 2 * dia, "A + B - 2d; A = 0.1 l + beam - cover, B = D - 2 cover")
                 zones += [(a, edge_len)] * n_disc
+        cont_zones: list[tuple[float, float]] = []
+        for key, which, span, edge_len in (("top_x_cont", "long", p["lx"], lyc), ("top_y_cont", "short", p["ly"], lxc)):
+            n_out = len(p["outer_continuous"][which])
+            if key in sp and n_out:
+                s = sp[key]
+                a = 2 * sl.TOP_EXTENT_FULL * span + sw
+                add(m, f"{m}: top bars over continuous {which} edges of the floor, T{dia} at {s:.0f}", "straight", n_out * count_over(edge_len, s),
+                    {"A": a}, a, "A = 0.3 l into the panel + beam + 0.3 l into the slab beyond")
+                cont_zones += [(a, edge_len)] * n_out
+        for edge_len in sorted({length for _, length in cont_zones}):
+            n = sum(count_over(width, sd) for width, length in cont_zones if length == edge_len)
+            add(m, f"{m}: distribution bars under the top bars over continuous edges of the floor, T{dia} at {sd:.0f}", "straight", n,
+                {"A": edge_len}, edge_len, "A = clear length of the edge")
         tor = p["torsion"]
         if tor.get("corners") and "spacing" in tor:
             s = tor["spacing"]
@@ -124,6 +138,8 @@ def bar_schedule(inp: SlabPanelsInput, reinf: dict[str, Any]) -> dict[str, Any]:
             "Bottom bars run to the far face of the beams less cover. Top bars over a common edge extend 0.3 of each panel's span (IS 456 "
             "Annex D-1.5), further where Cl. 24.4.1 raised a panel's support moment; at discontinuous edges half the mid-span steel "
             "extends 0.1 of the span (D-1.6).",
+            "Top bars over a continuous side of the floor are scheduled here, 0.3 of the panel's span each side of the beam: leave them "
+            "out of the schedule of the slab beyond.",
             "Edge strips one-eighth of each side carry the minimum steel (D-1.2, D-1.7).",
             "Cutting lengths to IS 2502:1963 practice, rounded up to 5 mm. Unit mass from 7850 kg/m3; no wastage or laps.",
         ],
@@ -196,6 +212,25 @@ def drawing(inp: SlabPanelsInput, reinf: dict[str, Any]) -> dict[str, Any]:
                 for k in range(5):
                     plan.line(cx + k * ext / 4, cy, cx + k * ext / 4, cy + ext, "stirrup")
                     plan.line(cx, cy + k * ext / 4, cx + ext, cy + k * ext / 4, "stirrup")
+    for p in reinf["panels"]:
+        x0, y0, a, b = x0s[p["i"]], y0s[p["j"]], p["a"], p["b"]
+        for which, key, span in (("long", "top_x_cont", p["lx"]), ("short", "top_y_cont", p["ly"])):
+            if key not in p["spacing"]:
+                continue
+            ext = sl.TOP_EXTENT_FULL * span
+            for side in p["outer_continuous"][which]:
+                if side in ("W", "E"):
+                    xf = x0 if side == "W" else x0 + a
+                    sign = 1 if side == "W" else -1
+                    y = y0 + 0.62 * b
+                    plan.line(xf + sign * ext, y, xf - sign * (sw + ext), y, "stirrup")
+                    plan.text(xf - sign * sw / 2, y + 0.3 * th, tag(p["spacing"][key], "T"), 0.75 * th, "middle")
+                else:
+                    yf = y0 if side == "S" else y0 + b
+                    sign = 1 if side == "S" else -1
+                    x = x0 + 0.45 * a
+                    plan.line(x, yf + sign * ext, x, yf - sign * (sw + ext), "stirrup")
+                    plan.text(x - 0.3 * th, yf - sign * sw / 2, tag(p["spacing"][key], "T"), 0.75 * th, "middle", vertical=True)
     for e in reinf["edges"]:
         pa = panels[e["a"]]
         if e["along"] == "x":  # a beam between bays along x: the bars cross it along x
@@ -247,6 +282,11 @@ def _section(view: View, along: str, reinf: dict[str, Any], inp: SlabPanelsInput
         view.text(x0 + span / 2, -0.9 * ts, f"{p['mark']}: T{dia} @ {p['spacing'][key]:.0f} B", 0.8 * ts, "middle")
         l_eff = p["lx"] if outer else p["ly"]
         for side, x_edge, sign in ((first, x0, 1), (last, x0 + span, -1)):
+            cont_key = "top_x_cont" if outer else "top_y_cont"
+            if side in p["outer_continuous"]["long" if outer else "short"] and cont_key in p["spacing"]:
+                ext = sl.TOP_EXTENT_FULL * l_eff
+                view.line(x_edge + sign * ext, yt, x_edge - sign * (sw + ext), yt, "stirrup")
+                view.text(x_edge - sign * sw / 2, D + 0.6 * ts, f"T{dia} @ {p['spacing'][cont_key]:.0f} T", 0.8 * ts, "middle")
             if p["edges"][side] == "discontinuous":
                 disc_key = "top_x_disc" if outer else "top_y_disc"
                 if disc_key in p["spacing"]:

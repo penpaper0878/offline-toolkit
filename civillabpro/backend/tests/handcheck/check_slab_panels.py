@@ -66,6 +66,8 @@ CASES: list[tuple[str, dict]] = [
     ("no self-weight, own cover", dict(include_self_weight=False, finishes_kn_m2=5.0, clear_cover_mm=25, exposure="mild")),
     ("wide beams, deep slab", dict(support_width_mm=450, thickness_mm=200, bays_x=bays(5000, 5500, 5000), bays_y=bays(6000, 5000))),
     ("larger, unequal bays", dict(support_moments="larger", bays_x=bays(2400, 4800), bays_y=bays(4800), thickness_mm=170)),
+    ("a row of three, a slab beyond north and south", dict(bays_x=bays(3600, 4200, 3600), bays_y=bays(5000), south_edge="continuous",
+                                                           north_edge="continuous", thickness_mm=160)),
 ]
 
 STOPS: list[tuple[str, dict, str]] = [
@@ -164,7 +166,8 @@ def hand(s: dict, dia: int, spacing: dict[str, float]) -> dict:
             my_neg = nyc * wu * L2 if nyc is not None else None
             sup = {k: (0.0 if edges[k] == "discontinuous" else (mx_neg if k in long_e else my_neg)) for k in edges}
             P[name] = dict(i=i, j=j, a=a, b=b, edges=edges, short=short, long_e=long_e, short_e=short_e, lx=lx, ly=ly, ratio=r, case=case,
-                           pos_x=interp(R26, pos, r) * wu * L2, pos_y=pyc * wu * L2, sup=sup, final=dict(sup), ld=ld, sd=sd, lxc=lxc)
+                           pos_x=interp(R26, pos, r) * wu * L2, pos_y=pyc * wu * L2, sup=sup, final=dict(sup), ld=ld, sd=sd, lxc=lxc, lyc=lyc,
+                           beyond=[k for k in on if not on[k] and outer[k] == "continuous"])  # sides of the floor with a slab beyond
     opp = {"W": "E", "E": "W", "S": "N", "N": "S"}
 
     def span_along(p: dict, along: str) -> float:
@@ -210,6 +213,11 @@ def hand(s: dict, dia: int, spacing: dict[str, float]) -> dict:
         if p["ld"] or p["sd"]:
             need[f"{name}_torsion"] = 0.75 * steel_by_stress_block(max(p["span_short"], p["pos_x"]), d1, fck, fy)
         p["d_top"] = {g: (d1 if g == primary else d2) for g in (g_short, g_long)}
+        # a side of the floor with a slab beyond: the panel's own Table 26 moment, top bars across it (interpretation 233)
+        for key, sides, g in (("top_x_cont", p["long_e"], g_short), ("top_y_cont", p["short_e"], g_long)):
+            on_it = [k for k in sides if k in p["beyond"]]
+            if on_it:
+                need[f"{name}_{key}"] = steel_by_stress_block(p["sup"][on_it[0]], p["d_top"][g], fck, fy)
         # shear and deflection
         area_x = 1000 * math.pi * dia * dia / 4 / spacing[f"{name}_bottom_x"]
         pt = 100 * area_x / (1000 * d1)
@@ -302,7 +310,7 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
                 chk(f"{e_name} into {m} contraflexure", ex["contraflexure"], hx["contraflexure"], 1e-5)
             chk(f"{e_name} into {m} extent", ex["extent"], hx["extent"], 1e-5)
     for key, want in h["need"].items():
-        chk(f"steel {key}", d["as_flex"][key], want, TOL["steel"])
+        chk(f"steel {key}", d["as_flex"].get(key), want, TOL["steel"])
     # the bars provided carry the hand's requirement within the spacing rules
     area = 1000 * math.pi * d["dia"] ** 2 / 4
     for key, s_ in d["spacing"].items():
@@ -324,6 +332,24 @@ def compare(name: str, s: dict, res: dict) -> tuple[int, list[str]]:
         n += 1
         if items[f"T{k}"]["count"] != int(math.floor(he["length"] / d["spacing"][f"{e_name}_top"] + 1e-9)) + 1:
             bad.append(f"{name}: {e_name} top bar count {items[f'T{k}']['count']}")
+    # the top bars over the sides of the floor with a slab beyond: 0.3 l each side of the beam, as many as the edge's length takes
+    for m, hp in h["panels"].items():
+        for key, which, sides, span, edge_len in (("top_x_cont", "long", hp["long_e"], hp["lx"], hp["lyc"]),
+                                                  ("top_y_cont", "short", hp["short_e"], hp["ly"], hp["lxc"])):
+            k_out = sum(1 for k in sides if k in hp["beyond"])
+            rows = [i for i in res["bbs"]["items"] if i["description"].startswith(f"{m}: top bars over continuous {which} edges")]
+            n += 1
+            if not k_out:
+                if rows:
+                    bad.append(f"{name}: {m} schedules top bars over continuous {which} edges it does not have")
+                continue
+            if len(rows) != 1:
+                bad.append(f"{name}: {m} top bars over continuous {which} edges scheduled {len(rows)} times")
+                continue
+            chk(f"{m} {key} length", rows[0]["cutting_length_mm"], math.ceil((0.6 * span + s["support_width_mm"]) / 5 - 1e-9) * 5, 1e-9)
+            n += 1
+            if rows[0]["count"] != k_out * (int(math.floor(edge_len / d["spacing"][f"{m}_{key}"] + 1e-9)) + 1):
+                bad.append(f"{name}: {m} {key} count {rows[0]['count']}")
     chk("concrete", res["quantities"]["concrete_m3"], round(h["concrete"], 3), 1e-9)
     return n, bad
 
@@ -338,6 +364,8 @@ FAULTS = [
     ("the far edge's 3/4 left out", "app.engineering.is456_slabs.FAR_EDGE_DISCONTINUOUS", 1.0, "BASE"),
     ("the spans not adjusted", "app.engineering.is456_slabs.adjusted_span_moment", lambda m, t, n: m, "BASE"),
     ("no point of contraflexure", "app.engineering.is456_slabs.parabolic_span", lambda m1, m2, ms: (1.0, 0.0, 0.0), "a narrow bay beside a square one"),
+    ("no top bars over a continuous side of the floor", "app.modules.structural.domain.slab_panels.outer_continuous", lambda p, which: [],
+     "2 x 2, west and south continuous"),
 ]
 
 
