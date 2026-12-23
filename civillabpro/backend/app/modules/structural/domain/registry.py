@@ -93,7 +93,8 @@ ELEMENTS: dict[str, ElementSpec] = {
             "T and L beams take the slab as the flange (Cl. 23.1.2); the slab's own reinforcement is designed with the slab.",
             "Uniformly distributed load, or factored forces from an external analysis; continuous beams are their own element.",
             "With forces entered there is no diagram: the bars run the full length and the stirrups are at one spacing.",
-            "Deflection by the span/depth rule of Cl. 23.2.1; no calculated deflection or crack width.",
+            "Deflection by the span/depth rule of Cl. 23.2.1, or calculated by Annex C (short-term, shrinkage, creep) with the crack width of "
+            "Annex F, from the loads; temperature effects are not calculated.",
             "Ductile detailing to IS 13920 is not applied.",
         ),
     ),

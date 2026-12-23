@@ -14,7 +14,7 @@ Status last checked: 16 November 2026. Column clauses added 17 November 2026; sl
 | Status | Current. Reaffirmed 2021. |
 | Amendments | Nos. 1 to 6. Amendment No. 6 is dated April 2024 (published August 2024); the excerpt consulted changes Cl. 5.1 (cement references, including composite cement to IS 16415) and deletes Cl. 17.5 in favour of a load test under Cl. 17.6. None of the clauses listed below is touched by that excerpt. |
 | Revision | A fifth revision ("Structural concrete") has been in draft; secondary sources report it was circulated for comment in 2025 and was still being processed in early 2026. IS 456:2000 remains the enforceable standard. Review this entry when the revision is published. |
-| Used by | beam engine 1.3.0, continuous beam engine 1.3.0, column engine 1.0.0, slab engine 1.0.0, footing engine 1.0.0 |
+| Used by | beam engine 1.5.0, continuous beam engine 1.3.0, column engine 1.0.0, slab engine 1.0.0, footing engine 1.0.0 |
 
 ### Clauses taken
 
@@ -116,6 +116,45 @@ The code text was not read (as for the column); the effective-width formulas, An
 62. **Not worth it.** No curtailment when the cut-off falls within d of a support, or when the closer stirrups of condition (b) weigh as much as the steel the stopped bars save. The sheet says which.
 63. **Stirrup zones.** The spacing designed at the critical section is kept from each support to where the shear falls to the resistance at the wider spacing (minimum shear steel, 0.75 d or 300 mm), with tau_c of the bars that run to the support. Every gap between stirrups is the least spacing required anywhere over it.
 64. **Forces entered** give no diagram: no curtailment and one spacing, as before.
+
+### Beam engine 1.5.0: deflection and crack width by calculation (STR-018)
+
+Chosen with the input **Deflection check**, in place of the span/depth rule (D83). The code text was not read; the clauses below are as commonly published. The calculation is in `engineering/serviceability.py` (pure) and `beam.calculated_serviceability`.
+
+| Clause | Subject | Where |
+|---|---|---|
+| Cl. 5.6.3 | E_s = 200 000 N/mm2; the modular ratio m = E_s/E_c | `serviceability.ES` |
+| Cl. 6.2.2 | flexural strength f_cr = 0.7 sqrt(f_ck) | `serviceability.flexural_strength` |
+| Cl. 6.2.3.1 | short-term modulus E_c = 5000 sqrt(f_ck) | `serviceability.ec_short` |
+| Cl. 6.2.4.1 | ultimate shrinkage strain 0.0003 without test data (the input's default) | `serviceability.SHRINKAGE_STRAIN` |
+| Cl. 6.2.5.1 | creep coefficient 2.2, 1.6 and 1.1 for loading at 7 days, 28 days and 1 year | `serviceability.CREEP_COEFFICIENT` |
+| Table 18 | the partial safety factor 1.0 on dead and imposed load at the serviceability limit state | the service moments |
+| Annex C-1 | the final deflection is the short-term plus the long-term (shrinkage and creep) | the total |
+| Annex C-2 | I_eff = I_r / [1.2 - (M_r/M)(z/d)(1 - x/d)(b_w/b)], I_r <= I_eff <= I_gr; M_r = f_cr I_gr / y_t | `serviceability.effective_inertia`, `cracking_moment` |
+| Annex C-3 | a_cs = k_3 psi_cs l^2, psi_cs = k_4 eps_cs / D; k_3 0.125 simply supported, 0.5 cantilever; k_4 0.72 or 0.65 (p_t - p_c)/sqrt(p_t), not above 1.0 | `serviceability.shrinkage_k4`, `shrinkage_deflection` |
+| Annex C-4 | a_cc(perm) = a_i,cc(perm) - a_i(perm), a_i,cc with E_ce = E_c/(1 + theta) | `beam.calculated_serviceability` |
+| Cl. 23.2(a), (b) | final deflection not above span/250; after the partitions and finishes not above span/350 or 20 mm, whichever is less | beam checks `deflection`, `deflection_after` |
+| Annex F-1 | W_cr = 3 a_cr eps_m / [1 + 2 (a_cr - C_min)/(h - x)]; eps_m = eps_1 - b (h - x)(a - x) / [3 E_s A_s (d - x)]; the steel strain not above 0.8 f_y/E_s; eps_m not positive: uncracked | `serviceability.crack_width`, `mean_strain`; checks `steel_strain`, `crack_width` |
+| Cl. 35.3.2 | crack width 0.3 mm in general; 0.2 mm where cracks are harmful (weather, moisture, soil); 0.004 times the nominal cover to the main bars for particularly aggressive exposure | `serviceability.crack_width_limit` |
+
+### Beam engine 1.5.0: interpretations
+
+216. **The cracked section** is elastic: the concrete in tension is ignored, the steel in tension counts m A_st and the steel in compression (m - 1) A_sc, the concrete it displaces deducted; a bar of the other face that falls below the axis counts m A_sc, in tension. Every bar on each face is counted, the hangers too: the calculation is of the section as built (the span/depth rule's Fig. 5 still ignores hangers, as before). A T or L beam's flange in compression is the effective width b_f of Cl. 23.1.2, with the axis in the flange or in the web; a flange in tension (a cantilever's) is ignored in the cracked section but kept in the gross section, which sets M_r. The lever arm z is that of the elastic stresses, I_r / [m A_st (d - x)], the compression steel included. One I_eff serves the whole span, from the moment where it is greatest (mid-span, or a cantilever's support), and the deflection is K M l^2 / (E I_eff) on the effective span, K = 5/48 or 1/4 for a uniform load. I_r/den above I_gr, or a denominator not above nought (a section far from cracking), takes I_gr; below I_r takes I_r.
+217. **Shrinkage.** p_t and p_c are on the web, b_w d, which for a T or L beam gives larger percentages and a larger k_4 than the flange (on the safe side). The text gives k_4 from p_t - p_c = 0.25; below 0.25 the same 0.72 expression is used, which tends to nought; where p_c is not less than p_t, k_4 is nought. The shrinkage strain is an input in units of 10^-6, 300 (Cl. 6.2.4.1) by default; 0 leaves shrinkage out.
+218. **Creep and the permanent load.** The permanent load is the dead load, with the self-weight, plus a sustained part psi of the imposed load, an input (0.3 by default; IS 456 gives no value, and the quasi-permanent factors commonly used, as in EN 1990, are about 0.3 for homes and offices, 0.6 for shops and assembly and 0.8 for storage). theta is Cl. 6.2.5.1's value for the age chosen (7 days, 28 days, 1 year; no other age, no interpolation). With E_ce the cracked section is worked out again with m_ce = E_s / E_ce, and I_eff from it with the same M_r; each load's I_eff (total, permanent, dead) is from that load's own moment.
+219. **The limits of Cl. 23.2.** (a) The final deflection is a_i under the total service load plus a_cs plus a_cc, against span/250. (b) The deflection after the partitions and finishes takes all the shrinkage and creep as occurring after them (partitions built soon after the props come out, on the safe side) and the short-term deflection of the whole imposed load, a_cs + a_cc + (a_i,total - a_i,dead), against span/350 or 20 mm. The span is the effective span, a cantilever's effective length. Temperature effects are not calculated (there is no input for them); the sheet says so. On this route the span/depth ratio of Cl. 23.2.1 is shown for comparison but is not a check (D83).
+220. **The crack width** is worked out at the total service moment (load factor 1.0) with the short-term modulus, on the cracked section of interpretation 216, at the tension face (a = h). b in eps_m is the web width; for a flange in tension the width at the tension steel would be the flange's, and the web is taken, giving less stiffening (on the safe side). It is worked out at two points of the tension face: its corner (a_cr from the corner bar, whose centre is c + d_st + d_b/2 from both faces) and midway between adjacent bars of the outer layer; the hand check scans the whole face, every bar of both layers, and finds the greatest at one of them. The side faces are not checked (the side-face bars of Cl. 26.5.1.3 control cracking up a deep web), nor the flange beyond the web when it is in tension (the slab's own bars control cracking there). The bar spacing check of Cl. 26.3.3 (Table 15) stays, as Cl. 43.1 relies on it.
+221. **Crack width limits.** 0.3 mm in general; 0.2 mm where the engineer marks cracks as harmful (an input: exposed to weather, continuously to moisture, or in contact with soil); for severe, very severe and extreme exposure, 0.004 times the cover to the main bars (c + d_st), and not above 0.2 mm, since those exposures are moist or aggressive too. With forces entered there are no service loads: the span/depth rule is used, with a note saying so.
+
+### Beam engine 1.5.0: to cross-check against a printed copy
+
+* Annex C-2: the I_eff expression, its bounds and the definitions (b the breadth of the compression face; M the maximum service moment).
+* Annex C-3: k_3 (0.5, 0.125, 0.086, 0.063) and k_4 (0.72, 0.65; the 0.25 and 1.0 thresholds; the cap of 1.0).
+* Annex C-4: E_ce = E_c / (1 + theta) and a_cc(perm) = a_i,cc(perm) - a_i(perm).
+* Cl. 6.2.2 (0.7), Cl. 6.2.3.1 (5000), Cl. 6.2.4.1 (0.0003), Cl. 6.2.5.1 (2.2, 1.6, 1.1).
+* Cl. 23.2(a) and (b): span/250; span/350 or 20 mm.
+* Annex F-1: the two expressions, the strain limit 0.8 f_y/E_s, and whether E_c is the short-term modulus (as used) or one reduced for long-term effects.
+* Cl. 35.3.2: 0.3 mm, 0.2 mm and 0.004 times the nominal cover, and the exposures each applies to.
 
 ### Continuous beam engine 1.1.0: curtailment and stirrup zones (STR-016)
 

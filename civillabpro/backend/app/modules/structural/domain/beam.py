@@ -11,6 +11,14 @@ Annex G-2 when the flange is in compression (a rectangle of the web width when
 it is in tension, as over a cantilever's support), shear on the web (Cl. 40.1),
 Fig. 6 for deflection, and the self-weight of the rib below the slab.
 
+Serviceability by calculation (version 1.5.0, STR-018), chosen in place of the
+span/depth rule: the deflection of Annex C (short-term with I_eff, shrinkage,
+creep) checked against Cl. 23.2(a) and (b), and the crack width of Annex F
+checked against Cl. 35.3.2, from the service loads (app/engineering/serviceability.py).
+With the defaults it gives a final deflection of 8.00 mm (limit 16.92), 5.02 mm
+after the partitions (limit 12.09) and a crack width of 0.164 mm (limit 0.3);
+tests/handcheck/check_beam_serviceability.py reproduces them by its own routes.
+
 Worked example (the defaults): 230 x 450 beam, 4.0 m clear span on 230 mm
 supports, M25 / Fe 500, moderate exposure, DL 12 kN/m + LL 8 kN/m. Expected:
 wu = 33.881 kN/m, l = 4230 mm, Mu = 75.78 kN m, Vu = 54.07 kN, Ast,req = 481 mm2,
@@ -28,12 +36,13 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.engineering import is456
+from app.engineering import serviceability as svc
 from app.engineering.is456 import FlangeKind, FlexureDesign, MomentCapacity
 from app.engineering.rebar import MAIN_BAR_DIAMETERS, BarGroup, bar_area, bar_unit_weight, bend_radius
 from app.engineering.trace import CalcSheet
 
 ELEMENT_TYPE = "beam"
-ENGINE_VERSION = "1.4.0"
+ENGINE_VERSION = "1.5.0"
 CODE_BASIS = ("IS 456:2000", "SP 16:1980", "IS 2502:1963")
 REF = is456.CODE
 
@@ -54,6 +63,8 @@ def _f(default: Any, title: str, group: str, unit: str = "", show_if: dict[str, 
 _LOADS, _FORCES = {"mode": "loads"}, {"mode": "forces"}
 _FLANGED: dict[str, Any] = {"section": ["t_beam", "l_beam"]}
 SECTION_LABELS = {"rectangular": "Rectangular", "t_beam": "T-beam (slab on both sides)", "l_beam": "L-beam (slab on one side)"}
+SERVICEABILITY_LABELS = {"span_depth": "Span/depth rule (Cl. 23.2.1)", "calculated": "Calculated: deflection (Annex C) and crack width (Annex F)"}
+_CALC: dict[str, Any] = {"mode": "loads", "serviceability": "calculated"}
 
 
 class BeamInput(BaseModel):
@@ -98,6 +109,19 @@ class BeamInput(BaseModel):
     hanger_bar_dia_mm: Literal[10, 12, 16] = _f(12, "Hanger bar size", "Reinforcement", "mm")
     stirrup_dia_mm: Literal[8, 10, 12] = _f(8, "Stirrup size", "Reinforcement", "mm")
     stirrup_legs: Literal[2, 4] = _f(2, "Stirrup legs", "Reinforcement")
+    # serviceability (STR-018)
+    serviceability: Literal["span_depth", "calculated"] = _f(
+        "span_depth", "Deflection check", "Serviceability", "", _LOADS, labels=SERVICEABILITY_LABELS,
+        description="The span/depth rule is deemed to satisfy Cl. 23.2; or calculate the deflection, and the crack width")
+    sustained_live_share: float = _f(0.3, "Sustained part of the imposed load", "Serviceability", "", _CALC, ge=0, le=1,
+                                     description="A fraction, for creep: commonly 0.3 for homes and offices, 0.6 for shops and assembly, 0.8 for storage")
+    age_at_loading_days: Literal[7, 28, 365] = _f(28, "Age when loaded", "Serviceability", "", _CALC,
+                                                  labels={"7": "7 days", "28": "28 days", "365": "1 year"},
+                                                  description="Sets the creep coefficient, Cl. 6.2.5.1")
+    shrinkage_microstrain: float = _f(svc.SHRINKAGE_STRAIN * 1e6, "Ultimate shrinkage strain", "Serviceability", "x 10^-6", _CALC, ge=0, le=1000,
+                                      description="Cl. 6.2.4.1: 300 x 10^-6 (0.0003) without test data")
+    cracks_harmful: bool = _f(False, "Cracks harmful: weather, moisture or soil", "Serviceability", "", _CALC,
+                              description="Cl. 35.3.2: a crack width of 0.2 mm, not 0.3 mm (severe exposure and above: 0.004 x cover, 0.2 mm at most)")
 
     @model_validator(mode="after")
     def _consistent(self) -> BeamInput:
@@ -476,7 +500,7 @@ def cutoff_condition(sheet: CalcSheet, key: str, label: str, v: float, tc: float
 
 
 def curtail_and_zones(sheet: CalcSheet, inp: BeamInput, forces: Forces, arr: Arrangement, flg: Flange | None, cover: float, sv: float,
-                      fyv: float, asv: float) -> tuple[Curtailment, Zones]:
+                      fyv: float, asv: float, number: int = 8) -> tuple[Curtailment, Zones]:
     """Stirrup zones from the shear diagram and curtailment of the tension bars from the moment diagram (loads only)."""
     lc, b, dst = inp.clear_span_mm, inp.width_mm, inp.stirrup_dia_mm
     fck, fy = float(inp.fck), float(inp.fy)
@@ -498,7 +522,7 @@ def curtail_and_zones(sheet: CalcSheet, inp: BeamInput, forces: Forces, arr: Arr
     d_cont = inp.depth_mm - (cover + dst + cont.dia / 2.0) if split else arr.d
 
     # ---- stirrup zones: closer near the supports, wider where minimum shear steel suffices
-    sheet.section("8. Stirrup zones and curtailment of the tension bars")
+    sheet.section(f"{number}. Stirrup zones and curtailment of the tension bars")
     s_mid = practical_spacing(min(is456.stirrup_spacing_minimum_steel(fyv, asv, b), 0.75 * arr.d, 300.0))
     tc = is456.tau_c(fck, 100.0 * cont.area / (b * d_cont))
     v_mid = (tc * b * d_cont + 0.87 * fyv * asv * d_cont / s_mid) / 1e3
@@ -808,7 +832,8 @@ def design_beam(inp: BeamInput) -> dict[str, Any]:
         sheet.flag("error", "Stirrup spacing is below 75 mm: use four-legged or larger stirrups, or a larger section.", f"{REF}, Cl. 40.4")
 
     # ---------------------------------------------------------------- deflection
-    sheet.section("6. Deflection control (span to effective depth)")
+    calc = inp.serviceability == "calculated" and inp.mode == "loads"
+    extra = 1 if calc else 0  # the calculated route takes two sections (deflection, crack width) where the rule takes one
     basic = is456.BASIC_SPAN_DEPTH[inp.support]
     le_m = forces.l_eff / 1000.0
     span_factor = 10.0 / le_m if (le_m > 10.0 and not cantilever) else 1.0
@@ -820,30 +845,37 @@ def design_beam(inp: BeamInput) -> dict[str, Any]:
     kc = is456.compression_modification_factor(pc)
     kf = is456.flanged_reduction_factor(b / flg.bf) if flg else 1.0
     allow = basic * span_factor * kt * kc * kf
-    sheet.step(f"{REF}, Cl. 23.2.1(a)", f"Basic span to effective depth ratio ({inp.support.replace('_', ' ')})", "", "", basic, "", 0)
-    if span_factor != 1.0:
-        sheet.step(f"{REF}, Cl. 23.2.1(b)", "Reduction for spans above 10 m", "10 / l", f"10 / {_n(le_m)}", span_factor, "", 3)
-    sheet.step(f"{REF}, Fig. 4", "Steel stress at service", "f_s = 0.58 f_y A_st,req / A_st,prov",
-               f"0.58 x {_n(fy, 0)} x {_n(fl.ast_req, 0)} / {_n(ten.area, 0)}", fs, "N/mm2", 1)
-    if flg:
-        sheet.step(f"{REF}, Cl. 23.2.1(e)", "Tension steel for Fig. 4 and 5" + (" on the effective flange width" if flanged_comp else
-                   " on the web (the flange is in tension, on the safe side)"), f"p_t = 100 A_st / ({'b_f' if flanged_comp else 'b_w'} d)",
-                   f"100 x {_n(ten.area, 0)} / ({_n(b_defl, 0)} x {_n(d, 1)})", pt_defl, "%", 3)
-    sheet.step(f"{REF}, Fig. 4", "Modification factor for tension steel", "k_t = 1 / (0.225 + 0.00322 f_s + 0.625 log10 p_t) <= 2",
-               f"1 / (0.225 + 0.00322 x {_n(fs, 1)} + 0.625 x log10 {_n(pt_defl, 3)})", kt, "", 3)
-    sheet.step(f"{REF}, Fig. 5", "Modification factor for compression steel"
-               + ("" if fl.doubly else " (taken as 1.0: the hanger bars are not counted)"),
-               "k_c = 1 + p_c / (3 + p_c) <= 1.5", f"p_c = {_n(pc, 3)} %", kc, "", 3)
-    if flg:
-        sheet.step(f"{REF}, Cl. 23.2.1(e), Fig. 6", "Reduction factor for flanged beams: 0.8 up to b_w/b_f = 0.3, then linear to 1.0",
-                   "k_f", f"b_w/b_f = {_n(b, 0)}/{_n(flg.bf, 0)} = {_n(b / flg.bf, 3)}", kf, "", 3)
-    sheet.check("deflection", f"{REF}, Cl. 23.2.1", "Span to effective depth ratio", "l/d", forces.l_eff / d, "<=", "allowable", allow, "", 2)
-    if cantilever and le_m > 10.0:
-        sheet.flag("error", "Cantilever longer than 10 m: the span/depth rule does not apply; calculate the deflection (Cl. 23.2.1(b)).",
-                   f"{REF}, Cl. 23.2.1(b)")
+    service: dict[str, Any] | None = None
+    if calc:
+        service = calculated_serviceability(sheet, inp, forces, arr, flg, cover, allow)
+    else:
+        sheet.section("6. Deflection control (span to effective depth)")
+        sheet.step(f"{REF}, Cl. 23.2.1(a)", f"Basic span to effective depth ratio ({inp.support.replace('_', ' ')})", "", "", basic, "", 0)
+        if span_factor != 1.0:
+            sheet.step(f"{REF}, Cl. 23.2.1(b)", "Reduction for spans above 10 m", "10 / l", f"10 / {_n(le_m)}", span_factor, "", 3)
+        sheet.step(f"{REF}, Fig. 4", "Steel stress at service", "f_s = 0.58 f_y A_st,req / A_st,prov",
+                   f"0.58 x {_n(fy, 0)} x {_n(fl.ast_req, 0)} / {_n(ten.area, 0)}", fs, "N/mm2", 1)
+        if flg:
+            sheet.step(f"{REF}, Cl. 23.2.1(e)", "Tension steel for Fig. 4 and 5" + (" on the effective flange width" if flanged_comp else
+                       " on the web (the flange is in tension, on the safe side)"), f"p_t = 100 A_st / ({'b_f' if flanged_comp else 'b_w'} d)",
+                       f"100 x {_n(ten.area, 0)} / ({_n(b_defl, 0)} x {_n(d, 1)})", pt_defl, "%", 3)
+        sheet.step(f"{REF}, Fig. 4", "Modification factor for tension steel", "k_t = 1 / (0.225 + 0.00322 f_s + 0.625 log10 p_t) <= 2",
+                   f"1 / (0.225 + 0.00322 x {_n(fs, 1)} + 0.625 x log10 {_n(pt_defl, 3)})", kt, "", 3)
+        sheet.step(f"{REF}, Fig. 5", "Modification factor for compression steel"
+                   + ("" if fl.doubly else " (taken as 1.0: the hanger bars are not counted)"),
+                   "k_c = 1 + p_c / (3 + p_c) <= 1.5", f"p_c = {_n(pc, 3)} %", kc, "", 3)
+        if flg:
+            sheet.step(f"{REF}, Cl. 23.2.1(e), Fig. 6", "Reduction factor for flanged beams: 0.8 up to b_w/b_f = 0.3, then linear to 1.0",
+                       "k_f", f"b_w/b_f = {_n(b, 0)}/{_n(flg.bf, 0)} = {_n(b / flg.bf, 3)}", kf, "", 3)
+        sheet.check("deflection", f"{REF}, Cl. 23.2.1", "Span to effective depth ratio", "l/d", forces.l_eff / d, "<=", "allowable", allow, "", 2)
+        if cantilever and le_m > 10.0:
+            sheet.flag("error", "Cantilever longer than 10 m: the span/depth rule does not apply; calculate the deflection (Cl. 23.2.1(b)).",
+                       f"{REF}, Cl. 23.2.1(b)")
+    if inp.serviceability == "calculated" and inp.mode == "forces":
+        sheet.flag("info", "The deflection and crack width are calculated from the loads: with forces entered, the span/depth rule is used.")
 
     # ----------------------------------------------------------------- detailing
-    sheet.section("7. Detailing")
+    sheet.section(f"{7 + extra}. Detailing")
     ld_t = is456.development_length(ten.dia, fck, fy)
     ld_o = is456.development_length(oth.dia, fck, fy, compression=fl.doubly and forces.me2 <= 0)
     sheet.step(f"{REF}, Cl. 26.2.1", f"Development length of T{ten.dia} in tension", "L_d = d_b 0.87 f_y / (4 tau_bd)",
@@ -876,7 +908,7 @@ def design_beam(inp: BeamInput) -> dict[str, Any]:
     curt: Curtailment | None = None
     zones: Zones | None = None
     if inp.mode == "loads" and forces.tu == 0:  # the moment and shear diagrams are known
-        curt, zones = curtail_and_zones(sheet, inp, forces, arr, flg, cover, sv, fyv, asv)
+        curt, zones = curtail_and_zones(sheet, inp, forces, arr, flg, cover, sv, fyv, asv, number=8 + extra)
 
     end = "straight"
     if not cantilever:  # Cl. 26.2.3.3(c) at the simple supports, with the bars that reach them
@@ -886,7 +918,7 @@ def design_beam(inp: BeamInput) -> dict[str, Any]:
         v_sup = forces.vu_face
         embed = inp.support_width_mm - cover
         start = "bend" if embed < is456.development_length(at_sup.dia, fck, fy) / 3.0 else "straight"  # Cl. 26.2.3.3(a) bends them already
-        sheet.section(f"{9 if curt is not None else 8}. Anchorage at the supports")
+        sheet.section(f"{(9 if curt is not None else 8) + extra}. Anchorage at the supports")
         end = end_detail(inp.support_width_mm, cover, at_sup.dia, fck, fy, m1, v_sup, start) or "hook"
         if end != start:
             sheet.step(f"{REF}, Cl. 26.2.2.1(b)", f"A {'straight bar' if start == 'straight' else '90 degree bend'} does not meet Cl. 26.2.3.3(c): "
@@ -952,6 +984,8 @@ def design_beam(inp: BeamInput) -> dict[str, Any]:
         {"label": f"{face_t.capitalize()} bars", "sym": "", "value": ten.label(), "unit": "", "dp": 0},
         {"label": f"{face_o.capitalize()} bars", "sym": "", "value": oth.label(), "unit": "", "dp": 0},
         {"label": "Stirrups", "sym": "", "value": reinforcement["stirrups"]["label"], "unit": "", "dp": 0},
+        *([{"label": "Final deflection", "sym": "a", "value": round(service["a_total"], 2), "unit": "mm", "dp": 2},
+           {"label": "Crack width", "sym": "W_cr", "value": round(service["w"], 3), "unit": "mm", "dp": 3}] if service else []),
         {"label": "Steel", "sym": "", "value": quantities["steel_kg"], "unit": "kg", "dp": 1},
         {"label": "Concrete", "sym": "", "value": quantities["concrete_m3"], "unit": "m3", "dp": 3},
     ]
@@ -984,12 +1018,206 @@ def design_beam(inp: BeamInput) -> dict[str, Any]:
                        "count": len(zones.positions)} if zones else None),
             "section": inp.section, "bf": round(flg.bf, 2) if flg else None, "l0": round(flg.l0, 1) if flg else None,
             "na_in_flange": fl.na_in_flange, "pt_defl": round(pt_defl, 5), "kf": round(kf, 5),
+            "serviceability": service,
         },
         "reinforcement": reinforcement,
         "sheet": sheet.to_dict(),
         "bbs": bbs,
         "quantities": quantities,
         "drawing": drawing,
+    }
+
+
+def calculated_serviceability(sheet: CalcSheet, inp: BeamInput, forces: Forces, arr: Arrangement, flg: Flange | None, cover: float,
+                              allow: float) -> dict[str, Any]:
+    """Sections 6 and 7 of the calculated route: the deflection by Annex C checked against Cl. 23.2(a) and (b), and the
+    crack width by Annex F checked against Cl. 35.3.2 (STR-018). Loads only: the service moments come from the loads."""
+    b, D, fck, fy = inp.width_mm, inp.depth_mm, float(inp.fck), float(inp.fy)
+    ten, oth, d, d_c = arr.tension, arr.other, arr.d, arr.d_c
+    cantilever = inp.support == "cantilever"
+    span = forces.l_eff
+    flanged_comp = flg is not None and flg.in_compression
+    bc = flg.bf if flanged_comp and flg else b
+    df_c = flg.df if flanged_comp and flg else 0.0
+    face = "top" if cantilever else "bottom"
+
+    sheet.section("6. Deflection by calculation (Annex C)")
+    sheet.step(f"{REF}, Cl. 23.2.1", "Span to effective depth ratio, for comparison only: Cl. 23.2 is checked by calculation here, "
+               "in place of the deemed-to-satisfy rule", "l/d (allowable)", f"{_n(span / d)} ({_n(allow)})", span / d, "", 2)
+    e_c = svc.ec_short(fck)
+    fcr = svc.flexural_strength(fck)
+    m = svc.ES / e_c
+    sheet.step(f"{REF}, Cl. 6.2.3.1", "Short-term modulus of elasticity of concrete", "E_c = 5000 sqrt(f_ck)", f"5000 x sqrt({_n(fck, 0)})", e_c, "N/mm2", 0)
+    sheet.step(f"{REF}, Cl. 6.2.2", "Flexural strength (modulus of rupture)", "f_cr = 0.7 sqrt(f_ck)", f"0.7 x sqrt({_n(fck, 0)})", fcr, "N/mm2", 3)
+    sheet.step(f"{REF}, Cl. 5.6.3", "Modular ratio, short term", "m = E_s / E_c", f"200000 / {_n(e_c, 0)}", m, "", 3)
+
+    # service loads and moments (Table 18: partial safety factor 1.0 at the serviceability limit state)
+    psi = inp.sustained_live_share
+    w_g = inp.dead_load_kn_m + forces.w_self
+    w_q = inp.live_load_kn_m
+    w_t, w_p = w_g + w_q, w_g + psi * w_q
+    coef, coef_s = (0.5, "1/2") if cantilever else (0.125, "1/8")
+    le = span / 1000.0
+    m_t, m_p, m_g = (coef * w * le * le * 1e6 for w in (w_t, w_p, w_g))  # N mm
+    sheet.step(f"{REF}, Table 18", "Service load: dead (with self-weight) plus imposed, factor 1.0", "w = g + q",
+               f"{_n(w_g, 3)} + {_n(w_q, 3)}", w_t, "kN/m", 3)
+    sheet.step("Input", "Permanent load for creep: dead plus the sustained part of the imposed", "w_p = g + psi q",
+               f"{_n(w_g, 3)} + {_n(psi, 2)} x {_n(w_q, 3)}", w_p, "kN/m", 3)
+    sheet.step("Statics", f"Service moments, total, permanent and dead ({'cantilever' if cantilever else 'simply supported'})",
+               f"M = {coef_s} w l^2", f"{coef_s} x ({_n(w_t, 3)}, {_n(w_p, 3)}, {_n(w_g, 3)}) x {_n(le, 3)}^2",
+               f"{_n(m_t / 1e6)}, {_n(m_p / 1e6)}, {_n(m_g / 1e6)}", "kN m")
+
+    # gross and cracked sections
+    if flg is not None:
+        g = svc.gross_section(b, D, flg.bf, flg.df, flg.in_compression)
+        sheet.step(f"{REF}, Annex C-2", f"Gross section, reinforcement neglected: the web and the effective flange b_f = {_n(flg.bf, 0)} mm, "
+                   f"centroid {_n(g.y_flange, 1)} mm from the flange face", "I_gr", "", g.i_gr / 1e6, "x 10^6 mm4", 1)
+    else:
+        g = svc.gross_section(b, D, b, 0.0, True)
+        sheet.step(f"{REF}, Annex C-2", "Gross section, reinforcement neglected", "I_gr = b D^3 / 12", f"{_n(b, 0)} x {_n(D, 0)}^3 / 12",
+                   g.i_gr / 1e6, "x 10^6 mm4", 1)
+    sheet.step(f"{REF}, Annex C-2", f"Centroid to the extreme fibre in tension (the {face} face)", "y_t", "", g.y_t, "mm", 1)
+    m_r = svc.cracking_moment(fcr, g.i_gr, g.y_t)
+    sheet.step(f"{REF}, Annex C-2", "Cracking moment", "M_r = f_cr I_gr / y_t", f"{_n(fcr, 3)} x {_n(g.i_gr / 1e6, 1)} x 10^6 / {_n(g.y_t, 1)}",
+               m_r / 1e6, "kN m")
+    cs = svc.cracked_section(bc, b, df_c, d, ten.area, oth.area, d_c, m)
+    eq_x = ("b x^2/2 + (m - 1) A_sc (x - d') = m A_st (d - x)" if cs.flange_only else
+            "b_w x^2/2 + (b_f - b_w) D_f (x - D_f/2) + (m - 1) A_sc (x - d') = m A_st (d - x)")
+    sheet.step(f"{REF}, Annex C-2", f"Cracked section, short term: neutral axis (A_st = {_n(ten.area, 0)}, A_sc = {_n(oth.area, 0)} mm2, "
+               f"b = {_n(bc, 0)} mm{', in the web' if not cs.flange_only else ''})", eq_x, f"m = {_n(m, 3)}", cs.x, "mm", 1)
+    sheet.step(f"{REF}, Annex C-2", "Moment of inertia of the cracked section, the concrete in tension ignored",
+               "I_r = I_c + (m - 1) A_sc (x - d')^2 + m A_st (d - x)^2", "", cs.i_r / 1e6, "x 10^6 mm4", 1)
+    sheet.step(f"{REF}, Annex C-2", "Lever arm", "z = I_r / [m A_st (d - x)]",
+               f"{_n(cs.i_r / 1e6, 1)} x 10^6 / [{_n(m, 3)} x {_n(ten.area, 0)} x ({_n(d, 1)} - {_n(cs.x, 1)})]", cs.z, "mm", 1)
+
+    def ieff(i_r: float, z: float, x: float, moment: float, label: str) -> float:
+        val, den, gov = svc.effective_inertia(i_r, g.i_gr, m_r, moment, z, d, x, b, bc)
+        note = {"formula": "", "I_r": ": I_r governs (the least)", "I_gr": ": I_gr governs (the most)"}[gov]
+        sheet.step(f"{REF}, Annex C-2", f"Effective moment of inertia, {label}{note}",
+                   "I_eff = I_r / [1.2 - (M_r/M)(z/d)(1 - x/d)(b_w/b)], I_r <= I_eff <= I_gr",
+                   f"{_n(i_r / 1e6, 1)} x 10^6 / [1.2 - ({_n(m_r / 1e6)}/{_n(moment / 1e6)})({_n(z, 1)}/{_n(d, 1)})(1 - {_n(x, 1)}/{_n(d, 1)})"
+                   f"({_n(b, 0)}/{_n(bc, 0)})]" + ("" if math.isfinite(den) else ""), val / 1e6, "x 10^6 mm4", 1)
+        return val
+
+    k = svc.K_UDL[inp.support]
+    k_s = "1/4" if cantilever else "5/48"
+    i_t = ieff(cs.i_r, cs.z, cs.x, m_t, "total service load")
+    a_i = svc.short_term_deflection(k, m_t, span, e_c, i_t)
+    sheet.step(f"{REF}, Annex C-2", "Short-term deflection, total service load", f"a_i = {k_s} M l^2 / (E_c I_eff)",
+               f"{k_s} x {_n(m_t / 1e6)} x 10^6 x {_n(span, 0)}^2 / ({_n(e_c, 0)} x {_n(i_t / 1e6, 1)} x 10^6)", a_i, "mm", 2)
+    i_g = ieff(cs.i_r, cs.z, cs.x, m_g, "dead load")
+    a_g = svc.short_term_deflection(k, m_g, span, e_c, i_g)
+    sheet.step(f"{REF}, Annex C-2", "Short-term deflection, dead load (before the partitions)", f"a_i,g = {k_s} M_g l^2 / (E_c I_eff)",
+               f"{k_s} x {_n(m_g / 1e6)} x 10^6 x {_n(span, 0)}^2 / ({_n(e_c, 0)} x {_n(i_g / 1e6, 1)} x 10^6)", a_g, "mm", 2)
+
+    # shrinkage
+    pt = 100.0 * ten.area / (b * d)
+    pc = 100.0 * oth.area / (b * d)
+    k4 = svc.shrinkage_k4(pt, pc)
+    k3 = svc.K3[inp.support]
+    eps_cs = inp.shrinkage_microstrain * 1e-6
+    psi_cs, a_cs = svc.shrinkage_deflection(k3, k4, eps_cs, D, span)
+    sheet.step(f"{REF}, Annex C-3", "Steel on the web, tension and compression (every bar on each face counted)",
+               "p_t = 100 A_st/(b d), p_c = 100 A_sc/(b d)", f"100 x ({_n(ten.area, 0)}, {_n(oth.area, 0)}) / ({_n(b, 0)} x {_n(d, 1)})",
+               f"{_n(pt, 3)}, {_n(pc, 3)}", "%")
+    sheet.step(f"{REF}, Annex C-3", "Shrinkage factor" + (" (nought: the compression steel is not less than the tension steel)" if k4 == 0 else ""),
+               f"k_4 = {'0.72' if pt - pc < 1.0 else '0.65'} (p_t - p_c) / sqrt(p_t) <= 1.0",
+               f"{'0.72' if pt - pc < 1.0 else '0.65'} x ({_n(pt, 3)} - {_n(pc, 3)}) / sqrt({_n(pt, 3)})", k4, "", 4)
+    sheet.step(f"{REF}, Annex C-3, Cl. 6.2.4.1", "Shrinkage curvature", "psi_cs = k_4 eps_cs / D",
+               f"{_n(k4, 4)} x {inp.shrinkage_microstrain:g} x 10^-6 / {_n(D, 0)}", psi_cs * 1e6, "x 10^-6 /mm", 4)
+    sheet.step(f"{REF}, Annex C-3", f"Deflection from shrinkage (k_3 = {k3:g}, {'cantilever' if cantilever else 'simply supported'})",
+               "a_cs = k_3 psi_cs l^2", f"{k3:g} x {_n(psi_cs * 1e6, 4)} x 10^-6 x {_n(span, 0)}^2", a_cs, "mm", 2)
+
+    # creep
+    theta = svc.CREEP_COEFFICIENT[inp.age_at_loading_days]
+    e_ce = e_c / (1.0 + theta)
+    m_ce = svc.ES / e_ce
+    cl = svc.cracked_section(bc, b, df_c, d, ten.area, oth.area, d_c, m_ce)
+    age = {7: "7 days", 28: "28 days", 365: "1 year"}[inp.age_at_loading_days]
+    sheet.step(f"{REF}, Cl. 6.2.5.1", f"Creep coefficient, loaded at {age}", "theta", "", theta, "", 1)
+    sheet.step(f"{REF}, Annex C-4", "Effective modulus for creep", "E_ce = E_c / (1 + theta)", f"{_n(e_c, 0)} / (1 + {theta:g})", e_ce, "N/mm2", 0)
+    sheet.step(f"{REF}, Annex C-4", "Modular ratio for creep", "m_ce = E_s / E_ce", f"200000 / {_n(e_ce, 0)}", m_ce, "", 3)
+    sheet.step(f"{REF}, Annex C-4", "Cracked section with m_ce: neutral axis", eq_x.replace("(m - 1)", "(m_ce - 1)").replace("= m A_st", "= m_ce A_st"),
+               "", cl.x, "mm", 1)
+    sheet.step(f"{REF}, Annex C-4", "Cracked section with m_ce: moment of inertia", "I_r = I_c + (m_ce - 1) A_sc (x - d')^2 + m_ce A_st (d - x)^2",
+               "", cl.i_r / 1e6, "x 10^6 mm4", 1)
+    sheet.step(f"{REF}, Annex C-4", "Cracked section with m_ce: lever arm", "z = I_r / [m_ce A_st (d - x)]", "", cl.z, "mm", 1)
+    i_pl = ieff(cl.i_r, cl.z, cl.x, m_p, "permanent load, with E_ce")
+    a_icc = svc.short_term_deflection(k, m_p, span, e_ce, i_pl)
+    sheet.step(f"{REF}, Annex C-4", "Initial plus creep deflection under the permanent load", f"a_i,cc(perm) = {k_s} M_p l^2 / (E_ce I_eff)",
+               f"{k_s} x {_n(m_p / 1e6)} x 10^6 x {_n(span, 0)}^2 / ({_n(e_ce, 0)} x {_n(i_pl / 1e6, 1)} x 10^6)", a_icc, "mm", 2)
+    i_ps = ieff(cs.i_r, cs.z, cs.x, m_p, "permanent load, with E_c")
+    a_ip = svc.short_term_deflection(k, m_p, span, e_c, i_ps)
+    sheet.step(f"{REF}, Annex C-4", "Short-term deflection under the permanent load", f"a_i(perm) = {k_s} M_p l^2 / (E_c I_eff)",
+               f"{k_s} x {_n(m_p / 1e6)} x 10^6 x {_n(span, 0)}^2 / ({_n(e_c, 0)} x {_n(i_ps / 1e6, 1)} x 10^6)", a_ip, "mm", 2)
+    a_cc = a_icc - a_ip
+    sheet.step(f"{REF}, Annex C-4", "Deflection from creep", "a_cc(perm) = a_i,cc(perm) - a_i(perm)", f"{_n(a_icc)} - {_n(a_ip)}", a_cc, "mm", 2)
+
+    # totals and the limits of Cl. 23.2
+    a_total = a_i + a_cs + a_cc
+    a_after = a_cs + a_cc + (a_i - a_g)
+    lim_a = span / 250.0
+    lim_b = min(span / 350.0, 20.0)
+    sheet.step(f"{REF}, Annex C-1", "Final deflection: short-term, shrinkage and creep (temperature effects not included)",
+               "a = a_i + a_cs + a_cc", f"{_n(a_i)} + {_n(a_cs)} + {_n(a_cc)}", a_total, "mm", 2)
+    sheet.check("deflection", f"{REF}, Cl. 23.2(a)", "Final deflection under all loads, from the as-cast level", "a", a_total, "<=", "l/250",
+                lim_a, "mm", 2)
+    sheet.step(f"{REF}, Cl. 23.2(b)", "Deflection after the partitions and finishes: all shrinkage and creep, and the imposed load's "
+               "short-term deflection", "a_2 = a_cs + a_cc + (a_i - a_i,g)", f"{_n(a_cs)} + {_n(a_cc)} + ({_n(a_i)} - {_n(a_g)})", a_after, "mm", 2)
+    sheet.check("deflection_after", f"{REF}, Cl. 23.2(b)", "Deflection after the partitions and finishes", "a_2", a_after, "<=",
+                "min(l/350, 20)", lim_b, "mm", 2)
+
+    # ------------------------------------------------------------------ crack width
+    sheet.section("7. Crack width (Annex F)")
+    fs = svc.steel_stress(m, m_t, d, cs.x, cs.i_r)
+    eps_s = fs / svc.ES
+    sheet.step(f"{REF}, Annex F-1", "Stress in the tension steel at the total service moment, cracked section (short term)",
+               "f_s = m M (d - x) / I_r", f"{_n(m, 3)} x {_n(m_t / 1e6)} x 10^6 x ({_n(d, 1)} - {_n(cs.x, 1)}) / ({_n(cs.i_r / 1e6, 1)} x 10^6)",
+               fs, "N/mm2", 1)
+    sheet.check("steel_strain", f"{REF}, Annex F-1", "Strain in the tension steel, for the crack width expression to hold", "eps_s = f_s/E_s",
+                eps_s, "<=", "0.8 f_y / E_s", 0.8 * fy / svc.ES, "", 5)
+    eps1 = eps_s * (D - cs.x) / (d - cs.x)
+    eps_m = svc.mean_strain(eps1, b, D, cs.x, D, ten.area, d)
+    sheet.step(f"{REF}, Annex F-1", f"Strain at the {face} face, the concrete in tension ignored", "eps_1 = eps_s (h - x) / (d - x)",
+               f"{_n(eps_s * 1e3, 4)} x 10^-3 x ({_n(D, 0)} - {_n(cs.x, 1)}) / ({_n(d, 1)} - {_n(cs.x, 1)})", eps1 * 1e3, "x 10^-3", 4)
+    sheet.step(f"{REF}, Annex F-1", "Average strain, with the concrete's stiffening between cracks (b the web)",
+               "eps_m = eps_1 - b (h - x)(a - x) / [3 E_s A_s (d - x)], a = h",
+               f"{_n(eps1 * 1e3, 4)} x 10^-3 - {_n(b, 0)} x ({_n(D - cs.x, 1)})^2 / (3 x 200000 x {_n(ten.area, 0)} x {_n(d - cs.x, 1)})",
+               eps_m * 1e3, "x 10^-3", 4)
+    c_min = cover + inp.stirrup_dia_mm
+    c_y = c_min + ten.dia / 2.0
+    s_c = arr.clear_spacing + ten.dia
+    a_corner = math.hypot(c_y, c_y) - ten.dia / 2.0
+    a_between = math.hypot(s_c / 2.0, c_y) - ten.dia / 2.0
+    w_corner = svc.crack_width(a_corner, c_min, eps_m, D, cs.x)
+    w_between = svc.crack_width(a_between, c_min, eps_m, D, cs.x)
+    sheet.step("Geometry", f"Cover to the {face} bars, and their centre from the {face} and side faces", "C_min = c + d_st; c_b = C_min + d_b/2",
+               f"{_n(cover, 0)} + {inp.stirrup_dia_mm}; + {ten.dia}/2", f"{_n(c_min, 0)}; {_n(c_y, 1)}", "mm")
+    sheet.step(f"{REF}, Annex F-1", f"At the {face} corner: distance to the surface of the corner bar", "a_cr = sqrt(c_b^2 + c_b^2) - d_b/2",
+               f"sqrt({_n(c_y, 1)}^2 x 2) - {ten.dia}/2", a_corner, "mm", 1)
+    sheet.step(f"{REF}, Annex F-1", f"Midway between bars of the outer layer ({_n(s_c, 1)} mm centres): distance to the nearest bar's surface",
+               "a_cr = sqrt((s/2)^2 + c_b^2) - d_b/2", f"sqrt({_n(s_c / 2.0, 1)}^2 + {_n(c_y, 1)}^2) - {ten.dia}/2", a_between, "mm", 1)
+    if eps_m <= 0:
+        sheet.step(f"{REF}, Annex F-1", "The average strain is not positive: the section is uncracked", "W_cr", "", 0.0, "mm", 3)
+    else:
+        sheet.step(f"{REF}, Annex F-1", "Crack width at the corner and midway between bars", "W_cr = 3 a_cr eps_m / [1 + 2 (a_cr - C_min)/(h - x)]",
+                   f"3 x ({_n(a_corner, 1)}, {_n(a_between, 1)}) x {_n(eps_m * 1e3, 4)} x 10^-3 / [1 + 2 (a_cr - {_n(c_min, 0)})/{_n(D - cs.x, 1)}]",
+                   f"{_n(w_corner, 3)}, {_n(w_between, 3)}", "mm")
+    w = max(w_corner, w_between)
+    w_lim, why = svc.crack_width_limit(inp.exposure, inp.cracks_harmful, c_min)
+    sheet.check("crack_width", f"{REF}, Cl. 35.3.2", f"Surface crack width ({why})", "W_cr", w, "<=", "W_lim", w_lim, "mm", 3)
+
+    return {
+        "method": "calculated", "e_c": round(e_c, 3), "m": round(m, 5), "fcr": round(fcr, 5), "i_gr": round(g.i_gr, 1), "y_t": round(g.y_t, 3),
+        "m_r": round(m_r / 1e6, 5), "m_total": round(m_t / 1e6, 5), "m_perm": round(m_p / 1e6, 5), "m_dead": round(m_g / 1e6, 5),
+        "x": round(cs.x, 4), "i_r": round(cs.i_r, 1), "z": round(cs.z, 4), "i_eff": round(i_t, 1), "i_eff_dead": round(i_g, 1),
+        "a_i": round(a_i, 5), "a_i_dead": round(a_g, 5), "pt": round(pt, 5), "pc": round(pc, 5), "k4": round(k4, 6), "psi_cs": psi_cs,
+        "a_cs": round(a_cs, 5), "theta": theta, "e_ce": round(e_ce, 3), "x_lt": round(cl.x, 4), "i_r_lt": round(cl.i_r, 1),
+        "i_eff_perm_lt": round(i_pl, 1), "i_eff_perm": round(i_ps, 1), "a_icc": round(a_icc, 5), "a_i_perm": round(a_ip, 5),
+        "a_cc": round(a_cc, 5), "a_total": round(a_total, 5), "a_after": round(a_after, 5), "limit_total": round(lim_a, 4),
+        "limit_after": round(lim_b, 4), "fs": round(fs, 4), "eps_s": eps_s, "eps_m": eps_m, "c_min": c_min, "a_cr_corner": round(a_corner, 4),
+        "a_cr_between": round(a_between, 4), "w_corner": round(w_corner, 5), "w_between": round(w_between, 5), "w": round(w, 5),
+        "w_limit": round(w_lim, 5),
     }
 
 

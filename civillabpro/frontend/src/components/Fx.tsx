@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from "react";
 
 const GREEK: Record<string, string> = { tau: "τ", gamma: "γ", eps: "ε", alpha: "α" };
 // base_subscript, with optional primes: f_ck, x_u,max, d_b', tau_c,max
-const TOKEN = /\b(tau|gamma|eps|[A-Za-z]+)('?)_([A-Za-z0-9]+(?:,[A-Za-z0-9]+)*)('?)|\^(\d+(?:\.\d+)?|[A-Za-z]+_[A-Za-z0-9]+)|\b(mm|m)([23])\b|\bgamma\b|sqrt|<=|>=| x /g;
+const TOKEN = /\b(tau|gamma|eps|[A-Za-z]+)('?)_([A-Za-z0-9]+(?:,[A-Za-z0-9]+)*)('?)|\^(-?\d+(?:\.\d+)?|[A-Za-z]+_[A-Za-z0-9]+)|\b(mm|m)([23])\b|\bgamma\b|sqrt|<=|>=| x /g;
 
 /**
  * Renders calculation-sheet markup: subscripts, powers, Greek letters and maths signs.

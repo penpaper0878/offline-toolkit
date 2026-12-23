@@ -1,5 +1,5 @@
-// End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam (revise it and
-// compare the revisions with the screen and with each other, print it from the browser), a column, a circular column with a helix, a slab, a floor of slab panels,
+// End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam (check its deflection and
+// crack width by calculation, revise it and compare the revisions with the screen and with each other, print it from the browser), a column, a circular column with a helix, a slab, a floor of slab panels,
 // isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a pile cap, a continuous beam (by coefficients and by elastic analysis), save, import a schedule of rates,
 // write a rate analysis, reprice it and see an estimate priced from it offered the new rate, write an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
 // the link, the reviewer sets a password from it) who issues it, measure work and have it checked,
@@ -169,6 +169,17 @@ let browser = null;
   await page.waitForTimeout(500); // longer than the input debounce: correcting the value must not send the stale one
   await shot('08-invalid');
   await page.locator('#pg-width_mm').fill('230');
+
+  step('deflection and crack width by calculation, then back to the span/depth rule (STR-018)');
+  await page.getByLabel('Deflection check').selectOption('calculated');
+  await page.getByLabel('Sustained part of the imposed load').waitFor();
+  await page.getByText('Calculation', { exact: true }).first().click();
+  await page.getByText(/Crack width \(Annex F\)/).first().waitFor({ timeout: 10000 });
+  await page.getByText(/Deflection by calculation \(Annex C\)/).first().scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await shot('07c-deflection-calculated');
+  await page.getByLabel('Deflection check').selectOption('span_depth');
+  await page.getByText(/Deflection control \(span to effective depth\)/).first().waitFor({ timeout: 10000 });
 
   step('design revision history');
   await page.locator('#pg-depth_mm').fill('550');

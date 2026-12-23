@@ -86,7 +86,7 @@ def fx(text: str, prose: bool = False, unicode: bool = UNICODE_FONT) -> str:
 
     t = _SUB.sub(sub, t)
     t = re.sub(r"\bgamma\b", _greek("gamma", unicode), t)
-    t = re.sub(r"\^(\d+(?:\.\d+)?)", r"<super>\1</super>", t)
+    t = re.sub(r"\^(-?\d+(?:\.\d+)?)", r"<super>\1</super>", t)  # 10^3, 10^-6
     t = re.sub(r"\^((?:<font[^>]*>[^<]*</font>|[^\s<^()]+)(?:<sub>[^<]*</sub>)?)", r"<super>\1</super>", t)  # ^alpha_n
     t = re.sub(r"\b(mm|m)(2|3)\b", r"\1<super>\2</super>", t)
     if not prose:

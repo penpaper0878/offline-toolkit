@@ -8,7 +8,7 @@ Follows the project's standard format for every increment.
 
 **In scope.** Organisations and users with roles; projects; rectangular beams, simply supported or cantilever, under uniformly distributed load or factored forces from an external analysis, with optional torsion; revisions and approval; PDF, Excel and DXF output; dashboard and search.
 
-**Out of scope, by decision.** Flanged and continuous beams, curtailment, calculated deflection, IS 13920 detailing (backlog STR-014 to STR-019); the other ten modules; the desktop shell.
+**Out of scope, by decision.** Flanged and continuous beams, curtailment, calculated deflection, IS 13920 detailing (backlog STR-014 to STR-019; all since built but IS 13920, calculated deflection in note 41); the other ten modules; the desktop shell.
 
 **Who uses it.** Design engineer (creates and revises), reviewer (approves), administrator (people and roles), viewer (reads and downloads).
 

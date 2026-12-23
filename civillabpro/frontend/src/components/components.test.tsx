@@ -22,6 +22,12 @@ describe("Fx markup", () => {
     expect([...container.querySelectorAll("sup")].map((s) => s.textContent)).toEqual(["αn", "1.660"]);
   });
 
+  it("renders a negative power: a strain in units of 10^-6", () => {
+    const { container } = render(<Fx>{"psi_cs = 0.3626 x 300 x 10^-6 / 450"}</Fx>);
+    expect(container.textContent).toBe("psics = 0.3626 × 300 × 10-6 / 450");
+    expect(container.querySelector("sup")?.textContent).toBe("-6");
+  });
+
   it("leaves words alone in prose: the x axis is not a product", () => {
     const { container } = render(<span>{fxNodes("Moment capacity about x at P_u, about the x axis", true)}</span>);
     expect(container.textContent).toBe("Moment capacity about x at Pu, about the x axis");

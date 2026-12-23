@@ -211,6 +211,25 @@ def test_exports_are_real_documents(client, team, design):
     assert client.get(f"{url}/report.pdf").status_code == 401
 
 
+def test_calculated_deflection_and_crack_width_reach_the_report(client, team, project, owner):
+    props = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=owner).json()}["beam"]["input_schema"]["properties"]
+    assert props["serviceability"]["show_if"] == {"mode": "loads"} and props["serviceability"]["group"] == "Serviceability"
+    assert props["sustained_live_share"]["show_if"] == {"mode": "loads", "serviceability": "calculated"}
+    assert props["shrinkage_microstrain"]["unit"] == "x 10^-6" and props["age_at_loading_days"]["labels"]["365"] == "1 year"
+    r = client.post(f"/api/v1/projects/{project['id']}/designs", headers=team["engineer"],
+                    json={**BEAM, "name": "B2", "inputs": {"serviceability": "calculated", "cracks_harmful": True}})
+    assert r.status_code == 201, r.text
+    d = r.json()
+    assert [s["title"] for s in d["result"]["sheet"]["sections"]][5:7] == ["6. Deflection by calculation (Annex C)", "7. Crack width (Annex F)"]
+    assert {k["label"] for k in d["result"]["key_results"]} >= {"Final deflection", "Crack width"}
+    word = docx.Document(io.BytesIO(client.get(f"/api/v1/designs/{d['id']}/report.docx", headers=team["viewer"]).content))
+    text = "\n".join([p.text for p in word.paragraphs] + [c.text for t in word.tables for row in t.rows for c in row.cells])
+    assert "Crack width (Annex F)" in text and "Deflection by calculation (Annex C)" in text and "Cl. 35.3.2" in text
+    assert "Ultimate shrinkage strain" in text and "Calculated: deflection (Annex C) and crack width (Annex F)" in text
+    pdf = client.get(f"/api/v1/designs/{d['id']}/report.pdf", headers=team["viewer"])
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF-")
+
+
 def test_stopped_design_has_a_report_but_no_schedule_or_drawing(client, team, project):
     d = client.post(f"/api/v1/projects/{project['id']}/designs", headers=team["engineer"],
                     json={"element_type": "beam", "name": "DB", "inputs": {"clear_span_mm": 1500, "depth_mm": 1000, "width_mm": 300}}).json()

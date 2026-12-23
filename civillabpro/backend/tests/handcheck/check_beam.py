@@ -41,6 +41,7 @@ BASE = dict(
     fck=25, fy=500, fy_stirrup=500, exposure="moderate", clear_cover_mm=None, max_aggregate_mm=20,
     mode="loads", dead_load_kn_m=12, live_load_kn_m=8, include_self_weight=True, unit_weight_kn_m3=25, load_factor=1.5,
     mu_knm=None, vu_kn=None, tu_knm=0, main_bar_dia_mm=None, hanger_bar_dia_mm=12, stirrup_dia_mm=8, stirrup_legs=2,
+    serviceability="span_depth", sustained_live_share=0.3, age_at_loading_days=28, shrinkage_microstrain=300, cracks_harmful=False,
 )
 
 # Hand-calculated key results of BASE (see the module docstring of beam.py).
