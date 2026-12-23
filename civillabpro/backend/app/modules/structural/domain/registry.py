@@ -169,6 +169,9 @@ ELEMENTS: dict[str, ElementSpec] = {
             "Unequal support moments of adjacent two-way panels are not distributed here: design the floor as RCC slab panels (Cl. 24.4.1).",
             "One bar size for the panel; no flat slabs, ribbed slabs, openings or concentrated loads.",
             "Table 26 coefficients are transcribed, not compared with a printed copy of the code (see the code register).",
+            "Deflection by the span/depth rule (Cl. 23.2.1, Cl. 24.1 note 2), or calculated by Annex C on a metre strip across the short span: "
+            "a continuous one-way strip as the end span of three or the middle of five equal spans, a two-way panel by its short span's "
+            "middle strip under the Table 26 or 27 moments; crack widths by Annex F. Temperature effects are not calculated.",
         ),
     ),
     slab_panels.ELEMENT_TYPE: ElementSpec(

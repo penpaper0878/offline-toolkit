@@ -25,11 +25,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.engineering import is456
 from app.engineering import is456_slabs as sl
+from app.engineering import serviceability as svc
 from app.engineering.rebar import bar_area
 from app.engineering.trace import CalcSheet
 
 ELEMENT_TYPE = "slab"
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.1.0"
 CODE_BASIS = ("IS 456:2000", "IS 2502:1963")
 REF = is456.CODE
 
@@ -39,6 +40,9 @@ ABSOLUTE_MIN_SPACING = 75.0
 
 Edge = Literal["continuous", "discontinuous"]
 _EDGE_LABELS = {"continuous": "Continuous", "discontinuous": "Discontinuous"}
+SERVICEABILITY_LABELS = {"span_depth": "Span/depth rule (Cl. 23.2.1, Cl. 24.1 note 2)",
+                         "calculated": "Calculated: deflection (Annex C) and crack width (Annex F)"}
+_CALC: dict[str, Any] = {"serviceability": "calculated"}
 
 
 def _f(default: Any, title: str, group: str, unit: str = "", show_if: dict[str, Any] | None = None, labels: dict[str, str] | None = None,
@@ -83,6 +87,20 @@ class SlabInput(BaseModel):
     load_factor: float = _f(1.5, "Load factor", "Loading", "", ge=1.0, le=2.0, description="On dead and imposed load, Table 18")
 
     bar_dia_mm: Literal[8, 10, 12, 16] | None = _f(None, "Bar size", "Reinforcement", "mm", description="Blank lets the engine choose one size for the panel")
+
+    serviceability: Literal["span_depth", "calculated"] = _f(
+        "span_depth", "Deflection check", "Serviceability", "", labels=SERVICEABILITY_LABELS,
+        description="The span/depth rule is deemed to satisfy Cl. 23.2; or calculate the deflection of a metre strip across the short span, "
+                    "and the crack widths")
+    sustained_live_share: float = _f(0.3, "Sustained part of the imposed load", "Serviceability", "", _CALC, ge=0, le=1,
+                                     description="A fraction, for creep: commonly 0.3 for homes and offices, 0.6 for shops and assembly, 0.8 for storage")
+    age_at_loading_days: Literal[7, 28, 365] = _f(28, "Age when loaded", "Serviceability", "", _CALC,
+                                                  labels={"7": "7 days", "28": "28 days", "365": "1 year"},
+                                                  description="Sets the creep coefficient, Cl. 6.2.5.1")
+    shrinkage_microstrain: float = _f(svc.SHRINKAGE_STRAIN * 1e6, "Ultimate shrinkage strain", "Serviceability", "x 10^-6", _CALC, ge=0, le=1000,
+                                      description="Cl. 6.2.4.1: 300 x 10^-6 (0.0003) without test data")
+    cracks_harmful: bool = _f(False, "Cracks harmful: weather, moisture or soil", "Serviceability", "", _CALC,
+                              description="Cl. 35.3.2: a crack width of 0.2 mm, not 0.3 mm (severe exposure and above: 0.004 x cover, 0.2 mm at most)")
 
     @model_validator(mode="after")
     def _consistent(self) -> SlabInput:
@@ -246,7 +264,8 @@ def design_slab(inp: SlabInput) -> dict[str, Any]:
                 "tau_v", tau_v, "<=", "tau_c,max / 2", is456.tau_c_max(fck) / 2.0, "N/mm2", 3)
 
     # ------------------------------------------------------------------ deflection
-    sheet.section("7. Deflection")
+    calc = inp.serviceability == "calculated"
+    sheet.section("7. Deflection and crack width by calculation (Annex C, Annex F)" if calc else "7. Deflection")
     lx = geo["lx"]
     note2 = (not geo["one_way"]) and lx <= 3500.0 + 1e-9 and inp.live_load_kn_m2 <= 3.0 + 1e-9 and fy <= 415
     all_disc = long_disc == 2 and short_disc == 2
@@ -254,7 +273,11 @@ def design_slab(inp: SlabInput) -> dict[str, Any]:
         allow = sl.two_way_span_depth_note2(fy, simply_supported=all_disc)
         sheet.step(f"{REF}, Cl. 24.1, note 2", f"Two-way slab, short span up to 3.5 m, imposed load up to 3 kN/m2: span to overall depth "
                    f"{'35' if all_disc else '40'}{' x 0.8 for Fe 415' if fy > 250 else ''}", "(l_x/D)_allow", "", allow, "", 1)
-        sheet.check("deflection", f"{REF}, Cl. 24.1, note 2", "Span to overall depth", "l_x / D", lx / D, "<=", "allowable", allow, "", 2)
+        if calc:
+            sheet.step(f"{REF}, Cl. 24.1, note 2", "Span to overall depth, for comparison only", "l_x / D (allowable)", f"{_n(lx / D)} ({_n(allow)})",
+                       lx / D, "", 2)
+        else:
+            sheet.check("deflection", f"{REF}, Cl. 24.1, note 2", "Span to overall depth", "l_x / D", lx / D, "<=", "allowable", allow, "", 2)
         defl = {"method": "24.1 note 2", "ratio": lx / D, "allow": allow, "kt": None}
     else:
         basic = 20.0 if long_disc == 2 else 26.0
@@ -267,8 +290,17 @@ def design_slab(inp: SlabInput) -> dict[str, Any]:
         if span_factor != 1.0:
             sheet.step(f"{REF}, Cl. 23.2.1(b)", "Reduction for spans above 10 m", "10 / l", f"10 / {_n(lx / 1000, 2)}", span_factor, "", 3)
         sheet.step(f"{REF}, Fig. 4", "Modification factor for tension steel", "k_t", f"f_s = {_n(fs, 1)} N/mm2, p_t = {_n(pt, 3)} %", kt, "", 3)
-        sheet.check("deflection", f"{REF}, Cl. 23.2.1", "Span to effective depth", "l_x / d", lx / d_x, "<=", "allowable", allow, "", 2)
+        if calc:
+            sheet.step(f"{REF}, Cl. 23.2.1", "Span to effective depth, for comparison only", "l_x / d (allowable)", f"{_n(lx / d_x)} ({_n(allow)})",
+                       lx / d_x, "", 2)
+        else:
+            sheet.check("deflection", f"{REF}, Cl. 23.2.1", "Span to effective depth", "l_x / d", lx / d_x, "<=", "allowable", allow, "", 2)
         defl = {"method": "23.2.1", "ratio": lx / d_x, "allow": allow, "kt": kt}
+    service: dict[str, Any] | None = None
+    if calc:
+        from app.modules.structural.domain import slab_serviceability
+
+        service = slab_serviceability.calculated(sheet, inp, geo=geo, bars=bars, dia=dia, cover=cover, long_disc=long_disc, gk=gk, qk=qk)
 
     # ------------------------------------------------------------------ detailing
     sheet.section("8. Detailing")
@@ -334,6 +366,9 @@ def design_slab(inp: SlabInput) -> dict[str, Any]:
         {"label": "Steel", "sym": "", "value": quantities["steel_kg"], "unit": "kg", "dp": 1},
         {"label": "Concrete", "sym": "", "value": quantities["concrete_m3"], "unit": "m3", "dp": 3},
     ]
+    if service is not None:
+        key_results[3:3] = [{"label": "Final deflection", "sym": "a", "value": round(service["a_total"], 2), "unit": "mm", "dp": 2},
+                            {"label": "Crack width", "sym": "W_cr", "value": round(service["w_max"], 3), "unit": "mm", "dp": 3}]
     return {
         "element_type": ELEMENT_TYPE,
         "engine_version": ENGINE_VERSION,
@@ -356,6 +391,7 @@ def design_slab(inp: SlabInput) -> dict[str, Any]:
             "as_min": round(as_min, 4), "vu": round(vu, 6), "tau_v": round(tau_v, 6), "pt": round(pt, 6), "tau_c": round(tc, 6), "k": round(k, 6),
             "defl_method": defl["method"], "defl_ratio": round(defl["ratio"], 6), "defl_allow": round(defl["allow"], 6),
             "torsion_as": round(torsion["as_full"], 4) if torsion["corners"] else None,
+            "serviceability": service,
         },
         "reinforcement": reinforcement,
         "sheet": sheet.to_dict(),

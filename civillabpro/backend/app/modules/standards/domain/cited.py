@@ -47,19 +47,19 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
     },
     "IS 456:2000": {
         "": (("beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "retaining_wall", "staircase", "dog_legged_stair", "open_well_stair", "stair_across"), ()),
-        "Cl. 5.6.3": (("beam", "continuous_beam"), (
+        "Cl. 5.6.3": (("beam", "continuous_beam", "slab"), (
             "Modular ratio, short term",
         )),
-        "Cl. 6.2.2": (("beam", "continuous_beam"), (
+        "Cl. 6.2.2": (("beam", "continuous_beam", "slab"), (
             "Flexural strength (modulus of rupture)",
         )),
-        "Cl. 6.2.3.1": (("beam", "continuous_beam"), (
+        "Cl. 6.2.3.1": (("beam", "continuous_beam", "slab"), (
             "Short-term modulus of elasticity of concrete",
         )),
         "Cl. 6.2.4.1": (("beam",), (
             "Shrinkage curvature",
         )),
-        "Cl. 6.2.5.1": (("beam", "continuous_beam"), (
+        "Cl. 6.2.5.1": (("beam", "continuous_beam", "slab"), (
             "Creep coefficient, loaded at ...",
         )),
         "Cl. 20.1": (("combined_footing", "retaining_wall"), (
@@ -92,10 +92,14 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Cl. 22.3.1": (("continuous_beam",), (
             "Relative stiffness of each span: the gross section of its web, constant along the span, the same definition for every span (the flange, common to all, left out); as a ratio to span 1",
         )),
-        "Cl. 22.4.1": (("continuous_beam",), (
+        "Cl. 22.4.1": (("continuous_beam", "slab"), (
             "Arrangements: dead load on every span with the imposed load on all spans, on alternate spans and on each pair of adjacent spans",
             "Moments along the spans, for the extents and curtailment of the bars and their anchorage: the elastic envelope of dead load on every span with the imposed load on all spans, on alternate spans and on each pair of adjacent spans (three-moment equation), the sagging scaled by k_s and the hogging of each half by k_h so that the peaks are those of Table 12 (...)",
+            "One-way strip, ...: analysed as ..., effective span ... mm",
             "Service arrangements: the imposed load on all spans, alternate spans and adjacent pairs",
+        )),
+        "Cl. 22.5": (("slab",), (
+            "One-way strip, ...: analysed as ..., effective span ... mm",
         )),
         "Cl. 22.5.1": (("continuous_beam", "slab", "retaining_wall"), (
             "Band ...: factored moment at mid-span, tension on the front face",
@@ -129,15 +133,15 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Effective width of the stem as its flange, l_0 the height, not more than a spacing",
             "Not more than the width available",
         )),
-        "Cl. 23.2": (("beam", "continuous_beam"), (
+        "Cl. 23.2": (("beam", "continuous_beam", "slab"), (
+            "After the partitions and finishes, all shrinkage and creep and the imposed load's short-term deflection",
             "Deflection after the partitions and finishes",
             "Deflection after the partitions and finishes: all shrinkage and creep, and the imposed load's short-term deflection",
+            "Final deflection under all loads",
             "Final deflection under all loads, from the as-cast level",
             "Span ...: after the partitions and finishes, all shrinkage and creep and the imposed load's short-term deflection",
             "Span ...: deflection after the partitions and finishes",
             "Span ...: final deflection under all loads",
-            "The ...: after the partitions and finishes",
-            "The ...: deflection after the partitions and finishes",
         )),
         "Cl. 23.2.1": (("beam", "continuous_beam", "slab", "slab_panels", "staircase", "dog_legged_stair", "open_well_stair", "stair_across"), (
             "Basic ratio (... in the short span)",
@@ -157,6 +161,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Cl. 24.1": (("slab",), (
             "Span to overall depth",
             "Span to overall depth (short span up to 3.5 m, imposed load up to 3 kN/m2: ......)",
+            "Span to overall depth, for comparison only",
             "Two-way slab, short span up to 3.5 m, imposed load up to 3 kN/m2: span to overall depth ......",
         )),
         "Cl. 24.4": (("slab",), (
@@ -512,7 +517,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Column bars or dowels continued into the cap, at least 0.5 percent of the column",
             "Column bars or dowels continued into the footing, at least 0.5 percent of the column",
         )),
-        "Cl. 35.3.2": (("beam", "continuous_beam"), (
+        "Cl. 35.3.2": (("beam", "continuous_beam", "slab"), (
             "Surface crack width (...)",
         )),
         "Cl. 37.1.1": (("continuous_beam",), (
@@ -646,7 +651,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Band ...: factored moment over the counterforts, an interior support or the end's overhang, tension on the earth face",
             "Heel spanning between the counterforts: factored moment with tension at the top, over the counterforts under the load down or at mid-span under the load up (interpretation 209)",
             "Heel: factored moment with tension at the bottom",
-            "Near the middle of the end spans (1 and ...)",
+            "Moment under the service loads",
         )),
         "Table 13": (("continuous_beam", "slab", "retaining_wall"), (
             "At the end supports",
@@ -697,8 +702,9 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Span ...: maximum shear stress",
             "Strap: shear stress at the face of column 1 within tau_c,max",
         )),
-        "Table 25": (("continuous_beam",), (
+        "Table 25": (("continuous_beam", "slab"), (
             "Span ..., ...: k_1 by Table 25 at k_2 = (M_1 + M_2)/(M_F1 + M_F2), the support moments and the fixed-end moments; I_gr, I_r and M_r weighted between the supports (X_1, X_2) and the middle (X_0)",
+            "Strip, ...: k_1 by Table 25 at k_2 = (M_1 + M_2)/(M_F1 + M_F2), the support moments and the fixed-end moments; I_gr, I_r and M_r weighted between the supports (X_1, X_2) and the middle (X_0)",
         )),
         "Table 26": (("slab", "slab_panels"), (
             "Case ..., ..., l_y/l_x = ...",
@@ -724,31 +730,33 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "Fig. 23": (("beam",), (
             "Stress in the compression steel at that strain",
         )),
-        "Annex C-1": (("beam", "continuous_beam"), (
+        "Annex C-1": (("beam", "continuous_beam", "slab"), (
+            "Final deflection, short-term, shrinkage and creep (temperature not included)",
             "Final deflection: short-term, shrinkage and creep (temperature effects not included)",
             "Span ...: final deflection, short-term, shrinkage and creep (temperature not included)",
             "The ...: final deflection",
         )),
-        "Annex C-2": (("beam", "continuous_beam"), (
+        "Annex C-2": (("beam", "continuous_beam", "slab"), (
             "(... in tension: ..., other face ...): gross section..., centroid to the ... face, cracking moment",
             "Centroid to the extreme fibre in tension (the ... face)",
             "Cracked section, short term: neutral axis (A_st = ..., A_sc = ... mm2, b = ... mm...)",
             "Cracking moment",
-            "Effective moment of inertia, ......",
+            "Effective moment of inertia, ..., not less than I_r nor more than I_gr...",
+            "Gross section of a metre strip, centroid at mid-depth, cracking moment",
             "Gross section, reinforcement neglected",
             "Gross section, reinforcement neglected: the web and the effective flange b_f = ... mm, centroid ... mm from the flange face",
-            "Lever arm",
         )),
-        "Annex C-3": (("beam", "continuous_beam"), (
+        "Annex C-3": (("beam", "continuous_beam", "slab"), (
             "Deflection from shrinkage (k_3 = ..., ...)",
             "Shrinkage curvature",
             "Shrinkage factor",
+            "Shrinkage factor from the bottom bars at mid-span (p_t = ... %, no compression steel)",
             "Span ...: deflection from shrinkage (k_3 = ..., ...)",
             "Span ...: shrinkage factor from the steel at the middle, on the web (p_t = ..., p_c = ... %)",
             "Steel on the web, tension and compression (every bar on each face counted)",
             "The ...: shrinkage factor from the steel at the support (p_t = ..., p_c = ... %), and the deflection from shrinkage as fixed at the support (k_3 = 0.5)",
         )),
-        "Annex C-4": (("beam", "continuous_beam"), (
+        "Annex C-4": (("beam", "continuous_beam", "slab"), (
             "Cracked section with m_ce: lever arm",
             "Cracked section with m_ce: moment of inertia",
             "Cracked section with m_ce: neutral axis",
@@ -760,6 +768,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         )),
         "Annex D": (("slab",), (
             "L_y/l_x not more than 2: the panel spans two ways",
+            "Moment under the service loads",
         )),
         "Annex D-1": (("slab",), ()),
         "Annex D-1.1": (("slab", "slab_panels"), (
@@ -799,16 +808,16 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "L_y/l_x more than 2: the panel spans one way, across the short span",
         )),
         "Annex D-2": (("slab",), ()),
-        "Annex F": (("continuous_beam",), ()),
-        "Annex F-1": (("beam", "continuous_beam"), (
+        "Annex F": (("continuous_beam", "slab"), ()),
+        "Annex F-1": (("beam", "continuous_beam", "slab"), (
             "At the ... corner: distance to the surface of the corner bar",
             "Average strain at the ... face (eps_1 = ... x 10^-3; b the web)",
+            "Average strain at the face (eps_1 = ... x 10^-3)",
             "Average strain, with the concrete's stiffening between cracks (b the web)",
+            "Crack width",
             "Crack width at the corner and midway between bars",
+            "Distance from the point midway between bars to the nearest bar's surface (bars at ... mm from the face, ... mm apart, C_min = ... mm)",
             "Distance to the nearest bar's surface at the corner and midway between bars (C_min = ..., bars at ... from the faces, ... mm centres)",
-            "Midway between bars of the outer layer (... mm centres): distance to the nearest bar's surface",
-            "Strain at the ... face, the concrete in tension ignored",
-            "Strain in the tension steel",
         )),
         "Annex G": (("beam", "continuous_beam", "slab", "slab_panels"), (
             "Tension steel provided",

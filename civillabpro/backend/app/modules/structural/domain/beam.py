@@ -1093,8 +1093,8 @@ def calculated_serviceability(sheet: CalcSheet, inp: BeamInput, forces: Forces, 
     def ieff(i_r: float, z: float, x: float, moment: float, label: str) -> float:
         val, den, gov = svc.effective_inertia(i_r, g.i_gr, m_r, moment, z, d, x, b, bc)
         note = {"formula": "", "I_r": ": I_r governs (the least)", "I_gr": ": I_gr governs (the most)"}[gov]
-        sheet.step(f"{REF}, Annex C-2", f"Effective moment of inertia, {label}{note}",
-                   "I_eff = I_r / [1.2 - (M_r/M)(z/d)(1 - x/d)(b_w/b)], I_r <= I_eff <= I_gr",
+        sheet.step(f"{REF}, Annex C-2", f"Effective moment of inertia, {label}, not less than I_r nor more than I_gr{note}",
+                   "I_eff = I_r / [1.2 - (M_r/M)(z/d)(1 - x/d)(b_w/b)]",
                    f"{_n(i_r / 1e6, 1)} x 10^6 / [1.2 - ({_n(m_r / 1e6)}/{_n(moment / 1e6)})({_n(z, 1)}/{_n(d, 1)})(1 - {_n(x, 1)}/{_n(d, 1)})"
                    f"({_n(b, 0)}/{_n(bc, 0)})]" + ("" if math.isfinite(den) else ""), val / 1e6, "x 10^6 mm4", 1)
         return val

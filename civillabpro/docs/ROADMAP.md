@@ -29,7 +29,8 @@ Phases are ordered by what the next one needs, not by size. No dates are given: 
 | Supports of their own widths (continuous beams, elastic method) | done at 0.7.0, continuous beam 1.7.0 |
 | Spans of their own sections (STR-048); the coefficient method on the per-span pipeline (STR-043) | done at 0.9.0, continuous beam 1.8.0 and 2.0.0 |
 | The beam's deflection and crack width by calculation, Annex C and F (STR-018) | done, beam 1.5.0 |
-| The continuous beam's deflection and crack width by calculation, Annex C-2 with Table 25 (STR-068); slabs to follow (STR-069) | done, continuous beam 2.1.0 |
+| The continuous beam's deflection and crack width by calculation, Annex C-2 with Table 25 (STR-068) | done, continuous beam 2.1.0 |
+| The slab's deflection and crack width by calculation, on a metre strip (STR-069); slab panels to follow (STR-070) | done, slab 1.1.0 |
 | IS 13920 ductile detailing | planned (needs frame context) |
 
 Exit: beam, column, slab and isolated footing designed, hand-checked and issued from one workspace. Met at 0.3.0; the beam extensions followed at 0.4.0. The comparison of the clauses with the printed code (STR-009) was dropped by the owner on 9 December 2026.

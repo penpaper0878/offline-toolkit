@@ -29,6 +29,7 @@ BASE = dict(
     long_edge_1="discontinuous", long_edge_2="continuous", short_edge_1="discontinuous", short_edge_2="continuous", corners_held_down=True,
     fck=25, fy=415, exposure="moderate", clear_cover_mm=None, max_aggregate_mm=20,
     finishes_kn_m2=1.5, live_load_kn_m2=3.0, include_self_weight=True, unit_weight_kn_m3=25, load_factor=1.5, bar_dia_mm=None,
+    serviceability="span_depth", sustained_live_share=0.3, age_at_loading_days=28, shrinkage_microstrain=300, cracks_harmful=False,
 )
 
 # Worked by hand: T8 bars; d_x = 150 - 30 - 4 = 116, d_y = 108; l_x = min(3300 + 116, 3300 + 230) = 3416,

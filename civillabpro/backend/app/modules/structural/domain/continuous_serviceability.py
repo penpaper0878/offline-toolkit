@@ -24,7 +24,7 @@ Interpretations 222 to 227. Pure: no framework imports.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from app.engineering import continuous as analysis
 from app.engineering import is456
@@ -91,6 +91,25 @@ def section_props(where: str, b: float, D: float, flange: Flange | None, sagging
                  flange is not None)
 
 
+class Section(Protocol):
+    """What the weighting of Annex C-2 and I_eff read of a section: a beam's (Props) or a slab's metre strip."""
+
+    @property
+    def i_gr(self) -> float: ...
+    @property
+    def m_r(self) -> float: ...
+    @property
+    def st(self) -> svc.Cracked: ...
+    @property
+    def lt(self) -> svc.Cracked: ...
+    @property
+    def d(self) -> float: ...
+    @property
+    def b(self) -> float: ...
+    @property
+    def bc(self) -> float: ...
+
+
 @dataclass(frozen=True)
 class State:
     """One span under one load: the weighted properties, I_eff and the deflected shape's parameters."""
@@ -113,7 +132,7 @@ class State:
     long_term: bool
 
 
-def span_state(load: analysis.SpanLoad, span: float, ml: float, mr: float, mid: Props, left: Props, right: Props, e: float,
+def span_state(load: analysis.SpanLoad, span: float, ml: float, mr: float, mid: Section, left: Section, right: Section, e: float,
                long_term: bool) -> State:
     """Annex C-2 for a continuous span: k_2, k_1 (Table 25), I_gr, I_r and M_r weighted, I_eff at the greatest sagging moment
     (z, x, d and the breadths of the middle section; interpretation 223)."""
@@ -121,7 +140,7 @@ def span_state(load: analysis.SpanLoad, span: float, ml: float, mr: float, mid: 
     k2 = (-ml - mr) / (mf[0] + mf[1]) if mf[0] + mf[1] > 0 else 0.0
     k1 = svc.k1_coefficient(k2)
 
-    def cr(p: Props) -> svc.Cracked:
+    def cr(p: Section) -> svc.Cracked:
         return p.lt if long_term else p.st
     i_gr = svc.weighted(k1, left.i_gr, right.i_gr, mid.i_gr)
     i_r = svc.weighted(k1, cr(left).i_r, cr(right).i_r, cr(mid).i_r)
@@ -254,8 +273,8 @@ def calculated(sheet: CalcSheet, inp: ContinuousBeamInput, *, n: int, geo: list[
         sub = (f"the greatest sagging, {_n(s.m0)} kN m at {_n(s.x0, 2)} m, is not positive: I_eff = I_gr,e" if s.m0 <= 0 else
                f"{_n(s.i_r / 1e6, 1)} x 10^6 / [1.2 - ({_n(s.m_r / 1e6)}/{_n(s.m0)})({_n(c.z, 1)}/{_n(mid.d, 1)})(1 - {_n(c.x, 1)}/{_n(mid.d, 1)})"
                f"({_n(mid.b, 0)}/{_n(mid.bc, 0)})]")
-        sheet.step(f"{REF}, Annex C-2", f"Span {i + 1}, {label}: effective moment of inertia at the greatest sagging moment{note}",
-                   "" if s.m0 <= 0 else "I_eff = I_r,e / [1.2 - (M_r,e/M)(z/d)(1 - x/d)(b_w/b)], I_r,e <= I_eff <= I_gr,e", sub, s.i_eff / 1e6,
+        sheet.step(f"{REF}, Annex C-2", f"Span {i + 1}, {label}: effective moment of inertia at the greatest sagging moment, not less than "
+                   f"I_r,e nor more than I_gr,e{note}", "" if s.m0 <= 0 else "I_eff = I_r,e / [1.2 - (M_r,e/M)(z/d)(1 - x/d)(b_w/b)]", sub, s.i_eff / 1e6,
                    "x 10^6 mm4", 1)
         sheet.step(f"{REF}, Annex C-2", f"Span {i + 1}, {label}: deflection at {_n(x, 3)} m from the left support, the span under its loads and "
                    f"support moments ({_n(s.m_left)}, {_n(s.m_right)} kN m), I_eff along it", "",
