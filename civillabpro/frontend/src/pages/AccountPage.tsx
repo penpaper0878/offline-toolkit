@@ -223,7 +223,7 @@ export function AccountPage() {
   if (!me) return <div className="p-6 text-[var(--clp-ink-3)]">Loading</div>;
   return (
     <div className="p-5 max-w-[1100px] mx-auto">
-      <PageHeader title="Your account" subtitle={`${me.full_name}, ${me.email}; ${me.role} at ${me.organization.name}.`} />
+      <PageHeader title="Your account" subtitle={`${me.full_name}, ${me.email}; ${me.role_label} at ${me.organization.name}.`} />
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
         <TwoFactorCard me={me} />
         <PasswordCard />

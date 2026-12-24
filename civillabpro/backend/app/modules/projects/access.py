@@ -15,12 +15,12 @@ from sqlalchemy import ColumnElement, Select, or_, select, true
 from sqlalchemy.orm import Session
 
 from app.modules.identity.models import AuditLog, User
-from app.modules.identity.permissions import P, has_permission
+from app.modules.identity.permissions import P, can
 from app.modules.projects.models import Project, ProjectMember
 
 
 def manages_access(user: User) -> bool:
-    return has_permission(user.role, P.PROJECT_ACCESS)
+    return can(user, P.PROJECT_ACCESS)
 
 
 def hidden_projects(user: User) -> Select[tuple[uuid.UUID]] | None:

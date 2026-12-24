@@ -25,9 +25,10 @@ from sqlalchemy.orm import Session
 from app.core import mail, security
 from app.core.config import get_settings
 from app.core.database import utcnow
-from app.core.errors import Conflict, Forbidden, NotFound
+from app.core.errors import Conflict, NotFound
+from app.modules.identity import roles
 from app.modules.identity.models import PasswordLink, RefreshToken, User
-from app.modules.identity.permissions import ROLE_LABELS, Role
+from app.modules.identity.permissions import CUSTOM
 from app.modules.identity.schemas import InvitationIn, TokenPair, TwoFactorChallenge, TwoFactorSetUpChallenge
 from app.modules.identity.service import _issue_tokens, audit, second_step
 
@@ -66,7 +67,7 @@ def _mail(user: User, purpose: Purpose, url: str, expires: datetime, actor: User
     if purpose == "invitation":
         by = f"{actor.full_name} has invited you" if actor else "You are invited"
         return mail.Mail(user.email, f"You are invited to {org} on CivilLabPro OS", (
-            f"{by} to {org} on CivilLabPro OS, as {ROLE_LABELS[Role(user.role)].lower()}.\n\n"
+            f"{by} to {org} on CivilLabPro OS, as {user.role_label if user.role == CUSTOM else user.role_label.lower()}.\n\n"
             f"Choose your password and sign in:\n{url}\n\n"
             f"The link works once, until {_when(expires)}. Your account is {user.email}.\n"
             "If you were not expecting this, ignore this email.\n"))
@@ -95,17 +96,16 @@ def invite(db: Session, actor: User, data: InvitationIn, base: str) -> tuple[Use
     email = data.email.lower()
     if db.scalar(select(User.id).where(User.email == email)):
         raise Conflict("An account with this email already exists.")
-    if data.role == Role.OWNER and actor.role != Role.OWNER.value:
-        raise Forbidden("Only an owner can invite another owner.")
-    user = User(org_id=actor.org_id, email=email, full_name=data.full_name.strip(), designation=data.designation.strip(), role=data.role.value,
-                password_hash="")
+    given = roles.resolve(db, actor, data.role)
+    user = User(org_id=actor.org_id, email=email, full_name=data.full_name.strip(), designation=data.designation.strip(), password_hash="")
+    given.apply(user)
     db.add(user)
     db.flush()
     db.refresh(user)  # its organisation, for the mail
     token, expires = _new_link(db, user, "invitation", actor.id)
     url = link_url(base, token)
     out = _hand_over(_mail(user, "invitation", url, expires, actor), url, expires)
-    audit(db, actor, "user.invited", "user", user.id, f"{user.full_name} invited as {user.role}" + ("" if out["sent"] else ", the link handed over"))
+    audit(db, actor, "user.invited", "user", user.id, f"{user.full_name} invited as {given.label}" + ("" if out["sent"] else ", the link handed over"))
     return user, out
 
 
@@ -114,8 +114,7 @@ def send_link(db: Session, actor: User, user_id: uuid.UUID, base: str) -> dict[s
     user = db.get(User, user_id)
     if user is None or user.org_id != actor.org_id:
         raise NotFound("User not found.")
-    if user.role == Role.OWNER.value and actor.role != Role.OWNER.value:
-        raise Forbidden("Only an owner can reset an owner's password.")
+    roles.check_may_manage(actor, user, "send a password link")
     if not user.is_active:
         raise Conflict("This account is deactivated. Activate it first.")
     purpose: Purpose = "invitation" if user.invited else "reset"

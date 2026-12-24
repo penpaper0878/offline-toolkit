@@ -22,10 +22,9 @@ from sqlalchemy.orm import Session
 
 from app.core import security, totp
 from app.core.database import utcnow
-from app.core.errors import Conflict, Forbidden, Invalid, NotFound, Unauthorized
-from app.modules.identity import qr
+from app.core.errors import Conflict, Invalid, NotFound, Unauthorized
+from app.modules.identity import qr, roles
 from app.modules.identity.models import RefreshToken, User
-from app.modules.identity.permissions import Role
 from app.modules.identity.schemas import SetUpSignInOut, TokenPair
 from app.modules.identity.service import _issue_tokens, audit, check_lock, count_failure, end_sessions
 
@@ -204,8 +203,7 @@ def reset(db: Session, actor: User, user_id: uuid.UUID) -> User:
         raise NotFound("User not found.")
     if user.id == actor.id:
         raise Conflict("Turn your own two-factor sign-in off on your account page: it asks for your password and a code.")
-    if user.role == Role.OWNER.value and actor.role != Role.OWNER.value:
-        raise Forbidden("Only an owner can reset an owner's two-factor sign-in.")
+    roles.check_may_manage(actor, user, "reset the two-factor sign-in")
     if not user.two_factor:
         raise Conflict(f"{user.full_name} does not have two-factor sign-in on.")
     _clear(user)

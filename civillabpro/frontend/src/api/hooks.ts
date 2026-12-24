@@ -2,7 +2,7 @@ import { keepPreviousData, type Query, useMutation, useQuery, useQueryClient } f
 import { api, dataUrl } from "./client";
 import type {
   AuthOptions, Bill, BillSummary, DashboardSummary, Design, DesignComparison, DesignHistory, DesignQuantities, DesignRevision, MeasurementBook, DesignResult, DesignSummary, ElementSpec, Estimate, EstimateComparison, EstimateDoc, EstimateHistory, EstimateResult, EstimateSummary, FileListing, Me, Project, DocumentListing, RegisterDocument, Transmittal, TransmittalSummary,
-  ProjectAccess, ProjectPage, RateAnalysis, ResolvedCitation, RoleInfo, SearchHit, SorBook, SorItem, Standard, StandardBookmark, StandardDetail, StandardsSearchHit,
+  PermissionInfo, ProjectAccess, ProjectPage, RateAnalysis, ResolvedCitation, RoleInfo, SearchHit, SorBook, SorItem, Standard, StandardBookmark, StandardDetail, StandardsSearchHit,
   ClauseDetail, Organization, User,
 } from "./types";
 
@@ -67,6 +67,8 @@ export const useDesignComparison = (id: string | undefined, a: number | undefine
 export const useElements = () => useQuery({ queryKey: keys.elements, queryFn: () => api<ElementSpec[]>("/structural/elements"), staleTime: Infinity });
 export const useUsers = (enabled = true) => useQuery({ queryKey: keys.users, queryFn: () => api<User[]>("/users"), enabled });
 export const useRoles = () => useQuery({ queryKey: ["roles"], queryFn: () => api<RoleInfo[]>("/users/roles"), staleTime: Infinity });
+/** Every permission a role may hold, by group (IDN-011): fixed in code, so read once. */
+export const usePermissions = () => useQuery({ queryKey: ["permissions"], queryFn: () => api<PermissionInfo[]>("/users/permissions"), staleTime: Infinity });
 
 /** Live calculation: one request per distinct set of inputs, the previous result stays on screen meanwhile. */
 export function useCalculation(elementType: string | undefined, inputs: Record<string, unknown> | null) {
@@ -101,7 +103,7 @@ export function useInvalidatingMutation<TIn, TOut>(fn: (input: TIn) => Promise<T
     onSuccess: (_out, input) => {
       const g = gone?.(input);
       const predicate = g ? (q: Query) => !g.every((k, i) => q.queryKey[i] === k) : undefined;
-      for (const key of ["projects", "project", "designs", "design", "dashboard", "users", "search", "estimates", "estimate", "sor-books", "rate-analyses", "measurement-book", "bills", "bill", "standards", "standard", "files", "documents", "document", "transmittals", "transmittal"]) {
+      for (const key of ["projects", "project", "designs", "design", "dashboard", "users", "search", "estimates", "estimate", "sor-books", "rate-analyses", "measurement-book", "bills", "bill", "standards", "standard", "files", "documents", "document", "transmittals", "transmittal", "roles"]) {
         void qc.invalidateQueries({ queryKey: [key], predicate });
       }
     },

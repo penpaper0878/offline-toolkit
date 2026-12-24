@@ -1,4 +1,4 @@
-"""Identity and access: organisations (tenants), users, refresh tokens, password links and the audit trail."""
+"""Identity and access: organisations (tenants), their own roles, users, refresh tokens, password links and the audit trail."""
 
 from __future__ import annotations
 
@@ -6,10 +6,11 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, Boolean, ForeignKey, Index, Integer, LargeBinary, String, Uuid
+from sqlalchemy import BigInteger, Boolean, ForeignKey, Index, Integer, LargeBinary, String, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, IdMixin, JSONDoc, TimestampMixin, UTCDateTime, utcnow
+from app.modules.identity.permissions import role_key, role_label
 
 
 class Organization(IdMixin, TimestampMixin, Base):
@@ -27,6 +28,18 @@ class Organization(IdMixin, TimestampMixin, Base):
     require_two_factor: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class CustomRole(IdMixin, TimestampMixin, Base):
+    """One of an organisation's own roles (IDN-011): a name and a set of permissions, given to users beside the system roles."""
+
+    __tablename__ = "roles"
+    __table_args__ = (UniqueConstraint("org_id", "name"),)
+
+    org_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("organizations.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    description: Mapped[str] = mapped_column(String(300), default="")
+    permissions: Mapped[list[str]] = mapped_column(JSONDoc, default=list)  # closed, in the catalogue's order (domain/roles.py)
+
+
 class User(IdMixin, TimestampMixin, Base):
     __tablename__ = "users"
 
@@ -35,7 +48,9 @@ class User(IdMixin, TimestampMixin, Base):
     full_name: Mapped[str] = mapped_column(String(200))
     designation: Mapped[str] = mapped_column(String(120), default="")
     password_hash: Mapped[str] = mapped_column(String(255))
-    role: Mapped[str] = mapped_column(String(20))
+    role: Mapped[str] = mapped_column(String(20))  # a system role's code, or "custom" with custom_role_id (permissions.py)
+    # IDN-011: the organisation's own role, when role is "custom"; a role held by anyone is not deleted (identity.roles)
+    custom_role_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("roles.id"), nullable=True, index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     failed_logins: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
@@ -48,6 +63,16 @@ class User(IdMixin, TimestampMixin, Base):
     totp_recovery: Mapped[list[str]] = mapped_column(JSONDoc, default=list)
 
     organization: Mapped[Organization] = relationship(lazy="joined")
+    custom_role: Mapped[CustomRole | None] = relationship(lazy="joined")
+
+    @property
+    def role_key(self) -> str:
+        """The role as the client names it: a system role's code, or the id of the organisation's role (IDN-011)."""
+        return role_key(self)
+
+    @property
+    def role_label(self) -> str:
+        return role_label(self)
 
     @property
     def two_factor(self) -> bool:

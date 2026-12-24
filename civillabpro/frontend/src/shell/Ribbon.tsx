@@ -106,7 +106,7 @@ export function Ribbon() {
           <span className="flex-1 text-left truncate">Search or run a command</span>
           <kbd className="font-sans text-[10px] px-1 rounded bg-white/10 whitespace-nowrap">Ctrl K</kbd>
         </button>
-        <Tooltip title={me ? `${me.full_name} (${me.role})` : ""}>
+        <Tooltip title={me ? `${me.full_name} (${me.role_label})` : ""}>
           <IconButton onClick={(e) => setAnchor(e.currentTarget)} aria-label="Account" sx={{ color: "inherit", fontSize: 12, fontWeight: 700, width: 26, height: 26, bgcolor: "rgba(255,255,255,0.14)" }}>
             {me?.full_name.split(/\s+/).map((p) => p[0]).slice(0, 2).join("").toUpperCase() ?? "?"}
           </IconButton>
@@ -115,7 +115,7 @@ export function Ribbon() {
           <div className="px-4 py-2 text-xs">
             <div className="font-semibold text-sm">{me?.full_name}</div>
             <div className="text-[var(--clp-ink-2)]">{me?.email}</div>
-            <div className="text-[var(--clp-ink-2)] capitalize">{me?.role} at {me?.organization.name}</div>
+            <div className="text-[var(--clp-ink-2)]">{me?.role_label} at {me?.organization.name}</div>
           </div>
           <MenuItem onClick={() => { setAnchor(null); navigate("/account"); }}><ManageAccountsOutlined fontSize="small" className="mr-2" />Your account</MenuItem>
           <MenuItem onClick={signOut}><LogoutOutlined fontSize="small" className="mr-2" />Sign out</MenuItem>

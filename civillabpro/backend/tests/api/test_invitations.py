@@ -86,7 +86,7 @@ def test_without_a_mail_server_the_administrator_is_given_the_link(client, owner
     assert out["link"].startswith("http://testserver/set-password#token=")
     assert _join(client, _token(out["link"])).status_code == 200
     log = client.get("/api/v1/users/audit", headers=owner).json()
-    assert any(e["summary"] == "Meera Engineer invited as engineer, the link handed over" for e in log)
+    assert any(e["summary"] == "Meera Engineer invited as Design engineer, the link handed over" for e in log)
 
 
 def test_a_failed_mail_hands_the_link_over_too(client, owner, outbox):

@@ -86,7 +86,7 @@ def delete_project(db: Session, actor: User, project_id: uuid.UUID) -> None:
 
 
 def _member(u: User) -> MemberOut:
-    return MemberOut(user_id=u.id, full_name=u.full_name, designation=u.designation, role=u.role, is_active=u.is_active)
+    return MemberOut(user_id=u.id, full_name=u.full_name, designation=u.designation, role=u.role_key, role_label=u.role_label, is_active=u.is_active)
 
 
 def project_access(db: Session, viewer: User, project_id: uuid.UUID) -> dict[str, Any]:

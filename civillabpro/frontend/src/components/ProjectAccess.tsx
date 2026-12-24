@@ -8,7 +8,6 @@ import { useState } from "react";
 import type { ApiError } from "../api/client";
 import type { ProjectAccess, ProjectAccessChange, User } from "../api/types";
 import { accessChange, accessSummary, managersLine, memberChoices } from "../lib/access";
-import { titleCase } from "../lib/format";
 
 interface Props {
   access: ProjectAccess;
@@ -17,7 +16,7 @@ interface Props {
   onSave: (change: ProjectAccessChange) => Promise<unknown>;
 }
 
-/** Who opens the project (IDN-010). Owners and administrators open it to the organisation or restrict it to members; everyone else
+/** Who opens the project (IDN-010). Those whose role chooses members open it to the organisation or restrict it to members; everyone else
  * reads the setting. Remount (key) after a save to start from what was saved. */
 export function ProjectAccessPanel({ access, users, onSave }: Props) {
   const [restricted, setRestricted] = useState(access.restricted);
@@ -63,10 +62,10 @@ export function ProjectAccessPanel({ access, users, onSave }: Props) {
           {users !== undefined && choices.length === 0 && <span className="text-[var(--clp-ink-3)]">There are no other users to add. Add users first.</span>}
           {choices.map((u) => (
             <FormControlLabel key={u.id} control={<Checkbox size="small" checked={members.has(u.id)} onChange={() => toggle(u.id)} />}
-              label={<span>{u.full_name} <span className="text-[var(--clp-ink-3)]">{titleCase(u.role)}{u.is_active ? "" : ", inactive"}</span></span>} />
+              label={<span>{u.full_name} <span className="text-[var(--clp-ink-3)]">{u.role_label}{u.is_active ? "" : ", inactive"}</span></span>} />
           ))}
           {choices.every((u) => !members.has(u.id)) && users !== undefined && (
-            <Alert severity="info" className="mt-1">With no members, only the owners and administrators open this project.</Alert>
+            <Alert severity="info" className="mt-1">With no members, only those whose role chooses members open this project.</Alert>
           )}
         </fieldset>
       )}

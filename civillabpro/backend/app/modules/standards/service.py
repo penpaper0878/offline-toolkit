@@ -20,7 +20,7 @@ from app.core.database import like_escape, utcnow
 from app.core.errors import Conflict, Forbidden, Invalid, NotFound
 from app.core.tabular import csv_text, read_rows
 from app.modules.identity.models import User
-from app.modules.identity.permissions import P, has_permission
+from app.modules.identity.permissions import P, can
 from app.modules.identity.service import audit
 from app.modules.projects.service import get_project
 from app.modules.standards.domain.catalogue import BUILT_IN, KIND_LABELS, KINDS, STATUS_LABELS, STATUSES, status_check_due
@@ -677,7 +677,7 @@ def update_note(db: Session, actor: User, note_id: uuid.UUID, data: NoteUpdate) 
 
 def delete_note(db: Session, actor: User, note_id: uuid.UUID) -> None:
     n = _get_note(db, actor.org_id, note_id)
-    if n.author_id != actor.id and not has_permission(actor.role, P.STANDARDS_MANAGE):
+    if n.author_id != actor.id and not can(actor, P.STANDARDS_MANAGE):
         raise Forbidden("Only its author, or one who keeps the register, can delete a note.")
     s = db.get(Standard, n.standard_id)
     audit(db, actor, "standard.note_deleted", "standard", n.standard_id,

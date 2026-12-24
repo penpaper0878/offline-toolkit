@@ -21,16 +21,18 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { api, type ApiError } from "../api/client";
-import { useInvalidatingMutation, useRoles, useUsers } from "../api/hooks";
-import type { InvitationOut, LinkOut, Role, User } from "../api/types";
+import { useInvalidatingMutation, usePermissions, useRoles, useUsers } from "../api/hooks";
+import type { InvitationOut, LinkOut, RoleInfo, RoleInput, User } from "../api/types";
 import { Card, PageHeader } from "../components/Card";
+import { RolesCard } from "../components/Roles";
 import { fmtDateTime, timeAgo } from "../lib/format";
 import { linkOutcome } from "../lib/links";
+import { mayManage } from "../lib/roles";
 import { useTab } from "../shell/hooks";
 import { useAuth } from "../stores/auth";
 import { useUi } from "../stores/ui";
 
-interface Form { full_name: string; email: string; designation: string; role: Role; password: string }
+interface Form { full_name: string; email: string; designation: string; role: string; password: string }
 /** A link just made for someone: mailed, or shown here to hand over (IDN-014). */
 interface Handover { title: string; who: string; out: LinkOut }
 interface AuditRow { id: string; user_name: string; action: string; summary: string; created_at: string }
@@ -41,6 +43,7 @@ export function UsersPage() {
   const notify = useUi((s) => s.notify);
   const users = useUsers();
   const roles = useRoles();
+  const catalogue = usePermissions();
   const audit = useQuery({ queryKey: ["users", "audit"], queryFn: () => api<AuditRow[]>("/users/audit?limit=40") });
   const [open, setOpen] = useState(false);
   // An invitation lets the person choose their own password; a temporary password is the way without links.
@@ -54,8 +57,14 @@ export function UsersPage() {
     api<InvitationOut>("/users/invitations", { method: "POST", body: { full_name, email, designation, role } }));
   const sendLink = useInvalidatingMutation((u: User) => api<LinkOut>(`/users/${u.id}/password-link`, { method: "POST" }));
   const resetTwoFactor = useInvalidatingMutation((u: User) => api<User>(`/users/${u.id}/two-factor/reset`, { method: "POST" }));
-  const update = useInvalidatingMutation(({ id, ...body }: { id: string; role?: Role; is_active?: boolean }) => api<User>(`/users/${id}`, { method: "PATCH", body }));
-  const assignable = (roles.data ?? []).filter((r) => r.role !== "owner" || me?.role === "owner");
+  const update = useInvalidatingMutation(({ id, ...body }: { id: string; role?: string; is_active?: boolean }) => api<User>(`/users/${id}`, { method: "PATCH", body }));
+  const createRole = useInvalidatingMutation((input: RoleInput) => api<RoleInfo>("/users/roles", { method: "POST", body: input }));
+  const updateRole = useInvalidatingMutation(({ id, ...input }: RoleInput & { id: string }) => api<RoleInfo>(`/users/roles/${id}`, { method: "PATCH", body: input }));
+  const deleteRole = useInvalidatingMutation((r: RoleInfo) => api<void>(`/users/roles/${r.role}`, { method: "DELETE" }));
+  const allRoles = roles.data ?? [];
+  // the roles one may give: one manages users and holds every permission of the role (an owner's, only an owner)
+  const assignable = allRoles.filter((r) => r.assignable);
+  const mine = me?.permissions ?? [];
 
   const onError = (e: unknown) => {
     const err = e as ApiError;
@@ -84,8 +93,8 @@ export function UsersPage() {
 
   return (
     <div className="p-5 max-w-[1400px] mx-auto">
-      <PageHeader title="Users and roles" subtitle={`Access to ${me?.organization.name ?? "the organisation"} is by role; every change is recorded in the audit trail.`}>
-        <Button variant="contained" startIcon={<PersonAddAltOutlined />} onClick={() => { setFailure(""); setOpen(true); }}>Invite user</Button>
+      <PageHeader title="Users and roles" subtitle={`Access to ${me?.organization.name ?? "the organisation"} is by role, the system's or the organisation's own; every change is recorded in the audit trail.`}>
+        <Button variant="contained" startIcon={<PersonAddAltOutlined />} disabled={!mine.includes("user:manage")} onClick={() => { setFailure(""); setOpen(true); }}>Invite user</Button>
       </PageHeader>
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-3">
         <Card title="People">
@@ -99,7 +108,7 @@ export function UsersPage() {
               </thead>
               <tbody>
                 {(users.data ?? []).map((u) => {
-                  const locked = u.id === me?.id || (u.role === "owner" && me?.role !== "owner");
+                  const locked = !mayManage(u, me?.id, mine, allRoles);
                   return (
                     <tr key={u.id} className="border-b border-[var(--clp-border)] last:border-0">
                       <td className="py-1.5 px-3 font-semibold">
@@ -113,8 +122,9 @@ export function UsersPage() {
                       </td>
                       <td className="py-1.5 px-2 text-[var(--clp-ink-2)]">{u.email}</td>
                       <td className="py-1.5 px-2">
-                        <TextField select value={u.role} disabled={locked} onChange={(e) => update.mutate({ id: u.id, role: e.target.value as Role }, { onError: fail })} sx={{ width: 190 }} slotProps={{ htmlInput: { "aria-label": `Role of ${u.full_name}` } }}>
-                          {(roles.data ?? []).filter((r) => assignable.includes(r) || r.role === u.role).map((r) => <MenuItem key={r.role} value={r.role}>{r.label}</MenuItem>)}
+                        <TextField select value={u.role} disabled={locked} onChange={(e) => update.mutate({ id: u.id, role: e.target.value }, { onError: fail })} sx={{ width: 190 }} slotProps={{ htmlInput: { "aria-label": `Role of ${u.full_name}` } }}>
+                          {allRoles.filter((r) => r.assignable || r.role === u.role).map((r) => <MenuItem key={r.role} value={r.role}>{r.label}</MenuItem>)}
+                          {!allRoles.some((r) => r.role === u.role) && <MenuItem value={u.role}>{u.role_label}</MenuItem>}
                         </TextField>
                       </td>
                       <td className="py-1.5 px-2 text-[var(--clp-ink-2)] whitespace-nowrap">{u.invited ? "Not yet joined" : u.last_login_at ? fmtDateTime(u.last_login_at) : "Never"}</td>
@@ -144,16 +154,10 @@ export function UsersPage() {
             </table>
           </div>
         </Card>
-        <Card title="What each role may do">
-          <ul className="m-0 p-0 list-none">
-            {(roles.data ?? []).map((r) => (
-              <li key={r.role} className="px-3 py-2 border-b border-[var(--clp-border)] last:border-0">
-                <div className="font-semibold text-[12.5px]">{r.label}</div>
-                <div className="mt-1 flex flex-wrap gap-1">{r.permissions.map((p) => <code key={p} className="px-1.5 py-px rounded bg-[var(--clp-panel-2)] border border-[var(--clp-border)] text-[10.5px]">{p}</code>)}</div>
-              </li>
-            ))}
-          </ul>
-        </Card>
+        <RolesCard roles={allRoles} catalogue={catalogue.data ?? []} mine={mine}
+          onCreate={(input) => createRole.mutateAsync(input).then((r) => notify(`Role ${r.label} created`, "success"))}
+          onUpdate={(id, input) => updateRole.mutateAsync({ id, ...input }).then((r) => notify(`Role ${r.label} saved`, "success"))}
+          onDelete={(r) => deleteRole.mutateAsync(r).then(() => notify(`Role ${r.label} deleted`, "success"), fail)} />
       </div>
       <Card title="Audit trail" className="mt-3">
         <ul className="m-0 p-0 list-none max-h-[280px] overflow-y-auto">

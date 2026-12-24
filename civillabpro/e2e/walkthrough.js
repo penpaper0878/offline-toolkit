@@ -906,7 +906,7 @@ let browser = null;
   await page.goto(projectUrl + '/settings');
   await page.getByRole('heading', { name: 'Project settings' }).waitFor();
   await page.getByLabel('Members only').check();
-  await page.getByText('With no members, only the owners and administrators open this project.').waitFor();
+  await page.getByText('With no members, only those whose role chooses members open this project.').waitFor();
   await page.getByRole('checkbox', { name: /Vikram Joshi/ }).waitFor();
   await page.waitForTimeout(300);
   await shot('03c-project-access');
@@ -925,6 +925,54 @@ let browser = null;
   await saveAccess();
   await rpage.reload();
   await rpage.getByRole('cell', { name: 'Ward 12 Community Hall, Rajkot' }).waitFor({ timeout: 10000 });
+
+  step('custom roles: a site checker made from the reviewer\'s role, approving no designs and registering documents, given to the reviewer and taken back (IDN-011)');
+  await rpage.goto(projectUrl);
+  await rpage.getByRole('heading', { name: 'Document register' }).waitFor({ timeout: 10000 });
+  if (await rpage.getByRole('button', { name: 'Register document' }).count()) throw new Error('a reviewer may register documents');
+  await page.goto(BASE + '/admin/users');
+  await page.getByRole('heading', { name: 'Users and roles' }).waitFor();
+  await page.getByRole('button', { name: 'New role' }).click();
+  const roleDialog = page.getByRole('dialog', { name: 'New role' });
+  await roleDialog.getByLabel('Name').fill('Site checker');
+  await roleDialog.getByLabel('What it is for').fill('Checks measurements and bills on site, and keeps the document register');
+  await roleDialog.getByRole('combobox', { name: 'Start from' }).click();
+  await page.getByRole('option', { name: 'Reviewer / checker' }).click();
+  await roleDialog.getByRole('checkbox', { name: 'Approve designs' }).uncheck();
+  await roleDialog.getByRole('checkbox', { name: 'Register documents' }).check();
+  if (!(await roleDialog.getByRole('checkbox', { name: 'Read designs' }).isChecked())) throw new Error('reading designs went with approving them');
+  if (await roleDialog.getByRole('checkbox', { name: 'Manage the organisation' }).count()) throw new Error('the owner\'s permission was offered');
+  await page.waitForTimeout(300);
+  await shot('14b-custom-role');
+  await roleDialog.getByRole('button', { name: 'Create role' }).click();
+  await page.getByText('Role Site checker created').waitFor({ timeout: 10000 });
+  const vikramRow = page.getByRole('row', { name: /Vikram Joshi/ });
+  const giveRole = async (label) => {
+    await vikramRow.getByRole('combobox').click();
+    await Promise.all([
+      page.waitForResponse((r) => /\/users\/[\w-]+$/.test(r.url()) && r.request().method() === 'PATCH' && r.ok(), { timeout: 10000 }),
+      page.getByRole('option', { name: label, exact: true }).click()]);
+  };
+  await giveRole('Site checker');
+  await page.getByRole('listitem').filter({ hasText: 'Checks measurements and bills on site' }).getByText('1 person').waitFor({ timeout: 10000 });
+  await page.getByText('User Vikram Joshi updated: role Reviewer / checker to Site checker').first().waitFor({ timeout: 10000 });
+  await page.waitForTimeout(300);
+  await shot('14c-roles');
+  // what the reviewer may do follows the role at once: the next page they open asks the server again
+  await rpage.reload();
+  await rpage.getByRole('button', { name: 'Register document' }).waitFor({ timeout: 10000 });
+  await rpage.getByText('Vikram Joshi · Site checker').waitFor({ timeout: 10000 });
+  await giveRole('Reviewer / checker');
+  await page.getByText('User Vikram Joshi updated: role Site checker to Reviewer / checker').first().waitFor({ timeout: 10000 });
+  page.once('dialog', (d) => d.accept());
+  await Promise.all([
+    page.waitForResponse((r) => /\/users\/roles\/[\w-]+$/.test(r.url()) && r.request().method() === 'DELETE' && r.ok(), { timeout: 10000 }),
+    page.getByRole('button', { name: 'Delete the role Site checker' }).click()]);
+  await page.getByText('Role Site checker deleted').waitFor({ timeout: 10000 });
+  await rpage.reload();
+  await rpage.getByRole('heading', { name: 'Document register' }).waitFor({ timeout: 10000 });
+  await rpage.getByText('Vikram Joshi · Reviewer / checker').waitFor({ timeout: 10000 });
+  if (await rpage.getByRole('button', { name: 'Register document' }).count()) throw new Error('the reviewer kept the site checker\'s permissions');
   await rctx.close();
 
   step('document register: the drawing and the beam calculation registered, a transmittal issued for approval, its receipt recorded (PLAT-013)');

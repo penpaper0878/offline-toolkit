@@ -1,14 +1,18 @@
 """Role-based access control.
 
 Permissions are ``resource:action`` strings. System roles map to fixed
-permission sets; endpoints ask for a permission, never for a role, so new
-roles (or per-organisation custom roles, see the backlog) need no endpoint
-changes.
+permission sets; endpoints ask for a permission, never for a role, so an
+organisation's own roles (IDN-011, ``domain/roles.py``) need no endpoint
+changes. A user holds a system role, or ``custom`` with the organisation's
+role they were given; what they may do is resolved on every request.
 """
 
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Any
+
+from app.modules.identity.domain import roles as rules
 
 
 class Role(StrEnum):
@@ -63,12 +67,52 @@ ROLE_LABELS = {
 }
 
 
+ROLE_DESCRIPTIONS = {
+    Role.OWNER: "Everything, the organisation's settings, letterhead and rules included; the only role that makes an owner.",
+    Role.ADMIN: "Everything but the organisation's settings: users and roles, every project, the audit trail.",
+    Role.ENGINEER: "Designs, estimates, schedules of rates, the standards library, project files and the document register.",
+    Role.REVIEWER: "Reads everything; approves designs, issues estimates and passes bills, issues transmittals, reads the audit trail.",
+    Role.VIEWER: "Reads projects, designs, estimates and the standards library.",
+}
+
+# ``users.role`` of a user who holds one of the organisation's own roles (``users.custom_role_id``).
+CUSTOM = "custom"
+
+
 def permissions_of(role: str) -> frozenset[P]:
+    """A system role's permissions; none for anything else."""
     try:
         return ROLE_PERMISSIONS[Role(role)]
     except ValueError:
         return frozenset()
 
 
-def has_permission(role: str, permission: P) -> bool:
-    return permission in permissions_of(role)
+def custom_permissions(stored: list[str] | None) -> frozenset[P]:
+    """A custom role's permissions as stored, closed and without the owner's (``domain/roles.py``)."""
+    return frozenset(P(p) for p in rules.closure(stored or []) if p in rules.GRANTABLE)
+
+
+def permissions_of_user(user: Any) -> frozenset[P]:
+    """What a user may do: their system role's permissions, or their custom role's. A custom role that has gone gives nothing."""
+    if user.role == CUSTOM:
+        role = user.custom_role
+        return custom_permissions(role.permissions) if role is not None else frozenset()
+    return permissions_of(user.role)
+
+
+def can(user: Any, permission: P) -> bool:
+    return permission in permissions_of_user(user)
+
+
+def role_key(user: Any) -> str:
+    """How a user's role is named to the client: a system role's code, or the id of the organisation's role."""
+    return str(user.custom_role_id) if user.role == CUSTOM else user.role
+
+
+def role_label(user: Any) -> str:
+    if user.role == CUSTOM:
+        return user.custom_role.name if user.custom_role is not None else "No role"
+    try:
+        return ROLE_LABELS[Role(user.role)]
+    except ValueError:
+        return user.role

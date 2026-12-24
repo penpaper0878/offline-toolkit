@@ -13,6 +13,8 @@ from app.core import security
 from app.core.config import get_settings
 from app.core.database import utcnow
 from app.core.errors import Conflict, Forbidden, Invalid, Locked, NotFound, Unauthorized
+from app.modules.identity import roles
+from app.modules.identity.audit import audit
 from app.modules.identity.logo import normalise_logo
 from app.modules.identity.models import AuditLog, Organization, RefreshToken, User
 from app.modules.identity.permissions import Role
@@ -25,13 +27,6 @@ from app.modules.identity.schemas import (
     UserCreate,
     UserUpdate,
 )
-
-
-def audit(db: Session, user: User, action: str, entity_type: str, entity_id: uuid.UUID | None, summary: str, detail: dict[str, Any] | None = None,
-          project_id: uuid.UUID | None = None) -> None:
-    """Record a change. ``project_id`` names the project it belongs to, if any: the entry is then shown only to those who may open it."""
-    db.add(AuditLog(org_id=user.org_id, user_id=user.id, user_name=user.full_name, action=action, entity_type=entity_type,
-                    entity_id=entity_id, project_id=project_id, summary=summary[:300], detail=detail or {}))
 
 
 def _issue_tokens(db: Session, user: User, user_agent: str = "") -> TokenPair:
@@ -150,13 +145,13 @@ def create_user(db: Session, actor: User, data: UserCreate) -> User:
     email = data.email.lower()
     if db.scalar(select(User.id).where(User.email == email)):
         raise Conflict("An account with this email already exists.")
-    if data.role == Role.OWNER and actor.role != Role.OWNER.value:
-        raise Forbidden("Only an owner can create another owner.")
-    user = User(org_id=actor.org_id, email=email, full_name=data.full_name.strip(), designation=data.designation, role=data.role.value,
+    given = roles.resolve(db, actor, data.role)
+    user = User(org_id=actor.org_id, email=email, full_name=data.full_name.strip(), designation=data.designation,
                 password_hash=security.hash_password(data.password))
+    given.apply(user)
     db.add(user)
     db.flush()
-    audit(db, actor, "user.created", "user", user.id, f"User {user.full_name} added as {user.role}")
+    audit(db, actor, "user.created", "user", user.id, f"User {user.full_name} added as {given.label}")
     return user
 
 
@@ -165,19 +160,24 @@ def update_user(db: Session, actor: User, user_id: uuid.UUID, data: UserUpdate) 
     if user is None or user.org_id != actor.org_id:
         raise NotFound("User not found.")
     changes = data.model_dump(exclude_unset=True)
-    touches_owner = user.role == Role.OWNER.value or changes.get("role") == Role.OWNER
-    if touches_owner and actor.role != Role.OWNER.value:
-        raise Forbidden("Only an owner can change an owner account.")
-    losing_owner = user.role == Role.OWNER.value and (changes.get("role", Role.OWNER) != Role.OWNER or changes.get("is_active") is False)
+    roles.check_may_manage(actor, user, "change the account")
+    given = roles.resolve(db, actor, changes["role"]) if changes.get("role") not in (None, user.role_key) else None
+    losing_owner = user.role == Role.OWNER.value and ((given is not None and given.role != Role.OWNER.value) or changes.get("is_active") is False)
     if losing_owner:
         owners = db.scalar(select(func.count()).select_from(User).where(User.org_id == actor.org_id, User.role == Role.OWNER.value, User.is_active))
         if (owners or 0) <= 1:
             raise Conflict("The organisation must keep at least one active owner.")
+    was = user.role_label
+    changes.pop("role", None)
     for key, value in changes.items():
-        setattr(user, key, value.value if isinstance(value, Role) else value)
+        setattr(user, key, value)
+    if given is not None:
+        given.apply(user)
+        changes["role"] = f"{was} to {given.label}"
     if changes.get("is_active") is False:
         db.execute(update(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None)).values(revoked_at=utcnow()))
-    audit(db, actor, "user.updated", "user", user.id, f"User {user.full_name} updated", {k: str(v) for k, v in changes.items()})
+    summary = f"User {user.full_name} updated" + (f": role {changes['role']}" if "role" in changes else "")
+    audit(db, actor, "user.updated", "user", user.id, summary, {k: str(v) for k, v in changes.items()})
     return user
 
 

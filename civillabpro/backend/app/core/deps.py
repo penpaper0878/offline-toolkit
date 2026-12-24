@@ -14,7 +14,7 @@ from app.core import logs, security
 from app.core.database import get_db
 from app.core.errors import Forbidden, Unauthorized
 from app.modules.identity.models import User
-from app.modules.identity.permissions import P, has_permission
+from app.modules.identity.permissions import P, can
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
 
@@ -38,7 +38,7 @@ def require(permission: P) -> Callable[[User], User]:
     """Dependency factory: the caller must hold ``permission``."""
 
     def guard(user: User = Depends(current_user)) -> User:
-        if not has_permission(user.role, permission):
+        if not can(user, permission):
             raise Forbidden(f"Your role does not allow this action ({permission.value}).")
         return user
 

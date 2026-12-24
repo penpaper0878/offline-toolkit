@@ -63,6 +63,7 @@ class MemberOut(BaseModel):
     full_name: str
     designation: str
     role: str
+    role_label: str = ""
     is_active: bool
 
 

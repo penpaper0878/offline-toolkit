@@ -16,7 +16,7 @@ export function StatusBar() {
       </span>
       <span>Units: SI (mm, kN, N/mm²)</span>
       <span>Design basis: IS 456:2000</span>
-      <span className="ml-auto capitalize">{me ? `${me.full_name} · ${me.role}` : ""}</span>
+      <span className="ml-auto">{me ? `${me.full_name} · ${me.role_label}` : ""}</span>
     </footer>
   );
 }

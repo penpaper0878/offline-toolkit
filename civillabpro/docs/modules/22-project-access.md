@@ -88,5 +88,5 @@ Two fixes, the second to stop it happening again:
 
 ## Left for later
 
-* IDN-011 custom roles per organisation.
+* IDN-011 custom roles per organisation: done (note 47). A custom role with `project:access` opens every project and chooses members, as an owner or administrator does; the access card lists such people by name.
 * A per-project role (a reviewer on one project, a viewer on another) is not part of this. Members act with their organisation role, and a role per membership would be a column on `project_members`.

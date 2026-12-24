@@ -12,11 +12,13 @@ export interface SetUpSignIn extends TokenPair { codes: string[] }
 /** A new key for an authenticator app: in base32 to type in, as the otpauth address, and as a QR code (SVG). */
 export interface TwoFactorSetup { secret: string; uri: string; qr_svg: string }
 export interface RecoveryCodes { codes: string[] }
-export type Role = "owner" | "admin" | "engineer" | "reviewer" | "viewer";
+/** A system role's code; a user's `role` is one of these or the id of one of the organisation's own roles (IDN-011). */
+export type SystemRole = "owner" | "admin" | "engineer" | "reviewer" | "viewer";
 /** `invited`: invited and not yet joined, so no password is set until the invitation's link is used (IDN-014). `two_factor`: signing
  * in asks for a code from an authenticator app as well (IDN-015). */
 export interface User {
-  id: string; email: string; full_name: string; designation: string; role: Role; is_active: boolean; invited: boolean; two_factor?: boolean;
+  id: string; email: string; full_name: string; designation: string; role: string; role_label: string; is_active: boolean; invited: boolean;
+  two_factor?: boolean;
   last_login_at: string | null; created_at: string;
 }
 export type OrgKind = "consultant" | "contractor" | "government" | "laboratory" | "academic";
@@ -27,7 +29,15 @@ export interface Organization {
   created_at: string; updated_at: string;
 }
 export interface Me extends User { organization: Organization; permissions: string[]; recovery_codes_left?: number; two_factor_since?: string | null }
-export interface RoleInfo { role: Role; label: string; permissions: string[] }
+/** A role a user may be given (IDN-011): `role` is the key a user is given (a system code, or the custom role's `id`). `assignable`: the
+ * reader may give it (they manage users and hold every permission it has); `editable`: a custom role the reader may change or delete. */
+export interface RoleInfo {
+  role: string; id: string | null; label: string; description: string; permissions: string[]; system: boolean; holders: number;
+  assignable: boolean; editable: boolean;
+}
+export interface RoleInput { name: string; description: string; permissions: string[] }
+/** One permission of the catalogue, with what it needs (`implies`); `org:manage` is the owner's alone (`grantable` false). */
+export interface PermissionInfo { code: string; label: string; group: string; description: string; implies: string[]; grantable: boolean }
 /** What the sign-in page may offer (IDN-014). */
 export interface AuthOptions { self_registration: boolean; password_reset_by_mail: boolean }
 /** How an invitation or password link reached its user: mailed (`sent`), or `link` to hand over, with the `reason` it was not mailed. */
@@ -40,12 +50,12 @@ export interface Project {
   id: string; code: string; name: string; client: string; location: string; state: string; project_type: string;
   status: "planning" | "active" | "on_hold" | "completed"; description: string; start_date: string | null; end_date: string | null;
   created_at: string; updated_at: string; design_count: number;
-  /** Opened only by its members and by the owners and administrators (IDN-010). */
+  /** Opened only by its members and by those whose role chooses members (IDN-010). */
   restricted: boolean;
 }
 export interface ProjectPage { items: Project[]; total: number }
-export interface ProjectMember { user_id: string; full_name: string; designation: string; role: Role; is_active: boolean }
-/** Who opens a project: while it is restricted, its members; always, the owners and administrators (`managers`). `can_manage`: the reader may change it. */
+export interface ProjectMember { user_id: string; full_name: string; designation: string; role: string; role_label: string; is_active: boolean }
+/** Who opens a project: while it is restricted, its members; always, those whose role chooses members (`managers`, `project:access`). `can_manage`: the reader may change it. */
 export interface ProjectAccess { restricted: boolean; members: ProjectMember[]; managers: ProjectMember[]; can_manage: boolean }
 export interface ProjectAccessChange { restricted: boolean; members: string[] }
 

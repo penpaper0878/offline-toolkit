@@ -30,7 +30,7 @@ from app.modules.estimation.service import compute as compute_estimate
 from app.modules.files import backup as file_backup
 from app.modules.files import service as files
 from app.modules.identity.models import Organization, User
-from app.modules.identity.permissions import P, has_permission
+from app.modules.identity.permissions import P, can
 from app.modules.identity.service import audit
 from app.modules.projects.models import Project
 from app.modules.projects.service import get_project
@@ -295,9 +295,9 @@ def _free_code(db: Session, org_id: uuid.UUID, code: str) -> str:
 def import_project(db: Session, actor: User, archive: ProjectArchive) -> tuple[Project, int, int, int, int, bool]:
     """A new project in the actor's organisation, with every design, revision, estimate and file as recorded. Nothing is recalculated;
     an estimate's links to designs follow the designs to their new identifiers."""
-    if archive.files and not has_permission(actor.role, P.FILE_WRITE):
+    if archive.files and not can(actor, P.FILE_WRITE):
         raise Forbidden(f"This archive holds files, and adding files needs the '{P.FILE_WRITE.value}' permission.")
-    if (archive.documents or archive.transmittals) and not has_permission(actor.role, P.DOCUMENT_WRITE):
+    if (archive.documents or archive.transmittals) and not can(actor, P.DOCUMENT_WRITE):
         raise Forbidden(f"This archive holds a document register, and keeping one needs the '{P.DOCUMENT_WRITE.value}' permission.")
     _check_register(archive)
     contents = [_file_contents(f) for f in archive.files]

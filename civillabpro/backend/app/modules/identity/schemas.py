@@ -5,9 +5,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
-
-from app.modules.identity.permissions import Role
+from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 OrgKind = Literal["consultant", "contractor", "government", "laboratory", "academic"]
 
@@ -155,7 +153,9 @@ class UserOut(BaseModel):
     email: EmailStr
     full_name: str
     designation: str
-    role: Role
+    role: str = Field(validation_alias=AliasChoices("role_key", "role"),
+                      description="A system role's code, or the id of one of the organisation's own roles (IDN-011)")
+    role_label: str = ""
     is_active: bool
     invited: bool = Field(False, description="Invited and not yet joined: no password is set until the invitation is accepted")
     two_factor: bool = Field(False, description="Signing in asks for a code from an authenticator app as well (IDN-015)")
@@ -174,7 +174,7 @@ class UserCreate(BaseModel):
     full_name: str = Field(min_length=2, max_length=200)
     email: EmailStr
     designation: str = Field("", max_length=120)
-    role: Role = Role.ENGINEER
+    role: str = Field("engineer", max_length=40, description="A system role's code, or the id of one of the organisation's own roles")
     password: str = Field(min_length=10, max_length=128)
 
     _pw = field_validator("password")(_strong)
@@ -186,7 +186,7 @@ class InvitationIn(BaseModel):
     full_name: str = Field(min_length=2, max_length=200)
     email: EmailStr
     designation: str = Field("", max_length=120)
-    role: Role = Role.ENGINEER
+    role: str = Field("engineer", max_length=40, description="A system role's code, or the id of one of the organisation's own roles")
 
 
 class LinkOut(BaseModel):
@@ -234,7 +234,7 @@ class AuthOptions(BaseModel):
 class UserUpdate(BaseModel):
     full_name: str | None = Field(None, min_length=2, max_length=200)
     designation: str | None = Field(None, max_length=120)
-    role: Role | None = None
+    role: str | None = Field(None, max_length=40)
     is_active: bool | None = None
 
 
@@ -254,3 +254,40 @@ class AuditOut(BaseModel):
     entity_id: uuid.UUID | None
     summary: str
     created_at: datetime
+
+
+class RoleIn(BaseModel):
+    """One of the organisation's own roles (IDN-011): a name, what it is for, and its permissions (those they need are added)."""
+
+    name: str = Field(min_length=2, max_length=80)
+    description: str = Field("", max_length=300)
+    permissions: list[str] = Field(max_length=60)
+
+
+class RoleUpdate(BaseModel):
+    name: str | None = Field(None, min_length=2, max_length=80)
+    description: str | None = Field(None, max_length=300)
+    permissions: list[str] | None = Field(None, max_length=60)
+
+
+class RoleOut(BaseModel):
+    """A role as the users page shows it: ``role`` is the key a user is given (a system code, or the custom role's id)."""
+
+    role: str
+    id: uuid.UUID | None
+    label: str
+    description: str
+    permissions: list[str]
+    system: bool
+    holders: int
+    assignable: bool
+    editable: bool
+
+
+class PermissionOut(BaseModel):
+    code: str
+    label: str
+    group: str
+    description: str
+    implies: list[str]
+    grantable: bool

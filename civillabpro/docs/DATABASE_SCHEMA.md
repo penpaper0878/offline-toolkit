@@ -15,11 +15,13 @@ PostgreSQL 16 with PostGIS on servers; SQLite for the offline desktop install. O
 | Migrations | one revision per change, reversible, checked against the models in CI on both engines |
 | Types | only types that exist on both engines; spatial columns are added by PostgreSQL-only migrations with a GeoJSON fallback column |
 
-## Part 1: implemented (revisions 0001 to 0014)
+## Part 1: implemented (revisions 0001 to 0015)
 
 ```mermaid
 erDiagram
     organizations ||--o{ users : employs
+    organizations ||--o{ roles : defines
+    roles |o--o{ users : "is held by"
     organizations ||--o{ projects : owns
     organizations ||--o{ audit_log : records
     users ||--o{ refresh_tokens : holds
@@ -74,7 +76,8 @@ erDiagram
 | full_name | varchar(200) | |
 | designation | varchar(120) | |
 | password_hash | varchar(255) | Argon2id; empty while the user is invited and has not joined (IDN-014), so no password signs in |
-| role | varchar(20) | owner, admin, engineer, reviewer, viewer |
+| role | varchar(20) | owner, admin, engineer, reviewer, viewer; or custom, with `custom_role_id` (IDN-011) |
+| custom_role_id | uuid FK null | the organisation's role held when `role` is custom (0015); indexed, no cascade: a role held is not deleted |
 | is_active | boolean | |
 | failed_logins | integer | consecutive failures |
 | locked_until | timestamptz null | lockout after five failures (of the password or of a two-factor code) |
@@ -83,6 +86,18 @@ erDiagram
 | totp_enabled_at | timestamptz null | when two-factor sign-in was turned on; null while it is off |
 | totp_last_step | bigint | the last 30-second step whose code was used, so no code is taken twice |
 | totp_recovery | json | SHA-256 digests of the unused recovery codes |
+| created_at, updated_at | timestamptz | |
+
+### roles (0015)
+An organisation's own roles (IDN-011), given to users beside the five system roles, which stay in code.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid PK | |
+| org_id | uuid FK | indexed, cascade |
+| name | varchar(80) | unique in the organisation (and, by the service, ignoring case and apart from the system roles' names and codes) |
+| description | varchar(300) | what the role is for |
+| permissions | jsonb / json | permission codes, closed under what each needs, in the catalogue's order; never `org:manage` |
 | created_at, updated_at | timestamptz | |
 
 ### refresh_tokens
@@ -461,7 +476,6 @@ These are the designs the modules will be built against. Each becomes real, and 
 ### Platform (phase 2)
 | Table | Key columns | Purpose |
 |---|---|---|
-| roles | org_id null, code, name, permissions json | custom roles per organisation beside the five system roles |
 | notifications | user_id, kind, title, body, link, read_at | in-app notifications |
 | jobs | kind, status, progress, input json, result json, error, started_at, finished_at | long-running work |
 

@@ -12,10 +12,10 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import current_user, require
 from app.core.errors import Conflict, Invalid, Unauthorized
-from app.modules.identity import links, service, twofactor
+from app.modules.identity import links, roles, service, twofactor
 from app.modules.identity.logo import MAX_BYTES
 from app.modules.identity.models import Organization, User
-from app.modules.identity.permissions import ROLE_LABELS, ROLE_PERMISSIONS, P, permissions_of
+from app.modules.identity.permissions import P, permissions_of_user
 from app.modules.identity.schemas import (
     AuditOut,
     AuthOptions,
@@ -31,10 +31,14 @@ from app.modules.identity.schemas import (
     PasswordChange,
     PasswordConfirm,
     PasswordSetIn,
+    PermissionOut,
     RecoveryCodesOut,
     RefreshIn,
     RegisterIn,
     ResetRequestIn,
+    RoleIn,
+    RoleOut,
+    RoleUpdate,
     SetUpSignInOut,
     TokenPair,
     TwoFactorChallenge,
@@ -186,7 +190,7 @@ def use_link(data: PasswordSetIn, request: Request, response: Response, db: Sess
 @auth.get("/me", response_model=MeOut)
 def me(user: User = Depends(current_user)) -> MeOut:
     return MeOut.model_validate({**UserOut.model_validate(user).model_dump(), "organization": user.organization,
-                                 "permissions": sorted(p.value for p in permissions_of(user.role)),
+                                 "permissions": sorted(p.value for p in permissions_of_user(user)),
                                  "recovery_codes_left": user.recovery_codes_left, "two_factor_since": user.totp_enabled_at})
 
 
@@ -250,9 +254,37 @@ def update_user(user_id: uuid.UUID, data: UserUpdate, user: User = Depends(requi
     return service.update_user(db, user, user_id, data)
 
 
-@users.get("/roles", summary="System roles and what each may do")
-def roles(_: User = Depends(current_user)) -> list[dict[str, object]]:
-    return [{"role": r.value, "label": ROLE_LABELS[r], "permissions": sorted(p.value for p in perms)} for r, perms in ROLE_PERMISSIONS.items()]
+@users.get("/roles", response_model=list[RoleOut], summary="The system roles and the organisation's own (IDN-011): what each may do")
+def list_roles(user: User = Depends(current_user), db: Session = Depends(get_db, scope="function")) -> list[dict[str, object]]:
+    return roles.list_roles(db, user)
+
+
+@users.get("/permissions", response_model=list[PermissionOut], summary="Every permission a role may hold, by group, with what each needs")
+def permission_catalogue(_: User = Depends(current_user)) -> list[dict[str, object]]:
+    return roles.permission_catalogue()
+
+
+def _role_out(db: Session, user: User, role_id: uuid.UUID) -> dict[str, object]:
+    return next(r for r in roles.list_roles(db, user) if r["id"] == role_id)
+
+
+@users.post("/roles", response_model=RoleOut, status_code=status.HTTP_201_CREATED, summary="Define one of the organisation's own roles")
+def create_role(data: RoleIn, user: User = Depends(require(P.USER_MANAGE)), db: Session = Depends(get_db, scope="function")) -> dict[str, object]:
+    r = roles.create_role(db, user, data.name, data.description, data.permissions)
+    return _role_out(db, user, r.id)
+
+
+@users.patch("/roles/{role_id}", response_model=RoleOut, summary="Rename a custom role or change what it may do; its holders change at once")
+def update_role(role_id: uuid.UUID, data: RoleUpdate, user: User = Depends(require(P.USER_MANAGE)),
+                db: Session = Depends(get_db, scope="function")) -> dict[str, object]:
+    roles.update_role(db, user, role_id, data.model_dump(exclude_unset=True, exclude_none=True))
+    return _role_out(db, user, role_id)
+
+
+@users.delete("/roles/{role_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a custom role no one holds")
+def delete_role(role_id: uuid.UUID, user: User = Depends(require(P.USER_MANAGE)), db: Session = Depends(get_db, scope="function")) -> Response:
+    roles.delete_role(db, user, role_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @users.get("/audit", response_model=list[AuditOut])

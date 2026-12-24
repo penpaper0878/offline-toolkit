@@ -157,7 +157,7 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | ID | Item | State | Notes |
 |---|---|---|---|
 | IDN-010 | Per-project membership | done | 0.9.0: a project may be restricted to its members (`project_members`); owners and administrators open every project and change access (`project:access`); to anyone else a restricted project and everything in it is not found, on every route and in every list, count, search and the audit trail (entries now record their project); members act with their organisation role; an Access card on the project settings page; module note 22 |
-| IDN-011 | Custom roles per organisation | later | after IDN-010 |
+| IDN-011 | Custom roles per organisation | done | 24 December 2026; named sets of the code's permissions, closed under what each needs, never the owner's `org:manage`; given, defined or changed only by someone holding all of it; resolved on every request (note 47, D91, migration 0015) |
 | IDN-012 | Refresh token in an httpOnly cookie for the web deployment | done | 0.9.0: with `X-CLP-Session: cookie` the auth endpoints set the refresh token as an httpOnly, SameSite=Strict cookie for `/api/v1/auth` (Secure over HTTPS) and leave it out of the body; without the header, body mode as before for scripts; the client (the desktop's too, being same-origin) keeps only a hint, and moves a token an earlier version stored into the cookie once; module note 23 |
 | IDN-013 | OIDC single sign-on (Google, Microsoft, government SSO) | later | |
 | IDN-014 | Password reset by email; invitations | done | 0.9.0: a mail port (SMTP), one-time links, the link handed over where there is no mail ([note](modules/24-invitations.md)) |

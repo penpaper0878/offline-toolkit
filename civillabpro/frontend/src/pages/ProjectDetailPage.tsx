@@ -48,7 +48,7 @@ export function ProjectDetailPage() {
     <div className="p-5 max-w-[1400px] mx-auto">
       <PageHeader title={`${p.code}  ${p.name}`} subtitle={[p.client, p.location, p.state].filter(Boolean).join(", ") || titleCase(p.project_type)}>
         {p.restricted && (
-          <Tooltip title="Opened only by its members and by the owners and administrators. See Project settings.">
+          <Tooltip title="Opened only by its members and by those whose role chooses members. See Project settings.">
             <span className="inline-flex items-center gap-1 text-[12px] text-[var(--clp-ink-2)]"><LockOutlined fontSize="small" />Members only</span>
           </Tooltip>
         )}
