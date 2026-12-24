@@ -7,7 +7,8 @@
 // clause from a calculation (with an entry, a note and a bookmark), restrict the project to its members and open it again,
 // keep files with a project, register documents and issue a transmittal, export and import a project (its files and register with it), back up the database (the files in it), download each report / schedule / drawing, switch theme, search, use the calculator,
 // turn on two-factor sign-in and sign in with a code and with a recovery code, ask everyone to sign in with two factors (the reviewer sets
-// them up as they sign in) and lift the rule, turn it off, reload.
+// them up as they sign in) and lift the rule, turn it off, set up single sign-on with a provider (a fake one here, in Node) and sign a new
+// engineer in through it, reload.
 //
 //   1. start the API, on a fresh database (the backup step needs one organisation alone), and the web client (see README.md)
 //   2. node e2e/walkthrough.js <folder for screenshots> [base URL, default http://127.0.0.1:5173]
@@ -16,6 +17,70 @@
 // non-zero on any failure and prints every browser console error it saw; on a failure it also saves each open page as
 // FAILED-<n>.png. CI runs it against the built client served by the API (UI-014, the walkthrough job).
 const { chromium } = require('playwright');
+const crypto = require('crypto');
+const http = require('http');
+
+/** A stand-in OpenID Connect provider for the single sign-on step (IDN-013), on this machine: discovery, a sign-in page, the token
+ *  endpoint (checking the client's secret, the redirect URI and the PKCE verifier) and the keys. It signs ID tokens with Node's own
+ *  RSA, so the server's verifier (written with Python's standard library) is checked against an independent implementation. */
+async function fakeProvider() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'walkthrough-1', use: 'sig', alg: 'RS256' };
+  const secret = crypto.randomBytes(18).toString('base64url');
+  const grants = new Map();
+  const b64 = (x) => Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)).toString('base64url');
+  const send = (res, status, body, type = 'application/json') => { res.writeHead(status, { 'Content-Type': type }); res.end(type === 'application/json' ? JSON.stringify(body) : body); };
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  let issuer = '';
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, issuer);
+    if (url.pathname === '/.well-known/openid-configuration') {
+      return send(res, 200, { issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/jwks`,
+        response_types_supported: ['code'], id_token_signing_alg_values_supported: ['RS256'], code_challenge_methods_supported: ['S256'],
+        token_endpoint_auth_methods_supported: ['client_secret_basic'] });
+    }
+    if (url.pathname === '/jwks') return send(res, 200, { keys: [jwk] });
+    if (url.pathname === '/authorize') {
+      const q = Object.fromEntries(url.searchParams);
+      if (q.response_type !== 'code' || q.code_challenge_method !== 'S256' || !q.code_challenge || !q.nonce || !q.state) return send(res, 400, 'bad request', 'text/plain');
+      const hidden = Object.entries(q).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('');
+      return send(res, 200, `<!doctype html><title>Sahyadri directory</title><body style="font-family:sans-serif;max-width:360px;margin:80px auto">
+        <h1>Sahyadri directory</h1><p>Signed in as ${esc(q.login_hint)}. Allow CivilLabPro to know your name and email?</p>
+        <form action="/approve" method="get">${hidden}<button>Continue</button></form></body>`, 'text/html');
+    }
+    if (url.pathname === '/approve') {
+      const q = Object.fromEntries(url.searchParams);
+      const code = crypto.randomBytes(16).toString('base64url');
+      grants.set(code, q);
+      res.writeHead(302, { Location: `${q.redirect_uri}?${new URLSearchParams({ code, state: q.state })}` });
+      return res.end();
+    }
+    if (url.pathname === '/token' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        const f = Object.fromEntries(new URLSearchParams(body));
+        const g = grants.get(f.code);
+        grants.delete(f.code);
+        const basic = 'Basic ' + Buffer.from(`${encodeURIComponent(f.client_id ?? '')}:${encodeURIComponent(secret)}`).toString('base64');
+        if (!g || f.grant_type !== 'authorization_code' || f.redirect_uri !== g.redirect_uri || req.headers.authorization !== basic
+          || f.client_id !== g.client_id || crypto.createHash('sha256').update(f.code_verifier ?? '').digest('base64url') !== g.code_challenge) {
+          return send(res, 400, { error: 'invalid_grant' });
+        }
+        const now = Math.floor(Date.now() / 1000);
+        const signingInput = `${b64({ alg: 'RS256', kid: jwk.kid, typ: 'JWT' })}.${b64({ iss: issuer, aud: g.client_id, sub: `wt-${g.login_hint}`,
+          email: g.login_hint, email_verified: true, name: 'Meera Shah', nonce: g.nonce, iat: now, exp: now + 300 })}`;
+        const signature = crypto.sign('sha256', Buffer.from(signingInput), privateKey).toString('base64url'); // RSASSA-PKCS1-v1_5
+        send(res, 200, { access_token: crypto.randomBytes(16).toString('hex'), token_type: 'Bearer', expires_in: 300, id_token: `${signingInput}.${signature}` });
+      });
+      return undefined;
+    }
+    return send(res, 404, 'not found', 'text/plain');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  issuer = `http://127.0.0.1:${server.address().port}`;
+  return { issuer, secret, close: () => new Promise((resolve) => server.close(resolve)) };
+}
 const out = process.argv[2] || '.';
 const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
 const errors = [];
@@ -1188,6 +1253,57 @@ let browser = null;
   await page.getByText('Off.', { exact: true }).waitFor({ timeout: 10000 });
   await page.goto(BASE + '/admin/users');
   await page.getByRole('heading', { name: 'Users and roles' }).waitFor();
+
+  step('single sign-on: the owner sets up the organisation\'s provider and tests it; a new engineer signs in through it and gets an account (IDN-013)');
+  const idp = await fakeProvider();
+  await page.goto(BASE + '/admin/organisation');
+  await page.getByRole('heading', { name: 'Organisation' }).waitFor();
+  const ssoForm = page.getByRole('form', { name: 'Single sign-on' });
+  const redirectUri = (await ssoForm.locator('code').textContent()).trim();
+  if (redirectUri !== `${BASE}/api/v1/auth/sso/callback`) throw new Error(`the redirect URI to register: ${redirectUri}`);
+  await ssoForm.getByLabel('Provider', { exact: true }).fill('Sahyadri directory');
+  await ssoForm.getByLabel(/^Issuer/).fill(idp.issuer);
+  await ssoForm.getByLabel(/^Client ID/).fill('civillabpro');
+  await ssoForm.getByLabel('Client secret', { exact: true }).fill(idp.secret);
+  await ssoForm.getByLabel(/^Email domains/).fill('sahyadri.example');
+  await ssoForm.getByRole('button', { name: 'Test the provider' }).click();
+  await ssoForm.getByText(/The provider answers: 1 signing key, sign-in at/).waitFor({ timeout: 10000 });
+  await ssoForm.getByLabel('Make accounts at sign-in').click();
+  await ssoForm.getByRole('combobox', { name: 'Their role' }).click();
+  await page.getByRole('option', { name: 'Design engineer', exact: true }).click();
+  await ssoForm.getByLabel('Single sign-on on').click();
+  await ssoForm.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('Single sign-on is on for sahyadri.example').waitFor({ timeout: 10000 });
+  await ssoForm.getByText('Saved, and never shown again. Type a new one to replace it.').waitFor();
+  if (await ssoForm.getByLabel('Client secret', { exact: true }).inputValue() !== '') throw new Error('the client secret is shown again');
+  await ssoForm.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  await shot('15f-single-sign-on');
+  const mctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(process.env.DSF || 1), colorScheme: 'light' });
+  const mpage = await mctx.newPage();
+  mpage.on('pageerror', (e) => errors.push('engineer pageerror: ' + e.message));
+  mctx.on('request', clientErrors('engineer '));
+  mpage.on('console', (m) => { if (m.type() === 'error') errors.push('engineer console: ' + m.text()); });
+  await mpage.goto(BASE + '/login');
+  await mpage.getByRole('button', { name: 'Sign in with single sign-on' }).click();
+  const meeraEmail = `meera${Date.now()}@sahyadri.example`;
+  await mpage.getByLabel('Email').fill(meeraEmail);
+  await mpage.getByRole('button', { name: 'Continue' }).click();
+  await mpage.getByRole('heading', { name: 'Sahyadri directory' }).waitFor({ timeout: 10000 }); // at the provider
+  await mpage.getByText(`Signed in as ${meeraEmail}`).waitFor();
+  await mpage.getByRole('button', { name: 'Continue' }).click();
+  await mpage.getByRole('heading', { name: /Welcome, Meera/ }).waitFor({ timeout: 15000 });
+  await mpage.getByText('Meera Shah · Design engineer').waitFor();
+  if (mpage.url().includes('ticket')) throw new Error(`the ticket is left in the address bar: ${mpage.url()}`);
+  if ((await mctx.cookies()).some((c) => c.name === 'clp_sso')) throw new Error('the single sign-on state cookie outlived the sign-in');
+  await mpage.waitForTimeout(300);
+  await mpage.screenshot({ path: `${out}/15g-signed-in-with-single-sign-on.png` });
+  await mctx.close();
+  await idp.close();
+  await page.goto(BASE + '/admin/users');
+  const meeraRow = page.getByRole('row').filter({ hasText: 'Meera Shah' });
+  await meeraRow.getByText('SSO', { exact: true }).waitFor({ timeout: 10000 });
+  await meeraRow.getByText('Design engineer').first().waitFor();
 
   step('reload restores session');
   // the refresh token is an httpOnly cookie for the auth endpoints alone, out of reach of the page's script (IDN-012)

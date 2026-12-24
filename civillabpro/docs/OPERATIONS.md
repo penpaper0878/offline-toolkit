@@ -184,6 +184,17 @@ Each person may turn on two-factor sign-in on **Your account** (IDN-015, docs/mo
 * **The keys are in the database** (D82), not encrypted: guard database backups and dumps as the data itself.
 * **Everyone, by the organisation's rule** (IDN-018): the owner, once they have two factors on, turns on **Everyone signs in with two factors** on **Organisation**. Those without them are signed out at once and set them up as they next sign in, before going in; an invitation or a reset link asks for it too. Tell people before turning it on: each needs an authenticator app on a phone. Under the rule, a person moving to a new phone turns two factors off on **Your account** and is signed out, to set them up again; with a lost phone and lost codes, an administrator's reset does the same. A wrong code while setting up counts against the address, not the account.
 
+## Single sign-on
+
+An owner may have the organisation's people sign in through its OpenID Connect provider (IDN-013, docs/modules/48-single-sign-on.md), on **Organisation**. On the server:
+
+* **The server must reach the provider.** It reads the provider's discovery document and keys, and exchanges each sign-in's code at its token endpoint, over HTTPS, server to server, with no redirect followed; ten seconds each. A firewall or proxy must let it out to those addresses. A provider at a plain `http` address is taken only on the server's own machine and never in production.
+* **Set `CLP_PUBLIC_URL`** behind a proxy, so the redirect URI the card shows (and sends) is the address people use, `https://clp.example.in/api/v1/auth/sso/callback`. Register exactly that address at the provider.
+* **Owners make the server fetch the addresses they type** (the issuer, and the endpoints its document names). On a shared server where anyone can register an organisation, keep the server where it cannot reach internal services it should not, or turn self-registration off.
+* **The client secret is in the database**, not encrypted (as the two-factor keys, D82): guard backups and dumps. Rotate it at the provider and type the new one into the card.
+* **Someone leaving**: deactivating them at the provider stops their next sign-in through it, not a session already open here (up to `CLP_REFRESH_TOKEN_DAYS`) or a password they may have. Deactivate them on **Users and roles** too.
+* **Not on the desktop app**: its server is for one person on one machine, and its window opens other sites in the system browser.
+
 ## Sign-in limits
 
 Each account is locked for 15 minutes after five failed sign-ins (`CLP_MAX_FAILED_LOGINS`, `CLP_LOCKOUT_MINUTES`). On top of that, the server limits what one address may do at the sign-in endpoints in a window of 15 minutes:

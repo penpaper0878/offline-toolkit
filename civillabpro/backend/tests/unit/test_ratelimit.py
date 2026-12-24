@@ -47,10 +47,13 @@ def test_the_rules_and_the_answer():
     rules = auth_rules("/api/v1", 20, 5, 10)
     assert {path for _, path in rules} == {"/api/v1/auth/login", "/api/v1/auth/login/two-factor", "/api/v1/auth/login/two-factor/setup",
                                            "/api/v1/auth/login/two-factor/enable", "/api/v1/auth/password-reset/check",
-                                           "/api/v1/auth/password-reset/confirm", "/api/v1/auth/password-reset", "/api/v1/auth/register"}
+                                           "/api/v1/auth/password-reset/confirm", "/api/v1/auth/password-reset", "/api/v1/auth/register",
+                                           "/api/v1/auth/sso/start", "/api/v1/auth/sso/finish"}
     assert rules[("POST", "/api/v1/auth/login/two-factor")] is rules[("POST", "/api/v1/auth/login")]  # a wrong code is a failed sign-in (IDN-015)
     for step in ("setup", "enable"):  # and so is a refused step of setting two factors up at sign-in (IDN-018)
         assert rules[("POST", f"/api/v1/auth/login/two-factor/{step}")] is rules[("POST", "/api/v1/auth/login")]
+    for step in ("start", "finish"):  # a single sign-on refused (IDN-013): a domain without it, a ticket spent or guessed
+        assert rules[("POST", f"/api/v1/auth/sso/{step}")] is rules[("POST", "/api/v1/auth/login")]
     assert ("POST", "/api/v1/auth/refresh") not in rules  # a refresh token is past guessing
     login, link = rules[("POST", "/api/v1/auth/login")], rules[("POST", "/api/v1/auth/password-reset/confirm")]
     assert login is link and (login.bucket, login.counts, login.limit) == ("sign-in", "failures", 20)

@@ -98,6 +98,8 @@ def auth_rules(prefix: str, failures: int, resets: int, registrations: int) -> d
         ("POST", f"{prefix}/auth/login/two-factor/enable"): sign_in,
         ("POST", f"{prefix}/auth/password-reset/check"): sign_in,
         ("POST", f"{prefix}/auth/password-reset/confirm"): sign_in,
+        ("POST", f"{prefix}/auth/sso/start"): sign_in,
+        ("POST", f"{prefix}/auth/sso/finish"): sign_in,
         ("POST", f"{prefix}/auth/password-reset"): Rule("reset", "attempts", resets, "Too many password reset requests from this address."),
         ("POST", f"{prefix}/auth/register"): Rule("register", "attempts", registrations, "Too many organisations registered from this address."),
     }

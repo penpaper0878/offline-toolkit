@@ -30,6 +30,7 @@ const ClausePage = lazy(() => import("./pages/ClausePage").then((m) => ({ defaul
 const CitePage = lazy(() => import("./pages/CitePage").then((m) => ({ default: m.CitePage })));
 const ForgotPasswordPage = lazy(() => import("./pages/ForgotPasswordPage").then((m) => ({ default: m.ForgotPasswordPage })));
 const SetPasswordPage = lazy(() => import("./pages/SetPasswordPage").then((m) => ({ default: m.SetPasswordPage })));
+const SsoPage = lazy(() => import("./pages/SsoPage").then((m) => ({ default: m.SsoPage })));
 const ProjectSettingsPage = lazy(() => import("./pages/ProjectSettingsPage").then((m) => ({ default: m.ProjectSettingsPage })));
 
 const Splash = ({ label }: { label: string }) => (
@@ -66,6 +67,8 @@ export function App() {
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       {/* Where invitation and reset links land (IDN-014); the token is in the fragment. */}
       <Route path="/set-password" element={<SetPasswordPage />} />
+      {/* Where single sign-on lands from the provider (IDN-013); the one-time ticket is in the fragment. */}
+      <Route path="/sso" element={<SsoPage />} />
       <Route element={<RequireAuth />}>
         <Route element={<AppShell />}>
           <Route index element={<DashboardPage />} />

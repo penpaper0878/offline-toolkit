@@ -15,10 +15,10 @@ export interface RecoveryCodes { codes: string[] }
 /** A system role's code; a user's `role` is one of these or the id of one of the organisation's own roles (IDN-011). */
 export type SystemRole = "owner" | "admin" | "engineer" | "reviewer" | "viewer";
 /** `invited`: invited and not yet joined, so no password is set until the invitation's link is used (IDN-014). `two_factor`: signing
- * in asks for a code from an authenticator app as well (IDN-015). */
+ * in asks for a code from an authenticator app as well (IDN-015). `single_sign_on`: has signed in through the organisation's provider (IDN-013). */
 export interface User {
   id: string; email: string; full_name: string; designation: string; role: string; role_label: string; is_active: boolean; invited: boolean;
-  two_factor?: boolean;
+  two_factor?: boolean; single_sign_on?: boolean;
   last_login_at: string | null; created_at: string;
 }
 export type OrgKind = "consultant" | "contractor" | "government" | "laboratory" | "academic";
@@ -38,8 +38,21 @@ export interface RoleInfo {
 export interface RoleInput { name: string; description: string; permissions: string[] }
 /** One permission of the catalogue, with what it needs (`implies`); `org:manage` is the owner's alone (`grantable` false). */
 export interface PermissionInfo { code: string; label: string; group: string; description: string; implies: string[]; grantable: boolean }
-/** What the sign-in page may offer (IDN-014). */
-export interface AuthOptions { self_registration: boolean; password_reset_by_mail: boolean }
+/** What the sign-in page may offer (IDN-014); `single_sign_on`: some organisation here signs in through its provider (IDN-013). */
+export interface AuthOptions { self_registration: boolean; password_reset_by_mail: boolean; single_sign_on?: boolean }
+/** The organisation's OpenID Connect provider (IDN-013), as its owner sees it: never the client secret, only whether one is saved.
+ * `redirect_uri`: the address to register at the provider. `default_role`: what the accounts it makes are given. */
+export interface SsoSettings {
+  redirect_uri: string; enabled: boolean; provider_name: string; issuer: string; client_id: string; client_secret_set: boolean;
+  domains: string[]; create_accounts: boolean; default_role: string; updated_at: string | null;
+}
+/** `client_secret` left out keeps the one saved; an empty one clears it (a public client, PKCE alone). */
+export interface SsoInput {
+  enabled: boolean; provider_name: string; issuer: string; client_id: string; client_secret?: string; domains: string[];
+  create_accounts: boolean; default_role: string;
+}
+/** What a test of the provider found. */
+export interface SsoTest { issuer: string; authorization_endpoint: string; token_endpoint: string; jwks_uri: string; signing_keys: number; pkce: boolean }
 /** How an invitation or password link reached its user: mailed (`sent`), or `link` to hand over, with the `reason` it was not mailed. */
 export interface LinkOut { sent: boolean; link: string | null; expires_at: string; reason: string | null }
 export interface InvitationOut extends LinkOut { user: User }

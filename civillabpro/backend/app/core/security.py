@@ -79,6 +79,26 @@ def decode_challenge(token: str, kind: str = "2fa") -> dict[str, Any]:
     return payload
 
 
+SSO_STATE_S = 600  # ten minutes at the provider, from the sign-in page's button to coming back (IDN-013)
+
+
+def create_sso_state(data: dict[str, Any]) -> str:
+    """The cookie that ties a single sign-on to the browser that began it: the state, the nonce and the PKCE verifier, signed, for
+    ten minutes. Refused as an access token or a sign-in challenge, and they as it."""
+    s = get_settings()
+    now = utcnow()
+    return jwt.encode({**data, "iat": now, "exp": now + timedelta(seconds=SSO_STATE_S), "typ": "sso_state"}, s.jwt_secret, algorithm=s.jwt_algorithm)
+
+
+def decode_sso_state(token: str) -> dict[str, Any]:
+    """Raises jwt.PyJWTError when the cookie is missing, altered, expired or not a single sign-on's state."""
+    s = get_settings()
+    payload = jwt.decode(token, s.jwt_secret, algorithms=[s.jwt_algorithm], options={"require": ["exp", "st", "nn", "pv", "org"]})
+    if payload.get("typ") != "sso_state":
+        raise jwt.InvalidTokenError("not a single sign-on state")
+    return payload
+
+
 def new_refresh_token() -> tuple[str, str, datetime]:
     """Return (token for the client, digest for the database, expiry)."""
     token = secrets.token_urlsafe(48)

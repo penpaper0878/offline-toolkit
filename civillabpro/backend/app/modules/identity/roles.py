@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import Conflict, Forbidden, Invalid, NotFound
 from app.modules.identity.audit import audit
 from app.modules.identity.domain import roles as rules
-from app.modules.identity.models import CustomRole, User
+from app.modules.identity.models import CustomRole, SsoConfig, User
 from app.modules.identity.permissions import (
     CUSTOM,
     ROLE_DESCRIPTIONS,
@@ -145,6 +145,8 @@ def delete_role(db: Session, actor: User, role_id: uuid.UUID) -> None:
     over = rules.beyond(_mine(actor), _codes(custom_permissions(r.permissions)))
     if over:
         raise Forbidden(f"{r.name} allows {rules.labels(over)}, which your own role does not: only someone who holds all of it may delete it.")
+    if db.scalar(select(SsoConfig.id).where(SsoConfig.org_id == actor.org_id, SsoConfig.default_role == str(r.id))):
+        raise Conflict(f"Single sign-on gives {r.name} to the people it makes accounts for: choose another role there first (Organisation).")
     held = db.scalar(select(func.count()).select_from(User).where(User.custom_role_id == r.id)) or 0
     if held:
         raise Conflict(f"{held} {'person holds' if held == 1 else 'people hold'} {r.name} (inactive accounts included): give them another role first.")
@@ -167,23 +169,30 @@ class Assignment:
         user.custom_role = self.custom
 
 
-def resolve(db: Session, actor: User, key: str) -> Assignment:
-    """The role named by ``key`` (a system role's code, or the id of one of the organisation's roles), if the actor may give it."""
+def assignment_for(db: Session, org_id: uuid.UUID, key: str) -> Assignment:
+    """The role named by ``key`` in the organisation: a system role's code, or the id of one of its own roles ("Role not found."
+    for another organisation's). Who may give it is the caller's to decide."""
     try:
         system = Role(key)
     except ValueError:
         system = None
     if system is not None:
-        if system == Role.OWNER and actor.role != Role.OWNER.value:
-            raise Forbidden("Only an owner can make someone an owner.")
-        assignment = Assignment(system.value, None, _codes(ROLE_PERMISSIONS[system]), ROLE_LABELS[system])
-    else:
-        try:
-            role_id = uuid.UUID(key)
-        except ValueError:
-            raise Invalid(f"Choose a role: {', '.join(r.value for r in Role)}, or one of the organisation's own.") from None
-        r = get_role(db, actor, role_id)
-        assignment = Assignment(CUSTOM, r, _codes(custom_permissions(r.permissions)), r.name)
+        return Assignment(system.value, None, _codes(ROLE_PERMISSIONS[system]), ROLE_LABELS[system])
+    try:
+        role_id = uuid.UUID(key)
+    except ValueError:
+        raise Invalid(f"Choose a role: {', '.join(r.value for r in Role)}, or one of the organisation's own.") from None
+    r = db.get(CustomRole, role_id)
+    if r is None or r.org_id != org_id:
+        raise NotFound("Role not found.")
+    return Assignment(CUSTOM, r, _codes(custom_permissions(r.permissions)), r.name)
+
+
+def resolve(db: Session, actor: User, key: str) -> Assignment:
+    """The role named by ``key`` (a system role's code, or the id of one of the organisation's roles), if the actor may give it."""
+    assignment = assignment_for(db, actor.org_id, key)
+    if assignment.role == Role.OWNER.value and actor.role != Role.OWNER.value:
+        raise Forbidden("Only an owner can make someone an owner.")
     over = rules.beyond(_mine(actor), assignment.permissions)
     if over:
         raise Forbidden(f"{assignment.label} allows {rules.labels(over)}, which your own role does not: you can give only a role "

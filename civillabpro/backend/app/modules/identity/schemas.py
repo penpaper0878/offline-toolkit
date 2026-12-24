@@ -159,6 +159,7 @@ class UserOut(BaseModel):
     is_active: bool
     invited: bool = Field(False, description="Invited and not yet joined: no password is set until the invitation is accepted")
     two_factor: bool = Field(False, description="Signing in asks for a code from an authenticator app as well (IDN-015)")
+    single_sign_on: bool = Field(False, description="Has signed in through the organisation's provider (IDN-013)")
     last_login_at: datetime | None
     created_at: datetime
 
@@ -225,10 +226,11 @@ class PasswordSetIn(LinkTokenIn):
 
 
 class AuthOptions(BaseModel):
-    """What the sign-in page may offer: signing up, and a reset link by mail."""
+    """What the sign-in page may offer: signing up, a reset link by mail, and single sign-on (some organisation has it on)."""
 
     self_registration: bool
     password_reset_by_mail: bool
+    single_sign_on: bool = False
 
 
 class UserUpdate(BaseModel):
@@ -291,3 +293,58 @@ class PermissionOut(BaseModel):
     description: str
     implies: list[str]
     grantable: bool
+
+
+class SsoIn(BaseModel):
+    """The organisation's OpenID Connect provider (IDN-013). ``client_secret`` None keeps the one saved; an empty one clears it."""
+
+    enabled: bool = False
+    provider_name: str = Field("", max_length=80)
+    issuer: str = Field(max_length=300)
+    client_id: str = Field(max_length=300)
+    client_secret: str | None = Field(None, max_length=500)
+    domains: list[str] = Field(max_length=40)
+    create_accounts: bool = False
+    default_role: str = Field("viewer", max_length=40)
+
+
+class SsoOut(BaseModel):
+    """The settings as the owner sees them: never the client secret, only whether one is saved; the address to register at the
+    provider as the redirect URI."""
+
+    redirect_uri: str
+    enabled: bool
+    provider_name: str
+    issuer: str
+    client_id: str
+    client_secret_set: bool
+    domains: list[str]
+    create_accounts: bool
+    default_role: str
+    updated_at: datetime | None
+
+
+class SsoTestIn(BaseModel):
+    issuer: str = Field(max_length=300)
+
+
+class SsoTestOut(BaseModel):
+    issuer: str
+    authorization_endpoint: str
+    token_endpoint: str
+    jwks_uri: str
+    signing_keys: int
+    pkce: bool
+
+
+class SsoStartIn(BaseModel):
+    email: EmailStr
+
+
+class SsoStartOut(BaseModel):
+    url: str
+    provider_name: str
+
+
+class SsoFinishIn(BaseModel):
+    ticket: str = Field(min_length=20, max_length=200)

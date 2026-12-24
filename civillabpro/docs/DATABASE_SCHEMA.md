@@ -15,13 +15,14 @@ PostgreSQL 16 with PostGIS on servers; SQLite for the offline desktop install. O
 | Migrations | one revision per change, reversible, checked against the models in CI on both engines |
 | Types | only types that exist on both engines; spatial columns are added by PostgreSQL-only migrations with a GeoJSON fallback column |
 
-## Part 1: implemented (revisions 0001 to 0015)
+## Part 1: implemented (revisions 0001 to 0016)
 
 ```mermaid
 erDiagram
     organizations ||--o{ users : employs
     organizations ||--o{ roles : defines
     roles |o--o{ users : "is held by"
+    organizations ||--o| sso_configs : "signs in through"
     organizations ||--o{ projects : owns
     organizations ||--o{ audit_log : records
     users ||--o{ refresh_tokens : holds
@@ -86,6 +87,7 @@ erDiagram
 | totp_enabled_at | timestamptz null | when two-factor sign-in was turned on; null while it is off |
 | totp_last_step | bigint | the last 30-second step whose code was used, so no code is taken twice |
 | totp_recovery | json | SHA-256 digests of the unused recovery codes |
+| sso_subject | varchar(400) null | single sign-on (0016, IDN-013): the provider's issuer and subject (`<iss> <sub>`) once the person has signed in through it; unique |
 | created_at, updated_at | timestamptz | |
 
 ### roles (0015)
@@ -98,6 +100,23 @@ An organisation's own roles (IDN-011), given to users beside the five system rol
 | name | varchar(80) | unique in the organisation (and, by the service, ignoring case and apart from the system roles' names and codes) |
 | description | varchar(300) | what the role is for |
 | permissions | jsonb / json | permission codes, closed under what each needs, in the catalogue's order; never `org:manage` |
+| created_at, updated_at | timestamptz | |
+
+### sso_configs (0016)
+An organisation's OpenID Connect provider for single sign-on (IDN-013), set by its owner. At most one per organisation.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid PK | |
+| org_id | uuid FK | unique, cascade |
+| enabled | boolean | the sign-in page offers it |
+| provider_name | varchar(80) | as people know it |
+| issuer | varchar(300) | the provider's issuer, an https address; its discovery document must name the same |
+| client_id | varchar(300) | the client registered at the provider |
+| client_secret | varchar(500) | empty for a public client (PKCE alone); never returned by the API; not encrypted, as the two-factor keys (D82) |
+| domains | jsonb / json | the organisation's email domains, lower case; by the service, none another organisation signs in with and none anyone can use |
+| create_accounts | boolean | a person at a domain with no account gets one |
+| default_role | varchar(40) | their role: a system role's code (not owner) or a custom role's id, which is then not deleted |
 | created_at, updated_at | timestamptz | |
 
 ### refresh_tokens
@@ -118,7 +137,7 @@ One-time links that set a user's password: an invitation, or a reset (IDN-014). 
 |---|---|---|
 | id | uuid PK | |
 | user_id | uuid FK | indexed, cascade |
-| purpose | varchar(20) | invitation, reset |
+| purpose | varchar(20) | invitation, reset; or sso, a single sign-on's ticket of two minutes (IDN-013), never taken as a link that sets a password |
 | token_hash | varchar(64) | SHA-256 of the token, unique; the token itself is never stored |
 | expires_at | timestamptz | invitations 7 days, resets 60 minutes (`CLP_INVITATION_DAYS`, `CLP_RESET_LINK_MINUTES`) |
 | used_at | timestamptz null | set when it is used, and when a newer link of the same purpose or a new password ends it |

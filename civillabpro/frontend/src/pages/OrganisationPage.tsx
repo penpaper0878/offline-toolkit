@@ -12,6 +12,7 @@ import { api, type ApiError } from "../api/client";
 import { useOrganization, useOrgLogo, useUsers } from "../api/hooks";
 import type { Organization } from "../api/types";
 import { Card, PageHeader } from "../components/Card";
+import { SingleSignOnCard } from "../components/SingleSignOn";
 import { TitleBlock } from "../components/PrintSheet";
 import { fmtDate, fmtDateTime } from "../lib/format";
 import {
@@ -64,7 +65,7 @@ export function OrganisationPage() {
 
   return (
     <div className="p-5 max-w-[1200px] mx-auto">
-      <PageHeader title="Organisation" subtitle="The name, address and logo every report, schedule and estimate carries." />
+      <PageHeader title="Organisation" subtitle="The name, address and logo every report, schedule and estimate carries, and how its people sign in." />
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-3 items-start">
         <div className="flex flex-col gap-3">
           <Card title="Details and letterhead">
@@ -87,6 +88,7 @@ export function OrganisationPage() {
               </p>
             </div>
           </Card>
+          <SingleSignOnCard />
         </div>
         <div className="flex flex-col gap-3">
           <Card title="Logo">

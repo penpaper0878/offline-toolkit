@@ -40,6 +40,22 @@ class CustomRole(IdMixin, TimestampMixin, Base):
     permissions: Mapped[list[str]] = mapped_column(JSONDoc, default=list)  # closed, in the catalogue's order (domain/roles.py)
 
 
+class SsoConfig(IdMixin, TimestampMixin, Base):
+    """The organisation's OpenID Connect provider for single sign-on (IDN-013): one per organisation, set by its owner."""
+
+    __tablename__ = "sso_configs"
+
+    org_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("organizations.id", ondelete="CASCADE"), unique=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    provider_name: Mapped[str] = mapped_column(String(80), default="")  # on the sign-in button: "Continue with <name>"
+    issuer: Mapped[str] = mapped_column(String(300))
+    client_id: Mapped[str] = mapped_column(String(300))
+    client_secret: Mapped[str] = mapped_column(String(500), default="")  # never returned by the API; empty for a public client (PKCE alone)
+    domains: Mapped[list[str]] = mapped_column(JSONDoc, default=list)  # the organisation's email domains, lower case
+    create_accounts: Mapped[bool] = mapped_column(Boolean, default=False)  # a person at a domain with no account gets one
+    default_role: Mapped[str] = mapped_column(String(40), default="viewer")  # their role: a system code or a custom role's id
+
+
 class User(IdMixin, TimestampMixin, Base):
     __tablename__ = "users"
 
@@ -61,6 +77,8 @@ class User(IdMixin, TimestampMixin, Base):
     totp_enabled_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     totp_last_step: Mapped[int] = mapped_column(BigInteger, default=0)
     totp_recovery: Mapped[list[str]] = mapped_column(JSONDoc, default=list)
+    # IDN-013: the provider's issuer and subject ("<iss> <sub>") once the person has signed in with single sign-on
+    sso_subject: Mapped[str | None] = mapped_column(String(400), nullable=True, unique=True)
 
     organization: Mapped[Organization] = relationship(lazy="joined")
     custom_role: Mapped[CustomRole | None] = relationship(lazy="joined")
@@ -90,8 +108,14 @@ class User(IdMixin, TimestampMixin, Base):
 
     @property
     def invited(self) -> bool:
-        """Invited and not yet joined: no password is set until the invitation's link is used (IDN-014)."""
-        return not self.password_hash
+        """Invited and not yet joined: no password is set until the invitation's link is used (IDN-014), and they have not signed
+        in with single sign-on (IDN-013), which joins them without one."""
+        return not self.password_hash and self.sso_subject is None
+
+    @property
+    def single_sign_on(self) -> bool:
+        """Has signed in through the organisation's provider (IDN-013)."""
+        return self.sso_subject is not None
 
 
 class RefreshToken(IdMixin, Base):
@@ -112,7 +136,7 @@ class PasswordLink(IdMixin, Base):
     __tablename__ = "password_links"
 
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    purpose: Mapped[str] = mapped_column(String(20))  # invitation | reset
+    purpose: Mapped[str] = mapped_column(String(20))  # invitation | reset | sso (a single sign-on's ticket of two minutes, IDN-013)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
     used_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)  # used, or ended by a newer link

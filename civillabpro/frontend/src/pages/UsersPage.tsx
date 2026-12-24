@@ -114,6 +114,10 @@ export function UsersPage() {
                       <td className="py-1.5 px-3 font-semibold">
                         {u.full_name}{u.designation && <span className="font-normal text-[var(--clp-ink-3)]">, {u.designation}</span>}
                         {u.invited && <Chip size="small" label="Invited" variant="outlined" color="warning" className="!ml-2 !h-5 !text-[11px]" />}
+                        {u.single_sign_on && (
+                          <Tooltip title="Has signed in through the organisation's provider (single sign-on)">
+                            <Chip size="small" label="SSO" variant="outlined" color="info" className="!ml-2 !h-5 !text-[11px]" />
+                          </Tooltip>)}
                         {u.two_factor && <Chip size="small" label="Two-factor" variant="outlined" color="success" className="!ml-2 !h-5 !text-[11px]" />}
                         {!u.two_factor && me?.organization.require_two_factor && u.is_active && (
                           <Tooltip title="The organisation requires two factors: set up at the next sign-in">

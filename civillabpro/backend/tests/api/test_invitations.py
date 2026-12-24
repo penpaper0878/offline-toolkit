@@ -147,7 +147,7 @@ def test_a_reset_link_clears_a_lockout_and_a_deactivated_account_gets_none(clien
 
 
 def test_without_a_mail_server_a_person_is_told_to_ask_an_administrator(client, owner):
-    assert client.get("/api/v1/auth/options").json() == {"self_registration": True, "password_reset_by_mail": False}
+    assert client.get("/api/v1/auth/options").json() == {"self_registration": True, "password_reset_by_mail": False, "single_sign_on": False}
     r = client.post("/api/v1/auth/password-reset", json={"email": "owner@sahyadri.example"})
     assert r.status_code == 409 and "Ask an administrator" in r.json()["error"]["message"]
 

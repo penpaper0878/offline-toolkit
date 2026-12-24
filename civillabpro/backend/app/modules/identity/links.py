@@ -154,7 +154,8 @@ def send_quietly(message: mail.Mail) -> None:
 
 
 def _live(db: Session, token: str) -> tuple[PasswordLink, User]:
-    link = db.scalar(select(PasswordLink).where(PasswordLink.token_hash == security.digest(token)))
+    # a single sign-on's ticket (IDN-013) is kept in the same table and is never a link that sets a password
+    link = db.scalar(select(PasswordLink).where(PasswordLink.token_hash == security.digest(token), PasswordLink.purpose.in_(("invitation", "reset"))))
     if link is None or link.used_at is not None or link.expires_at <= utcnow():
         raise NotFound(GONE)
     user = db.get(User, link.user_id)

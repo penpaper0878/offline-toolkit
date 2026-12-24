@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -12,7 +12,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import current_user, require
 from app.core.errors import Conflict, Invalid, Unauthorized
-from app.modules.identity import links, roles, service, twofactor
+from app.modules.identity import links, roles, service, sso, twofactor
 from app.modules.identity.logo import MAX_BYTES
 from app.modules.identity.models import Organization, User
 from app.modules.identity.permissions import P, permissions_of_user
@@ -40,6 +40,13 @@ from app.modules.identity.schemas import (
     RoleOut,
     RoleUpdate,
     SetUpSignInOut,
+    SsoFinishIn,
+    SsoIn,
+    SsoOut,
+    SsoStartIn,
+    SsoStartOut,
+    SsoTestIn,
+    SsoTestOut,
     TokenPair,
     TwoFactorChallenge,
     TwoFactorCodeIn,
@@ -159,9 +166,38 @@ def _base(request: Request) -> str:
 
 
 @auth.get("/options", response_model=AuthOptions, summary="What the sign-in page may offer")
-def options() -> AuthOptions:
+def options(db: Session = Depends(get_db, scope="function")) -> AuthOptions:
     s = get_settings()
-    return AuthOptions(self_registration=s.allow_self_registration, password_reset_by_mail=s.mail_enabled)
+    return AuthOptions(self_registration=s.allow_self_registration, password_reset_by_mail=s.mail_enabled, single_sign_on=sso.any_enabled(db))
+
+
+# Single sign-on (IDN-013). The state cookie goes only to /auth/sso, lives ten minutes and is SameSite=Lax: the provider sends the
+# browser back with a top-level GET from its own site, which a Strict cookie would not come with.
+@auth.post("/sso/start", response_model=SsoStartOut, summary="Single sign-on: the provider's address for the email's organisation (IDN-013)")
+def sso_start(data: SsoStartIn, request: Request, response: Response, db: Session = Depends(get_db, scope="function")) -> SsoStartOut:
+    url, cookie, name = sso.start(db, str(data.email), _base(request))
+    response.set_cookie(sso.STATE_COOKIE, cookie, max_age=600, path=sso.STATE_PATH, httponly=True, samesite="lax", secure=_secure(request))
+    return SsoStartOut(url=url, provider_name=name)
+
+
+@auth.get("/sso/callback", response_class=RedirectResponse, status_code=status.HTTP_303_SEE_OTHER,
+          summary="Single sign-on: the provider sends the browser back here; on to the client with a ticket, or to sign-in with why not")
+def sso_callback(request: Request, db: Session = Depends(get_db, scope="function")) -> RedirectResponse:
+    params = {k: request.query_params.get(k, "") for k in ("code", "state", "error")}
+    try:
+        target = sso.callback(db, params, request.cookies.get(sso.STATE_COOKIE), _base(request))
+    except Exception:
+        sso.log.exception("single sign-on callback failed")
+        db.rollback()
+        target = f"{_base(request).rstrip('/')}/login#sso_error=provider"
+    out = RedirectResponse(target, status_code=status.HTTP_303_SEE_OTHER, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    out.delete_cookie(sso.STATE_COOKIE, path=sso.STATE_PATH, httponly=True, samesite="lax", secure=_secure(request))
+    return out
+
+
+@auth.post("/sso/finish", response_model=TokenPair, responses=CHALLENGED, summary="Single sign-on: the ticket for the session, or the second factor's step")
+def sso_finish(data: SsoFinishIn, request: Request, response: Response, db: Session = Depends(get_db, scope="function")) -> TokenPair | Response:
+    return _tokens_or_challenge(request, response, sso.finish(db, data.ticket, _agent(request)))
 
 
 @auth.post("/password-reset", status_code=status.HTTP_202_ACCEPTED, summary="Mail a link to reset a password (IDN-014)")
@@ -300,6 +336,22 @@ def get_organization(user: User = Depends(current_user), db: Session = Depends(g
 @organization.patch("", response_model=OrganizationOut, summary="Change the organisation's details and letterhead (PLAT-017)")
 def update_organization(data: OrganizationUpdate, user: User = Depends(require(P.ORG_MANAGE)), db: Session = Depends(get_db, scope="function")) -> Organization:
     return service.update_organization(db, user, data)
+
+
+@organization.get("/sso", response_model=SsoOut, summary="Single sign-on: the organisation's provider (IDN-013); never the client secret")
+def get_sso(request: Request, user: User = Depends(require(P.ORG_MANAGE)), db: Session = Depends(get_db, scope="function")) -> dict[str, object]:
+    return sso.settings_out(db, user.org_id, _base(request))
+
+
+@organization.put("/sso", response_model=SsoOut, summary="Set single sign-on: the provider, the client, the domains, and whether accounts are made")
+def put_sso(data: SsoIn, request: Request, user: User = Depends(require(P.ORG_MANAGE)), db: Session = Depends(get_db, scope="function")) -> dict[str, object]:
+    sso.save(db, user, data)
+    return sso.settings_out(db, user.org_id, _base(request))
+
+
+@organization.post("/sso/test", response_model=SsoTestOut, summary="Read a provider's discovery document and keys, as single sign-on would")
+def test_sso(data: SsoTestIn, user: User = Depends(require(P.ORG_MANAGE))) -> dict[str, object]:
+    return sso.test(data.issuer)
 
 
 @organization.get("/logo", summary="The organisation's logo (PNG), as reports print it", response_class=Response,
