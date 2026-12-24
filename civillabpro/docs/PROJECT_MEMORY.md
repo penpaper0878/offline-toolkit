@@ -243,6 +243,7 @@ Engineering interpretations are in [CODE_REGISTER.md](CODE_REGISTER.md), not her
 * Tests: unit `test_jws.py` (9, RFC 7515 A.2 and RFC 7636 Appendix B), `test_sso_rules.py` (18), `test_oidc_fetch.py` (2, a real HTTP server on the machine); API `test_sso.py` (25) with `tests/fake_oidc.py`, also on PostgreSQL 16 with the migrations' drift test. Client `singleSignOn.test.tsx` (10). The walkthrough runs its own provider in Node, signing with Node's RSA: the owner sets up, tests and turns on single sign-on, a new engineer signs in through it as a Design engineer, and the owner sees her marked SSO.
 * Docs: README, note 48, ARCHITECTURE, DATABASE_SCHEMA (`sso_configs`, `users.sso_subject`), OPERATIONS (the provider reached from the server), BACKLOG, ROADMAP, this file.
 * Checks: ruff clean, the 27 hand checks OK, pytest 1312 passed and 1 skipped (`test_ratelimit.py` lists the two new limited routes; the single sign-on, migrations, roles and invitations tests also on PostgreSQL 16, 46 passed; Alembic upgrade, `alembic check`, downgrade and upgrade again), the client's type-check, lint, 138 tests and build pass; the walkthrough passes with 0 console errors.
+* The walkthrough's two-factor step now waits for the ten recovery codes before reading them: `allTextContents` does not wait, and on a slow CI runner it read the list before the server's answer had filled it (a race since IDN-015, seen once in CI).
 
 ### Since 0.12.0 (24 December 2026): IDN-011 custom roles per organisation
 

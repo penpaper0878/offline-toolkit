@@ -1194,6 +1194,8 @@ let browser = null;
   await shot('15-two-factor-scan');
   await twoFactor.getByLabel('Code from the app').fill(totp(key));
   await twoFactor.getByRole('button', { name: 'Turn on', exact: true }).click();
+  // the codes come with the server's answer: wait for them before reading (allTextContents does not wait)
+  await twoFactor.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem').nth(9).waitFor({ timeout: 10000 });
   const codes = await twoFactor.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem').allTextContents();
   if (codes.length !== 10 || !codes.every((c) => /^[a-z2-9]{5}-[a-z2-9]{5}$/.test(c))) throw new Error(`recovery codes: ${codes.join(' ')}`);
   await shot('15b-recovery-codes');
