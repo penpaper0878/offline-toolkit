@@ -5,12 +5,14 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import json
 import os
 import tempfile
 import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -19,6 +21,8 @@ from app import __version__
 from app.core import storage
 from app.core.database import get_engine
 from app.core.errors import Conflict, Forbidden, Invalid, Unavailable
+from app.modules.documents.domain import register as doc_rules
+from app.modules.documents.models import Document, DocumentRevision, Transmittal, TransmittalItem
 from app.modules.estimation.models import Bill, Estimate, EstimateRevision, MbEntry
 from app.modules.estimation.schemas import BillIn, EstimateDoc, Measurement
 from app.modules.estimation.service import bill_out, paise
@@ -37,6 +41,8 @@ from app.modules.transfer.schemas import (
     FORMAT_VERSION,
     BillRecord,
     DesignRecord,
+    DocumentRecord,
+    DocumentRevisionRecord,
     EstimateRecord,
     EstimateRevisionRecord,
     FileRecord,
@@ -44,6 +50,8 @@ from app.modules.transfer.schemas import (
     ProjectArchive,
     ProjectRecord,
     RevisionRecord,
+    TransmittalItemRecord,
+    TransmittalRecord,
 )
 
 _PROJECT_FIELDS = ("code", "name", "client", "location", "state", "project_type", "status", "description", "start_date", "end_date")
@@ -73,14 +81,125 @@ def export_project(db: Session, actor: User, project_id: uuid.UUID, with_files: 
                        for r in revs.get(d.id, [])],
         ) for d in designs],
         estimates=[_estimate_record(db, e) for e in db.scalars(select(Estimate).where(Estimate.project_id == project.id).order_by(Estimate.created_at))],
-        files=[FileRecord(name=f.name, description=f.description, size=f.size, sha256=f.sha256, data=base64.b64encode(files.contents(f)).decode(),
-                          uploaded_by_name=f.uploaded_by_name, created_at=f.created_at)
+        files=[FileRecord(ref=str(f.id), name=f.name, description=f.description, size=f.size, sha256=f.sha256,
+                          data=base64.b64encode(files.contents(f)).decode(), uploaded_by_name=f.uploaded_by_name, created_at=f.created_at)
                for f in (files.project_files(db, project) if with_files else [])],
     )
+    if with_files:  # the register's revisions are files: without the files, the register and its transmittals stay behind too
+        archive.documents, archive.transmittals = _register_records(db, project.id)
     audit(db, actor, "project.exported", "project", project.id,
-          f"Project {project.code} exported with {len(designs)} designs, {len(archive.estimates)} estimates and {len(archive.files)} files",
-          project_id=project.id)
+          f"Project {project.code} exported with {len(designs)} designs, {len(archive.estimates)} estimates, {len(archive.files)} files "
+          f"and {len(archive.documents)} documents", project_id=project.id)
     return archive
+
+
+def _register_records(db: Session, project_id: uuid.UUID) -> tuple[list[DocumentRecord], list[TransmittalRecord]]:
+    """The document register and the transmittals (PLAT-013), each revision naming its file by the file's identifier."""
+    docs = list(db.scalars(select(Document).where(Document.project_id == project_id).order_by(Document.created_at, Document.number)))
+    revs: dict[uuid.UUID, list[DocumentRevision]] = {d.id: [] for d in docs}
+    if docs:
+        for r in db.scalars(select(DocumentRevision).where(DocumentRevision.document_id.in_(list(revs))).order_by(DocumentRevision.seq)):
+            revs[r.document_id].append(r)
+    number = {d.id: d.number for d in docs}
+    code = {r.id: r.code for rs in revs.values() for r in rs}
+    documents = [DocumentRecord(number=d.number, title=d.title, kind=d.kind, created_by_name=d.created_by_name, created_at=d.created_at,
+                                updated_at=d.updated_at,
+                                revisions=[DocumentRevisionRecord(seq=r.seq, code=r.code, status=r.status, revised_on=r.revised_on, note=r.note,
+                                                                  file_ref=str(r.file_id), source=r.source, created_by_name=r.created_by_name,
+                                                                  created_at=r.created_at) for r in revs[d.id]])
+                 for d in docs]
+    transmittals = []
+    for t in db.scalars(select(Transmittal).where(Transmittal.project_id == project_id).order_by(Transmittal.number)):
+        items = db.scalars(select(TransmittalItem).where(TransmittalItem.transmittal_id == t.id).order_by(TransmittalItem.position))
+        transmittals.append(TransmittalRecord(
+            number=t.number, reference=t.reference, to_name=t.to_name, to_organisation=t.to_organisation, address=t.address, purpose=t.purpose,
+            remarks=t.remarks, status=t.status, sent=t.sent, prepared_by_name=t.prepared_by_name, issued_by_name=t.issued_by_name,  # type: ignore[arg-type]
+            issued_at=t.issued_at, received_by=t.received_by, received_on=t.received_on, receipt_recorded_by_name=t.receipt_recorded_by_name,
+            created_at=t.created_at, updated_at=t.updated_at,
+            items=[TransmittalItemRecord(document=number[i.document_id], position=i.position, copies=i.copies,
+                                         revision=code[i.revision_id] if i.revision_id else None) for i in items]))
+    return documents, transmittals
+
+
+def _check_register(archive: ProjectArchive) -> None:
+    """The register and the transmittals hold together before anything is made of them: each revision's file is in the archive
+    and is one revision's only, numbers and codes are unique and readable, and each transmittal names documents and revisions
+    the register holds."""
+    refs = {f.ref for f in archive.files if f.ref}
+    used: set[str] = set()
+    codes: dict[str, set[str]] = {}
+    for d in archive.documents:
+        try:
+            number = doc_rules.clean_number(d.number)
+        except ValueError as err:
+            raise Invalid(f"Document {d.number}: {err}") from err
+        if number.casefold() in codes or d.kind not in doc_rules.KINDS:
+            raise Invalid(f"Document {d.number}: listed twice, or of a kind this installation does not know; the file has been altered or damaged.")
+        mine = codes[number.casefold()] = set()
+        for r in d.revisions:
+            if r.code in mine or r.status not in doc_rules.STATUSES or r.file_ref in used or r.file_ref not in refs:
+                raise Invalid(f"Document {d.number}, revision {r.code}: its code, status or file does not hold together; the file has been altered "
+                              "or damaged.")
+            mine.add(r.code)
+            used.add(r.file_ref)
+        if len({r.seq for r in d.revisions}) != len(d.revisions):
+            raise Invalid(f"Document {d.number}: two revisions share a place in its order; the file has been altered or damaged.")
+    if len({t.number for t in archive.transmittals}) != len(archive.transmittals):
+        raise Invalid("Two transmittals share a number; the file has been altered or damaged.")
+    for t in archive.transmittals:
+        if t.purpose not in doc_rules.PURPOSES or (t.status == "issued") != bool(t.sent.get("items")):
+            raise Invalid(f"Transmittal {t.reference}: its purpose or its record of what it sent is not readable; the file has been altered or damaged.")
+        for i in t.items:
+            listed = codes.get(i.document.casefold())
+            if listed is None or (t.status == "issued") != (i.revision is not None) or (i.revision is not None and i.revision not in listed):
+                raise Invalid(f"Transmittal {t.reference}: it lists {i.document} {i.revision or ''}, which the register does not hold as such; "
+                              "the file has been altered or damaged.".replace("  ", " "))
+
+
+def _add_register(db: Session, actor: User, project: Project, archive: ProjectArchive, file_ids: dict[str, uuid.UUID],
+                  design_ids: dict[str, uuid.UUID]) -> None:
+    """The register and the transmittals as recorded, following the files and the designs to their new identifiers."""
+    doc_ids: dict[str, uuid.UUID] = {}
+    rev_ids: dict[tuple[str, str], uuid.UUID] = {}
+    for d in archive.documents:
+        doc = Document(org_id=actor.org_id, project_id=project.id, number=doc_rules.clean_number(d.number), title=d.title, kind=d.kind, created_by=None,
+                       created_by_name=d.created_by_name, created_at=d.created_at, updated_at=d.updated_at)
+        db.add(doc)
+        db.flush()
+        doc_ids[d.number.casefold()] = doc.id
+        for r in d.revisions:
+            source = dict(r.source)
+            if source.get("kind") == "design" and str(source.get("design_id")) in design_ids:
+                source["design_id"] = str(design_ids[str(source["design_id"])])
+            rev = DocumentRevision(document_id=doc.id, seq=r.seq, code=r.code, status=r.status, revised_on=r.revised_on, note=r.note,
+                                   file_id=file_ids[r.file_ref], source=source, created_by=None, created_by_name=r.created_by_name, created_at=r.created_at)
+            db.add(rev)
+            db.flush()
+            rev_ids[(d.number.casefold(), r.code)] = rev.id
+    for t in archive.transmittals:
+        sent = _json_copy(t.sent)
+        for x in sent.get("items", []):  # what it sent names the new records, so the register can tell where each revision went
+            key = str(x.get("number", "")).casefold()
+            x["document_id"] = str(doc_ids[key]) if key in doc_ids else None
+            x["revision_id"] = str(rev_ids[(key, x.get("code"))]) if (key, x.get("code")) in rev_ids else None
+            if isinstance(x.get("file"), dict):
+                x["file"]["id"] = str(file_ids[x["file"]["id"]]) if x["file"].get("id") in file_ids else None
+        tr = Transmittal(org_id=actor.org_id, project_id=project.id, number=t.number, reference=t.reference, to_name=t.to_name,
+                         to_organisation=t.to_organisation, address=t.address, purpose=t.purpose, remarks=t.remarks, status=t.status, sent=sent,
+                         created_by=None, prepared_by_name=t.prepared_by_name, issued_by_name=t.issued_by_name, issued_at=t.issued_at,
+                         received_by=t.received_by, received_on=t.received_on, receipt_recorded_by_name=t.receipt_recorded_by_name,
+                         created_at=t.created_at, updated_at=t.updated_at)
+        db.add(tr)
+        db.flush()
+        for i in t.items:
+            key = i.document.casefold()
+            db.add(TransmittalItem(transmittal_id=tr.id, document_id=doc_ids[key], position=i.position, copies=i.copies,
+                                   revision_id=rev_ids[(key, i.revision)] if i.revision else None))
+        db.flush()
+
+
+def _json_copy(value: dict[str, Any]) -> dict[str, Any]:
+    return json.loads(json.dumps(value))
 
 
 def _file_contents(f: FileRecord) -> bytes:
@@ -178,6 +297,9 @@ def import_project(db: Session, actor: User, archive: ProjectArchive) -> tuple[P
     an estimate's links to designs follow the designs to their new identifiers."""
     if archive.files and not has_permission(actor.role, P.FILE_WRITE):
         raise Forbidden(f"This archive holds files, and adding files needs the '{P.FILE_WRITE.value}' permission.")
+    if (archive.documents or archive.transmittals) and not has_permission(actor.role, P.DOCUMENT_WRITE):
+        raise Forbidden(f"This archive holds a document register, and keeping one needs the '{P.DOCUMENT_WRITE.value}' permission.")
+    _check_register(archive)
     contents = [_file_contents(f) for f in archive.files]
     unknown = sorted({d.element_type for d in archive.designs} - set(ELEMENTS))
     if unknown:
@@ -259,11 +381,17 @@ def import_project(db: Session, actor: User, archive: ProjectArchive) -> tuple[P
         for bill in bills.values():
             bill.net_paise = paise(Decimal(str(bill_out(db, bill)["net"])))
         est.total_paise = paise(Decimal(str(compute_estimate(db, est)["abstract"]["rounded"])))
+    file_ids: dict[str, uuid.UUID] = {}
     for f, data in zip(archive.files, contents, strict=True):
-        files.add_recorded(db, actor, project, f.name, f.description, data, f.uploaded_by_name, f.created_at)
+        stored = files.add_recorded(db, actor, project, f.name, f.description, data, f.uploaded_by_name, f.created_at)
+        if f.ref:
+            file_ids[f.ref] = stored.id
+    if archive.documents or archive.transmittals:
+        db.flush()
+        _add_register(db, actor, project, archive, file_ids, new_ids)
     audit(db, actor, "project.imported", "project", project.id,
-          f"Project {project.code} {project.name} imported with {len(archive.designs)} designs, {len(archive.estimates)} estimates "
-          f"and {len(archive.files)} files",
+          f"Project {project.code} {project.name} imported with {len(archive.designs)} designs, {len(archive.estimates)} estimates, "
+          f"{len(archive.files)} files and {len(archive.documents)} documents",
           {"from_organization": archive.organization, "exported_by": archive.exported_by, "exported_at": archive.exported_at.isoformat(),
            "app_version": archive.app_version, "original_code": archive.project.code}, project_id=project.id)
     return project, len(archive.designs), n_rev, len(archive.estimates), len(archive.files), code != archive.project.code.strip()

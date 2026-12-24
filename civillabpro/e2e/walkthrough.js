@@ -5,7 +5,7 @@
 // the link, the reviewer sets a password from it) who issues it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
 // clause from a calculation (with an entry, a note and a bookmark), restrict the project to its members and open it again,
-// keep files with a project, export and import a project (its files with it), back up the database (the files in it), download each report / schedule / drawing, switch theme, search, use the calculator,
+// keep files with a project, register documents and issue a transmittal, export and import a project (its files and register with it), back up the database (the files in it), download each report / schedule / drawing, switch theme, search, use the calculator,
 // turn on two-factor sign-in and sign in with a code and with a recovery code, ask everyone to sign in with two factors (the reviewer sets
 // them up as they sign in) and lift the rule, turn it off, reload.
 //
@@ -927,6 +927,71 @@ let browser = null;
   await rpage.getByRole('cell', { name: 'Ward 12 Community Hall, Rajkot' }).waitFor({ timeout: 10000 });
   await rctx.close();
 
+  step('document register: the drawing and the beam calculation registered, a transmittal issued for approval, its receipt recorded (PLAT-013)');
+  await page.goto(projectUrl);
+  await page.getByRole('heading', { name: 'Document register' }).waitFor({ timeout: 10000 });
+  await page.getByRole('button', { name: 'Register document' }).click();
+  const rd = page.getByRole('dialog', { name: 'Register a document' });
+  await rd.getByLabel('Title').fill('General arrangement, ground floor');
+  await rd.getByLabel('File', { exact: true }).click();
+  await page.getByRole('option', { name: /GA drawing Rev B\.dwg/ }).click();
+  await rd.getByLabel('What changed').fill('First issue');
+  await rd.getByRole('button', { name: 'Register', exact: true }).click();
+  await page.waitForURL('**/documents/*');
+  await page.getByRole('heading', { name: /-DWG-001 General arrangement, ground floor/ }).waitFor({ timeout: 10000 });
+  await page.goto(projectUrl);
+  await page.getByRole('button', { name: 'Register document' }).click();
+  await rd.getByLabel('Kind').click();
+  await page.getByRole('option', { name: 'Calculation' }).click();
+  await rd.getByLabel('Title').fill('Design of beam B1');
+  await rd.getByLabel('Design', { exact: true }).click();
+  await page.getByRole('option', { name: /^RCC beam B1, R\d+/ }).click();
+  await rd.getByRole('button', { name: 'Register', exact: true }).click(); // for approval: the calculation need not be approved yet
+  await page.waitForURL('**/documents/*');
+  await page.getByRole('heading', { name: /-CAL-001 Design of beam B1/ }).waitFor({ timeout: 20000 });
+  await page.getByRole('button', { name: /^Download .*-CAL-001 R0 RCC beam B1\.pdf$/ }).waitFor();
+  await page.waitForTimeout(300);
+  await shot('03d-document');
+  await page.goto(projectUrl);
+  await page.getByRole('button', { name: 'New transmittal' }).click();
+  await page.waitForURL('**/transmittals/*');
+  await page.getByLabel('To (name)').fill('The City Engineer');
+  await page.getByLabel('Organisation', { exact: true }).fill('Rajkot Municipal Corporation');
+  await page.getByLabel('Remarks').fill('Please return one copy signed.');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText('Saved', { exact: true }).first().waitFor({ timeout: 10000 });
+  for (const which of [/-DWG-001 R0/, /-CAL-001 R0/]) {
+    await page.getByLabel('Document', { exact: true }).click();
+    await page.getByRole('option', { name: which }).click();
+    await Promise.all([page.waitForResponse((r) => r.url().includes('/transmittals/') && r.request().method() === 'PATCH' && r.ok(), { timeout: 10000 }),
+      page.getByRole('button', { name: 'Add', exact: true }).click()]);
+  }
+  await page.getByRole('spinbutton', { name: /Printed copies of .*-DWG-001/ }).fill('2');
+  await Promise.all([page.waitForResponse((r) => r.url().includes('/transmittals/') && r.request().method() === 'PATCH' && r.ok(), { timeout: 10000 }),
+    page.getByRole('spinbutton', { name: /Printed copies of .*-DWG-001/ }).press('Enter')]);
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Issue', exact: true }).click();
+  await page.getByText(/^Issued for approval on .* by Asha Kulkarni; prepared by Asha Kulkarni\./).waitFor({ timeout: 10000 });
+  {
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.getByRole('button', { name: 'PDF', exact: true }).click()]);
+    await dl.saveAs(`${out}/export-transmittal.pdf`);
+    if (!/-TR-001\.pdf$/.test(dl.suggestedFilename())) throw new Error('the transmittal downloads as ' + dl.suggestedFilename());
+  }
+  await page.getByLabel('Received by').fill('S. Patel, inward clerk');
+  await page.getByRole('button', { name: 'Record the receipt' }).click();
+  await page.getByText(/^Received by S\. Patel, inward clerk on /).waitFor({ timeout: 10000 });
+  await page.waitForTimeout(300);
+  await shot('03e-transmittal');
+  await page.goto(projectUrl);
+  await page.getByRole('table', { name: 'Transmittals' }).getByRole('cell', { name: 'The City Engineer, Rajkot Municipal Corporation' }).waitFor({ timeout: 10000 });
+  for (const [name, file] of [['Register', 'export-register.pdf'], ['Excel', 'export-register.xlsx']]) {
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.getByRole('button', { name, exact: true }).click()]);
+    await dl.saveAs(`${out}/${file}`);
+  }
+  await page.getByRole('heading', { name: 'Document register' }).scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  await shot('03f-document-register');
+
   await page.goto(designUrl);
   await page.locator('[data-ribbon="project"]').waitFor({ timeout: 15000 });
 
@@ -940,12 +1005,15 @@ let browser = null;
   console.log('download', archive.suggestedFilename(), archived.designs.length, 'designs', archived.estimates.length, 'estimates');
   if (archived.estimates.length !== 1 || archived.estimates[0].measurements.length !== 1) throw new Error('the archive does not carry the estimate and its measurement book');
   if (archived.estimates[0].bills.length !== 1 || archived.estimates[0].measurements[0].bill_no !== 1) throw new Error('the archive does not carry the bill');
-  if (archived.files.length !== 2 || Buffer.from(archived.files.find((f) => f.name.startsWith('Soil')).data, 'base64').length !== soil.length) {
-    throw new Error('the archive does not carry the project files');
+  if (archived.files.length !== 3 || Buffer.from(archived.files.find((f) => f.name.startsWith('Soil')).data, 'base64').length !== soil.length) {
+    throw new Error('the archive does not carry the project files'); // the soil report, the drawing and the beam's calculation kept by the register
+  }
+  if (archived.documents.length !== 2 || archived.transmittals.length !== 1 || archived.transmittals[0].received_by !== 'S. Patel, inward clerk') {
+    throw new Error('the archive does not carry the document register and its transmittal');
   }
   await page.goto(BASE + '/projects');
   await page.getByLabel('Project archive file').setInputFiles(archivePath);
-  await page.getByText(/Imported as job number .*-2 .* and 2 files imported\./).first().waitFor({ timeout: 15000 });
+  await page.getByText(/Imported as job number .*-2 .* and 3 files imported\. The document register came with them: 2 documents and 1 transmittal\./).first().waitFor({ timeout: 15000 });
   await page.waitForURL('**/projects/*');
   await page.waitForTimeout(500);
   await shot('15-imported-project');

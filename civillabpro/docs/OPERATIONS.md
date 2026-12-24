@@ -70,7 +70,7 @@ Then put back the project files taken with that dump (the folder, or the bucket'
 
 From desktop to the office server, between colleagues, or from one organisation to another:
 
-1. On the project's page choose **Export project**. That saves one `.clp.json` file with the project, every design, each design's revision history and its review record, the project's estimates with their measurement books and bills, and the project's files (their contents in base64, so the archive is about a third larger than the files; `GET /api/v1/projects/{id}/export?files=false` leaves them out).
+1. On the project's page choose **Export project**. That saves one `.clp.json` file with the project, every design, each design's revision history and its review record, the project's estimates with their measurement books and bills, the project's files (their contents in base64, so the archive is about a third larger than the files) and its document register with its transmittals. `GET /api/v1/projects/{id}/export?files=false` leaves out the files and, since its revisions are files, the register.
 2. On the other installation choose **Import project** (on the Projects page, or on Data and backup) and pick the file.
 
 The import:
@@ -79,7 +79,8 @@ The import:
 * brings the designs in as they were calculated, with the engine version that made them, and does not recalculate them (a revision recalculates as usual);
 * brings the estimates in as drafts or issued as they were, each with its measurement book (entries recorded or checked as they were) and its bills (drafts and passed bills as they were, each entry still marked with the bill that paid it), their quantities still linked to the same designs (now the imported ones); schedules of rates and rate analyses are the organisation's, not the project's, and do not travel (an estimate keeps its rates);
 * brings the project's files in under their names, descriptions and who added them, each checked against its size and SHA-256 digest (an archive whose file does not match is refused as damaged), and refuses a file larger than this installation's `CLP_FILE_MAX_MB`;
-* reads files of format version 1 (before estimates), 2, 3 (from 0.9.0: a superseded revision names who approved it) and 4 (from 0.11.0: the project's files);
+* brings the document register in as it was: each document with its revisions, each revision on its imported file (or the design's calculation it kept), and the transmittals, drafts and issued, with what each sent and its receipt; importing a register needs `document:write`, and an archive whose revisions or transmittals point to a file or revision it does not carry is refused as damaged;
+* reads files of format version 1 (before estimates), 2, 3 (from 0.9.0: a superseded revision names who approved it), 4 (from 0.11.0: the project's files) and 5 (the document register);
 * gives the project a suffixed job number (`-2`, `-3`) if its own is already in use, and says so;
 * opens the project to the whole organisation: a restriction to members does not travel, as the members are users of the other installation (restrict it again on its settings page; only a member, an owner or an administrator can export a restricted project);
 * refuses a file with an element this installation does not have (update it first), or with a design whose result disagrees with its own record (a damaged file);

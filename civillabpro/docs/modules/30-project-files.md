@@ -54,7 +54,7 @@ The audit trail records `file.uploaded` (with size and digest), `file.updated` (
 ## Limits
 
 * One file is held in memory while it is uploaded or downloaded (25 MB by default); this is not for video or large survey data. Streaming to and from the store, and multipart uploads to S3, come with a need for larger files.
-* No versions of a file: a new version is a new file. Document control (numbers, revisions, transmittals) is PLAT-013, on this storage.
+* No versions of a file: a new version is a new file. Numbers, revisions and transmittals are the document register's (PLAT-013, note 46), whose revisions are files here; a file a revision keeps is not deleted.
 * No quota per organisation, and no search inside files.
 * A backup of a PostgreSQL server does not include the files: back up the folder or the bucket after the dump (OPERATIONS.md). Contents left behind (a store unreachable at a deletion, files added after a restored backup) take space and are reachable by no one; there is no sweep for them yet.
 * The archive carries files in base64 inside the JSON, a third larger than the files, read whole on import. An export stops at a file whose contents are missing or damaged, naming it: restore the file, delete it, or export with `?files=false`.

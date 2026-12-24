@@ -25,6 +25,7 @@ from app.core.ratelimit import AuthRateLimit, Limiter, auth_rules
 from app.core.telemetry import HEADER as REQUEST_ID_HEADER
 from app.core.telemetry import RequestTelemetry
 from app.modules.dashboard.router import router as dashboard_router
+from app.modules.documents.router import router as documents_router
 from app.modules.estimation.router import router as estimation_router
 from app.modules.files.router import router as files_router
 from app.modules.identity.router import auth as auth_router
@@ -96,7 +97,7 @@ def create_app() -> FastAPI:
     install_handlers(app)
 
     v1 = APIRouter(prefix="/api/v1")
-    for r in (system_router, auth_router, users_router, organization_router, transfer_router, projects_router, files_router, structural_router, estimation_router,
+    for r in (system_router, auth_router, users_router, organization_router, transfer_router, projects_router, files_router, documents_router, structural_router, estimation_router,
               standards_router, dashboard_router):
         v1.include_router(r)
     app.include_router(v1)

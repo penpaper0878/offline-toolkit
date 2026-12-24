@@ -24,7 +24,7 @@ def test_a_project_travels_whole_and_unchanged(client, team, project):
     r = client.get(f"/api/v1/projects/{project['id']}/export", headers=team["viewer"])
     assert r.status_code == 200 and r.headers["content-disposition"].endswith('.clp.json"')
     archive = r.json()
-    assert archive["format"] == "civillabpro.project" and archive["format_version"] == 4 and archive["files"] == []
+    assert archive["format"] == "civillabpro.project" and archive["format_version"] == 5 and archive["files"] == [] and archive["documents"] == []
     assert {d["name"] for d in archive["designs"]} == {"B1", "CB2"}
     b1 = next(d for d in archive["designs"] if d["name"] == "B1")
     assert b1["revision"] == 1 and b1["review_status"] == "approved" and b1["approved_by_name"] == "Reviewer User" and len(b1["revisions"]) == 1
@@ -79,7 +79,7 @@ def test_import_refuses_what_it_cannot_trust(client, team, project):
     _design(client, team["engineer"], project, "beam", "B1")
     archive = client.get(f"/api/v1/projects/{project['id']}/export", headers=team["owner"]).json()
     bad = json.loads(json.dumps(archive))
-    bad["format_version"] = 5
+    bad["format_version"] = 6
     assert client.post("/api/v1/projects/import", headers=team["owner"], json=bad).status_code == 422
     bad = json.loads(json.dumps(archive))
     bad["designs"][0]["element_type"] = "raft"

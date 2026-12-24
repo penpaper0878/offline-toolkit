@@ -22,6 +22,8 @@ const EstimatePage = lazy(() => import("./pages/EstimatePage").then((m) => ({ de
 const MeasurementBookPage = lazy(() => import("./pages/MeasurementBookPage").then((m) => ({ default: m.MeasurementBookPage })));
 const EstimateHistoryPage = lazy(() => import("./pages/EstimateHistoryPage").then((m) => ({ default: m.EstimateHistoryPage })));
 const BillPage = lazy(() => import("./pages/BillPage").then((m) => ({ default: m.BillPage })));
+const DocumentPage = lazy(() => import("./pages/DocumentPage").then((m) => ({ default: m.DocumentPage })));
+const TransmittalPage = lazy(() => import("./pages/TransmittalPage").then((m) => ({ default: m.TransmittalPage })));
 const StandardsPage = lazy(() => import("./pages/StandardsPage").then((m) => ({ default: m.StandardsPage })));
 const StandardPage = lazy(() => import("./pages/StandardPage").then((m) => ({ default: m.StandardPage })));
 const ClausePage = lazy(() => import("./pages/ClausePage").then((m) => ({ default: m.ClausePage })));
@@ -78,6 +80,8 @@ export function App() {
           <Route path="estimates/:estimateId/measurement-book" element={<MeasurementBookPage />} />
           <Route path="estimates/:estimateId/history" element={<EstimateHistoryPage />} />
           <Route path="bills/:billId" element={<BillPage />} />
+          <Route path="documents/:documentId" element={<DocumentPage />} />
+          <Route path="transmittals/:transmittalId" element={<TransmittalPage />} />
           <Route path="standards" element={<StandardsPage />} />
           <Route path="standards/cite" element={<CitePage />} />
           <Route path="standards/:standardId" element={<StandardPage />} />

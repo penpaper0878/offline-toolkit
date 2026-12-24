@@ -19,9 +19,9 @@ from app.modules.transfer.schemas import ImportResult, ProjectArchive
 router = APIRouter(tags=["transfer"])
 
 
-@router.get("/projects/{project_id}/export", summary="Project archive (JSON): the project, its designs and their revisions, its estimates and files",
+@router.get("/projects/{project_id}/export", summary="Project archive (JSON): the project, its designs and their revisions, its estimates, files and document register",
             response_class=Response)
-def export_project(project_id: uuid.UUID, files: bool = Query(True, description="include the project's files (base64)"),
+def export_project(project_id: uuid.UUID, files: bool = Query(True, description="include the project's files (base64), and with them the document register"),
                    user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
     archive = service.export_project(db, user, project_id, with_files=files)
     stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{archive.project.code}_{archive.project.name}").strip("_")[:80]
@@ -35,7 +35,8 @@ def import_project(archive: ProjectArchive, user: User = Depends(require(P.PROJE
                    db: Session = Depends(get_db, scope="function")) -> ImportResult:
     project, n, n_rev, n_est, n_files, changed = service.import_project(db, user, archive)
     note = f"Imported as job number {project.code}" + (f" ({archive.project.code} is already in use)." if changed else ".")
-    return ImportResult(project=_out(db, [project])[0], designs=n, revisions=n_rev, estimates=n_est, files=n_files, code_changed=changed, note=note)
+    return ImportResult(project=_out(db, [project])[0], designs=n, revisions=n_rev, estimates=n_est, files=n_files, documents=len(archive.documents),
+                        transmittals=len(archive.transmittals), code_changed=changed, note=note)
 
 
 @router.get("/admin/backup", summary="A consistent copy of this installation's SQLite database (single organisation)",

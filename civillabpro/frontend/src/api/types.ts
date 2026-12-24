@@ -166,6 +166,39 @@ export interface StoredFile {
 }
 export interface FileListing { items: StoredFile[]; total_size: number; max_size: number }
 
+/** Document control (PLAT-013). */
+export type DocumentKind = "drawing" | "calculation" | "report" | "specification" | "schedule" | "other";
+export type RevisionStatus = "preliminary" | "for_comments" | "for_approval" | "for_information" | "for_tender" | "for_construction" | "as_built";
+export type TransmittalPurpose = "for_approval" | "for_comments" | "for_information" | "for_tender" | "for_construction" | "as_built" | "as_requested";
+export interface FileBrief { id: string; name: string; media_type: string; size: number; sha256: string }
+export interface SentOn { transmittal_id: string; reference: string; issued_at: string | null; to: string }
+export type RevisionSource = { kind: "file" } | { kind: "design"; design_id: string; label: string; revision: number; review_status: string; approved_by_name: string };
+export interface DocumentRevision {
+  id: string; document_id: string; seq: number; code: string; status: RevisionStatus; revised_on: string; note: string; file: FileBrief; source: RevisionSource;
+  created_by_name: string; created_at: string; current: boolean; sent: SentOn[];
+}
+/** A document of the register; named so as not to be taken for the browser's Document. */
+export interface RegisterDocument {
+  id: string; project_id: string; number: string; title: string; kind: DocumentKind; created_by_name: string; created_at: string; updated_at: string;
+  current: DocumentRevision; revisions: DocumentRevision[]; next_code: string; sent: boolean;
+}
+export interface DocumentListing { items: RegisterDocument[]; suggested: Record<DocumentKind, string> }
+export interface RevisionInput { code?: string; status: RevisionStatus; revised_on?: string; note: string; file_id?: string; design_id?: string }
+export interface TransmittalItem {
+  document_id: string | null; number: string; title: string; kind: DocumentKind; copies: number; revision_id: string | null; code: string;
+  status: RevisionStatus; revised_on: string | null; file: FileBrief | null;
+}
+export interface Transmittal {
+  id: string; project_id: string; number: number; reference: string; to_name: string; to_organisation: string; address: string;
+  purpose: TransmittalPurpose; remarks: string; status: "draft" | "issued"; items: TransmittalItem[]; problems: string[]; prepared_by_name: string;
+  issued_by_name: string; issued_at: string | null; received_by: string; received_on: string | null; receipt_recorded_by_name: string;
+  created_at: string; updated_at: string;
+}
+export interface TransmittalSummary {
+  id: string; number: number; reference: string; to: string; purpose: TransmittalPurpose; status: "draft" | "issued"; documents: number;
+  issued_at: string | null; received_on: string | null; updated_at: string;
+}
+
 export interface SorImportResult { book: SorBook; imported: number; headings: number; skipped: string[] }
 
 export type AnalysisKind = "material" | "labour" | "plant" | "sundries";

@@ -20,6 +20,7 @@ import os
 import re
 import unicodedata
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy import event, select
@@ -40,6 +41,9 @@ log = logging.getLogger("clp.files")
 WRITTEN = "clp_store_written"  # keys written in this transaction: removed if it is rolled back
 DOOMED = "clp_store_delete"  # keys of records deleted in this transaction: removed once it is committed
 MAX_DESCRIPTION = 2000
+# A context that keeps a file as part of a record of its own (the document register, PLAT-013) refuses the file's deletion through a
+# guard: it raises Conflict saying what holds the file. Files does not depend on those contexts; they add their guards themselves.
+DELETION_GUARDS: list[Callable[[Session, StoredFile], None]] = []
 
 _TYPES = mimetypes.MimeTypes()  # the standard library's own table, not this computer's: the same answer on every machine
 for _ext, _kind in ((".dwg", "image/vnd.dwg"), (".dxf", "image/vnd.dxf"), (".ifc", "application/x-step"), (".csv", "text/csv"),
@@ -184,6 +188,8 @@ def update(db: Session, actor: User, file_id: uuid.UUID, data: FileUpdate) -> St
 
 def delete(db: Session, actor: User, file_id: uuid.UUID) -> None:
     f = get_file(db, actor, file_id)
+    for guard in DELETION_GUARDS:
+        guard(db, f)
     audit(db, actor, "file.deleted", "file", f.id, f"File {f.name} deleted", {"size": f.size, "sha256": f.sha256}, project_id=f.project_id)
     db.delete(f)
 

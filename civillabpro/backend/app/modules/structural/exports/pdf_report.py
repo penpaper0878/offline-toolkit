@@ -126,7 +126,7 @@ class _NumberedCanvas(canvas.Canvas):
         super().__init__(*args, **kwargs)
         self._pages: list[dict[str, Any]] = []
         self._tb = title_block
-        self._labels = labels or {}  # other names for the calculation, designed and checked boxes (an estimate's, say)
+        self._labels = labels or {}  # other names for the calculation, revision, designed and checked boxes (an estimate's, say)
         logo = title_block.get("logo")
         self._logo = ImageReader(io.BytesIO(logo)) if logo else None  # drawn on every page, stored in the file once
 
@@ -145,10 +145,10 @@ class _NumberedCanvas(canvas.Canvas):
     def _title_block(self, total: int) -> None:
         w, h = A4
         x0, x1, top = 15 * mm, w - 15 * mm, h - 10 * mm
-        lbl = {"calculation": "Calculation", "designed": "Designed", "checked": "Checked", **self._labels}
+        lbl = {"calculation": "Calculation", "revision": "Rev.", "designed": "Designed", "checked": "Checked", **self._labels}
         rows = [
             [("Organisation", self._tb["organization"]), ("Project", self._tb["project"]), ("Job no.", self._tb["job"])],
-            [(lbl["calculation"], self._tb["calculation"]), ("Client", self._tb["client"]), ("Rev.", self._tb["revision"])],
+            [(lbl["calculation"], self._tb["calculation"]), ("Client", self._tb["client"]), (lbl["revision"], self._tb["revision"])],
             [(lbl["designed"], self._tb["designed"]), (lbl["checked"], self._tb["checked"]), ("Date", self._tb["date"])],
         ]
         widths = [0.40, 0.40, 0.20]

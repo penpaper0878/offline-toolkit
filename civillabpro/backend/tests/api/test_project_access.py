@@ -17,7 +17,7 @@ from tests.conftest import PASSWORD, login
 
 DOC = {"items": [{"id": "a", "description": "Cement concrete M20 in footings", "unit": "cum", "rate": 6544.15, "quantity_mode": "direct",
                   "quantity": 10.0}]}
-SCOPED = {"project_id", "design_id", "estimate_id", "entry_id", "bill_id", "file_id"}
+SCOPED = {"project_id", "design_id", "estimate_id", "entry_id", "bill_id", "file_id", "document_id", "revision_id", "transmittal_id"}
 BODY = {"post", "put", "patch"}
 
 
@@ -58,11 +58,18 @@ def closed(client, team, project):
     assert b.status_code == 201, b.text
     f = client.post(f"/api/v1/projects/{pid}/files", headers=team["engineer"], params={"name": "Soil report.pdf"}, content=b"%PDF-1.7 bore logs")
     assert f.status_code == 201, f.text
+    doc = client.post(f"/api/v1/projects/{pid}/documents", headers=team["engineer"],
+                      json={"title": "Soil report", "kind": "report", "revision": {"status": "for_information", "file_id": f.json()["id"]}})
+    assert doc.status_code == 201, doc.text
+    t = client.post(f"/api/v1/projects/{pid}/transmittals", headers=team["engineer"],
+                    json={"to_organisation": "Municipal Corporation", "purpose": "for_information", "items": [{"document_id": doc.json()["id"]}]})
+    assert t.status_code == 201, t.text
     users = _ids(client, team["owner"])
     r = _access(client, team["admin"], pid, True, [users["engineer"]])
     assert r.status_code == 200, r.text
     return {"project_id": pid, "design_id": d["id"], "estimate_id": est["id"], "entry_id": m.json()["id"], "bill_id": b.json()["id"], "rev": "0",
-            "file_id": f.json()["id"], "users": users}
+            "file_id": f.json()["id"], "document_id": doc.json()["id"], "revision_id": doc.json()["current"]["id"], "transmittal_id": t.json()["id"],
+            "users": users}
 
 
 def _scoped_routes():
@@ -81,7 +88,7 @@ def _call(client, headers, method, path, names, values):
 def test_every_route_of_a_restricted_project_answers_a_non_member_as_for_a_record_that_does_not_exist(client, team, closed):
     nowhere = {**{k: str(uuid.uuid4()) for k in SCOPED}, "rev": "0"}
     routes = list(_scoped_routes())
-    assert len(routes) >= 45  # the walk reaches every project-scoped route, not a chosen few
+    assert len(routes) >= 60  # the walk reaches every project-scoped route, not a chosen few
     for method, path, names in routes:
         for who in ("outsider", "reviewer", "viewer"):
             real = _call(client, team[who], method, path, names, closed)
@@ -99,6 +106,8 @@ def test_every_route_of_a_restricted_project_answers_a_non_member_as_for_a_recor
     # nothing the non-members tried changed anything
     assert client.get(f"/api/v1/designs/{closed['design_id']}", headers=team["owner"]).json()["revision"] == 0
     assert client.get(f"/api/v1/bills/{closed['bill_id']}", headers=team["owner"]).json()["status"] == "draft"
+    assert client.get(f"/api/v1/transmittals/{closed['transmittal_id']}", headers=team["owner"]).json()["status"] == "draft"
+    assert client.get(f"/api/v1/documents/{closed['document_id']}", headers=team["owner"]).status_code == 200
 
 
 def test_lists_counts_search_and_the_audit_leave_the_project_out(client, team, closed):

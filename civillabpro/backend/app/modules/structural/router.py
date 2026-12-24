@@ -12,8 +12,6 @@ from app.core.deps import require
 from app.core.errors import Conflict
 from app.modules.identity.models import User
 from app.modules.identity.permissions import P
-from app.modules.identity.service import letterhead
-from app.modules.projects.service import get_project
 from app.modules.structural import service
 from app.modules.structural.domain.registry import ELEMENTS
 from app.modules.structural.exports.bbs_xlsx import build_bbs_xlsx
@@ -21,6 +19,7 @@ from app.modules.structural.exports.docx_report import build_docx
 from app.modules.structural.exports.dxf import build_dxf
 from app.modules.structural.exports.pdf_report import build_comparison_pdf, build_pdf
 from app.modules.structural.models import StructuralDesign
+from app.modules.structural.reports import title_block
 from app.modules.structural.schemas import (
     DesignComparison,
     DesignHistory,
@@ -96,38 +95,6 @@ def revision(design_id: uuid.UUID, rev: int, user: User = Depends(require(P.DESI
     return service.get_revision(db, user, design_id, rev)
 
 
-def _meta(db: Session, user: User, design: StructuralDesign, snap: dict[str, Any] | None = None) -> dict[str, Any]:
-    """The title block. With `snap`, that revision's: its designer, checker and date, and the engine that worked it; a superseded
-    revision says so in the footer of every page and in the schedule's header (`superseded`)."""
-    project = get_project(db, user, design.project_id)
-    title = ELEMENTS[design.element_type].title if design.element_type in ELEMENTS else design.element_type
-    meta = {
-        **letterhead(user.organization),
-        "project": project.name,
-        "job": project.code,
-        "client": project.client or "-",
-        "calculation": f"{title} {design.name}",
-        "revision": f"R{design.revision}" + ("" if design.review_status == "approved" else " (draft)"),
-        "designed": design.designed_by_name or "-",
-        "checked": design.approved_by_name or "-",
-        "date": design.updated_at.strftime("%d %b %Y"),
-        "footer": f"CivilLabPro OS  |  {design.element_type} engine {design.engine_version}  |  design {str(design.id)[:8]}",
-    }
-    if snap is not None and not snap["current"]:
-        approved = snap["review_status"] == "approved"
-        saved = snap["saved_at"] or snap["superseded_at"]
-        superseded = f"superseded by R{design.revision}" + (f" on {snap['superseded_at']:%d %b %Y}" if snap["superseded_at"] else "")
-        meta.update({
-            "revision": f"R{snap['revision']}" + ("" if approved else " (draft)"),
-            "designed": snap["saved_by_name"] or "-",
-            "checked": snap["approved_by_name"] or ("not recorded" if approved else "-"),
-            "date": saved.strftime("%d %b %Y"),
-            "superseded": f"R{snap['revision']} {superseded}",
-            "footer": f"CivilLabPro OS  |  {design.element_type} engine {snap['engine_version']}  |  design {str(design.id)[:8]}  |  R{snap['revision']} {superseded}",
-        })
-    return meta
-
-
 def _filename(design: StructuralDesign, suffix: str, rev: int | None = None) -> str:
     stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{design.element_type}_{design.name}_R{design.revision if rev is None else rev}").strip("_")
     return f'attachment; filename="{stem}{suffix}"'
@@ -136,14 +103,14 @@ def _filename(design: StructuralDesign, suffix: str, rev: int | None = None) -> 
 def _pdf(db: Session, user: User, design: StructuralDesign, snap: dict[str, Any] | None) -> Response:
     inputs, result = (design.inputs, design.result) if snap is None else (snap["inputs"], snap["result"])
     schema = service.element_or_404(design.element_type).input_schema()
-    pdf = build_pdf(_meta(db, user, design, snap), inputs, schema, result)
+    pdf = build_pdf(title_block(db, user, design, snap), inputs, schema, result)
     return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": _filename(design, "_report.pdf", None if snap is None else snap["revision"])})
 
 
 def _docx(db: Session, user: User, design: StructuralDesign, snap: dict[str, Any] | None) -> Response:
     inputs, result = (design.inputs, design.result) if snap is None else (snap["inputs"], snap["result"])
     schema = service.element_or_404(design.element_type).input_schema()
-    data = build_docx(_meta(db, user, design, snap), inputs, schema, result)
+    data = build_docx(title_block(db, user, design, snap), inputs, schema, result)
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                     headers={"Content-Disposition": _filename(design, "_report.docx", None if snap is None else snap["revision"])})
 
@@ -152,7 +119,7 @@ def _bbs(db: Session, user: User, design: StructuralDesign, snap: dict[str, Any]
     result = design.result if snap is None else snap["result"]
     if not result.get("bbs"):
         raise Conflict("This design has no bar schedule: the calculation stopped before detailing.")
-    data = build_bbs_xlsx(_meta(db, user, design, snap), result["bbs"])
+    data = build_bbs_xlsx(title_block(db, user, design, snap), result["bbs"])
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": _filename(design, "_bbs.xlsx", None if snap is None else snap["revision"])})
 
@@ -219,7 +186,7 @@ def compare_pdf(design_id: uuid.UUID, a: int = Query(ge=0), b: int = Query(ge=0)
                 db: Session = Depends(get_db, scope="function")) -> Response:
     cmp = service.compare_revisions(db, user, design_id, a, b)
     design = service.get_design(db, user, design_id)
-    meta = {**_meta(db, user, design), "revision": f"R{a} and R{b}", "designed": user.full_name, "checked": "-", "date": utcnow().strftime("%d %b %Y"),
+    meta = {**title_block(db, user, design), "revision": f"R{a} and R{b}", "designed": user.full_name, "checked": "-", "date": utcnow().strftime("%d %b %Y"),
             "footer": f"CivilLabPro OS  |  {design.element_type}  |  design {str(design.id)[:8]}  |  R{a} against R{b}, each as worked then"}
     stem = re.sub(r"[^A-Za-z0-9_-]+", "_", f"{design.element_type}_{design.name}_R{a}_R{b}").strip("_")
     return Response(build_comparison_pdf(meta, cmp), media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{stem}_comparison.pdf"'})

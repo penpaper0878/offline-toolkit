@@ -15,7 +15,7 @@ PostgreSQL 16 with PostGIS on servers; SQLite for the offline desktop install. O
 | Migrations | one revision per change, reversible, checked against the models in CI on both engines |
 | Types | only types that exist on both engines; spatial columns are added by PostgreSQL-only migrations with a GeoJSON fallback column |
 
-## Part 1: implemented (revisions 0001 to 0012)
+## Part 1: implemented (revisions 0001 to 0014)
 
 ```mermaid
 erDiagram
@@ -44,6 +44,13 @@ erDiagram
     users ||--o{ standard_bookmarks : bookmarks
     standards ||--o{ standard_bookmarks : "is bookmarked in"
     projects ||--o{ files : keeps
+    projects ||--o{ documents : registers
+    documents ||--o{ document_revisions : "is revised as"
+    files ||--o| document_revisions : "is kept as"
+    projects ||--o{ transmittals : sends
+    transmittals ||--o{ transmittal_items : lists
+    documents ||--o{ transmittal_items : "is sent in"
+    document_revisions |o--o{ transmittal_items : "went out as"
 ```
 
 ### organizations
@@ -164,6 +171,74 @@ A project's files (PLAT-012): drawings, reports, letters and photographs. The ro
 | created_at, updated_at | timestamptz | |
 
 A backup of a single-organisation SQLite database adds a table `clp_backup_files (storage_key, sha256, data)` to the copy, holding the contents; the server writes them back to the store and drops the table when it starts on that file (`app/modules/files/backup.py`). It is never in a live database.
+
+### documents (0014)
+A project's document register (PLAT-013): drawings, calculations, reports, specifications and schedules under their numbers. The rules are interpretations 242 to 245 in CODE_REGISTER.md.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid PK | |
+| org_id | uuid FK | indexed; cascade |
+| project_id | uuid FK | indexed; cascade |
+| number | varchar(60) | unique in the project (and unique ignoring case, by the service); fixed once a revision has gone out |
+| title | varchar(300) | |
+| kind | varchar(20) | drawing, calculation, report, specification, schedule, other |
+| created_by | uuid FK null | `SET NULL` |
+| created_by_name | varchar(200) | |
+| created_at, updated_at | timestamptz | |
+
+### document_revisions (0014)
+Each revision of a document, a file of the project. The one with the highest `seq` is current.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid PK | |
+| document_id | uuid FK | indexed; cascade |
+| seq | integer | 1, 2, ... in the order recorded; unique in the document (`uq_document_revisions_seq`) |
+| code | varchar(12) | R0, P1, C02, A; unique in the document (`uq_document_revisions_code`) |
+| status | varchar(20) | preliminary, for_comments, for_approval, for_information, for_tender, for_construction, as_built |
+| revised_on | date | |
+| note | text | what changed |
+| file_id | uuid FK | indexed; cascade. A file is one revision of one document; the files service refuses to delete it while it is |
+| source | json | `{"kind": "file"}`, or a design's calculation: `{"kind": "design", design_id, label, revision, review_status, approved_by_name}` as it was when recorded |
+| created_by | uuid FK null | `SET NULL` |
+| created_by_name | varchar(200) | |
+| created_at | timestamptz | |
+
+### transmittals (0014)
+What a project sends out. A draft lists documents; at issue the revisions are fixed in `transmittal_items` and the rest in `sent`.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid PK | |
+| org_id | uuid FK | indexed; cascade |
+| project_id | uuid FK | indexed; cascade |
+| number | integer | 1, 2, ... in the project; unique in it |
+| reference | varchar(80) | `<project code>-TR-001`, fixed when it is made |
+| to_name, to_organisation | varchar(200) | the recipient; not written to the audit trail |
+| address | text | |
+| purpose | varchar(20) | for_approval, for_comments, for_information, for_tender, for_construction, as_built, as_requested |
+| remarks | text | |
+| status | varchar(12) | draft, issued |
+| sent | json | at issue: `{"project": {code, name, client}, "items": [{document_id, revision_id, number, title, kind, code, status, revised_on, copies, file: {id, name, media_type, size, sha256}}]}`, so it prints as it went out |
+| created_by | uuid FK null | `SET NULL` |
+| prepared_by_name, issued_by_name | varchar(200) | |
+| issued_at | timestamptz null | |
+| received_by | varchar(200) | who signed for it |
+| received_on | date null | |
+| receipt_recorded_by_name | varchar(200) | |
+| created_at, updated_at | timestamptz | |
+
+### transmittal_items (0014)
+| Column | Type | Notes |
+|---|---|---|
+| transmittal_id | uuid FK | PK with `document_id`; cascade |
+| document_id | uuid FK | indexed; cascade |
+| position | integer | the order listed |
+| copies | integer | printed copies; 0 for an electronic copy only |
+| revision_id | uuid FK null | indexed; cascade. Null in a draft; the revision sent, once issued |
+
+Every key cascades, so a project's deletion reaches the items through both the transmittals and the documents without a conflict on PostgreSQL; what went out is kept by the service, not by the database.
 
 ### structural_designs
 One row per designed member, whatever its type.
@@ -387,7 +462,6 @@ These are the designs the modules will be built against. Each becomes real, and 
 | Table | Key columns | Purpose |
 |---|---|---|
 | roles | org_id null, code, name, permissions json | custom roles per organisation beside the five system roles |
-| documents | project_id, kind, number, title, revision, status, file_id, issued_at | document control register |
 | notifications | user_id, kind, title, body, link, read_at | in-app notifications |
 | jobs | kind, status, progress, input json, result json, error, started_at, finished_at | long-running work |
 

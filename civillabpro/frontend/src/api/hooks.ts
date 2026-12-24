@@ -1,7 +1,7 @@
 import { keepPreviousData, type Query, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, dataUrl } from "./client";
 import type {
-  AuthOptions, Bill, BillSummary, DashboardSummary, Design, DesignComparison, DesignHistory, DesignQuantities, DesignRevision, MeasurementBook, DesignResult, DesignSummary, ElementSpec, Estimate, EstimateComparison, EstimateDoc, EstimateHistory, EstimateResult, EstimateSummary, FileListing, Me, Project,
+  AuthOptions, Bill, BillSummary, DashboardSummary, Design, DesignComparison, DesignHistory, DesignQuantities, DesignRevision, MeasurementBook, DesignResult, DesignSummary, ElementSpec, Estimate, EstimateComparison, EstimateDoc, EstimateHistory, EstimateResult, EstimateSummary, FileListing, Me, Project, DocumentListing, RegisterDocument, Transmittal, TransmittalSummary,
   ProjectAccess, ProjectPage, RateAnalysis, ResolvedCitation, RoleInfo, SearchHit, SorBook, SorItem, Standard, StandardBookmark, StandardDetail, StandardsSearchHit,
   ClauseDetail, Organization, User,
 } from "./types";
@@ -43,6 +43,15 @@ export const useDesigns = (projectId: string | undefined) =>
 /** The project's files, newest first (PLAT-012). */
 export const useProjectFiles = (projectId: string | undefined) =>
   useQuery({ queryKey: ["files", projectId ?? ""], queryFn: () => api<FileListing>(`/projects/${projectId}/files`), enabled: !!projectId });
+/** The project's document register and its transmittals (PLAT-013). */
+export const useDocuments = (projectId: string | undefined) =>
+  useQuery({ queryKey: ["documents", projectId ?? ""], queryFn: () => api<DocumentListing>(`/projects/${projectId}/documents`), enabled: !!projectId });
+export const useDocument = (id: string | undefined) =>
+  useQuery({ queryKey: ["document", id ?? ""], queryFn: () => api<RegisterDocument>(`/documents/${id}`), enabled: !!id });
+export const useTransmittals = (projectId: string | undefined) =>
+  useQuery({ queryKey: ["transmittals", projectId ?? ""], queryFn: () => api<TransmittalSummary[]>(`/projects/${projectId}/transmittals`), enabled: !!projectId });
+export const useTransmittal = (id: string | undefined) =>
+  useQuery({ queryKey: ["transmittal", id ?? ""], queryFn: () => api<Transmittal>(`/transmittals/${id}`), enabled: !!id });
 export const useDesign = (id: string | undefined) =>
   useQuery({ queryKey: keys.design(id ?? ""), queryFn: () => api<Design>(`/designs/${id}`), enabled: !!id });
 /** A design's revisions, newest first; under the design's key, so a save refreshes it. */
@@ -92,7 +101,7 @@ export function useInvalidatingMutation<TIn, TOut>(fn: (input: TIn) => Promise<T
     onSuccess: (_out, input) => {
       const g = gone?.(input);
       const predicate = g ? (q: Query) => !g.every((k, i) => q.queryKey[i] === k) : undefined;
-      for (const key of ["projects", "project", "designs", "design", "dashboard", "users", "search", "estimates", "estimate", "sor-books", "rate-analyses", "measurement-book", "bills", "bill", "standards", "standard", "files"]) {
+      for (const key of ["projects", "project", "designs", "design", "dashboard", "users", "search", "estimates", "estimate", "sor-books", "rate-analyses", "measurement-book", "bills", "bill", "standards", "standard", "files", "documents", "document", "transmittals", "transmittal"]) {
         void qc.invalidateQueries({ queryKey: [key], predicate });
       }
     },

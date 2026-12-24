@@ -172,7 +172,7 @@ def test_a_deletion_rolled_back_keeps_the_contents(client, team, project, file_s
 def test_files_travel_in_the_project_archive(client, team, project, file_store):
     fid = _upload(client, team["engineer"], project, description="Bore logs").json()["id"]
     archive = client.get(f"/api/v1/projects/{project['id']}/export", headers=team["viewer"]).json()
-    assert archive["format_version"] == 4
+    assert archive["format_version"] == 5
     (rec,) = archive["files"]
     assert (rec["name"], rec["description"], rec["size"], rec["uploaded_by_name"]) == ("Soil report.pdf", "Bore logs", len(PDF), "Engineer User")
     assert base64.b64decode(rec["data"]) == PDF

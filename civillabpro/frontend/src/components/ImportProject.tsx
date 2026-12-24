@@ -7,7 +7,9 @@ import { api, type ApiError } from "../api/client";
 import type { Project } from "../api/types";
 import { useUi } from "../stores/ui";
 
-interface ImportResult { project: Project; designs: number; revisions: number; estimates: number; files: number; code_changed: boolean; note: string }
+interface ImportResult {
+  project: Project; designs: number; revisions: number; estimates: number; files: number; documents: number; transmittals: number; code_changed: boolean; note: string;
+}
 
 /** Import a project archive (.clp.json) exported from this or another installation: a new project with its designs as recorded. */
 export function ImportProjectButton({ variant = "outlined" }: { variant?: "outlined" | "contained" }) {
@@ -25,7 +27,9 @@ export function ImportProjectButton({ variant = "outlined" }: { variant?: "outli
       const r = await api<ImportResult>("/projects/import", { method: "POST", body: archive });
       await qc.invalidateQueries();
       notify(`${r.note} ${r.designs} design${r.designs === 1 ? "" : "s"}, ${r.revisions} earlier revision${r.revisions === 1 ? "" : "s"}, `
-        + `${r.estimates} estimate${r.estimates === 1 ? "" : "s"} and ${r.files} file${r.files === 1 ? "" : "s"} imported.`, "success");
+        + `${r.estimates} estimate${r.estimates === 1 ? "" : "s"} and ${r.files} file${r.files === 1 ? "" : "s"} imported.`
+        + (r.documents ? ` The document register came with them: ${r.documents} document${r.documents === 1 ? "" : "s"} and ${r.transmittals} transmittal${r.transmittals === 1 ? "" : "s"}.` : ""),
+      "success");
       navigate(`/projects/${r.project.id}`);
     } catch (e) {
       notify((e as ApiError | Error).message, "error");
