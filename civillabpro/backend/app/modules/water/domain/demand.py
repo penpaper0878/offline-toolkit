@@ -334,7 +334,7 @@ def design_water_demand(inp: DemandInput) -> dict[str, Any]:
         "data": {
             "per_capita": q, "per_capita_table": q_table, "floating_supply": q_f, "losses": u, "institutions": inst_rows,
             "supply_hours": inp.supply_hours, "stages": stages, "years": [s.year for s in inp.stages],
-            "average_mld": [round(_mld(a), 6) for a in averages], "peak_lps": [round(p, 6) for p in peaks],
+            "average_mld": [round(_mld(a), 3) for a in averages],  # to a kilolitre: what a main takes from it (D94) "peak_lps": [round(p, 6) for p in peaks],
             "fire_kld": [round(f, 6) for f in fires], "per_head": round(per_head, 6),
         },
         "reinforcement": None, "sheet": sheet.to_dict(), "bbs": None, "quantities": None, "drawing": None, "charts": charts,

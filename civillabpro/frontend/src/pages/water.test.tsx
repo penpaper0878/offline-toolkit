@@ -74,6 +74,20 @@ describe("a chart against the years", () => {
   });
 });
 
+describe("an axis with ticks of its own", () => {
+  it("ticks at the diameters offered, not at round steps", () => {
+    const cost: Chart = {
+      id: "cost", title: "Present worth by diameter", x: { label: "Nominal diameter", unit: "mm", from_zero: false, ticks: [500, 600, 700, 800] },
+      y: { label: "Present worth", unit: "₹ lakh" },
+      series: [{ name: "Total", kind: "line", ink: "strong", points: [[500, 2594], [600, 2427], [700, 2535], [800, 2713]] }],
+    };
+    const { container } = render(<ChartView chart={cost} width={480} />);
+    const ticks = [...container.querySelectorAll(".recharts-cartesian-axis-tick-value")].map((t) => t.textContent);
+    expect(ticks.slice(0, 4)).toEqual(["500", "600", "700", "800"]); // the x axis first, then the y axis's round steps from nought
+    expect(ticks[4]).toBe("0");
+  });
+});
+
 describe("printing a year", () => {
   it("prints a year without a thousands separator, in a field and in a table's column", () => {
     const props: Record<string, SchemaProp> = {

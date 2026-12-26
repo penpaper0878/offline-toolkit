@@ -121,7 +121,7 @@ class MainInput(BaseModel):
                           description="The water demand the figures are from, recorded on the sheet; filled when they are taken from one")
     max_day_factor: float = _f(1.0, "Maximum day factor", "Flow", ge=1, le=3,
                                description="1.0 carries the average daily demand, as is common to the manual; more for a maximum day")
-    kind: Kind = _f("pumped", "Main", "Flow", labels=KIND_LABELS)
+    kind: Kind = _f("pumped", "Pumped or by gravity", "Flow", labels=KIND_LABELS)
     hours: float = _f(20.0, "Hours of pumping", "Flow", "h/day", show_if=_PUMPED, ge=1, le=24,
                       description="The day's demand is pumped in these hours")
     low_level_m: float = _f(557.5, "Water level at the start", "Levels and route", "m", ge=-500, le=9000,
@@ -426,7 +426,8 @@ def design_transmission_main(inp: MainInput) -> dict[str, Any]:
     # Charts
     charts = [{
         "id": "gradient", "title": f"Hydraulic gradient, {inp.mark}",
-        "x": {"label": "Chainage", "unit": "m"}, "y": {"label": "Level", "unit": "m", "from_zero": False},
+        "x": {"label": "Chainage", "unit": "m", "from_zero": False, **({"ticks": [p["chainage"] for p in points]} if len(points) <= 8 else {})},
+        "y": {"label": "Level", "unit": "m", "from_zero": False},
         "series": [
             {"name": "Ground", "kind": "line", "ink": "muted", "points": [[p["chainage"], p["ground"]] for p in points]},
             {"name": "Working gradient", "kind": "line", "ink": "strong", "points": [[p["chainage"], round(p["hgl"], 3)] for p in points]},
@@ -439,7 +440,8 @@ def design_transmission_main(inp: MainInput) -> dict[str, Any]:
     if pumped and len(cands) > 1:
         charts.append({
             "id": "cost", "title": "Present worth by diameter",
-            "x": {"label": "Nominal diameter", "unit": "mm", "from_zero": False}, "y": {"label": "Present worth", "unit": "₹ lakh"},
+            "x": {"label": "Nominal diameter", "unit": "mm", "from_zero": False, "ticks": [r["nominal"] for r in cands]},
+            "y": {"label": "Present worth", "unit": "₹ lakh"},
             "series": [
                 {"name": "Pipe, laid", "kind": "line", "slot": 1, "points": [[r["nominal"], round(r["pipe_cost"] / 1e5, 3)] for r in cands]},
                 {"name": "Energy", "kind": "line", "slot": 2, "points": [[r["nominal"], round(r["energy_pw"] / 1e5, 3)] for r in cands]},

@@ -80,6 +80,7 @@ class Frame:
     pw: float
     ph: float
     legend: list[tuple[int, float, float]] = field(default_factory=list)  # (series, x, y of its marker)
+    xt: tuple[float, ...] = ()  # the x axis's own ticks, where the chart gives them (the diameters offered)
 
     def X(self, v: float) -> float:  # noqa: N802
         return self.left + (v - self.xmin) / (self.xmax - self.xmin) * self.pw
@@ -88,7 +89,7 @@ class Frame:
         return self.bottom + (v - self.ymin) / (self.ymax - self.ymin) * self.ph
 
     def x_ticks(self) -> list[float]:
-        return _ticks(self.xmin, self.xmax, self.xs)
+        return list(self.xt) if self.xt else _ticks(self.xmin, self.xmax, self.xs)
 
     def y_ticks(self) -> list[float]:
         return _ticks(self.ymin, self.ymax, self.ys)
@@ -105,6 +106,9 @@ def _ticks(lo: float, hi: float, step: float) -> list[float]:
 def frame(chart: dict[str, Any], width: float, height: float) -> Frame:
     pts = [p for s in chart["series"] for p in s["points"]]
     xmin, xmax, xs = _range(min(p[0] for p in pts), max(p[0] for p in pts), chart["x"].get("from_zero", True))
+    xt = tuple(sorted(chart["x"].get("ticks") or ()))
+    if xt:  # ticks of the chart's own, the axis from the first to the last
+        xmin, xmax, xs = min(xt[0], *(p[0] for p in pts)), max(xt[-1], *(p[0] for p in pts)), xs
     ymin, ymax, ys = _range(min(p[1] for p in pts), max(p[1] for p in pts), chart["y"].get("from_zero", True))
     pw = width - LEFT - RIGHT
     widths = [legend_width(s) for s in chart["series"]]
@@ -114,7 +118,7 @@ def frame(chart: dict[str, Any], width: float, height: float) -> Frame:
         for i, w in enumerate(widths):
             legend.append((i, x, BOTTOM + ph - 4))
             x += w
-        return Frame(xmin, xmax, xs, ymin, ymax, ys, LEFT, BOTTOM, pw, ph, legend)
+        return Frame(xmin, xmax, xs, ymin, ymax, ys, LEFT, BOTTOM, pw, ph, legend, xt)
     rows: list[list[int]] = [[]]
     used = 0.0
     for i, w in enumerate(widths):
@@ -130,7 +134,7 @@ def frame(chart: dict[str, Any], width: float, height: float) -> Frame:
         for i in row:
             legend.append((i, x, y))
             x += widths[i]
-    return Frame(xmin, xmax, xs, ymin, ymax, ys, LEFT, BOTTOM, pw, ph, legend)
+    return Frame(xmin, xmax, xs, ymin, ymax, ys, LEFT, BOTTOM, pw, ph, legend, xt)
 
 
 def label_rises(fr: Frame, points: list[list[float]], labels: list[str]) -> list[float]:

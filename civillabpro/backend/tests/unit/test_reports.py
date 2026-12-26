@@ -113,3 +113,17 @@ def test_a_chart_against_the_years_keeps_each_methods_colour_and_wraps_its_legen
     img = Image.open(io.BytesIO(chart_png(chart, 480, 260))).convert("RGB")
     greens = sum(n for n, (r, g, b) in img.getcolors(1 << 24) if g > 150 and r < 60 and 120 < b < 220)
     assert greens > 50  # the geometrical increase, in the third slot'
+
+
+def test_an_axis_with_ticks_of_its_own_ticks_there():
+    from app.modules.structural.exports import chart_layout as cl
+
+    _, result = calculate("transmission_main", {})
+    cost = next(c for c in result["charts"] if c["id"] == "cost")
+    f = cl.frame(cost, 480, 260)
+    assert f.x_ticks() == [500, 600, 700, 800] and (f.xmin, f.xmax) == (500, 800)  # the diameters offered, not 480 to 800 in eighties
+    gradient = cl.frame(result["charts"][0], 480, 260)
+    assert gradient.x_ticks() == [0, 800, 1600, 2400, 3200, 4200] and gradient.xmax == 4200  # the points of the route
+    many = {**result["charts"][0], "x": {"label": "Chainage", "unit": "m"}}
+    assert cl.frame(many, 480, 260).xt == () and cl.frame(many, 480, 260).x_ticks()[0] == 0  # none of its own: round steps from nought
+    assert chart_png(cost, 480, 260)[:4] == b"\x89PNG"  # the Word picture draws it

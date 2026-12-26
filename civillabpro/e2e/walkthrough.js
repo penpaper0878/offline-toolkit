@@ -1,7 +1,7 @@
 // End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam (check its deflection and
 // crack width by calculation, revise it and compare the revisions with the screen and with each other, print it from the browser), a column, a circular column with a helix, a slab (its deflection calculated), a floor of slab panels (its deflection calculated),
 // isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a pile cap, a pile cap for columns in a line, a continuous beam (by coefficients and by elastic analysis, its deflection calculated), save, forecast a town's population
-// (water engineering) and save it, work out the water demand from it and save that, import a schedule of rates,
+// (water engineering) and save it, work out the water demand from it and save that, then the transmission main from that, import a schedule of rates,
 // write a rate analysis, reprice it and see an estimate priced from it offered the new rate, write an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
 // the link, the reviewer sets a password from it) who issues it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
@@ -679,6 +679,40 @@ let browser = null;
     const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('[data-ribbon="pdf"]').click()]);
     await dl.saveAs(`${out}/export-water-demand.pdf`);
     console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-water-demand.pdf`).size);
+  }
+
+  step('water engineering: the transmission main, its demand taken from the water demand saved (WAT-010)');
+  await page.getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: /Water engineering/ }).click();
+  await page.getByRole('link', { name: 'New transmission main' }).click();
+  await page.getByLabel('Main', { exact: true }).waitFor({ timeout: 15000 });
+  if (await page.locator('[data-ribbon="dxf"]').count()) throw new Error('a transmission main offers a drawing');
+  await page.getByText('Diameter adopted', { exact: true }).first().waitFor({ timeout: 15000 });
+  await page.getByLabel('Demand, row 3').fill('1'); // replaced by the water demand's figure when it is taken
+  await page.getByRole('button', { name: 'Take from a water demand' }).click();
+  await page.getByRole('radio', { name: /Sahyadri Nagar, R0/ }).check();
+  await page.getByRole('button', { name: 'Take the figures' }).click();
+  await page.getByRole('alert').filter({ hasText: 'Demand served taken from Water demand Sahyadri Nagar R0' }).waitFor({ timeout: 15000 });
+  {
+    const taken = [await page.getByLabel('Year, row 3').inputValue(), (await page.getByLabel('Demand, row 3').inputValue()).slice(0, 6),
+      await page.getByLabel('Source of the demand').inputValue()];
+    if (taken.join('|') !== '2058|30.423|Water demand Sahyadri Nagar R0') throw new Error(`the demand's figures were not taken: ${taken}`);
+  }
+  await page.getByText('Charts', { exact: true }).first().click();
+  await page.getByRole('img', { name: /Hydraulic gradient, Sahyadri Nagar rising main/ }).first().waitFor({ timeout: 15000 });
+  await page.getByLabel('Surge protection').selectOption('none'); // a pump trip unprotected: 165 m of surge
+  await page.getByText(/Not OK/).first().waitFor({ timeout: 15000 });
+  await page.getByLabel('Surge protection').selectOption('limited');
+  await page.getByText('Calculation', { exact: true }).first().click();
+  await page.getByRole('heading', { name: /Water hammer/ }).first().scrollIntoViewIfNeeded({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  await shot('18-transmission-main');
+  await page.keyboard.press('Control+s');
+  await page.waitForURL('**/designs/*', { timeout: 10000 });
+  await page.getByText(/saved/i).first().waitFor();
+  {
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('[data-ribbon="pdf"]').click()]);
+    await dl.saveAs(`${out}/export-transmission-main.pdf`);
+    console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-transmission-main.pdf`).size);
   }
 
   step('quantity estimation: a schedule of rates, a rate analysis and an estimate');

@@ -95,7 +95,8 @@ export function ChartView({ chart, width }: { chart: Chart; width?: number }) {
             <ScatterChart margin={{ top: 8, right: 16, bottom: 14, left: 4 }} {...(width ? { width, height: many ? 280 : 236 } : {})}>
               <CartesianGrid stroke="var(--viz-grid)" />
               <XAxis type="number" dataKey="x" name={chart.x.label} unit="" tick={{ fontSize: 11, fill: "var(--clp-ink-3)" }} tickLine={false}
-                axisLine={{ stroke: "var(--viz-axis)" }} domain={chart.x.from_zero === false ? ["auto", "auto"] : [0, "auto"]}
+                axisLine={{ stroke: "var(--viz-axis)" }} ticks={chart.x.ticks}
+                domain={chart.x.ticks?.length ? ["dataMin", "dataMax"] : chart.x.from_zero === false ? ["auto", "auto"] : [0, "auto"]}
                 tickFormatter={(v: number) => (chart.x.year ? String(Math.round(v)) : String(v))}
                 label={{ value: axisTitle(chart.x), position: "insideBottom", offset: -8, fontSize: 11, fill: "var(--clp-ink-2)" }} />
               <YAxis type="number" dataKey="y" name={chart.y.label} tick={{ fontSize: 11, fill: "var(--clp-ink-3)" }} tickLine={false} axisLine={false}
@@ -114,8 +115,9 @@ export function ChartView({ chart, width }: { chart: Chart; width?: number }) {
                   ) : null;
                 }}
               />
-              {/* in the order the engine gives (each method keeps its place), the names in the text ink: the marker carries the colour */}
-              <Legend verticalAlign="top" height={many ? undefined : 24} iconSize={10} itemSorter={null} wrapperStyle={{ fontSize: 11 }}
+              {/* in the order the engine gives (each method keeps its place), the names in the text ink: the marker carries the colour; a gap
+                  below it clears the top tick's label */}
+              <Legend verticalAlign="top" height={many ? undefined : 32} iconSize={10} itemSorter={null} wrapperStyle={{ fontSize: 11, paddingBottom: 8 }}
                 formatter={(name: string) => <span style={{ color: "var(--clp-ink-2)" }}>{name}</span>} />
               {chart.series.map((s, i) => s.kind === "line" ? (
                 <Scatter key={s.name} name={s.name} data={data[i]} fill={colour(s, i)} lineType="joint"

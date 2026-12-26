@@ -114,3 +114,40 @@ def test_a_demand_from_a_saved_forecast_is_saved_reported_and_kept_to_its_organi
     stranger = register(client, "owner@tapi.example", "Tapi Consultants", "Meera Owner")
     assert client.get(f"{API}/designs/{forecast['id']}", headers=stranger).status_code == 404
     assert client.get(f"{API}/designs/{demand['id']}", headers=stranger).status_code == 404
+
+
+def test_a_main_takes_its_demand_from_a_saved_demand_and_is_kept_to_its_organisation(client, team, project):
+    eng = team["engineer"]
+    elements = {e["type"]: e for e in client.get(f"{API}/structural/elements", headers=eng).json()}
+    tm = elements["transmission_main"]
+    assert (tm["discipline"], tm["member"]) == ("water", False)
+    assert tm["input_schema"]["properties"]["flows"]["import_from"]["element_type"] == "water_demand"
+
+    demand = client.post(f"{API}/projects/{project['id']}/designs", headers=eng,
+                         json={"element_type": "water_demand", "name": "Sahyadri Nagar", "inputs": {}}).json()
+    data = client.get(f"{API}/designs/{demand['id']}", headers=eng).json()["result"]["data"]
+    flows = [{"year": y, "demand_mld": q} for y, q in zip(data["years"], data["average_mld"], strict=True)]
+    r = client.post(f"{API}/projects/{project['id']}/designs", headers=eng,
+                    json={"element_type": "transmission_main", "name": "Rising main",
+                          "inputs": {"flows": flows, "flow_source": "Water demand Sahyadri Nagar R0"}})
+    assert r.status_code == 201, r.text
+    main = r.json()
+    keys = {k["label"]: k["value"] for k in main["result"]["key_results"]}
+    assert main["status"] == "ok" and keys["Diameter adopted"] == 600 and keys["Design flow, 2058"] == 422.5
+    assert [c["id"] for c in main["result"]["charts"]] == ["gradient", "cost"]
+
+    r = client.put(f"{API}/designs/{main['id']}", headers=eng, json={"inputs": {**main["inputs"], "protection": "none"}})
+    assert r.status_code == 200 and r.json()["status"] == "not_ok" and r.json()["revision"] == 1
+    gravity = client.post(f"{API}/structural/transmission_main/calculate", headers=eng,
+                          json={"kind": "gravity", "low_level_m": 600.0, "delivery_level_m": 610.0})
+    assert gravity.status_code == 200 and gravity.json()["status"] == "stopped"
+    bad = client.post(f"{API}/structural/transmission_main/calculate", headers=eng, json={"diameter_mm": 650})
+    assert bad.status_code == 422 and "one of those offered" in bad.json()["error"]["message"]
+
+    assert client.get(f"{API}/designs/{main['id']}/report.pdf", headers=team["viewer"]).content.startswith(b"%PDF")
+    assert client.get(f"{API}/designs/{main['id']}/report.docx", headers=team["viewer"]).status_code == 200
+    r = client.get(f"{API}/designs/{main['id']}/bbs.xlsx", headers=team["viewer"])
+    assert r.status_code == 409 and r.json()["error"]["message"] == "A transmission main has no bar schedule: it is a calculation, not a member."
+
+    stranger = register(client, "owner@krishna.example", "Krishna Consultants", "Asha Owner")
+    assert client.get(f"{API}/designs/{main['id']}", headers=stranger).status_code == 404

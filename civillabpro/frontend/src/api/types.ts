@@ -120,7 +120,7 @@ export interface ChartSeries {
   slot?: number; ink?: "muted" | "strong"; dashed?: boolean; labels_left?: boolean;
 }
 /** An axis starts at nothing unless `from_zero` is false; `year` shows its values as years. */
-export interface ChartAxis { label: string; unit: string; from_zero?: boolean; year?: boolean }
+export interface ChartAxis { label: string; unit: string; from_zero?: boolean; year?: boolean; /** Ticks of its own (the diameters offered): the axis runs from the first to the last. */ ticks?: number[] }
 export interface Chart { id: string; title: string; x: ChartAxis; y: ChartAxis; series: ChartSeries[]; note?: string }
 
 export interface KeyResult { label: string; sym: string; value: number | string | null; unit: string; dp: number }
