@@ -59,7 +59,7 @@ Since 0.12.0: the RCC dog-legged stair, both flights and the mid landing as one 
 
 Test counts at 0.12.0, with WAT-001, WAT-002, WAT-010 and STR-057, STR-056, STR-058, STR-059, STR-051, STR-053, STR-055, STR-054, STR-061, STR-062 and STR-060 since:
 
-* **Backend.** 1360 passed and 1 skipped (the PostgreSQL-only migration test), covering engineering, architecture, hand checks, the server entry and the API, run on SQLite and PostgreSQL 16.
+* **Backend.** 1385 passed and 1 skipped (the PostgreSQL-only migration test), covering engineering, architecture, hand checks, the server entry and the API, run on SQLite and PostgreSQL 16.
 * **Frontend** 148; **desktop launcher** 11.
 * **Hand checks** (values over alternative-input cases):
   * beam 716 over 27; continuous beam 3182 over 15; by elastic analysis 2796 over 28;
@@ -256,7 +256,7 @@ A water element (or any discipline's) is the same five steps, its engine in `app
   * client `water.test.tsx` (the cost chart's ticks).
   * The walkthrough takes the main's demand from the water demand it saved, checks the row and the source, waits for the gradient chart, makes the main Not OK without surge protection and OK again, saves it and downloads its PDF (`18-transmission-main`).
 * Docs: README (feature, module table, screenshot, note), note 51, CODE_REGISTER (four rows for the manual's transmission values, cited to the manual as a whole; interpretations 258 to 263; six items to cross-check), ARCHITECTURE, DATABASE_SCHEMA (`transmission_mains` not built), BACKLOG (WAT-020 next), ROADMAP, this file.
-* Checks: ruff clean, the 30 hand checks OK, pytest (the count pending the full run) (the water and design groups API tests also on PostgreSQL 16); the client's type-check, lint, 148 tests and build pass; the walkthrough passes with 0 console errors.
+* Checks: ruff clean, the 30 hand checks OK, pytest 1385 passed and 1 skipped (the water and design groups API tests also on PostgreSQL 16); the client's type-check, lint, 148 tests and build pass; the walkthrough passes with 0 console errors.
 
 ### Since 0.12.0 (26 December 2026): WAT-002 the water demand, its populations taken from a forecast
 
