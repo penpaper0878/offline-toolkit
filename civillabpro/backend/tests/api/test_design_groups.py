@@ -15,11 +15,16 @@ def group(client, team, project):
     return r.json()
 
 
-def test_every_element_offers_the_members_with_its_defaults(client, owner):
-    for e in client.get("/api/v1/structural/elements", headers=owner).json():
+def test_every_member_offers_the_members_with_its_defaults(client, owner):
+    elements = client.get("/api/v1/structural/elements", headers=owner).json()
+    for e in elements:
         props = e["input_schema"]["properties"]
+        if not e["member"]:  # a calculation (a population forecast) is not grouped (D93)
+            assert "members" not in props and "members" not in e["defaults"]
+            continue
         assert (e["defaults"]["members"], e["defaults"]["member_marks"]) == (1, None) and list(props)[1:3] == ["members", "member_marks"]
         assert props["members"]["unit"] == "Nos" and props["members"]["maximum"] == 500 and props["member_marks"]["quiet_default"] is True
+    assert sum(e["member"] for e in elements) == 17 and [e["type"] for e in elements if not e["member"]] == ["population_forecast"]
 
 
 def test_a_group_is_saved_with_its_schedule_and_quantities_for_all_members(client, team, project, group):

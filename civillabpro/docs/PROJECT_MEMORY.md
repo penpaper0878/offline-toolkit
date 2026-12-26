@@ -60,7 +60,7 @@ Since 0.12.0: the RCC dog-legged stair, both flights and the mid landing as one 
 Test counts at 0.12.0, with STR-057, STR-056, STR-058, STR-059, STR-051, STR-053, STR-055, STR-054, STR-061, STR-062 and STR-060 since:
 
 * **Backend.** 1312 passed and 1 skipped (the PostgreSQL-only migration test), covering engineering, architecture, hand checks, the server entry and the API, run on SQLite and PostgreSQL 16.
-* **Frontend** 138; **desktop launcher** 11.
+* **Frontend** 142; **desktop launcher** 11.
 * **Hand checks** (values over alternative-input cases):
   * beam 716 over 27; continuous beam 3182 over 15; by elastic analysis 2796 over 28;
   * column 471 over 17; circular column 698 over 19, and a failing helix;
@@ -71,6 +71,7 @@ Test counts at 0.12.0, with STR-057, STR-056, STR-058, STR-059, STR-051, STR-053
   * strap footing 868 over 14, and 11 of earthwork;
   * pile cap 111 of the worked example and 2445 over 24, and 36 of take-off; pile cap for columns in a line 175 of the worked example and 5235 over 31 (ten of three or four columns), and 53 of take-off; retaining wall 264 of the worked example and 28454 over 99, the counterfort wall 325 and 12838 over 34; staircase 91 of the worked example and 3804 over 32; dog-legged stair 201 of the worked example and 4545 over 24; open-well stair 334 of the worked examples (three flights, two and four) and 11993 over 43; stair spanning across 74 of the worked example and 1658 over 24;
   * design groups 3561 values of schedules, quantities and key results, for groups of 2 to 40 members of 17 elements;
+  * population forecast 149 over 6 towns (five methods, the figure adopted, Table 2.1), four planted faults caught;
   * estimation 3573 (measurements, analyses, abstracts, progress, bills, comparisons);
   * 1 to 4 stop states for each engine, and faulty engines caught where a check plants them.
 * **The standards library** and **document control** have no arithmetic and so no hand check. The library's parser, index and status checks, and the register's rules, have unit tests.
@@ -84,7 +85,8 @@ Test counts at 0.12.0, with STR-057, STR-056, STR-058, STR-059, STR-051, STR-053
   * single sign-on set up with a provider the walkthrough runs in Node, tested and turned on, and a new engineer signed in through it with an account made as a Design engineer;
   * an estimate priced, measured, billed and compared across two sessions;
   * a clause opened from a calculation and found with Ctrl K, and the amendments downloaded;
-  * a project exported and imported, and a backup downloaded.
+  * a project exported and imported, and a backup downloaded;
+  * a town's population forecast from the water screen, made Not OK by a short design period and OK again, saved and its PDF downloaded.
 * **The desktop smoke test** checks the packaged app, with backup and restore (Linux here; Linux and Windows in CI).
 
 ## NEXT STEPS
@@ -243,7 +245,7 @@ A water element (or any discipline's) is the same five steps, its engine in `app
   * Charts, for every element: an axis's `from_zero` and `year`; a series' `slot`, `ink`, `dashed` and `labels_left`. The PDF's and the Word picture's layout in one place, `exports/chart_layout.py` (the legend wrapped above the plot when it does not fit on a line, the ticks, the axis title, the palette, the dashes). Input properties marked `year` print without a separator on screen, in print and in the comparison of revisions.
   * Standards: `CPHEEO Water Supply Manual` and `CPHEEO Sewerage Manual` read as designations; dotted table numbers; the manual in the built-in register ("not checked"); the clause index generated from the water engines too.
   * Client: `DisciplinePage` for the structural and water screens; `/water`, and water available in the sidebar; the project's card "Designs"; the workspace's layout for a calculation (the chart above the sheet, no drawing, schedule or take-off panels, no workbook or DXF on the ribbon); `ChartView` with the slots, inks, dashes, a year axis, the legend in the engine's order in the text ink, the y axis as wide as its ticks, the point labels haloed, a single chart at the panel's full width; the five validated categorical colours in `index.css` for light and dark.
-* Tests: the hand check `check_population.py` (six towns, 149 values; four planted faults caught); unit `test_population.py` (12, a sweep of 300 towns), `test_groups.py` (a non-member takes no members), `test_architecture.py`, `test_standards_domain.py` (the manuals' references), `test_reports.py` (the year axis, the wrapped legend, the colours); API `test_water.py` (3). Client `water.test.tsx` (4). The walkthrough forecasts a town's population in the project from the water screen, makes it Not OK and OK again, saves it and downloads its PDF (`16-population-forecast`).
+* Tests: the hand check `check_population.py` (six towns, 149 values; four planted faults caught); unit `test_population.py` (17, a sweep of 300 towns), `test_groups.py` (a non-member takes no members), `test_architecture.py`, `test_standards_domain.py` (the manuals' references), `test_reports.py` (the year axis, the wrapped legend, the colours); API `test_water.py` (3). Client `water.test.tsx` (4). The walkthrough forecasts a town's population in the project from the water screen, makes it Not OK and OK again, saves it and downloads its PDF (`16-population-forecast`).
 * Docs: README, note 49, CODE_REGISTER (the CPHEEO section, interpretations 246 to 251, six items to cross-check), ARCHITECTURE (the registry across disciplines), DATABASE_SCHEMA (`population_forecasts` not built), BACKLOG, ROADMAP, this file.
 * Checks: CHECKS_PLACEHOLDER
 

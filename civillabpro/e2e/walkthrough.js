@@ -616,6 +616,7 @@ let browser = null;
   await page.getByText('Bar schedule', { exact: true }).first().click();
   await page.waitForTimeout(500);
   await shot('continuous-elastic-3-bbs');
+  const designUrl = page.url(); // the continuous beam's: the standards library's step opens a clause from its calculation
 
   step('water engineering: a population forecast by the five methods of the CPHEEO manual, saved in the project (WAT-001)');
   await page.getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: /Water engineering/ }).click();
@@ -646,7 +647,6 @@ let browser = null;
 
   step('quantity estimation: a schedule of rates, a rate analysis and an estimate');
   const fs = require('fs');
-  const designUrl = page.url();
   const sorPath = `${out}/illustrative-sor.csv`;
   fs.writeFileSync(sorPath, [
     'Illustrative schedule of rates: made up for this walkthrough, not an official schedule',
@@ -1038,7 +1038,7 @@ let browser = null;
   await page.waitForTimeout(300);
   await shot('14b-custom-role');
   await roleDialog.getByRole('button', { name: 'Create role' }).click();
-  await page.getByText('Role Site checker created').waitFor({ timeout: 10000 });
+  await page.getByRole('alert').filter({ hasText: 'Role Site checker created' }).waitFor({ timeout: 10000 }); // the toast, not the audit trail's line
   const vikramRow = page.getByRole('row', { name: /Vikram Joshi/ });
   const giveRole = async (label) => {
     await vikramRow.getByRole('combobox').click();
@@ -1061,7 +1061,7 @@ let browser = null;
   await Promise.all([
     page.waitForResponse((r) => /\/users\/roles\/[\w-]+$/.test(r.url()) && r.request().method() === 'DELETE' && r.ok(), { timeout: 10000 }),
     page.getByRole('button', { name: 'Delete the role Site checker' }).click()]);
-  await page.getByText('Role Site checker deleted').waitFor({ timeout: 10000 });
+  await page.getByRole('alert').filter({ hasText: 'Role Site checker deleted' }).waitFor({ timeout: 10000 }); // the toast, not the audit trail's line
   await rpage.reload();
   await rpage.getByRole('heading', { name: 'Document register' }).waitFor({ timeout: 10000 });
   await rpage.getByText('Vikram Joshi · Reviewer / checker').waitFor({ timeout: 10000 });
