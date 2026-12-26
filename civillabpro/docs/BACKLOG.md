@@ -132,7 +132,7 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | STD-002 | Clause index and search: the engines' citations (generated from their source), the organisation's entries, references in calculations opening their clause, the designs citing a clause | done | interpretation 123, D41; `standard_clauses`; designs read through the structural service |
 | STD-003 | Notes on clauses, signed; bookmarks with a private note | done | `standard_notes`, `standard_bookmarks`; a note edited by its author only |
 | STD-004 | Hits from the library in Ctrl K search | done | 0.9.0: up to six lines under Standards library, and "Show all" opening the register's search |
-| STD-005 | References of other publishers in the parser: IRC (`IRC:112-2020`, `IRC SP:16`), NBC parts, CPHEEO manual chapters | later | with the first engine that cites them (highway, water) |
+| STD-005 | References of other publishers in the parser: IRC (`IRC:112-2020`, `IRC SP:16`), NBC parts, CPHEEO manual chapters | later | **CPHEEO done** (26 December 2026, with WAT-001): `CPHEEO Water Supply Manual:1999` and the sewerage manual read as designations, dotted table numbers, the manual in the built-in register; IRC and NBC with the first engine that cites them (highway) |
 | STD-006 | Amendments in the register's CSV import and export | done | 0.9.0: a file of their own, one row each, read by the same import; "Amendments CSV" exports it |
 | STD-007 | A reminder when a standard's status was last checked more than a year ago | done | 0.9.0: a current or under-revision standard is due a year after its check, or at once when undated; on the register and its page, with "Record a check today"; the built-in register dates IS 456's check |
 
@@ -145,7 +145,7 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | PLAT-023 | macOS build of the desktop app | later | the shell is platform-neutral; needs a Mac runner and notarisation |
 | PLAT-012 | File storage port (S3-compatible and local folder), `files` table | done | 0.11.0; a project's files: upload, list, download checked against the digest, rename, delete; in the archive (format 4) and the backup (note 30) |
 | PLAT-013 | Document control register and transmittals | done | 24 December 2026; a project's documents under their numbers, each revision a file (or a design's calculation kept as it was) with its status; transmittals prepared, issued as they went out (PDF with digests) and received; the register as PDF and Excel; in the archive (format 5); interpretations 242 to 245 (note 46, D90) |
-| PLAT-014 | Job queue (Redis, Celery) and job status API | later | first needed by WAT-030 |
+| PLAT-014 | Job queue (Redis, Celery) and job status API | later | first needed by WAT-030 (D11); phase 2's last line, deferred to it when phase 3 opened on 26 December 2026 |
 | PLAT-015 | WebSocket channel for notifications and job progress | later | with PLAT-014 |
 | PLAT-016 | Word export of reports | done | 0.9.0: `report.docx` for every element and every revision, from the same generic result as the PDF (python-docx); the title block in the page header, page numbers as fields, the drawings and charts as pictures drawn by `raster.py` exactly as the PDF draws them; a Report Word button in the ribbon and the revision panel; module note 19 |
 | PLAT-017 | Organisation branding on reports (logo, address, title block) | done | 0.9.0: the owner's Organisation page (name, type, address, contact line, logo, a preview of the title block); the logo in a panel of every PDF and Word title block, the address and contact at the foot of every page, the name, address and contact at the top right of the Excel schedules; the browser print too; module note 20 |
@@ -179,11 +179,25 @@ State: **done**, **next** (the item to start with), **ready** (can be started), 
 | UI-016 | 3D reinforcement view (Three.js) | later | from the same drawing data plus bar geometry |
 | UI-017 | Tablet layout for site use | later | |
 
+## Epic WAT: water engineering (phase 3, opened 26 December 2026)
+
+Each item is an element of the design registry (D93) unless it says otherwise: an engine in `app/modules/water/domain/`, a hand check, tests, a registry entry with `discipline="water"`, the shared workspace and reports.
+
+| ID | Item | State | Notes |
+|---|---|---|---|
+| WAT-001 | Population forecast: arithmetical, incremental and geometrical increase, decreasing rate of growth, logistic curve; Table 2.1's design periods; one method or the mean adopted | done | 26 December 2026; engine 1.0.0, a calculation that is not a member; the registry across disciplines (D93), the water screen; CPHEEO in the standards library (STD-005); interpretations 246 to 251; module note 49 |
+| WAT-002 | Water demand: per capita supply by the kind of town, institutional and fire demand, losses, average and peak flows with the peak factors, from a forecast or a population entered | next | after WAT-001; the forecast's figures offered as the population |
+| WAT-010 | Transmission main: gravity or pumped, Hazen-Williams or Darcy-Weisbach, economic diameter, surge check | later | after WAT-002 |
+| WAT-020 | Reservoirs: ESR, GSR, sump and intake well, their capacity by the mass curve or the percentage of the day's demand; the structure with the IS 3370 tanks (STR) | later | after WAT-002 |
+| WAT-030 | Distribution network: a looped network solved by Hardy Cross or the gradient method, HGL and EGL, residual pressures, through the job queue (PLAT-014) with progress over a WebSocket (PLAT-015) | later | the first feature to need the job queue (D11) |
+| WAT-040 | EPANET import and export (INP) | later | with WAT-030 |
+| WAT-050 | Pump selection: duty point against the system curve, NPSH | later | after WAT-010 |
+| WAT-060 | Treatment plant units: aeration, coagulation and flocculation, settling, filtration, disinfection | later | |
+
 ## Epics for later phases (broken down when the phase opens)
 
 | Epic | First items |
 |---|---|
-| WAT: water | WAT-001 population forecast; WAT-002 demand and peak factors; WAT-010 transmission main; WAT-020 reservoirs; WAT-030 network solver; WAT-040 EPANET exchange |
 | SEW: sewerage | SEW-001 sewer reach design; SEW-010 STP processes; SEW-020 pumping station |
 | HWY: highway | HWY-001 flexible pavement IRC 37; HWY-002 rigid pavement IRC 58; HWY-010 curves and superelevation |
 | LAB: laboratory | LAB-001 sample register; LAB-002 concrete cube test; LAB-010 NABL report and QR verification |

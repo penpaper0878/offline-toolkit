@@ -8,6 +8,7 @@ import { OrganisationPage } from "./pages/OrganisationPage";
 import { ProjectDetailPage } from "./pages/ProjectDetailPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { StructuralPage } from "./pages/StructuralPage";
+import { WaterPage } from "./pages/WaterPage";
 import { AppShell } from "./shell/AppShell";
 import { useAuth } from "./stores/auth";
 
@@ -78,6 +79,7 @@ export function App() {
           <Route path="projects/:projectId/designs/new/:elementType" element={<DesignWorkspacePage />} />
           <Route path="designs/:designId" element={<DesignWorkspacePage />} />
           <Route path="structural" element={<StructuralPage />} />
+          <Route path="water" element={<WaterPage />} />
           <Route path="estimation" element={<EstimationPage />} />
           <Route path="estimates/:estimateId" element={<EstimatePage />} />
           <Route path="estimates/:estimateId/measurement-book" element={<MeasurementBookPage />} />

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import html
 import io
-import math
 import re
 from pathlib import Path
 from typing import Any
@@ -26,6 +25,7 @@ from reportlab.pdfgen import canvas
 from reportlab.platypus import BaseDocTemplate, Frame, KeepTogether, PageTemplate, Paragraph, Spacer, Table, TableStyle
 
 from app.modules.structural.domain.compare import fmt, input_rows
+from app.modules.structural.exports import chart_layout as cl
 from app.modules.structural.exports.letterhead import LOGO_PAD_MM, LOGO_PANEL_MM, address_line
 
 INK = colors.HexColor("#1b2430")
@@ -276,66 +276,45 @@ def view_drawing(view: dict[str, Any], max_w: float, max_h: float) -> Drawing:
     return d
 
 
-SERIES_COLOURS = (colors.HexColor("#2a78d6"), colors.HexColor("#eb6834"))  # validated pair: line series, then point series
-
-
-def _nice_step(span: float) -> float:
-    raw = span / 5.0 if span > 0 else 1.0
-    mag = 10 ** math.floor(math.log10(raw))
-    return next(m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw)
-
-
 def chart_drawing(chart: dict[str, Any], width: float, height: float) -> Drawing:
-    """A plain x-y chart: hairline grid, labelled axes, line series and marked points with their labels."""
-    pts = [p for s_ in chart["series"] for p in s_["points"]]
-    xmin, xmax = min(0.0, min(p[0] for p in pts)), max(p[0] for p in pts)
-    ymin, ymax = min(0.0, min(p[1] for p in pts)), max(p[1] for p in pts)
-    xs, ys = _nice_step(xmax - xmin), _nice_step(ymax - ymin)
-    xmin, xmax = math.floor(xmin / xs) * xs, math.ceil(xmax * 1.05 / xs) * xs
-    ymin, ymax = math.floor(ymin / ys) * ys, math.ceil(ymax * 1.05 / ys) * ys
-    left, bottom, right, top = 46.0, 30.0, 10.0, 16.0
-    pw, ph = width - left - right, height - bottom - top
+    """A plain x-y chart: hairline grid, labelled axes, line series and marked points with their labels (layout in ``chart_layout``)."""
+    fr = cl.frame(chart, width, height)
+    left, bottom, pw, ph = fr.left, fr.bottom, fr.pw, fr.ph
     d = Drawing(width, height)
-
-    def X(v: float) -> float:  # noqa: N802
-        return left + (v - xmin) / (xmax - xmin) * pw
-
-    def Y(v: float) -> float:  # noqa: N802
-        return bottom + (v - ymin) / (ymax - ymin) * ph
-
-    v = xmin
-    while v <= xmax + 1e-9:
-        d.add(Line(X(v), bottom, X(v), bottom + ph, strokeColor=RULE, strokeWidth=0.3))
-        d.add(String(X(v), bottom - 10, f"{v:g}", fontName=REG, fontSize=6.5, fillColor=MUTED, textAnchor="middle"))
-        v += xs
-    v = ymin
-    while v <= ymax + 1e-9:
-        d.add(Line(left, Y(v), left + pw, Y(v), strokeColor=RULE, strokeWidth=0.3))
-        d.add(String(left - 4, Y(v) - 2.2, f"{v:g}", fontName=REG, fontSize=6.5, fillColor=MUTED, textAnchor="end"))
-        v += ys
+    for v in fr.x_ticks():
+        d.add(Line(fr.X(v), bottom, fr.X(v), bottom + ph, strokeColor=RULE, strokeWidth=0.3))
+        d.add(String(fr.X(v), bottom - 10, cl.tick_text(v, chart["x"]), fontName=REG, fontSize=6.5, fillColor=MUTED, textAnchor="middle"))
+    for v in fr.y_ticks():
+        d.add(Line(left, fr.Y(v), left + pw, fr.Y(v), strokeColor=RULE, strokeWidth=0.3))
+        d.add(String(left - 4, fr.Y(v) - 2.2, cl.tick_text(v, chart["y"]), fontName=REG, fontSize=6.5, fillColor=MUTED, textAnchor="end"))
     d.add(Line(left, bottom, left + pw, bottom, strokeColor=MUTED, strokeWidth=0.6))
     d.add(Line(left, bottom, left, bottom + ph, strokeColor=MUTED, strokeWidth=0.6))
-    d.add(String(left + pw / 2, 4, f"{chart['x']['label']} ({chart['x']['unit']})", fontName=REG, fontSize=7, fillColor=INK, textAnchor="middle"))
-    ylab = Group(String(0, 0, f"{chart['y']['label']} ({chart['y']['unit']})", fontName=REG, fontSize=7, fillColor=INK, textAnchor="middle"))
+    d.add(String(left + pw / 2, 4, cl.axis_label(chart["x"]), fontName=REG, fontSize=7, fillColor=INK, textAnchor="middle"))
+    ylab = Group(String(0, 0, cl.axis_label(chart["y"]), fontName=REG, fontSize=7, fillColor=INK, textAnchor="middle"))
     ylab.rotate(90)
     ylab.translate(bottom + ph / 2, -10)
     d.add(ylab)
-    lx = left + 6
     for i, series in enumerate(chart["series"]):
-        colour = SERIES_COLOURS[min(i, len(SERIES_COLOURS) - 1)]
+        colour = colors.HexColor(cl.series_colour(i, series))
+        dash = list(cl.DASH) if series.get("dashed") else None
         if series["kind"] == "line":
-            coords = [c for p in series["points"] for c in (X(p[0]), Y(p[1]))]
-            d.add(PolyLine(coords, strokeColor=colour, strokeWidth=1.2))
-            d.add(Line(lx, bottom + ph - 4, lx + 12, bottom + ph - 4, strokeColor=colour, strokeWidth=1.2))
+            coords = [c for p in series["points"] for c in (fr.X(p[0]), fr.Y(p[1]))]
+            d.add(PolyLine(coords, strokeColor=colour, strokeWidth=1.2, strokeDashArray=dash))
         else:
             labels = series.get("labels") or []
+            rises, (dx, anchor) = cl.label_rises(fr, series["points"], labels), cl.label_dx(series)
             for j, p in enumerate(series["points"]):
-                d.add(Circle(X(p[0]), Y(p[1]), 2.6, fillColor=colour, strokeColor=colors.white, strokeWidth=0.6))
+                d.add(Circle(fr.X(p[0]), fr.Y(p[1]), 2.6, fillColor=colour, strokeColor=colors.white, strokeWidth=0.6))
                 if j < len(labels):
-                    d.add(String(X(p[0]) + 4, Y(p[1]) + 3 + 7 * j, labels[j], fontName=REG, fontSize=6.5, fillColor=INK))
-            d.add(Circle(lx + 6, bottom + ph - 4, 2.6, fillColor=colour, strokeColor=colors.white, strokeWidth=0.6))
-        d.add(String(lx + 16, bottom + ph - 6.3, series["name"], fontName=REG, fontSize=7, fillColor=INK))
-        lx += 22 + 4.2 * len(series["name"])
+                    d.add(String(fr.X(p[0]) + dx, fr.Y(p[1]) + rises[j], labels[j], fontName=REG, fontSize=6.5, fillColor=INK, textAnchor=anchor))
+    for i, lx, ly in fr.legend:
+        series = chart["series"][i]
+        colour = colors.HexColor(cl.series_colour(i, series))
+        if series["kind"] == "line":
+            d.add(Line(lx, ly, lx + 12, ly, strokeColor=colour, strokeWidth=1.2, strokeDashArray=list(cl.DASH) if series.get("dashed") else None))
+        else:
+            d.add(Circle(lx + 6, ly, 2.6, fillColor=colour, strokeColor=colors.white, strokeWidth=0.6))
+        d.add(String(lx + 16, ly - 2.3, series["name"], fontName=REG, fontSize=7, fillColor=INK))
     return d
 
 

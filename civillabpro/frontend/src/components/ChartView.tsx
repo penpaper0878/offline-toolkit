@@ -1,18 +1,38 @@
 import Button from "@mui/material/Button";
 import { type ReactElement, useState } from "react";
 import { CartesianGrid, LabelList, Legend, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
-import type { Chart } from "../api/types";
+import type { Chart, ChartAxis, ChartSeries } from "../api/types";
 import { fmt } from "../lib/format";
 import { Fx, Prose } from "./Fx";
 
-// Fixed slots by series position: the line series (capacity) is slot 1, the point series (design forces) slot 2.
-// Validated as a pair for colour-blind separation in both themes; the series also differ by mark.
-const SLOTS = ["var(--viz-series-1)", "var(--viz-series-2)"];
+// Categorical slots, validated together for colour-blind separation in both themes. A series names its slot, so an entity keeps its
+// colour when another is left out; one that names none takes slot 1 if it is the first, slot 2 otherwise (the column's capacity and
+// design forces). The data and the figure adopted are drawn in neutral inks.
+const SLOTS = ["var(--viz-series-1)", "var(--viz-series-2)", "var(--viz-series-3)", "var(--viz-series-4)", "var(--viz-series-5)"];
+const INKS = { muted: "var(--clp-ink-3)", strong: "var(--clp-ink)" };
+
+function colour(s: ChartSeries, i: number): string {
+  if (s.ink) return INKS[s.ink];
+  if (s.slot && s.slot >= 1 && s.slot <= SLOTS.length) return SLOTS[s.slot - 1];
+  return SLOTS[Math.min(i, 1)];
+}
+
+/** An axis's title, with its unit where it has one. */
+export function axisTitle(a: ChartAxis): string {
+  return a.unit ? `${a.label.replace(/_/g, "")} (${a.unit})` : a.label.replace(/_/g, "");
+}
+
+/** A value on an axis: a year as a year, anything else to `dp` decimals. */
+function onAxis(a: ChartAxis, v: number, dp: number): string {
+  return a.year ? String(Math.round(v)) : fmt(v, dp);
+}
 
 interface Point { x: number; y: number; label?: string; series: string; side: "left" | "right" }
 
-/** Labels read away from each other: in a series of points, the leftmost label goes to the left of its point. */
-function sides(points: [number, number][]): ("left" | "right")[] {
+/** Labels read away from each other: in a series of points, the leftmost label goes to the left of its point; a series may set all
+ * its labels to the left. */
+function sides(points: [number, number][], left = false): ("left" | "right")[] {
+  if (left) return points.map(() => "left");
   if (points.length < 2) return points.map(() => "right");
   const leftmost = points.reduce((best, p, i) => (p[0] < points[best][0] ? i : best), 0);
   return points.map((_, i) => (i === leftmost ? "left" : "right"));
@@ -29,10 +49,13 @@ function Sized({ width, children }: { width?: number; children: ReactElement }) 
  */
 export function ChartView({ chart, width }: { chart: Chart; width?: number }) {
   const [asTable, setAsTable] = useState(false);
-  const axis = (a: Chart["x"]) => `${a.label.replace(/_/g, "")} (${a.unit})`;
   const below = chart.series.some((s) => s.points.some(([, y]) => y < 0)); // hogging moments, for one, are drawn negative
+  const many = chart.series.length > 3; // the legend takes more than one line
+  // room for the longest tick (a population of 2,40,000 is six digits) beside the turned axis title
+  const yDigits = Math.max(...chart.series.flatMap((s) => s.points.map(([, y]) => String(Math.round(Math.abs(y))).length + (y < 0 ? 1 : 0))), 1);
+  const yWidth = Math.max(56, 24 + 7 * yDigits);
   const data = chart.series.map((s) => {
-    const side = sides(s.points);
+    const side = sides(s.points, s.labels_left);
     return s.points.map(([x, y], i): Point => ({ x, y, label: s.labels?.[i], series: s.name, side: side[i] }));
   });
 
@@ -50,16 +73,16 @@ export function ChartView({ chart, width }: { chart: Chart; width?: number }) {
               <thead>
                 <tr className="text-left text-[11px] text-[var(--clp-ink-3)] border-b border-[var(--clp-border)]">
                   {s.labels && <th className="py-1 font-semibold">Point</th>}
-                  <th className="py-1 font-semibold text-right"><Fx>{chart.x.label}</Fx> ({chart.x.unit})</th>
-                  <th className="py-1 font-semibold text-right"><Fx>{chart.y.label}</Fx> ({chart.y.unit})</th>
+                  <th className="py-1 font-semibold text-right"><Fx>{chart.x.label}</Fx>{chart.x.unit && ` (${chart.x.unit})`}</th>
+                  <th className="py-1 font-semibold text-right"><Fx>{chart.y.label}</Fx>{chart.y.unit && ` (${chart.y.unit})`}</th>
                 </tr>
               </thead>
               <tbody>
                 {data[i].map((p, j) => (
                   <tr key={j} className="border-b border-[var(--clp-border)] last:border-0">
                     {s.labels && <td className="py-0.5">{p.label}</td>}
-                    <td className="py-0.5 text-right num">{fmt(p.x, 2)}</td>
-                    <td className="py-0.5 text-right num">{fmt(p.y, 1)}</td>
+                    <td className="py-0.5 text-right num">{onAxis(chart.x, p.x, 2)}</td>
+                    <td className="py-0.5 text-right num">{onAxis(chart.y, p.y, 1)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -67,16 +90,17 @@ export function ChartView({ chart, width }: { chart: Chart; width?: number }) {
           ))}
         </div>
       ) : (
-        <div className="h-[236px]" role="img" aria-label={`${chart.title}: ${chart.series.map((s) => s.name).join(" and ")}`}>
+        <div className={many ? "h-[280px]" : "h-[236px]"} role="img" aria-label={`${chart.title}: ${chart.series.map((s) => s.name).join(" and ")}`}>
           <Sized width={width}>
-            <ScatterChart margin={{ top: 8, right: 16, bottom: 14, left: 4 }} {...(width ? { width, height: 236 } : {})}>
+            <ScatterChart margin={{ top: 8, right: 16, bottom: 14, left: 4 }} {...(width ? { width, height: many ? 280 : 236 } : {})}>
               <CartesianGrid stroke="var(--viz-grid)" />
               <XAxis type="number" dataKey="x" name={chart.x.label} unit="" tick={{ fontSize: 11, fill: "var(--clp-ink-3)" }} tickLine={false}
-                axisLine={{ stroke: "var(--viz-axis)" }} domain={[0, "auto"]}
-                label={{ value: axis(chart.x), position: "insideBottom", offset: -8, fontSize: 11, fill: "var(--clp-ink-2)" }} />
+                axisLine={{ stroke: "var(--viz-axis)" }} domain={chart.x.from_zero === false ? ["auto", "auto"] : [0, "auto"]}
+                tickFormatter={(v: number) => (chart.x.year ? String(Math.round(v)) : String(v))}
+                label={{ value: axisTitle(chart.x), position: "insideBottom", offset: -8, fontSize: 11, fill: "var(--clp-ink-2)" }} />
               <YAxis type="number" dataKey="y" name={chart.y.label} tick={{ fontSize: 11, fill: "var(--clp-ink-3)" }} tickLine={false} axisLine={false}
-                domain={[below ? "auto" : 0, "auto"]} width={56}
-                label={{ value: axis(chart.y), angle: -90, position: "insideLeft", offset: 6, fontSize: 11, fill: "var(--clp-ink-2)" }} />
+                domain={[below || chart.y.from_zero === false ? "auto" : 0, "auto"]} width={yWidth}
+                label={{ value: axisTitle(chart.y), angle: -90, position: "insideLeft", offset: 6, fontSize: 11, fill: "var(--clp-ink-2)" }} />
               <Tooltip
                 cursor={{ stroke: "var(--clp-ink-3)", strokeDasharray: "3 3" }}
                 content={({ active, payload }) => {
@@ -84,18 +108,21 @@ export function ChartView({ chart, width }: { chart: Chart; width?: number }) {
                   return p ? (
                     <div className="rounded border border-[var(--clp-border)] bg-[var(--clp-panel)] px-2.5 py-1.5 text-xs shadow-md">
                       <div className="text-[var(--clp-ink-2)]">{p.label ?? p.series}</div>
-                      <div className="num"><Fx>{chart.x.label}</Fx> {fmt(p.x, 2)} {chart.x.unit}</div>
-                      <div className="num"><Fx>{chart.y.label}</Fx> {fmt(p.y, 1)} {chart.y.unit}</div>
+                      <div className="num"><Fx>{chart.x.label}</Fx> {onAxis(chart.x, p.x, 2)} {chart.x.unit}</div>
+                      <div className="num"><Fx>{chart.y.label}</Fx> {onAxis(chart.y, p.y, 1)} {chart.y.unit}</div>
                     </div>
                   ) : null;
                 }}
               />
-              <Legend verticalAlign="top" height={24} iconSize={10} wrapperStyle={{ fontSize: 11, color: "var(--clp-ink-2)" }} />
+              {/* in the order the engine gives (each method keeps its place), the names in the text ink: the marker carries the colour */}
+              <Legend verticalAlign="top" height={many ? undefined : 24} iconSize={10} itemSorter={null} wrapperStyle={{ fontSize: 11 }}
+                formatter={(name: string) => <span style={{ color: "var(--clp-ink-2)" }}>{name}</span>} />
               {chart.series.map((s, i) => s.kind === "line" ? (
-                <Scatter key={s.name} name={s.name} data={data[i]} fill={SLOTS[i]} line={{ stroke: SLOTS[i], strokeWidth: 2 }} lineType="joint"
-                  shape={() => <g />} legendType="line" isAnimationActive={false} />
+                <Scatter key={s.name} name={s.name} data={data[i]} fill={colour(s, i)} lineType="joint"
+                  line={{ stroke: colour(s, i), strokeWidth: 2, ...(s.dashed ? { strokeDasharray: "6 4" } : {}) }}
+                  shape={() => <g />} legendType={s.dashed ? "plainline" : "line"} isAnimationActive={false} />
               ) : (
-                <Scatter key={s.name} name={s.name} data={data[i]} fill={SLOTS[Math.min(i, SLOTS.length - 1)]} shape="circle" legendType="circle"
+                <Scatter key={s.name} name={s.name} data={data[i]} fill={colour(s, i)} shape="circle" legendType="circle"
                   stroke="var(--clp-panel)" strokeWidth={2} isAnimationActive={false}>
                   <LabelList
                     dataKey="label"
@@ -105,7 +132,8 @@ export function ChartView({ chart, width }: { chart: Chart; width?: number }) {
                       const left = pt.side === "left";
                       // p.x / p.y locate the marker's box; its centre is half the marker size further on
                       const cx = Number(p.x) + Number(p.width ?? 0) / 2, cy = Number(p.y) + Number(p.height ?? 0) / 2;
-                      return <text x={cx + (left ? -9 : 9)} y={cy} dy={4} textAnchor={left ? "end" : "start"} fontSize={11} fill="var(--clp-ink-2)">{pt.label}</text>;
+                      return <text x={cx + (left ? -9 : 9)} y={cy} dy={4} textAnchor={left ? "end" : "start"} fontSize={11} fill="var(--clp-ink-2)"
+                        stroke="var(--clp-panel)" strokeWidth={3} paintOrder="stroke">{pt.label}</text>; // a halo, to read across a line
                     }}
                   />
                 </Scatter>

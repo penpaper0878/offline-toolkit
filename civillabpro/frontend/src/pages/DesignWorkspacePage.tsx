@@ -119,7 +119,7 @@ function ChartsPanel() {
   const r = useWorkspace().result;
   if (!r) return <Scroll><Missing what="The charts" /></Scroll>;
   if (!r.charts?.length) return <Scroll><div className="p-4 text-[var(--clp-ink-3)]">This element has no charts{r.status === "stopped" ? " while the calculation is stopped" : ""}.</div></Scroll>;
-  return <Scroll><div className="@container"><div className="grid grid-cols-1 @3xl:grid-cols-2">{r.charts.map((c) => <ChartView key={c.id} chart={c} />)}</div></div></Scroll>;
+  return <Scroll><div className="@container"><div className={r.charts.length > 1 ? "grid grid-cols-1 @3xl:grid-cols-2" : ""}>{r.charts.map((c) => <ChartView key={c.id} chart={c} />)}</div></div></Scroll>;
 }
 
 // The two drawing panels show the element's first and second views (a section for members, a plan for slabs and
@@ -136,11 +136,20 @@ const PANELS: Record<string, React.FunctionComponent<IDockviewPanelProps>> = {
 
 const LAYOUT_KEY = (type: string) => `clp.layout.${type}.v4`;
 
-function defaultLayout(dock: DockviewApi) {
+function defaultLayout(dock: DockviewApi, member = true) {
   dock.clear();
   // Inputs on the left; drawings above the results so wide views and tables both get the full width.
   dock.addPanel({ id: "properties", component: "properties", title: "Properties", initialWidth: 340 });
   dock.addPanel({ id: "revisions", component: "revisions", title: "Revisions", position: { referencePanel: "properties", direction: "within" }, inactive: true });
+  if (!member) {
+    // A calculation that is not a member (a population forecast): its charts above its sheet; no drawing, schedule or quantities.
+    dock.addPanel({ id: "charts", component: "charts", title: "Charts", position: { referencePanel: "properties", direction: "right" } });
+    dock.addPanel({ id: "calculation", component: "calculation", title: "Calculation", position: { referencePanel: "charts", direction: "below" } });
+    dock.addPanel({ id: "checks", component: "checks", title: "Checks", position: { referencePanel: "calculation", direction: "within" }, inactive: true });
+    dock.getPanel("properties")?.group.api.setSize({ width: 340 });
+    dock.getPanel("charts")?.group.api.setSize({ height: Math.max(340, Math.round(dock.height * 0.56)) });
+    return;
+  }
   dock.addPanel({ id: "section", component: "section", title: "Section", position: { referencePanel: "properties", direction: "right" } });
   dock.addPanel({ id: "elevation", component: "elevation", title: "Elevation", position: { referencePanel: "section", direction: "within" }, inactive: true });
   dock.addPanel({ id: "charts", component: "charts", title: "Charts", position: { referencePanel: "section", direction: "within" }, inactive: true });
@@ -252,11 +261,12 @@ export function DesignWorkspacePage() {
   const doExport = useCallback((file: string) => { download(`/designs/${designId}/${file}`, file).catch(fail); }, [designId, fail]);
   const dockRef = useRef<DockviewApi | null>(null);
   const titlesRef = useRef("");
+  const member = spec?.member ?? true;
   const resetLayout = useCallback(() => {
     if (!dockRef.current) return;
-    defaultLayout(dockRef.current);
+    defaultLayout(dockRef.current, member);
     applyViewTitles(dockRef.current, titlesRef.current);
-  }, []);
+  }, [member]);
 
   const canApprove = issued && can("design:approve") && saved.data?.status === "ok" && saved.data?.review_status === "draft";
   const exportHint = issued ? undefined : "Save the design first: reports are issued from a saved revision";
@@ -268,8 +278,11 @@ export function DesignWorkspacePage() {
     { title: "Issue", actions: [
       { id: "pdf", label: "Report PDF", icon: <PictureAsPdfOutlined />, onClick: () => doExport("report.pdf"), disabled: !issued, hint: exportHint ?? "Calculation report, A4", shortcut: "Alt R" },
       { id: "docx", label: "Report Word", icon: <ArticleOutlined />, onClick: () => doExport("report.docx"), disabled: !issued, hint: exportHint ?? "The same report as a Word document, to edit or annotate" },
-      { id: "xlsx", label: "BBS Excel", icon: <TableChartOutlined />, onClick: () => doExport("bbs.xlsx"), disabled: !issued || !saved.data?.result.bbs, hint: exportHint ?? "Bar bending schedule" },
-      { id: "dxf", label: "Drawing DXF", icon: <DesignServicesOutlined />, onClick: () => doExport("drawing.dxf"), disabled: !issued || !saved.data?.result.drawing, hint: exportHint ?? "Reinforcement drawing for CAD" },
+      // A calculation that is not a member has no schedule or drawing to export.
+      ...(member ? [
+        { id: "xlsx", label: "BBS Excel", icon: <TableChartOutlined />, onClick: () => doExport("bbs.xlsx"), disabled: !issued || !saved.data?.result.bbs, hint: exportHint ?? "Bar bending schedule" },
+        { id: "dxf", label: "Drawing DXF", icon: <DesignServicesOutlined />, onClick: () => doExport("drawing.dxf"), disabled: !issued || !saved.data?.result.drawing, hint: exportHint ?? "Reinforcement drawing for CAD" },
+      ] : []),
       { id: "print", label: "Print", icon: <PrintOutlined />, onClick: () => window.print(), disabled: !result, shortcut: "Ctrl P",
         hint: issued ? "Print the saved revision from the browser" : "Print the calculation on screen, marked as a trial: it is not saved" },
     ] },
@@ -281,7 +294,7 @@ export function DesignWorkspacePage() {
       { id: "layout", label: "Reset layout", icon: <DashboardCustomizeOutlined />, onClick: resetLayout },
       { id: "project", label: "Project", icon: <DescriptionOutlined />, onClick: () => navigate(`/projects/${projectId}`) },
     ] },
-  ], [designId, canSave, dirty, issued, canApprove, doSave, doExport, projectId, saved.data, baseline, !!result]);
+  ], [designId, canSave, dirty, issued, canApprove, doSave, doExport, projectId, saved.data, baseline, !!result, member]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -302,7 +315,7 @@ export function DesignWorkspacePage() {
       const raw = localStorage.getItem(key);
       if (raw) { e.api.fromJSON(JSON.parse(raw)); restored = true; }
     } catch { restored = false; }
-    if (!restored) defaultLayout(e.api);
+    if (!restored) defaultLayout(e.api, member);
     // A layout saved before a panel existed gains it beside the property grid (the Revisions panel came in 0.9.0).
     if (!e.api.getPanel("revisions")) {
       const beside = e.api.getPanel("properties");
@@ -310,7 +323,7 @@ export function DesignWorkspacePage() {
     }
     applyViewTitles(e.api, titlesRef.current);
     e.api.onDidLayoutChange(() => { try { localStorage.setItem(key, JSON.stringify(e.api.toJSON())); } catch { /* layout not remembered */ } });
-  }, [elementType]);
+  }, [elementType, member]);
 
   const [picks, setPicks] = useState<Record<string, string>>({});
   useOnChange(elementType, () => setPicks({}));

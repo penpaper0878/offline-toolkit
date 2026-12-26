@@ -53,7 +53,7 @@ describe("the members a design is for, in print (STR-028)", () => {
 
 const SPEC: ElementSpec = {
   type: "beam", title: "RCC beam", description: "", engine_version: "1.4.0", code_basis: ["IS 456:2000"], limitations: [], defaults: VALUES,
-  input_schema: { properties: PROPS },
+  input_schema: { properties: PROPS }, discipline: "structural", member: true,
 };
 const RESULT: DesignResult = {
   element_type: "beam", engine_version: "1.4.0", code_basis: ["IS 456:2000", "SP 16:1980"], status: "ok", stop_message: null, checks_passed: 2,

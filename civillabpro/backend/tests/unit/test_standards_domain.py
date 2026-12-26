@@ -62,6 +62,17 @@ def test_labels_that_cite_no_clause_are_not_citations(label):
     assert parse_ref(label) is None
 
 
+def test_the_cpheeo_manuals_are_cited_as_standards():
+    assert parse_ref("CPHEEO Water Supply Manual:1999, Table 2.1") == [Citation("CPHEEO Water Supply Manual", 1999, "Table 2.1")]
+    cits = parse_ref("CPHEEO Water Supply Manual:1999, Cl. 2.2.7.4, 2.2.7.3")
+    assert [(c.standard, c.clause) for c in cits] == [("CPHEEO Water Supply Manual:1999", "Cl. 2.2.7.4"), ("CPHEEO Water Supply Manual:1999", "Cl. 2.2.7.3")]
+    assert [normalise_designation(x) for x in ["cpheeo water supply manual", "CPHEEO  Sewerage Manual"]] == [
+        "CPHEEO Water Supply Manual", "CPHEEO Sewerage Manual"]
+    assert split_standard("CPHEEO Water Supply Manual:1999") == ("CPHEEO Water Supply Manual", 1999)
+    assert normalise_clause("table 2.1") == "Table 2.1" and normalise_clause("Table 5.3A") == "Table 5.3A"
+    assert parse_ref("CPHEEO") is None  # the body alone names no manual
+
+
 def test_clauses_and_designations_as_typed():
     assert [normalise_clause(x) for x in ["cl 26.5.1.1", "26.5.1.1(a)", "Clause 5", "table 19", "Fig 4", "figure 4", "annex g-1.1", "Annex D",
                                           "Section 34", "xyz", "Cl.", ""]] == [

@@ -45,6 +45,8 @@ class ElementOut(BaseModel):
     limitations: list[str]
     defaults: dict[str, Any]
     input_schema: dict[str, Any]
+    discipline: str = Field("structural", description="structural or water (D93)")
+    member: bool = Field(True, description="A structural member: the number of members and their marks, a schedule, quantities and a drawing")
 
 
 class DesignSave(BaseModel):

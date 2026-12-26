@@ -4,7 +4,7 @@ The standards the engines implement: their status, the clauses taken, every plac
 
 **The comparison with a printed copy is not required** (decision D53, 9 December 2026: STR-009 dropped). The "To cross-check" lists stay as the record of which values rest on the text as commonly published and on secondary sources; nothing in them has been compared with a printed, amended copy.
 
-Status last checked: 16 November 2026. Column clauses added 17 November 2026; slab and footing clauses 18 November 2026; estimation rules 21 November 2026; the standards library's reading of references 6 December 2026.
+Status last checked: 16 November 2026. Column clauses added 17 November 2026; slab and footing clauses 18 November 2026; estimation rules 21 November 2026; the standards library's reading of references 6 December 2026; the CPHEEO manual's population forecast 26 December 2026.
 
 ## IS 456:2000, Plain and reinforced concrete: code of practice (fourth revision)
 
@@ -1669,6 +1669,48 @@ The register implements no clause of any code. Its rules are those of common pra
 * The statuses and purposes a department or client uses (CPWD, the state PWDs, a railway or a private client may have their own list and codes, R-series or letters): these are common ones, and a list of the organisation's own is not yet configurable.
 * ISO 9001, Cl. 7.5.3, as commonly published: whether the register's record (each revision kept, superseded marked, distribution recorded by transmittal with its receipt) meets an auditor's reading of "control of documented information", and whether the retention of superseded revisions needs a period stated.
 * Whether a client or consultant's contract asks for a transmittal's acknowledgement within a time, or a format of its own (interpretation 244 records a receipt, not a deadline).
+
+## CPHEEO Water Supply Manual:1999, Manual on water supply and treatment (third edition, revised and updated)
+
+| | |
+|---|---|
+| Publisher | Central Public Health and Environmental Engineering Organisation, Ministry of Urban Development (now Housing and Urban Affairs), Government of India |
+| Status | Not checked. The third edition of 1999 is the edition commonly cited for design; secondary sources report a revised manual issued later by the ministry, whose clause and table numbers may differ. The built-in register enters the 1999 edition "not checked" until the organisation confirms which edition its projects follow. |
+| Designation | `CPHEEO Water Supply Manual:1999` (the library reads `CPHEEO Water Supply Manual` and `CPHEEO Sewerage Manual` as designations, with a year after a colon, like an IS code; tables may be numbered with a dot, `Table 2.1`) |
+| Used by | population forecast engine 1.0.0 (WAT-001); demand, transmission mains, reservoirs and networks to follow |
+
+The code text was not read (D53): the clause numbers and the values of Table 2.1 are as commonly published in textbooks and course notes of public health engineering, and are listed below to be cross-checked.
+
+### Clauses taken
+
+| Clause | Subject | Where |
+|---|---|---|
+| Table 2.1 | design periods of the components of a scheme, years: storage by dams 50; infiltration works 30; pump house (civil works) 30; electric motors and pumps 15; treatment units 15; pipe connections to service reservoirs and mains 30; raw and clear water conveying mains 30; service reservoirs (overhead and ground level) 15; distribution system 30 | `cpheeo.DESIGN_PERIODS`, population check `design_period` |
+| Cl. 2.2.7.1 | arithmetical increase, P = P_c + n x_m | `cpheeo.arithmetic` |
+| Cl. 2.2.7.2 | incremental increase, P = P_c + n x_m + n (n + 1) / 2 y_m | `cpheeo.incremental` |
+| Cl. 2.2.7.3 | geometrical increase, P = P_c (1 + r_g)^n | `cpheeo.geometric`, `cpheeo.geometric_mean_rate` |
+| Cl. 2.2.7.4 | decreasing rate of growth: the rate of the last interval falls by the mean fall in each later interval | `cpheeo.decreasing_rate_steps`, `cpheeo.decreasing_rate` |
+| Cl. 2.2.7.8 | logistic curve through three census figures at equal intervals: P_s = (2 P_0 P_1 P_2 - P_1^2 (P_0 + P_2)) / (P_0 P_2 - P_1^2), m = (P_s - P_0) / P_0, n = (1 / t_1) ln[P_0 (P_s - P_1) / (P_1 (P_s - P_0))], P = P_s / (1 + m exp[n (t - t_0)]) | `cpheeo.logistic_fit`, `Logistic.at` |
+
+The manual's other methods (graphical extension, the ratio and correlation method, comparison with similar towns, the component or master plan method) need data outside a census series, and are not implemented: the forecast's limitations say so, and an engineer who uses one enters it as a figure where the demand is worked out.
+
+### Population forecast: interpretations
+
+246. **The census series.** The figures are the town's census populations at equal intervals (commonly ten years), oldest first, at least three and at most fifteen; a series with a missing or extra census (1991, 2001, 2016) is refused rather than interpolated, since every method of Cl. 2.2.7 takes its increases per interval. Each figure is a whole number of persons from 1 to 10^8. The base year (the year the scheme is expected to be commissioned) is not before the last census, and the intermediate stage, if any, is before the end of the design period. The forecast is of the resident population the census counts: a floating population (pilgrims, tourists, commuters) and institutions are added where the demand is worked out, and the sheet says so.
+247. **Intervals from the last census.** A year t is n = (t - t_c) / T intervals after the last census t_c, T the interval; n need not be whole (2058 is 4.7 decades after 2011), and the formulas of the arithmetical, incremental and geometrical methods take it as it is. The decreasing rate method works interval by interval: for a part interval it compounds the next interval's rate over the part, P = P_j (1 + r_(j+1))^(n - j), so that its forecast is continuous in t and equals the interval-by-interval figure at whole intervals. The base year is forecast too (n = 0 when it is the year of the last census, the census figure itself).
+248. **The geometrical rate.** The rate of growth of an interval is its increase over the population at its start; r_g is the geometric mean of the rates, the k-th root of their product, as commonly taught for Cl. 2.2.7.3 (some texts take the arithmetic mean, which gives a larger forecast; the sheet shows the rates, so either may be checked). A fall in any interval (a rate of nought or less) has no geometric mean: the method does not apply and the sheet says why.
+249. **The decreasing rate.** The fall of the rate over each pair of intervals is averaged (d_m, the mean of the falls, rises counting as negative falls). The rate of each later interval is the one before less d_m, held at nought once it reaches nought: a population that stops growing by the method does not shrink. If d_m is nought or less (the rate has not fallen on the mean) the method's premise fails and it does not apply.
+250. **The logistic curve's three figures.** The curve is fitted through the first, middle and last census figures, which are equally spaced when their count is odd; with an even count the earliest is dropped, so that the three are equally spaced and the latest data kept. A saturation exists only if P_1^2 > P_0 P_2 (growth slowing against a geometrical progression) and the saturation found is above the last figure; otherwise the method does not apply. The manual's form with natural logarithms is used; the hand check works it with common logarithms, an independent route to the same curve.
+251. **The figure adopted.** The engineer adopts one method's forecast, or the mean of the methods that apply (the default, common practice where no method is preferred on the town's history). A method that gives no population (nought or less) by a year asked for does not apply, like one whose premise fails. If the method adopted does not apply the calculation stops and says why; if none applies it stops too. The spread of the methods at the design year, (P_max - P_min) / P_mean, is reported so the engineer sees how far the methods disagree; it is information, not a check. The design period entered is checked against Table 2.1 for the component the forecast is for: shorter than the table's period is not OK, longer is allowed.
+
+### Population forecast: to cross-check against a printed copy
+
+* The clause numbers 2.2.7.1 to 2.2.7.4 and 2.2.7.8 against the 1999 edition, and their numbers in the revised manual if the organisation follows it.
+* Table 2.1's components and periods, and whether the revised manual changes any (the period for pumps and for service reservoirs in particular), and whether it asks for an intermediate stage of a stated length.
+* Cl. 2.2.7.3: whether the manual takes the geometric or the arithmetic mean of the rates (interpretation 248).
+* Cl. 2.2.7.4: whether the manual holds the rate at nought or lets it go negative, and how it treats a part interval (interpretations 247 and 249).
+* Cl. 2.2.7.8: which three census figures the manual takes for the logistic curve with an even number of censuses (interpretation 250).
+* Whether the manual recommends a method, or the mean, for a town of a given size or kind (interpretation 251).
 
 ## Sources consulted for status
 

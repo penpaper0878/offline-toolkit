@@ -1,6 +1,7 @@
 // End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam (check its deflection and
 // crack width by calculation, revise it and compare the revisions with the screen and with each other, print it from the browser), a column, a circular column with a helix, a slab (its deflection calculated), a floor of slab panels (its deflection calculated),
-// isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a pile cap, a pile cap for columns in a line, a continuous beam (by coefficients and by elastic analysis, its deflection calculated), save, import a schedule of rates,
+// isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a pile cap, a pile cap for columns in a line, a continuous beam (by coefficients and by elastic analysis, its deflection calculated), save, forecast a town's population
+// (water engineering) and save it, import a schedule of rates,
 // write a rate analysis, reprice it and see an estimate priced from it offered the new rate, write an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
 // the link, the reviewer sets a password from it) who issues it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
@@ -615,6 +616,33 @@ let browser = null;
   await page.getByText('Bar schedule', { exact: true }).first().click();
   await page.waitForTimeout(500);
   await shot('continuous-elastic-3-bbs');
+
+  step('water engineering: a population forecast by the five methods of the CPHEEO manual, saved in the project (WAT-001)');
+  await page.getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: /Water engineering/ }).click();
+  await page.getByRole('link', { name: 'New population forecast' }).click();
+  await page.getByLabel('Town or scheme').waitFor({ timeout: 15000 });
+  if (await page.getByLabel('Number of members').count()) throw new Error('a population forecast asks for members');
+  if (await page.locator('[data-ribbon="xlsx"]').count()) throw new Error('a population forecast offers a bar schedule');
+  await page.getByText('Population in 2058', { exact: true }).first().waitFor({ timeout: 15000 }); // the key result, by the mean of the methods
+  await page.getByText('Charts', { exact: true }).first().click();
+  await page.getByRole('img', { name: /Population forecast, Sahyadri Nagar/ }).first().waitFor({ timeout: 15000 });
+  await page.getByLabel('Design period', { exact: true }).fill('20'); // shorter than Table 2.1's 30 years for a distribution system
+  await page.getByLabel('Design period', { exact: true }).press('Tab');
+  await page.getByText(/Not OK/).first().waitFor({ timeout: 15000 });
+  await page.getByLabel('Design period', { exact: true }).fill('30');
+  await page.getByLabel('Design period', { exact: true }).press('Tab');
+  await page.getByText('Calculation', { exact: true }).first().click();
+  await page.getByRole('heading', { name: /Logistic curve/ }).first().scrollIntoViewIfNeeded({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  await shot('16-population-forecast');
+  await page.keyboard.press('Control+s');
+  await page.waitForURL('**/designs/*', { timeout: 10000 });
+  await page.getByText(/saved/i).first().waitFor();
+  {
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('[data-ribbon="pdf"]').click()]);
+    await dl.saveAs(`${out}/export-population-forecast.pdf`);
+    console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-population-forecast.pdf`).size);
+  }
 
   step('quantity estimation: a schedule of rates, a rate analysis and an estimate');
   const fs = require('fs');

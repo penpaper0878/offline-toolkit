@@ -15,8 +15,8 @@ export interface ModuleEntry {
 export const MODULES: ModuleEntry[] = [
   { id: "dashboard", title: "Dashboard", path: "/", phase: 1, status: "available", summary: "Projects, design status and recent activity" },
   { id: "projects", title: "Projects", path: "/projects", phase: 1, status: "available", summary: "Project register and design files" },
-  { id: "structural", title: "Structural design", path: "/structural", phase: 1, status: "available", summary: "IS 456 members: beams, continuous beams, rectangular and circular columns, slabs, isolated, combined, trapezoidal and strap footings" },
-  { id: "water", title: "Water engineering", phase: 3, status: "planned", summary: "Demand, networks, reservoirs, pumping (CPHEEO)" },
+  { id: "structural", title: "Structural design", path: "/structural", phase: 1, status: "available", summary: "IS 456 members: beams, columns, slabs, footings, pile caps, retaining walls and stairs" },
+  { id: "water", title: "Water engineering", path: "/water", phase: 3, status: "available", summary: "Population forecast to the CPHEEO manual; demand, networks, reservoirs and pumping to follow" },
   { id: "sewerage", title: "Sewerage engineering", phase: 4, status: "planned", summary: "Sewer networks, STP, pumping stations" },
   { id: "highway", title: "Highway engineering", phase: 5, status: "planned", summary: "Pavement and geometric design (IRC, MoRTH)" },
   { id: "estimation", title: "Quantity estimation", path: "/estimation", phase: 2, status: "available", summary: "Estimates priced from schedules of rates and rate analyses, quantities measured or taken from designs" },

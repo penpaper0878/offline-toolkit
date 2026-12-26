@@ -68,7 +68,7 @@ export function ProjectDetailPage() {
       )}
 
       <Card
-        title="Structural designs"
+        title="Designs"
         action={can("design:write") && elements.data?.map((e) => (
           <Button key={e.type} variant="contained" startIcon={<AddOutlined />} component={Link} to={`/projects/${p.id}/designs/new/${e.type}`}>New {e.title}</Button>
         ))}
@@ -76,14 +76,14 @@ export function ProjectDetailPage() {
         {designs.isLoading ? <div className="p-4 text-[var(--clp-ink-3)]">Loading designs</div>
           : (designs.data ?? []).length === 0 ? (
             <Empty title="No designs in this project yet">
-              <span>Start with a member; its calculation, bar schedule and drawing are produced together.</span>
+              <span>Start with a member, whose calculation, bar schedule and drawing are produced together, or a calculation such as a population forecast.</span>
             </Empty>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-[13px] border-collapse">
                 <thead>
                   <tr className="text-left text-[11px] text-[var(--clp-ink-3)] border-b border-[var(--clp-border)]">
-                    <th className="py-2 px-3 font-semibold">Member</th><th className="py-2 px-2 font-semibold">Rev.</th><th className="py-2 px-2 font-semibold">Result</th>
+                    <th className="py-2 px-3 font-semibold">Design</th><th className="py-2 px-2 font-semibold">Rev.</th><th className="py-2 px-2 font-semibold">Result</th>
                     <th className="py-2 px-2 font-semibold">Utilisation</th><th className="py-2 px-2 font-semibold">Review</th><th className="py-2 px-2 font-semibold">Designed by</th>
                     <th className="py-2 px-2 font-semibold">Updated</th><th className="py-2 px-3" />
                   </tr>

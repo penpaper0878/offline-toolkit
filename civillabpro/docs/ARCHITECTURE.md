@@ -70,7 +70,7 @@ Why a monolith: the modules share one transactional record (a project and what h
 Dependencies point inwards only. `tests/unit/test_architecture.py` fails the build if:
 
 * anything under `app/engineering/` or `app/modules/*/domain/` imports FastAPI, Starlette, SQLAlchemy, Alembic or an export library;
-* the kernel imports a module, or a module's domain imports another module.
+* the kernel imports a module, or a module's domain imports another module. One exception: the design registry (`structural/domain/registry.py`) imports the other disciplines' domains, since it is every discipline's list of elements (D93); a test checks that no other domain file does.
 
 Pydantic is allowed in the domain: it is the value-object and validation library, and its JSON schema is what the client builds the input form from.
 
@@ -85,7 +85,7 @@ Pydantic is allowed in the domain: it is the value-object and validation library
 | transfer | project archives (export, import) and the database backup | built |
 | standards | register of standards, clause index (the engines' citations and the organisation's entries), search, notes, bookmarks | built (0.8.0; Ctrl K search, amendments in the import and export, status check reminders at 0.9.0) |
 | estimation | schedules of rates, rate analyses, estimates (measurement, design quantities, abstract), measurement book, running account and final bills | built (0.8.0) |
-| water | demand, networks, reservoirs, pumping, treatment | designed |
+| water | demand, networks, reservoirs, pumping, treatment; its engines are elements of the design registry (3.3), saved and issued by the structural context | built: population forecast (WAT-001); the rest designed |
 | sewerage | sewer networks, STP process design, pumping | designed |
 | highway | pavement, geometry, drainage, road inventory | designed |
 | lims | samples, tests, NABL reports, verification | designed |
@@ -112,6 +112,8 @@ The slab and the footing (0.3.0) were the second test. Each was a domain module,
 The combined footing (0.6.0) was the third: a domain module, its detailing, a hand check and a registry entry, with three drawing views and two charts through the shared contract and no change outside the domain.
 
 Adding a column, slab or footing is therefore: a domain module, a hand check, a registry entry. No endpoint, migration, exporter or screen. The same pattern is the template for the water, sewerage and highway engines.
+
+The population forecast (WAT-001) was the test of that last sentence, and the registry became every discipline's (D93). An element declares its `discipline` (structural, water) and whether it is a `member`. A calculation that is not a member takes no members and has no schedule, take-off or drawing: the registry leaves the group's fields out of its schema, and the workspace leaves those panels and exports out. Its engine lives in its discipline's domain (`app/modules/water/domain/`), and the registry imports it, the one import across domains the architecture test allows. The water screen is the structural screen's component filtered to water (`DisciplinePage`). Its designs are rows of `structural_designs`, reached through the same endpoints. The structural context is, in effect, the design context; renaming it would break the archive format and every migration for a word, so it keeps its name. The shared changes were to the chart contract, for every element: an axis of years not from nought, and a series' place in the palette, ink and dashes (`exports/chart_layout.py` lays them out for the PDF and Word).
 
 Design groups (STR-028) went the other way: a feature for every element, made once in the registry. `ElementSpec` adds two fields to every element's schema (the number of members and their marks, after its `mark`), takes them off before the engine runs and applies them to its result (`domain/groups.py`): the schedule and quantities for all the members. The fields carry `quiet_default`, so a value left out reads as the default and a report prints them only away from it; a design saved before them is one member. The result is stored with the totals, so the estimate, the comparison and the exports needed no change of their own beyond showing the members.
 
@@ -279,15 +281,17 @@ civillabpro/
     app/
       main.py                    assembles routers; optional client serving
       core/                      config, database, security, errors, dependencies, logs, telemetry (request ids, access log), metrics
-      engineering/               trace, is456, is456_slabs, continuous, rebar, drawing, rc_section   (pure)
+      engineering/               trace, is456, is456_slabs, continuous, rebar, drawing, rc_section, cpheeo   (pure)
       assets/fonts/              report fonts
       modules/
         identity/                models, schemas, permissions, service, router, logo (the letterhead's logo, checked and normalised)
         projects/                models, schemas, service, router, access (who opens a project: the one place that decides)
         structural/
           domain/                beam, continuous_beam, column, circular_column, slab, slab_panels, footings, pile_cap, combined_pile_cap, retaining_wall, staircase, dog_legged_stair, open_well_stair, stair_across and their detailing, registry   (pure)
-          exports/               pdf_report, docx_report, raster (its pictures), bbs_xlsx, dxf, letterhead (shared with estimation)
+          exports/               pdf_report, docx_report, raster (its pictures), chart_layout, bbs_xlsx, dxf, letterhead (shared with estimation)
           models, schemas, service, router
+        water/
+          domain/                population (the forecast), entered in the structural registry   (pure)
         dashboard/               router (read models, search)
         system/                  router (health, metrics, client error reports)
         transfer/                schemas, service, router (project archive, database backup)

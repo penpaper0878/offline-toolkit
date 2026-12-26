@@ -40,7 +40,7 @@ router = APIRouter(tags=["structural"])
 def elements(_: User = Depends(require(P.DESIGN_READ))) -> list[ElementOut]:
     return [
         ElementOut(type=e.type, title=e.title, description=e.description, engine_version=e.engine_version, code_basis=list(e.code_basis),
-                   limitations=list(e.limitations), defaults=e.defaults(), input_schema=e.input_schema())
+                   limitations=list(e.limitations), defaults=e.defaults(), input_schema=e.input_schema(), discipline=e.discipline, member=e.member)
         for e in ELEMENTS.values()
     ]
 
@@ -115,10 +115,18 @@ def _docx(db: Session, user: User, design: StructuralDesign, snap: dict[str, Any
                     headers={"Content-Disposition": _filename(design, "_report.docx", None if snap is None else snap["revision"])})
 
 
+def _none(design: StructuralDesign, what: str) -> str:
+    """Why a design has no bar schedule or drawing: a calculation that is not a member has none (D93), a member stopped before detailing."""
+    spec = ELEMENTS.get(design.element_type)
+    if spec is not None and not spec.member:
+        return f"A {spec.title.lower()} has no {what}: it is a calculation, not a member."
+    return f"This design has no {what}: the calculation stopped before detailing."
+
+
 def _bbs(db: Session, user: User, design: StructuralDesign, snap: dict[str, Any] | None) -> Response:
     result = design.result if snap is None else snap["result"]
     if not result.get("bbs"):
-        raise Conflict("This design has no bar schedule: the calculation stopped before detailing.")
+        raise Conflict(_none(design, "bar schedule"))
     data = build_bbs_xlsx(title_block(db, user, design, snap), result["bbs"])
     return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": _filename(design, "_bbs.xlsx", None if snap is None else snap["revision"])})
@@ -127,7 +135,7 @@ def _bbs(db: Session, user: User, design: StructuralDesign, snap: dict[str, Any]
 def _dxf(design: StructuralDesign, snap: dict[str, Any] | None) -> Response:
     result = design.result if snap is None else snap["result"]
     if not result.get("drawing"):
-        raise Conflict("This design has no drawing: the calculation stopped before detailing.")
+        raise Conflict(_none(design, "drawing"))
     return Response(build_dxf(result["drawing"]), media_type="application/dxf", headers={"Content-Disposition": _filename(design, ".dxf", None if snap is None else snap["revision"])})
 
 

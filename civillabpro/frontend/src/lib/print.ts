@@ -4,7 +4,9 @@ import { fmt } from "./format";
 
 export interface InputRow { key: string; title: string; value: string; unit: string }
 
-const plain = (v: unknown): string => (v === null || v === undefined || v === "" ? "-" : typeof v === "number" ? fmt(v, Number.isInteger(v) ? 0 : 2) : String(v));
+/** A value as entered; a year (a field marked `year`) without a thousands separator. */
+const plain = (v: unknown, year = false): string => (v === null || v === undefined || v === "" ? "-"
+  : typeof v === "number" ? (year ? String(Math.round(v)) : fmt(v, Number.isInteger(v) ? 0 : 2)) : String(v));
 
 /**
  * The inputs for print, grouped as the property grid groups them, in its order. Hidden fields are left out. A blank optional field
@@ -20,14 +22,14 @@ export function inputGroups(props: Record<string, SchemaProp>, values: Values): 
     let value: string;
     if (Array.isArray(v)) {
       const cols = Object.entries(core.items?.properties ?? {});
-      value = v.map((row: Record<string, unknown>, i) => `${i + 1}. ` + cols.map(([k, c]) => `${(c.title ?? k).toLowerCase()} ${plain(row?.[k])}${c.unit ? ` ${c.unit}` : ""}`).join(", ")).join("\n") || "none";
+      value = v.map((row: Record<string, unknown>, i) => `${i + 1}. ` + cols.map(([k, c]) => `${(c.title ?? k).toLowerCase()} ${plain(row?.[k], !!c.year)}${c.unit ? ` ${c.unit}` : ""}`).join(", ")).join("\n") || "none";
     } else if (typeof v === "boolean") {
       value = v ? "Yes" : "No";
     } else if (v === null || v === undefined || v === "") {
       const means = p.description ?? core.description ?? (p.blank ? `blank: ${p.blank}` : "");
       value = means ? `- (${means})` : "-";
     } else {
-      value = p.labels?.[String(v)] ?? core.labels?.[String(v)] ?? plain(v);
+      value = p.labels?.[String(v)] ?? core.labels?.[String(v)] ?? plain(v, !!(p.year ?? core.year));
     }
     const group = p.group ?? "Input";
     if (!groups.has(group)) groups.set(group, []);

@@ -37,13 +37,26 @@ def test_engineering_kernel_does_not_depend_on_modules():
             assert not name.startswith("app.modules") and not name.startswith("app.core"), f"{f.name} imports {name}"
 
 
+# The element registry assembles every discipline's engines (D93): it alone may reach another module's domain, and only its domain.
+REGISTRY = APP / "modules" / "structural" / "domain" / "registry.py"
+
+
 def test_domain_code_reaches_only_the_kernel_and_its_own_module():
     for domain in (APP / "modules").glob("*/domain"):
         module = domain.parent.name
         for f in domain.rglob("*.py"):
             for name in _imports(f):
-                if name.startswith("app."):
-                    assert name.startswith(("app.engineering", f"app.modules.{module}.domain")), f"{f.name} imports {name}"
+                if not name.startswith("app."):
+                    continue
+                if f == REGISTRY and name.startswith("app.modules.") and name.split(".")[3:4] == ["domain"]:
+                    continue
+                assert name.startswith(("app.engineering", f"app.modules.{module}.domain")), f"{f.name} imports {name}"
+
+
+def test_only_the_registry_reaches_another_disciplines_engines():
+    reaching = {f for domain in (APP / "modules").glob("*/domain") for f in domain.rglob("*.py")
+                if any(n.startswith("app.modules.") and not n.startswith(f"app.modules.{domain.parent.name}.") for n in _imports(f))}
+    assert reaching == {REGISTRY}
 
 
 # Contexts reach each other's tables only through services. The user is the actor every service takes, so identity's models are

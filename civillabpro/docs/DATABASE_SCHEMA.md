@@ -502,12 +502,12 @@ These are the designs the modules will be built against. Each becomes real, and 
 | Table | Key columns | Purpose |
 |---|---|---|
 | water_schemes | project_id, name, design_year, base_population | |
-| population_forecasts | scheme_id, method, census json, result json | |
+| ~~population_forecasts~~ | | **not built** (D93): a population forecast is an element of the design registry, saved as a row of `structural_designs` (element type `population_forecast`, its census and choices in `inputs`, every method's figures in `result`), with its revisions and approval |
 | demand_calculations | scheme_id, per_capita_lpcd, fire_demand, peak_factors json, result json | |
 | network_nodes | scheme_id, label, kind (junction, reservoir, tank), elevation, demand, geom | |
 | network_links | scheme_id, label, kind (pipe, pump, valve), from_node, to_node, length, diameter, material, roughness, geom | |
 | network_runs | scheme_id, job_id, scenario, result json | HGL / EGL results |
-| water_designs | scheme_id, element_type (esr, gsr, sump, intake, pump, wtp_unit), inputs json, result json | uses the same registry pattern as structural |
+| water_designs | scheme_id, element_type (esr, gsr, sump, intake, pump, wtp_unit), inputs json, result json | likely not built: the registry serves every discipline (D93), so these are rows of `structural_designs`; revisit with WAT-030 if a scheme's network needs to tie them together |
 
 ### Sewerage engineering (phase 4)
 | Table | Key columns | Purpose |

@@ -1,0 +1,162 @@
+"""Rules of the CPHEEO Manual on Water Supply and Treatment (third edition, 1999), as commonly published.
+
+The Central Public Health and Environmental Engineering Organisation's manual is the reference for water supply schemes in India.
+This module holds what the engines take from it: the design periods of the components of a scheme (Table 2.1) and the methods of
+forecasting a town's population from its census figures (Cl. 2.2.7). One function per method, named for what it computes, with
+the clause in its docstring. The clause numbers are as commonly published and have not been compared with a printed copy of the
+manual (see docs/CODE_REGISTER.md).
+
+The census figures are taken at equal intervals (the decennial census: ten years). Each method projects from the latest census
+figure by n intervals, n = (t - t_last) / T, which need not be whole (interpretation 247).
+
+Pure Python: no framework imports are allowed in ``app.engineering``.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+CODE = "CPHEEO Water Supply Manual:1999"
+
+# Table 2.1: design periods of the components of a water supply scheme, in years
+DESIGN_PERIODS: dict[str, tuple[str, int]] = {
+    "dams": ("Storage by dams", 50),
+    "infiltration": ("Infiltration works", 30),
+    "pump_house": ("Pumping: pump house (civil works)", 30),
+    "pumps": ("Pumping: electric motors and pumps", 15),
+    "treatment": ("Water treatment units", 15),
+    "connections": ("Pipe connections to the several treatment units and other small appurtenances", 30),
+    "mains": ("Raw water and clear water conveying mains", 30),
+    "reservoirs": ("Clear water reservoirs at the head works, balancing tanks and service reservoirs", 15),
+    "distribution": ("Distribution system", 30),
+}
+
+METHODS = ("arithmetic", "incremental", "geometric", "decreasing_rate", "logistic")
+METHOD_LABELS = {
+    "arithmetic": "Arithmetical increase",
+    "incremental": "Incremental increase",
+    "geometric": "Geometrical increase",
+    "decreasing_rate": "Decreasing rate of growth",
+    "logistic": "Logistic curve",
+}
+METHOD_CLAUSES = {
+    "arithmetic": "Cl. 2.2.7.1",
+    "incremental": "Cl. 2.2.7.2",
+    "geometric": "Cl. 2.2.7.3",
+    "decreasing_rate": "Cl. 2.2.7.4",
+    "logistic": "Cl. 2.2.7.8",
+}
+
+
+def design_period(component: str) -> int:
+    """The design period of a component of the scheme, in years (Table 2.1)."""
+    return DESIGN_PERIODS[component][1]
+
+
+def increases(pops: Sequence[float]) -> list[float]:
+    """The increase over each census interval, x_i = P_(i+1) - P_i (Cl. 2.2.7.1)."""
+    return [b - a for a, b in zip(pops, pops[1:], strict=False)]
+
+
+def incremental_increases(pops: Sequence[float]) -> list[float]:
+    """The change of the increase from one interval to the next, y_i = x_(i+1) - x_i (Cl. 2.2.7.2)."""
+    return increases(increases(pops))
+
+
+def growth_rates(pops: Sequence[float]) -> list[float]:
+    """The rate of growth over each interval as a fraction of the population at its start, r_i = x_i / P_i (Cl. 2.2.7.3)."""
+    return [x / p for x, p in zip(increases(pops), pops, strict=False)]
+
+
+def arithmetic(p_last: float, mean_increase: float, n: float) -> float:
+    """Arithmetical increase, P_n = P + n x (Cl. 2.2.7.1): the population grows by the mean increase of the census intervals in
+    each interval."""
+    return p_last + n * mean_increase
+
+
+def incremental(p_last: float, mean_increase: float, mean_incremental: float, n: float) -> float:
+    """Incremental increase, P_n = P + n x + n (n + 1) / 2 y (Cl. 2.2.7.2): the increase itself changes by the mean incremental
+    increase y in each interval."""
+    return p_last + n * mean_increase + n * (n + 1) / 2 * mean_incremental
+
+
+def geometric_mean_rate(rates: Sequence[float]) -> float:
+    """The geometric mean of the rates of growth per interval, r = (r_1 r_2 ... r_k)^(1/k) (Cl. 2.2.7.3). Every rate must be positive
+    (interpretation 248)."""
+    if not rates or any(r <= 0 for r in rates):
+        raise ValueError("The geometric mean needs a positive rate of growth in every interval.")
+    return math.exp(sum(math.log(r) for r in rates) / len(rates))
+
+
+def geometric(p_last: float, rate: float, n: float) -> float:
+    """Geometrical increase, P_n = P (1 + r)^n (Cl. 2.2.7.3): the population grows by the same fraction in each interval."""
+    return p_last * (1 + rate) ** n
+
+
+@dataclass(frozen=True)
+class RateStep:
+    """One interval of the decreasing rate of growth method."""
+
+    start: float  # the year it starts
+    rate: float  # the rate of growth over the interval, a fraction
+    population: float  # at its end
+
+
+def decreasing_rate_steps(p_last: float, t_last: float, interval: float, last_rate: float, mean_decrease: float, intervals: int) -> list[RateStep]:
+    """Decreasing rate of growth (Cl. 2.2.7.4): the rate of growth falls in each interval by the mean fall of the census intervals'
+    rates, and the population grows by the rate in its interval. The rate is not taken below nothing: the population then stays
+    as it is (interpretation 249)."""
+    steps: list[RateStep] = []
+    p, r = p_last, last_rate
+    for i in range(intervals):
+        r = max(r - mean_decrease, 0.0)
+        p = p * (1 + r)
+        steps.append(RateStep(t_last + i * interval, r, p))
+    return steps
+
+
+def decreasing_rate(p_last: float, last_rate: float, mean_decrease: float, n: float) -> float:
+    """The population n intervals after the last census by the decreasing rate of growth (Cl. 2.2.7.4); a part interval grows at
+    its interval's rate, compounded over the part (interpretation 247)."""
+    whole = math.floor(n + 1e-9)
+    steps = decreasing_rate_steps(p_last, 0.0, 1.0, last_rate, mean_decrease, whole + 1)
+    p = steps[whole - 1].population if whole >= 1 else p_last
+    part = n - whole
+    return p * (1 + steps[whole].rate) ** part if part > 1e-9 else p
+
+
+@dataclass(frozen=True)
+class Logistic:
+    """The logistic curve through three census figures at equal intervals, P = P_s / (1 + m e^(n (t - t_0))) (Cl. 2.2.7.8)."""
+
+    t0: float
+    p0: float
+    p1: float
+    p2: float
+    interval: float  # t_1 - t_0 = t_2 - t_1, years
+    saturation: float  # P_s
+    m: float
+    n: float  # per year; negative
+
+    def at(self, t: float) -> float:
+        return self.saturation / (1 + self.m * math.exp(self.n * (t - self.t0)))
+
+
+def logistic_fit(t0: float, p0: float, p1: float, p2: float, interval: float) -> Logistic | None:
+    """The logistic curve through P_0, P_1 and P_2 at t_0, t_0 + t_1 and t_0 + 2 t_1 (Cl. 2.2.7.8):
+
+    P_s = (2 P_0 P_1 P_2 - P_1^2 (P_0 + P_2)) / (P_0 P_2 - P_1^2),  m = (P_s - P_0) / P_0,
+    n = (1 / t_1) ln[P_0 (P_s - P_1) / (P_1 (P_s - P_0))].
+
+    None where no such curve rises to a saturation above P_2: the figures must increase and P_1^2 exceed P_0 P_2, the growth slowing
+    against a geometrical progression (interpretation 250)."""
+    if not (0 < p0 < p1 < p2) or p1 * p1 <= p0 * p2:
+        return None
+    ps = (2 * p0 * p1 * p2 - p1 * p1 * (p0 + p2)) / (p0 * p2 - p1 * p1)
+    if not math.isfinite(ps) or ps <= p2:
+        return None
+    m = (ps - p0) / p0
+    n = math.log(p0 * (ps - p1) / (p1 * (ps - p0))) / interval
+    return Logistic(t0, p0, p1, p2, interval, ps, m, n)

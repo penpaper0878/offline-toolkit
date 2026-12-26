@@ -40,10 +40,11 @@ def test_every_element_reports_in_word_what_the_pdf_has(element_type):
     checks = [it for it in items if it["kind"] == "check"]
     assert [c for c in cells if c in ("OK", "Not OK")] == ["OK" if it["ok"] else "Not OK" for it in checks]  # every verdict, in order
     assert all(s["title"] in cells for s in result["sheet"]["sections"]) and all(k["label"] in cells for k in result["key_results"])
-    assert sum(1 for c in cells if c.startswith("IS ")) >= sum(1 for it in items if it["ref"].startswith("IS "))  # every clause reference
+    codes = ("IS ", "CPHEEO ")
+    assert sum(1 for c in cells if c.startswith(codes)) >= sum(1 for it in items if it["ref"].startswith(codes))  # every clause reference
     if result.get("bbs"):
         assert f"{result['bbs']['total_weight_kg']:.2f}" in cells and all(it["mark"] in cells for it in result["bbs"]["items"])
-    pictures = len(result["drawing"]["views"]) + len(result.get("charts") or [])
+    pictures = len((result.get("drawing") or {}).get("views", [])) + len(result.get("charts") or [])  # a calculation has no drawing
     assert len(doc.inline_shapes) == pictures > 0
 
 
@@ -93,3 +94,22 @@ def test_turned_text_reads_upwards_and_charts_draw_their_series():
     blues = sum(n for n, (r, g, b) in img.getcolors(1 << 24) if b > 180 and r < 90)
     oranges = sum(n for n, (r, g, b) in img.getcolors(1 << 24) if r > 200 and 80 < g < 130 and b < 80)
     assert blues > 200 and oranges > 20  # the capacity curve and the design points
+
+
+def test_a_chart_against_the_years_keeps_each_methods_colour_and_wraps_its_legend():
+    from app.modules.structural.exports import chart_layout as cl
+
+    _, result = calculate("population_forecast", {})
+    chart = result["charts"][0]
+    f = cl.frame(chart, 480, 260)
+    assert f.x_ticks()[0] >= 1960 and all(t == round(t) for t in f.x_ticks())  # the year axis starts near the census, not at nought
+    assert cl.tick_text(1980.0, chart["x"]) == "1980" and cl.tick_text(0.25, chart["y"]) == "0.25" and cl.axis_label(chart["x"]) == "Year"
+    rows = {y for _, _, y in f.legend}
+    assert len(f.legend) == len(chart["series"]) and len(rows) > 1  # eight entries do not fit on one line: they wrap
+    assert min(rows) > f.bottom + f.ph  # above the plot's top (y counts upwards)
+    colours = [cl.series_colour(i, s) for i, s in enumerate(chart["series"])]
+    assert colours[0] == cl.INK_MUTED and colours[1:6] == list(cl.SLOTS) and colours[6] == colours[7] == cl.INK_STRONG
+    assert cl.dashes([(0, 0), (10, 0)]) and all(len(seg) == 2 for seg in cl.dashes([(0, 0), (10, 0)]))
+    img = Image.open(io.BytesIO(chart_png(chart, 480, 260))).convert("RGB")
+    greens = sum(n for n, (r, g, b) in img.getcolors(1 << 24) if g > 150 and r < 60 and 120 < b < 220)
+    assert greens > 50  # the geometrical increase, in the third slot'

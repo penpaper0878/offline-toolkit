@@ -5,6 +5,41 @@ The titles are the engines' own step and check titles, not the code's text. The 
 """
 
 CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
+    "CPHEEO Water Supply Manual:1999": {
+        "": (("population_forecast",), ()),
+        "Cl. 2.2.7.1": (("population_forecast",), (
+            "Increase ... to ...",
+            "Mean increase per interval",
+            "Population in ...",
+        )),
+        "Cl. 2.2.7.2": (("population_forecast",), (
+            "Change of the increase, ... to ... on the interval before",
+            "Mean change of the increase per interval",
+            "Population in ...",
+        )),
+        "Cl. 2.2.7.3": (("population_forecast",), (
+            "Geometric mean of the rates of growth",
+            "Population in ...",
+            "Rate of growth ... to ...",
+        )),
+        "Cl. 2.2.7.4": (("population_forecast",), (
+            "Fall of the rate of growth, ... to ... on the interval before",
+            "Mean fall of the rate of growth per interval",
+            "Population in ...",
+            "Rate of growth ... to ...",
+        )),
+        "Cl. 2.2.7.8": (("population_forecast",), (
+            "Constant m",
+            "Constant n",
+            "Population in ...",
+            "Saturation population",
+        )),
+        "Table 2.1": (("population_forecast",), (
+            "Component designed for",
+            "Design period not less than Table 2.1's",
+            "Design period of the component",
+        )),
+    },
     "IS 1893 (Part 1):2016": {
         "": (("retaining_wall",), (
             "Safe bearing pressure in the earthquake, increased by the percentage entered (interpretation 202)",

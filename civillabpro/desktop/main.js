@@ -90,15 +90,18 @@ async function smoke(health) {
       code: 'SMOKE-' + Date.now() % 100000, name: 'Desktop smoke test', client: 'Self', state: 'Gujarat', project_type: 'building' }) })).json();
     const magic = { 'report.pdf': '%PDF', 'report.docx': 'PK', 'bbs.xlsx': 'PK', 'drawing.dxf': '  0' };
     const designs = {};
+    // a calculation that is not a member (a population forecast) has a report but no bar schedule or drawing (D93)
+    const member = Object.fromEntries((await (await api('/structural/elements', { headers: auth })).json()).map((e) => [e.type, e.member]));
     for (const [type, inputs] of [['beam', {}], ['continuous_beam', {}], ['continuous_beam', { analysis: 'elastic' }], ['column', {}], ['circular_column', {}], ['slab', {}], ['slab_panels', {}],
                                   ['footing', {}], ['combined_footing', {}], ['trapezoidal_footing', {}], ['strap_footing', {}],
                                   ['pile_cap', {}], ['combined_pile_cap', {}], ['retaining_wall', {}], ['staircase', {}], ['dog_legged_stair', {}],
-                                  ['open_well_stair', {}], ['stair_across', {}]]) {
+                                  ['open_well_stair', {}], ['stair_across', {}], ['population_forecast', {}]]) {
       const d = await (await api('/projects/' + project.id + '/designs', { method: 'POST', headers: { ...auth, ...json },
         body: JSON.stringify({ element_type: type, name: type + (inputs.analysis ? '-' + inputs.analysis : ''), inputs }) })).json();
       if (d.status !== 'ok') throw new Error(type + ' designed ' + d.status);
       const files = {};
       for (const [file, head] of Object.entries(magic)) {
+        if (!member[type] && (file === 'bbs.xlsx' || file === 'drawing.dxf')) continue;
         const bytes = new Uint8Array(await (await api('/designs/' + d.id + '/' + file, { headers: auth })).arrayBuffer());
         if (!String.fromCharCode(...bytes.slice(0, head.length)).startsWith(head)) throw new Error(type + ' ' + file + ' is not what it should be');
         files[file] = bytes.length;

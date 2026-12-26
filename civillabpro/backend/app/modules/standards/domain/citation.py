@@ -5,7 +5,10 @@ A reference names a standard and its edition, then the clauses taken: "IS 456:20
 one into the clauses it cites, each keyed as the library files it: "Cl. 26.5.1.1", "Table 16", "Fig. 4", "Annex D", "Annex D-1.2",
 "Section 34". A sub-clause's letter or number ("(b)", "(c)(1)") and a note ("Note 1") belong to the clause they follow: they are
 kept as the citation's detail and the clause is filed under its number. A label that names no standard ("Input", "Statics",
-"Interpretation 96") is not a citation. Pure: no framework imports.
+"Interpretation 96") is not a citation.
+
+Of other publishers' documents the parser reads the CPHEEO manuals (STD-005, WAT-001): "CPHEEO Water Supply Manual:1999, Cl. 2.2.7.1",
+"CPHEEO Water Supply Manual:1999, Table 2.1"; a table's number may have a chapter before it ("Table 2.1"). Pure: no framework imports.
 """
 
 from __future__ import annotations
@@ -13,22 +16,25 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-PREFIXES = ("IS", "SP")  # BIS codes and special publications; the register takes any designation, the parser these
+PREFIXES = ("IS", "SP", "CPHEEO")  # BIS codes, special publications and the CPHEEO manuals; the register takes any designation
 
 _STD = re.compile(r"^\s*(IS|SP)\s*[: ]?\s*(\d+)\s*(?:\(\s*part\s*-?\s*(\d+)\s*(?:/\s*sec(?:tion)?\s*-?\s*(\d+)\s*)?\)|part\s*-?\s*(\d+))?"
                   r"\s*(?::\s*(\d{4}))?\s*", re.I)
+# The CPHEEO manuals, by the service they cover: "CPHEEO Water Supply Manual", "CPHEEO Sewerage Manual"
+_MANUAL = re.compile(r"^\s*CPHEEO\s+(water\s+supply|sewerage)\s+manual\s*(?::\s*(\d{4}))?\s*", re.I)
+_MANUALS = {"water supply": "CPHEEO Water Supply Manual", "sewerage": "CPHEEO Sewerage Manual"}
 _SUB = r"((?:\s*\([a-z0-9]{1,4}\))*)"  # (b), (c)(1)
 _NUM = r"(\d+(?:\.\d+)*)"
 _ANNEX_CL = r"([A-H])(?:\s*-\s*(\d+(?:\.\d+)*))?"
 _ITEM = [
     ("Cl.", re.compile(rf"^(?:cl(?:ause)?\.?|clauses)\s*{_NUM}{_SUB}$", re.I)),
-    ("Table", re.compile(rf"^tables?\s*(\d+[A-Z]?){_SUB}$", re.I)),
+    ("Table", re.compile(rf"^tables?\s*(\d+(?:\.\d+)?[A-Z]?){_SUB}$", re.I)),
     ("Fig.", re.compile(rf"^fig(?:ure)?s?\.?\s*(\d+[A-Z]?){_SUB}$", re.I)),
     ("Annex", re.compile(rf"^annex(?:ure)?\s*{_ANNEX_CL}{_SUB}$", re.I)),
     ("Section", re.compile(rf"^section\s*(\d+){_SUB}$", re.I)),
 ]
 _BARE_NUM = re.compile(rf"^{_NUM}{_SUB}$")
-_BARE_NO = re.compile(rf"^(\d+[A-Z]?){_SUB}$")  # a table's, figure's or section's number
+_BARE_NO = re.compile(rf"^(\d+(?:\.\d+)?[A-Z]?){_SUB}$")  # a table's, figure's or section's number
 _BARE_ANNEX = re.compile(rf"^{_ANNEX_CL}{_SUB}$")
 _NOTE = re.compile(r"^notes?\s*\d*$", re.I)
 _SUB_ONLY = re.compile(r"^(?:\([a-z0-9]{1,4}\)\s*)+$", re.I)
@@ -43,21 +49,32 @@ def designation_of(prefix: str, number: str, part: str | None = None, section: s
     return d
 
 
-def normalise_designation(text: str) -> str:
-    """A designation as typed ("is456", "IS 875 part 1", "IS 875 (PART-1)") in the library's form; one of another body is kept as
-    typed with its spaces tidied. A year written with it is not part of the designation."""
+def _standard(text: str) -> tuple[str, int | None, int] | None:
+    """The standard a text starts with, in the library's form: its designation, its edition and where its name ends."""
     m = _STD.match(text)
-    if m and m.end() == len(text) and not m.group(6):
-        return designation_of(m.group(1), m.group(2), m.group(3) or m.group(5), m.group(4))
+    if m:
+        return designation_of(m.group(1), m.group(2), m.group(3) or m.group(5), m.group(4)), int(m.group(6)) if m.group(6) else None, m.end()
+    m = _MANUAL.match(text)
+    if m:
+        return _MANUALS[" ".join(m.group(1).lower().split())], int(m.group(2)) if m.group(2) else None, m.end()
+    return None
+
+
+def normalise_designation(text: str) -> str:
+    """A designation as typed ("is456", "IS 875 part 1", "IS 875 (PART-1)", "cpheeo water supply manual") in the library's form;
+    one of another body is kept as typed with its spaces tidied. A year written with it is not part of the designation."""
+    found = _standard(text)
+    if found and found[2] == len(text) and found[1] is None:
+        return found[0]
     return " ".join(text.split())
 
 
 def split_standard(text: str) -> tuple[str, int | None]:
-    """A standard as cited ("IS 456:2000", "IS 875 (Part 1):1987", "IS 1200 (Part 2)") as its designation and edition; one of
-    another body is kept whole with no edition."""
-    m = _STD.match(text)
-    if m and m.end() == len(text):
-        return designation_of(m.group(1), m.group(2), m.group(3) or m.group(5), m.group(4)), int(m.group(6)) if m.group(6) else None
+    """A standard as cited ("IS 456:2000", "IS 875 (Part 1):1987", "IS 1200 (Part 2)", "CPHEEO Water Supply Manual:1999") as its
+    designation and edition; one of another body is kept whole with no edition."""
+    found = _standard(text)
+    if found and found[2] == len(text):
+        return found[0], found[1]
     return " ".join(text.split()), None
 
 
@@ -99,12 +116,11 @@ def normalise_clause(text: str) -> str | None:
 def parse_ref(ref: str) -> list[Citation] | None:
     """The citations in a reference, in its order and without repeats; None where it names no standard or a part of it cannot be
     read. A reference to a standard as a whole gives one citation with no clause."""
-    m = _STD.match(ref)
-    if not m:
+    found = _standard(ref)
+    if not found:
         return None
-    designation = designation_of(m.group(1), m.group(2), m.group(3) or m.group(5), m.group(4))
-    year = int(m.group(6)) if m.group(6) else None
-    rest = ref[m.end():].strip()
+    designation, year, end = found
+    rest = ref[end:].strip()
     if not rest:
         return [Citation(designation, year)]
     if not rest.startswith(","):

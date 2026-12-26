@@ -1,4 +1,4 @@
-"""The built-in clause index (``app/modules/standards/domain/cited.py``) is every clause the structural engines cite.
+"""The built-in clause index (``app/modules/standards/domain/cited.py``) is every clause the engines cite (structural and water).
 
 It is generated from two sources, so a clause cannot be cited without being filed:
 
@@ -20,21 +20,25 @@ import re
 import sys
 from typing import Any
 
-from app.engineering import is456
+from app.engineering import cpheeo, is456
 from app.modules.standards.domain import cited
 from app.modules.standards.domain.citation import clause_sort_key, normalise_clause, parse_ref
 from app.modules.structural.domain.registry import ELEMENTS
 
-DOMAIN = pathlib.Path(__file__).resolve().parents[2] / "app" / "modules" / "structural" / "domain"
+MODULES = pathlib.Path(__file__).resolve().parents[2] / "app" / "modules"
+DOMAIN = MODULES / "structural" / "domain"
+DOMAINS = (DOMAIN, MODULES / "water" / "domain")
 TARGET = pathlib.Path(cited.__file__)
-CODE_NAMES = {"REF", "CODE"}  # module constants that hold is456.CODE
+CODE_NAMES = {"REF", "CODE"}  # module constants that hold a kernel's CODE
+KERNEL_CODES = {"is456": is456.CODE, "cpheeo": cpheeo.CODE}  # REF = <kernel>.CODE: the code a file's references name
+PREFIXES = ("IS ", "SP ", "CPHEEO ")
 MAX_USES = 8
 
 # file name prefix -> element; the longest prefix wins
 _FILES = {"beam": "beam", "continuous_": "continuous_beam", "column": "column", "circular_column": "circular_column", "slab": "slab", "footing": "footing",
           "combined_footing": "combined_footing", "strap_footing": "strap_footing", "pile_cap": "pile_cap", "combined_pile_cap": "combined_pile_cap",
           "retaining_wall": "retaining_wall", "staircase": "staircase", "dog_legged_stair": "dog_legged_stair",
-          "open_well_stair": "open_well_stair", "stair_across": "stair_across"}
+          "open_well_stair": "open_well_stair", "stair_across": "stair_across", "population": "population_forecast"}
 
 
 def element_of(path: pathlib.Path) -> str | None:
@@ -42,7 +46,17 @@ def element_of(path: pathlib.Path) -> str | None:
     return _FILES[best] if best else None
 
 
-def _render(node: ast.AST) -> str | None:
+def file_code(tree: ast.Module) -> str:
+    """The code a file's references name by REF or CODE: the kernel's it is assigned from (``REF = cpheeo.CODE``); IS 456 otherwise."""
+    for n in tree.body:
+        if (isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id in CODE_NAMES for t in n.targets)
+                and isinstance(n.value, ast.Attribute) and n.value.attr == "CODE" and isinstance(n.value.value, ast.Name)
+                and n.value.value.id in KERNEL_CODES):
+            return KERNEL_CODES[n.value.value.id]
+    return is456.CODE
+
+
+def _render(node: ast.AST, code: str = is456.CODE) -> str | None:
     """A string or an f-string made of the code's name and text, as it renders; None for anything computed."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
@@ -54,7 +68,7 @@ def _render(node: ast.AST) -> str | None:
             elif isinstance(v, ast.FormattedValue) and not v.format_spec and (
                     (isinstance(v.value, ast.Name) and v.value.id in CODE_NAMES)
                     or (isinstance(v.value, ast.Attribute) and v.value.attr == "CODE")):
-                out.append(is456.CODE)
+                out.append(code)
             else:
                 return None
         return "".join(out)
@@ -103,15 +117,16 @@ def scan_source(bare_files: set[str] | None = None) -> dict[tuple[str, str], tup
                 titles.add(title)
         return True
 
-    for path in sorted(DOMAIN.glob("*.py")):
+    for path in sorted(p for d in DOMAINS for p in d.glob("*.py")):
         element = element_of(path)
         if element is None:
             continue
         tree = ast.parse(path.read_text())
+        code = file_code(tree)
         docs = _docstrings(tree)
         # module constants that name a standard (PILES = "IS 2911 (Part 1/Sec 2):2010"), read where the engine passes them by name
         named = {t.id: n.value.value for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.value, ast.Constant)
-                 and isinstance(n.value.value, str) and n.value.value.startswith(("IS ", "SP ")) for t in n.targets if isinstance(t, ast.Name)}
+                 and isinstance(n.value.value, str) and n.value.value.startswith(PREFIXES) for t in n.targets if isinstance(t, ast.Name)}
         titled: dict[int, str] = {}
         for node in ast.walk(tree):  # the titles beside the references of steps and checks
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("step", "check"):
@@ -126,13 +141,13 @@ def scan_source(bare_files: set[str] | None = None) -> dict[tuple[str, str], tup
                 continue
             if id(node) in docs or not isinstance(node, (ast.Constant, ast.JoinedStr)):
                 continue
-            text = _render(node)
+            text = _render(node, code)
             if not text:
                 continue
-            if text.startswith(("IS ", "SP ")):
+            if text.startswith(PREFIXES):
                 add(text, element, titled.get(id(node)))
             elif isinstance(node, ast.Constant) and text.split(" ", 1)[0] in ("Cl.", "Table", "Fig.", "Annex") and normalise_clause(text):
-                add(f"{is456.CODE}, {text}", element, None)  # a clause the engine prefixes with its code
+                add(f"{code}, {text}", element, None)  # a clause the engine prefixes with its code
                 if bare_files is not None:
                     bare_files.add(path.name)
     return found
@@ -205,11 +220,12 @@ def test_every_reference_in_the_engines_reads_as_a_citation():
     src = scan_source()
     assert ("IS 456:2000", "Cl. 26.5.1.1") in src and ("IS 456:2000", "Cl. 23.1.2") in src and ("IS 456:2000", "Annex G-2.2.2") in src
     assert ("SP 16:1980", "Cl. 2.3.2") in src and ("IS 875 (Part 1):1987", "") in src and ("IS 2502:1963", "") in src
+    assert ("CPHEEO Water Supply Manual:1999", "Table 2.1") in src and ("CPHEEO Water Supply Manual:1999", "Cl. 2.2.7.8") in src
     for et, spec in ELEMENTS.items():
         res = spec.design(spec.input_model())
         refs = {i["ref"] for s in res["sheet"]["sections"] for i in s["items"]} | {f["ref"] for f in res["sheet"]["flags"]}
         for ref in refs:
-            if ref.startswith(("IS", "SP")):
+            if ref.startswith(PREFIXES):
                 assert parse_ref(ref), f"{et}: {ref!r} names a standard but does not read as a citation"
 
 
@@ -218,11 +234,13 @@ def test_the_index_is_up_to_date():
 
 
 def test_bare_clauses_are_filed_under_the_code_their_engine_cites():
+    assert ("CPHEEO Water Supply Manual:1999", "Table 2.1") in scan_source()  # the label of the design period's check
     files: set[str] = set()
     scan_source(files)
     assert "beam.py" in files  # the flange width rules
     for name in files:
-        assert "REF = is456.CODE" in (DOMAIN / name).read_text(), f"{name} has bare clauses but does not cite IS 456:2000 by REF"
+        path = next(d / name for d in DOMAINS if (d / name).exists())
+        assert re.search(rf"^REF = ({'|'.join(KERNEL_CODES)})\.CODE$", path.read_text(), re.M), f"{name} has bare clauses but does not name its code by REF"
 
 
 if __name__ == "__main__":

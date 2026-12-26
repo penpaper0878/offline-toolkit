@@ -41,8 +41,11 @@ def test_the_service_names_the_field_at_fault_and_checks_the_members_first():
     assert exc.value.details[0]["field"] == "span_mm"
 
 
-@pytest.mark.parametrize("element_type", sorted(ELEMENTS))
-def test_every_element_takes_the_members_after_its_mark(element_type):
+MEMBERS = sorted(et for et, spec in ELEMENTS.items() if spec.member)
+
+
+@pytest.mark.parametrize("element_type", MEMBERS)
+def test_every_member_takes_the_members_after_its_mark(element_type):
     spec = ELEMENTS[element_type]
     props = spec.input_schema()["properties"]
     assert list(props)[:3] == ["mark", "members", "member_marks"]
@@ -50,6 +53,17 @@ def test_every_element_takes_the_members_after_its_mark(element_type):
     assert spec.defaults() == {**spec.input_model().model_dump(mode="json"), "members": 1, "member_marks": None}
     inputs, result = calculate(element_type, {})
     assert inputs == spec.defaults() and result == spec.design(spec.input_model())  # one member: the engine's own result
+
+
+@pytest.mark.parametrize("element_type", sorted(set(ELEMENTS) - set(MEMBERS)))
+def test_an_element_that_is_not_a_member_takes_no_members(element_type):
+    spec = ELEMENTS[element_type]
+    assert not set(groups.GROUP_FIELDS) & set(spec.input_schema()["properties"]) and spec.defaults() == spec.input_model().model_dump(mode="json")
+    inputs, result = calculate(element_type, {})
+    assert inputs == spec.defaults() and result == spec.design(spec.input_model())
+    with pytest.raises(Invalid) as exc:
+        calculate(element_type, {"members": 2})
+    assert exc.value.details[0]["field"] == "members"
 
 
 def test_a_group_leaves_the_engine_alone_and_writes_the_schedule_for_all():

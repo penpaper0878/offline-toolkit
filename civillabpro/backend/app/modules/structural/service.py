@@ -32,14 +32,14 @@ def element_or_404(element_type: str) -> ElementSpec:
 
 
 def calculate(element_type: str, inputs: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Validate the inputs and run the engine, the result written for the members the design is for (STR-028). Returns (normalised
-    inputs, result)."""
+    """Validate the inputs and run the engine, a member's result written for the members the design is for (STR-028). Returns
+    (normalised inputs, result)."""
     spec = element_or_404(element_type)
     try:
         model, group, result = spec.run(inputs)
     except ValidationError as exc:
         raise from_pydantic(exc) from exc
-    return {**model.model_dump(mode="json"), **group.model_dump(mode="json")}, result
+    return {**model.model_dump(mode="json"), **(group.model_dump(mode="json") if spec.member else {})}, result
 
 
 def get_design(db: Session, viewer: User, design_id: uuid.UUID) -> StructuralDesign:

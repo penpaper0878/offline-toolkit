@@ -48,6 +48,8 @@ def main() -> int:
             bad.append(f"{label}: {got!r} against {want!r}")
 
     for et, spec in sorted(ELEMENTS.items()):
+        if not spec.member:  # a calculation, not a member: no schedule or quantities to multiply (D93)
+            continue
         inputs = EXTRA.get(et, {})
         one = spec.design(spec.input_model.model_validate(inputs))
         for n in MEMBERS:
@@ -104,7 +106,7 @@ def main() -> int:
     if bad:
         return 1
     print(f"OK: {n_values} values of schedules, quantities and key results for groups of {', '.join(map(str, MEMBERS))} members of "
-          f"{len(ELEMENTS)} elements agree with the independent hand check.")
+          f"{sum(s.member for s in ELEMENTS.values())} elements agree with the independent hand check.")
     return 0
 
 

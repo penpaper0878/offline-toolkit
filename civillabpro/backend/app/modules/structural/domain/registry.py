@@ -1,9 +1,14 @@
-"""Registry of structural element designers.
+"""Registry of element designers: the platform's calculations that take inputs and return a calculation sheet.
 
 Each element type registers its input model and its design function. The API,
 the persistence layer, the exports and the web workspace are written against
 this registry, so adding a column, slab or footing is a new domain module plus
 one entry here: no new endpoints, tables or screens for the shared parts.
+
+The registry is every discipline's (D93): a water engineering calculation such as the population forecast is an element too, its
+engine in its own module's domain. An element that is not a structural member takes no number of members or marks and has no
+schedule, quantities or drawing. The imports of other modules' domains here are the one sanctioned exception to the rule that a
+domain reaches only the kernel and itself.
 """
 
 from __future__ import annotations
@@ -34,6 +39,9 @@ from app.modules.structural.domain import (
     strap_footing,
     trapezoidal_footing,
 )
+from app.modules.water.domain import population
+
+DISCIPLINES = ("structural", "water")
 
 
 @dataclass(frozen=True)
@@ -46,16 +54,19 @@ class ElementSpec:
     input_model: type[BaseModel]
     design: Callable[[Any], dict[str, Any]]
     limitations: tuple[str, ...] = ()
+    discipline: str = "structural"
+    member: bool = True  # a structural member: the number of members and their marks (STR-028), a schedule, quantities and a drawing
 
     def input_schema(self) -> dict[str, Any]:
-        """The input model's JSON schema with the definitions of list items inlined, as the property grid and the report read it, and the
-        fields every element shares (the members a design is for, STR-028) after the member's mark."""
+        """The input model's JSON schema with the definitions of list items inlined, as the property grid and the report read it, and,
+        for a member, the fields every member shares (the members a design is for, STR-028) after its mark."""
         schema = self.input_model.model_json_schema()
         defs = schema.pop("$defs", {})
-        own = schema.get("properties", {})
-        at = list(own).index("mark") + 1 if "mark" in own else 0
-        items = list(own.items())
-        schema["properties"] = dict(items[:at] + list(groups.schema_properties().items()) + items[at:])
+        if self.member:
+            own = schema.get("properties", {})
+            at = list(own).index("mark") + 1 if "mark" in own else 0
+            items = list(own.items())
+            schema["properties"] = dict(items[:at] + list(groups.schema_properties().items()) + items[at:])
 
         def inline(node: Any) -> Any:
             if isinstance(node, dict):
@@ -69,12 +80,16 @@ class ElementSpec:
         return inline(schema)  # type: ignore[no-any-return]
 
     def defaults(self) -> dict[str, Any]:
-        """Every input at its default, the shared fields included."""
-        return {**self.input_model().model_dump(mode="json"), **groups.GroupInput().model_dump(mode="json")}
+        """Every input at its default, a member's shared fields included."""
+        own = self.input_model().model_dump(mode="json")
+        return {**own, **groups.GroupInput().model_dump(mode="json")} if self.member else own
 
     def run(self, inputs: dict[str, Any]) -> tuple[BaseModel, groups.GroupInput, dict[str, Any]]:
-        """Validate the inputs (pydantic's ValidationError on the first part that fails, the members first) and design: the engine's input,
-        the group, and the result for the group."""
+        """Validate the inputs (pydantic's ValidationError on the first part that fails, a member's group first) and design: the engine's
+        input, the group (one, for an element that is not a member), and the result for the group."""
+        if not self.member:
+            model = self.input_model.model_validate(inputs)
+            return model, groups.GroupInput(), self.design(model)
         own, shared = groups.split(inputs)
         group = groups.GroupInput.model_validate(shared)
         model = self.input_model.model_validate(own)
@@ -459,6 +474,29 @@ ELEMENTS: dict[str, ElementSpec] = {
             "mean depth is taken, the bars' centroid mid-tread (interpretation 196).",
             "Uniform imposed load on plan; a concentrated load at a cantilever's free end, vibration and earthquake forces are not covered.",
         ),
+    ),
+    population.ELEMENT_TYPE: ElementSpec(
+        type=population.ELEMENT_TYPE,
+        title="Population forecast",
+        description="A town's population at the base year, the intermediate stage and the end of the design period from its census "
+                    "figures: five methods of the CPHEEO manual side by side, the design period checked against Table 2.1, one method or "
+                    "their mean adopted.",
+        engine_version=population.ENGINE_VERSION,
+        code_basis=population.CODE_BASIS,
+        input_model=population.PopulationInput,
+        design=population.design_population_forecast,
+        limitations=(
+            "Census figures at equal intervals, oldest first, at least three. The methods project from the last census; a part interval "
+            "is taken as a fraction of one (interpretation 247).",
+            "Arithmetical, incremental and geometrical increase, decreasing rate of growth and the logistic curve, by formula. The simple "
+            "and comparative graphical methods and the master plan method are not worked: compare their figures with these.",
+            "The resident population only: a floating population (pilgrims, tourists, commuters) and institutions are added where the "
+            "demand is worked out.",
+            "The manual's 1999 edition; its clause numbers and Table 2.1 are as commonly published, not compared with a printed copy "
+            "(see the code register).",
+        ),
+        discipline="water",
+        member=False,
     ),
 }
 

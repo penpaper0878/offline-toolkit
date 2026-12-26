@@ -111,8 +111,17 @@ export type Primitive =
 export interface DrawingView { id: string; title: string; scale_note: string; items: Primitive[]; bounds: [number, number, number, number] }
 export interface Drawing { title: string; views: DrawingView[]; notes: string[] }
 
-export interface ChartSeries { name: string; kind: "line" | "point"; points: [number, number][]; labels?: string[] }
-export interface Chart { id: string; title: string; x: { label: string; unit: string }; y: { label: string; unit: string }; series: ChartSeries[]; note?: string }
+/**
+ * A series of a chart. `slot` is its fixed categorical colour (1 to 5), kept when another series is left out; `ink` draws it in a neutral
+ * ink instead (the data, the figure adopted); `dashed` dashes a line; `labels_left` sets its points' labels to their left.
+ */
+export interface ChartSeries {
+  name: string; kind: "line" | "point"; points: [number, number][]; labels?: string[];
+  slot?: number; ink?: "muted" | "strong"; dashed?: boolean; labels_left?: boolean;
+}
+/** An axis starts at nothing unless `from_zero` is false; `year` shows its values as years. */
+export interface ChartAxis { label: string; unit: string; from_zero?: boolean; year?: boolean }
+export interface Chart { id: string; title: string; x: ChartAxis; y: ChartAxis; series: ChartSeries[]; note?: string }
 
 export interface KeyResult { label: string; sym: string; value: number | string | null; unit: string; dp: number }
 export interface DesignResult {
@@ -126,6 +135,8 @@ export interface SchemaProp {
   title?: string; description?: string; type?: string; enum?: (string | number)[]; default?: unknown; minimum?: number; maximum?: number;
   exclusiveMinimum?: number; minLength?: number; maxLength?: number; anyOf?: SchemaProp[]; group?: string; unit?: string;
   show_if?: Record<string, unknown>; labels?: Record<string, string>;
+  /** A year: shown without a thousands separator. */
+  year?: boolean;
   /** What an empty optional field means, shown as its placeholder ("auto" when absent). */
   blank?: string;
   /** A field every element shares (the members a design is for): missing reads as its default, and a report prints it only away from it. */
@@ -136,6 +147,11 @@ export interface SchemaProp {
 export interface ElementSpec {
   type: string; title: string; description: string; engine_version: string; code_basis: string[]; limitations: string[];
   defaults: Record<string, unknown>; input_schema: { properties: Record<string, SchemaProp> };
+  /** The discipline whose page lists it (D93). */
+  discipline: "structural" | "water";
+  /** A structural member: the number of members and their marks, a bar schedule, quantities and a drawing. A calculation (a population
+   * forecast) has none of these. */
+  member: boolean;
 }
 
 export interface DesignSummary {

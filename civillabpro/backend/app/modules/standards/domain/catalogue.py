@@ -113,6 +113,15 @@ BUILT_IN: tuple[BuiltIn, ...] = (
                  "increments and where they act, and the inertia of the wall.",
     ),
     BuiltIn(
+        "CPHEEO Water Supply Manual", 1999, "Manual on water supply and treatment (third edition, revised and updated)", "handbook",
+        "not_checked", body="Central Public Health and Environmental Engineering Organisation, Ministry of Urban Development",
+        notes="A manual of the Government of India, not a Bureau standard. Its clause numbers and Table 2.1 are as commonly published, "
+              "not compared with a printed copy (see the code register). Secondary sources report a revised manual: confirm which edition "
+              "the scheme's sanctioning authority follows.",
+        used_for="The population forecast: the design periods of Table 2.1 and the arithmetical, incremental and geometrical increase, "
+                 "decreasing rate of growth and logistic curve methods (Cl. 2.2.7).",
+    ),
+    BuiltIn(
         "IS 1200 (Part 1)", None, "Method of measurement of building and civil engineering works, Part 1: Earthwork",
         "method_of_measurement", "not_checked",
         notes="The edition was not checked: enter the year when you confirm it.",

@@ -46,8 +46,10 @@ def fmt(value: Any, dp: int = 2) -> str:
     return str(value)
 
 
-def plain(value: Any) -> str:
-    """An input as entered: a decimal to three places without trailing zeros, a whole number as it is."""
+def plain(value: Any, year: bool = False) -> str:
+    """An input as entered: a decimal to three places without trailing zeros, a whole number as it is; a year without a separator."""
+    if year and isinstance(value, int | float) and not isinstance(value, bool):
+        return f"{value:.0f}"
     return fmt(value, 3).rstrip("0").rstrip(".") if isinstance(value, float) else fmt(value, 0)
 
 
@@ -87,10 +89,10 @@ def _row(key: str, prop: dict[str, Any], value: Any) -> InputRow:
     group, title = prop.get("group", "Input"), prop.get("title", key)
     if isinstance(value, list):
         cols = (prop.get("items") or {}).get("properties", {})
-        lines = [f"{i}. " + ", ".join(f"{c.get('title', k).lower()} {plain(row.get(k))}{(' ' + c['unit']) if c.get('unit') else ''}"
+        lines = [f"{i}. " + ", ".join(f"{c.get('title', k).lower()} {plain(row.get(k), bool(c.get('year')))}{(' ' + c['unit']) if c.get('unit') else ''}"
                                       for k, c in cols.items()) for i, row in enumerate(value, 1)]
         return InputRow(key, group, title, lines or ["none"], "")
-    shown = "-" if value is None else (prop.get("labels") or {}).get(str(value), plain(value))
+    shown = "-" if value is None else (prop.get("labels") or {}).get(str(value), plain(value, bool(prop.get("year"))))
     if value is None and prop.get("quiet_default") and prop.get("blank"):
         shown = prop["blank"]
     elif value is None and prop.get("description"):

@@ -18,6 +18,8 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 
+from app.modules.structural.exports import chart_layout as cl
+
 DPI = 200
 _SS = 2  # drawn at this multiple, then scaled down
 Rgb = tuple[int, int, int]
@@ -31,7 +33,6 @@ INK, MUTED, RULE = _hex("#1b2430"), _hex("#5b6675"), _hex("#c9d0d9")
 WHITE: Rgb = (255, 255, 255)
 LAYER_COLOURS = {"concrete": INK, "rebar": _hex("#b42318"), "stirrup": _hex("#1f5fbf"), "dimension": MUTED, "text": INK, "support": MUTED,
                  "centerline": MUTED}
-SERIES_COLOURS = (_hex("#2a78d6"), _hex("#eb6834"))
 
 _FONT = Path(__file__).resolve().parents[3] / "assets" / "fonts" / "DejaVuSans.ttf"
 
@@ -137,57 +138,44 @@ def view_png(view: dict[str, Any], max_w: float, max_h: float) -> tuple[bytes, f
     return c.png(), w, h
 
 
-def _nice_step(span: float) -> float:
-    raw = span / 5.0 if span > 0 else 1.0
-    mag = 10 ** math.floor(math.log10(raw))
-    return next(m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw)
-
-
 def chart_png(chart: dict[str, Any], width: float, height: float) -> bytes:
-    """A plain x-y chart (points): hairline grid, labelled axes, line series and marked points with their labels."""
-    pts = [p for s_ in chart["series"] for p in s_["points"]]
-    xmin, xmax = min(0.0, min(p[0] for p in pts)), max(p[0] for p in pts)
-    ymin, ymax = min(0.0, min(p[1] for p in pts)), max(p[1] for p in pts)
-    xs, ys = _nice_step(xmax - xmin), _nice_step(ymax - ymin)
-    xmin, xmax = math.floor(xmin / xs) * xs, math.ceil(xmax * 1.05 / xs) * xs
-    ymin, ymax = math.floor(ymin / ys) * ys, math.ceil(ymax * 1.05 / ys) * ys
-    left, bottom, right, top = 46.0, 30.0, 10.0, 16.0
-    pw, ph = width - left - right, height - bottom - top
+    """A plain x-y chart (points): hairline grid, labelled axes, line series and marked points with their labels, laid out as the PDF's
+    (``chart_layout``)."""
+    fr = cl.frame(chart, width, height)
+    left, bottom, pw, ph = fr.left, fr.bottom, fr.pw, fr.ph
     c = _Canvas(width, height)
-
-    def X(v: float) -> float:  # noqa: N802
-        return left + (v - xmin) / (xmax - xmin) * pw
-
-    def Y(v: float) -> float:  # noqa: N802
-        return bottom + (v - ymin) / (ymax - ymin) * ph
-
-    v = xmin
-    while v <= xmax + 1e-9:
-        c.line([(X(v), bottom), (X(v), bottom + ph)], RULE, 0.3)
-        c.text(X(v), bottom - 10, f"{v:g}", 6.5, MUTED, "middle")
-        v += xs
-    v = ymin
-    while v <= ymax + 1e-9:
-        c.line([(left, Y(v)), (left + pw, Y(v))], RULE, 0.3)
-        c.text(left - 4, Y(v) - 2.2, f"{v:g}", 6.5, MUTED, "end")
-        v += ys
+    for v in fr.x_ticks():
+        c.line([(fr.X(v), bottom), (fr.X(v), bottom + ph)], RULE, 0.3)
+        c.text(fr.X(v), bottom - 10, cl.tick_text(v, chart["x"]), 6.5, MUTED, "middle")
+    for v in fr.y_ticks():
+        c.line([(left, fr.Y(v)), (left + pw, fr.Y(v))], RULE, 0.3)
+        c.text(left - 4, fr.Y(v) - 2.2, cl.tick_text(v, chart["y"]), 6.5, MUTED, "end")
     c.line([(left, bottom), (left + pw, bottom)], MUTED, 0.6)
     c.line([(left, bottom), (left, bottom + ph)], MUTED, 0.6)
-    c.text(left + pw / 2, 4, f"{chart['x']['label']} ({chart['x']['unit']})", 7, INK, "middle")
-    c.text(10, bottom + ph / 2, f"{chart['y']['label']} ({chart['y']['unit']})", 7, INK, "middle", 90)
-    lx = left + 6
+    c.text(left + pw / 2, 4, cl.axis_label(chart["x"]), 7, INK, "middle")
+    c.text(10, bottom + ph / 2, cl.axis_label(chart["y"]), 7, INK, "middle", 90)
+
+    def stroke(points: list[tuple[float, float]], colour: Rgb, dashed: bool) -> None:
+        for piece in (cl.dashes(points) if dashed else [points]):
+            c.line(piece, colour, 1.2)
+
     for i, series in enumerate(chart["series"]):
-        colour = SERIES_COLOURS[min(i, len(SERIES_COLOURS) - 1)]
+        colour = _hex(cl.series_colour(i, series))
         if series["kind"] == "line":
-            c.line([(X(p[0]), Y(p[1])) for p in series["points"]], colour, 1.2)
-            c.line([(lx, bottom + ph - 4), (lx + 12, bottom + ph - 4)], colour, 1.2)
+            stroke([(fr.X(p[0]), fr.Y(p[1])) for p in series["points"]], colour, bool(series.get("dashed")))
         else:
             labels = series.get("labels") or []
+            rises, (dx, anchor) = cl.label_rises(fr, series["points"], labels), cl.label_dx(series)
             for j, p in enumerate(series["points"]):
-                c.circle(X(p[0]), Y(p[1]), 2.6, WHITE, 0.6, colour)
+                c.circle(fr.X(p[0]), fr.Y(p[1]), 2.6, WHITE, 0.6, colour)
                 if j < len(labels):
-                    c.text(X(p[0]) + 4, Y(p[1]) + 3 + 7 * j, labels[j], 6.5, INK)
-            c.circle(lx + 6, bottom + ph - 4, 2.6, WHITE, 0.6, colour)
-        c.text(lx + 16, bottom + ph - 6.3, series["name"], 7, INK)
-        lx += 22 + 4.2 * len(series["name"])
+                    c.text(fr.X(p[0]) + dx, fr.Y(p[1]) + rises[j], labels[j], 6.5, INK, anchor)
+    for i, lx, ly in fr.legend:
+        series = chart["series"][i]
+        colour = _hex(cl.series_colour(i, series))
+        if series["kind"] == "line":
+            stroke([(lx, ly), (lx + 12, ly)], colour, bool(series.get("dashed")))
+        else:
+            c.circle(lx + 6, ly, 2.6, WHITE, 0.6, colour)
+        c.text(lx + 16, ly - 2.3, series["name"], 7, INK)
     return c.png()
