@@ -220,3 +220,17 @@ def peak_factor(population: float) -> float:
     if population <= 200_000:
         return 2.5
     return 2.0
+
+# Pipe materials for transmission mains: the Hazen-Williams C for design, the roughness k for Darcy-Weisbach (mm) and Young's modulus
+# for the wave speed (Pa). The C values are as commonly published from the manual, its clause not confirmed; k and E are common
+# values for design (interpretations 259, 262).
+PIPES: dict[str, tuple[str, float, float, float]] = {
+    "di_cml": ("Ductile iron, cement mortar lined", 140.0, 0.1, 1.7e11),
+    "ci": ("Cast iron, unlined", 100.0, 0.5, 1.0e11),
+    "ms_lined": ("Mild steel, welded, cement mortar or epoxy lined", 120.0, 0.1, 2.07e11),
+    "psc": ("Prestressed concrete", 120.0, 0.3, 3.5e10),
+    "pvc": ("Unplasticised PVC", 145.0, 0.003, 3.0e9),
+    "hdpe": ("High density polyethylene", 140.0, 0.003, 0.9e9),
+}
+V_MIN = 0.6  # m/s: the least velocity to keep a main clear of deposits, as commonly taken (interpretation 260)
+V_MAX = 3.0  # m/s: the most for a lined pressure main, as commonly taken (interpretation 260)

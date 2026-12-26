@@ -39,7 +39,7 @@ from app.modules.structural.domain import (
     strap_footing,
     trapezoidal_footing,
 )
-from app.modules.water.domain import demand, population
+from app.modules.water.domain import demand, population, transmission
 
 DISCIPLINES = ("structural", "water")
 
@@ -518,6 +518,31 @@ ELEMENTS: dict[str, ElementSpec] = {
             "with their hours of working.",
             "The manual's 1999 edition; its clause and table numbers are as commonly published, not compared with a printed copy "
             "(see the code register).",
+        ),
+        discipline="water",
+        member=False,
+    ),
+    transmission.ELEMENT_TYPE: ElementSpec(
+        type=transmission.ELEMENT_TYPE,
+        title="Transmission main",
+        description="A pumped or gravity main from the source to a reservoir: the design flow from the demand, the friction loss by "
+                    "Hazen-Williams or Darcy-Weisbach, the diameters offered compared (by present worth when pumped, by the head available "
+                    "by gravity), the hydraulic gradient along the route, the velocities, the pressures and the surge of a pump trip or "
+                    "a valve's closure. The demand may be taken from a water demand saved in the project.",
+        engine_version=transmission.ENGINE_VERSION,
+        code_basis=transmission.CODE_BASIS,
+        input_model=transmission.MainInput,
+        design=transmission.design_transmission_main,
+        limitations=(
+            "One pipe of one diameter and material from the start to the delivery, flowing full; a branch, a booster or a change of "
+            "diameter along the route is a main of its own.",
+            "The diameter adopted from those offered, at the rates entered (illustrative in the worked example); the energy of every year "
+            "of the period at that year's flow, the plant on the design flow (interpretation 263).",
+            "The surge of an instantaneous stop by Joukowsky, of a slower one by Michaud, all along the main; surge protection is taken "
+            "at the figure entered, to be confirmed by a surge analysis (interpretation 262). Air valves, scour valves and anchor blocks "
+            "are not designed.",
+            "The manual's values for transmission (the Hazen-Williams C, the velocity limits) are cited to the manual as a whole, its "
+            "clause numbers not confirmed (see the code register).",
         ),
         discipline="water",
         member=False,

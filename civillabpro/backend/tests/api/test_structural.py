@@ -21,7 +21,7 @@ def test_elements_registry_describes_the_beam(client, owner):
     elements = {e["type"]: e for e in client.get("/api/v1/structural/elements", headers=owner).json()}
     assert list(elements) == ["beam", "continuous_beam", "column", "circular_column", "slab", "slab_panels", "footing", "combined_footing", "trapezoidal_footing",
                               "strap_footing", "pile_cap", "combined_pile_cap", "retaining_wall", "staircase", "dog_legged_stair", "open_well_stair",
-                              "stair_across", "population_forecast", "water_demand"]
+                              "stair_across", "population_forecast", "water_demand", "transmission_main"]
     beam = elements["beam"]
     assert beam["type"] == "beam" and beam["code_basis"][0] == "IS 456:2000" and beam["limitations"]
     assert beam["defaults"]["clear_span_mm"] == 4000
