@@ -4,7 +4,7 @@ The standards the engines implement: their status, the clauses taken, every plac
 
 **The comparison with a printed copy is not required** (decision D53, 9 December 2026: STR-009 dropped). The "To cross-check" lists stay as the record of which values rest on the text as commonly published and on secondary sources; nothing in them has been compared with a printed, amended copy.
 
-Status last checked: 16 November 2026. Column clauses added 17 November 2026; slab and footing clauses 18 November 2026; estimation rules 21 November 2026; the standards library's reading of references 6 December 2026; the CPHEEO manual's population forecast 26 December 2026.
+Status last checked: 16 November 2026. Column clauses added 17 November 2026; slab and footing clauses 18 November 2026; estimation rules 21 November 2026; the standards library's reading of references 6 December 2026; the CPHEEO manual's population forecast and water demand 26 December 2026.
 
 ## IS 456:2000, Plain and reinforced concrete: code of practice (fourth revision)
 
@@ -1677,9 +1677,9 @@ The register implements no clause of any code. Its rules are those of common pra
 | Publisher | Central Public Health and Environmental Engineering Organisation, Ministry of Urban Development (now Housing and Urban Affairs), Government of India |
 | Status | Not checked. The third edition of 1999 is the edition commonly cited for design; secondary sources report a revised manual issued later by the ministry, whose clause and table numbers may differ. The built-in register enters the 1999 edition "not checked" until the organisation confirms which edition its projects follow. |
 | Designation | `CPHEEO Water Supply Manual:1999` (the library reads `CPHEEO Water Supply Manual` and `CPHEEO Sewerage Manual` as designations, with a year after a colon, like an IS code; tables may be numbered with a dot, `Table 2.1`) |
-| Used by | population forecast engine 1.0.0 (WAT-001); demand, transmission mains, reservoirs and networks to follow |
+| Used by | population forecast engine 1.0.0 (WAT-001); water demand engine 1.0.0 (WAT-002); transmission mains, reservoirs and networks to follow |
 
-The code text was not read (D53): the clause numbers and the values of Table 2.1 are as commonly published in textbooks and course notes of public health engineering, and are listed below to be cross-checked.
+The code text was not read (D53): the clause numbers and the values of Tables 2.1, 2.2 and 2.3 are as commonly published in textbooks and course notes of public health engineering, and are listed below to be cross-checked.
 
 ### Clauses taken
 
@@ -1691,6 +1691,11 @@ The code text was not read (D53): the clause numbers and the values of Table 2.1
 | Cl. 2.2.7.3 | geometrical increase, P = P_c (1 + r_g)^n | `cpheeo.geometric`, `cpheeo.geometric_mean_rate` |
 | Cl. 2.2.7.4 | decreasing rate of growth: the rate of the last interval falls by the mean fall in each later interval | `cpheeo.decreasing_rate_steps`, `cpheeo.decreasing_rate` |
 | Cl. 2.2.7.8 | logistic curve through three census figures at equal intervals: P_s = (2 P_0 P_1 P_2 - P_1^2 (P_0 + P_2)) / (P_0 P_2 - P_1^2), m = (P_s - P_0) / P_0, n = (1 / t_1) ln[P_0 (P_s - P_1) / (P_1 (P_s - P_0))], P = P_s / (1 + m exp[n (t - t_0)]) | `cpheeo.logistic_fit`, `Logistic.at` |
+| Table 2.2 | per capita supply for designing schemes, litres per head per day, losses excluded: towns supplied through public stand posts 40; towns with piped supply but no sewerage 70; cities with piped supply and sewerage, existing or planned, 135; metropolitan and mega cities with piped supply and sewerage 150 | `cpheeo.PER_CAPITA`, `cpheeo.per_capita`, demand check `per_capita` |
+| Table 2.2, note | unaccounted-for water (losses) allowed in addition, up to 15 per cent | `cpheeo.LOSSES_ALLOWED`, demand notes |
+| Cl. 2.2.8 | floating population: 45 lpcd with bathing facilities, 25 without, 15 using only public facilities; fire demand 100 sqrt(P) kL/d, P in thousands, for communities larger than 50,000 | `cpheeo.FLOATING`, `cpheeo.fire_demand`, `cpheeo.FIRE_POPULATION` |
+| Table 2.3 | institutional demand, litres a day: hospitals with laundry, more than 100 beds 450 per bed, 100 beds or fewer 340 per bed; hotels 180 per bed; hostels, nurses' homes and medical quarters, boarding schools and colleges 135 per resident; restaurants 70 per seat; airports and seaports, junction stations and stations where mail or express trains or buses stop 70 per person; terminal and intermediate stations, day schools and colleges, offices and factories 45 per person; cinemas, concert halls and theatres 15 per seat | `cpheeo.INSTITUTIONS` |
+| (the manual) | peak factors of the distribution system for the population served: 3.0 up to 50,000; 2.5 from 50,000 to 2,00,000; 2.0 above 2,00,000 (cited to the manual as a whole: the clause is not confirmed) | `cpheeo.peak_factor` |
 
 The manual's other methods (graphical extension, the ratio and correlation method, comparison with similar towns, the component or master plan method) need data outside a census series, and are not implemented: the forecast's limitations say so, and an engineer who uses one enters it as a figure where the demand is worked out.
 
@@ -1711,6 +1716,24 @@ The manual's other methods (graphical extension, the ratio and correlation metho
 * Cl. 2.2.7.4: whether the manual holds the rate at nought or lets it go negative, and how it treats a part interval (interpretations 247 and 249).
 * Cl. 2.2.7.8: which three census figures the manual takes for the logistic curve with an even number of censuses (interpretation 250).
 * Whether the manual recommends a method, or the mean, for a town of a given size or kind (interpretation 251).
+
+### Water demand: interpretations
+
+252. **The per capita supply.** Table 2.2's figure for the kind of town is the supply for designing the scheme, excluding losses; the engineer picks the kind of town, and may enter a larger figure (a city's own norm, a scheme's agreed level of service). A figure entered below the table's is not OK: the check compares it with the table's. The same figure applies at every stage of the design period (the table gives no rise of the norm with time).
+253. **Losses.** Unaccounted-for water is added on the net demand, D = D_n (1 + u), with u = 15 per cent by default, the reading of the note to Table 2.2 in the common form "135 lpcd + 15 per cent". The alternative reading, D = D_n / (1 - u) (the losses as a share of the water supplied, which gives 31.12 rather than 30.42 MLD for the worked example), is on the cross-check list. Losses other than 15 per cent are allowed and noted: more is on the safe side but against the manual's aim of bringing losses down; less gives a smaller demand than the manual's.
+254. **Floating population, institutions and bulk demand.** The floating population at each stage is entered beside the resident one and supplied at Cl. 2.2.8's rate for its kind. Institutions are entered once, as expected by the end of the design period, at Table 2.3's rate per unit or a rate entered (the table's notes allow less, for stations without bathing and factories without bathrooms); their demand, and the industrial and other bulk demand entered, are the same at every stage (on the safe side for the early stages). They are added to the per capita demand: the sheet says to enter only those the per capita supply does not cover, since Table 2.3 is commonly read as for institutions whose demand is beyond the town's norm. Net demand D_n = D_r + D_f + D_inst + D_b.
+255. **Fire demand.** The manual's provision, 100 sqrt(P) kL/d with P the resident population in thousands, is given beside the average daily demand at each stage and as a flow at the design year, not added to the daily demand: it is a reserve held in the service reservoirs (a third of it, commonly) and a flow the distribution system must carry, not water consumed each day. The daily demand with the fire provision added is shown too, for an engineer who sizes the source and treatment on it. The provision may be entered instead, or left out; the manual makes it for communities larger than 50,000, and taking it for a smaller one is noted.
+256. **Peak factor and intermittent supply.** The peak flow of the distribution system is the average flow times the peak factor for the population served at that stage: 3.0 up to 50,000, 2.5 to 2,00,000, 2.0 above, as commonly published from the manual (the factor for a population exactly at a boundary is the lower band's, the larger factor). A factor entered applies at every stage and is checked against the largest of the stages' factors: below it is not OK. Where water is supplied for h hours a day, the distribution system carries the day's demand in those hours, so the factor adopted is the larger of the peak factor and 24 / h (the common reading; some texts multiply the two, which the cross-check list asks about). The transmission main's and the treatment works' flows are not worked here: they follow from the average daily demand with their hours of working (WAT-010).
+257. **The populations and where they come from.** The stages (one to six, in order of their years) are the years for which the demand is worked out, commonly the base year, an intermediate stage and the end of the design period, with the resident population served and any floating population. They are entered, or taken from a population forecast saved in the project: the client copies the forecast's years and figures adopted into the rows (rounded to whole persons), keeps the floating population entered, and records the forecast's name and revision in "Source of the populations", which the sheet prints first. The demand does not follow later revisions of the forecast: it keeps the figures as taken, and the engineer takes them again after a revision (D94).
+
+### Water demand: to cross-check against a printed copy
+
+* Table 2.2's kinds of town and figures, and whether the revised manual changes them (the 150 lpcd for metropolitan cities in particular), and whether its note allows 15 per cent losses in addition or as a share of the supply (interpretation 253).
+* Cl. 2.2.8: its number, and the floating population's rates (45, 25, 15 lpcd) and their conditions.
+* Table 2.3's institutions, units and rates, and its notes on stations and factories (interpretation 254).
+* The fire demand formula and its population threshold, and whether the manual reads P as the population in thousands; whether it asks for the fire demand to be added to the daily demand or held in the reservoirs, and in what share (interpretation 255).
+* The clause and table of the peak factors and their population bands, and how a population exactly at a boundary is placed (interpretation 256).
+* How the manual combines the peak factor with intermittent supply: the larger of the two, or their product (interpretation 256).
 
 ## Sources consulted for status
 

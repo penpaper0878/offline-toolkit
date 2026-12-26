@@ -50,7 +50,7 @@ Exit: a consultant can design a building frame's members, price them against a s
 
 ## Phase 3: water engineering
 
-Population forecast (**done**, WAT-001, 26 December 2026: five methods of the CPHEEO manual, Table 2.1's design periods, one method or the mean adopted; an element of the design registry, which serves every discipline, D93), water demand and fire demand, peak factors (CPHEEO manual); transmission main; distribution network with HGL and EGL (solver through the job queue; EPANET import and export); pump selection; ESR, GSR, sump and intake well; rectangular and circular tanks to IS 3370; treatment plant units.
+Population forecast (**done**, WAT-001, 26 December 2026: five methods of the CPHEEO manual, Table 2.1's design periods, one method or the mean adopted; an element of the design registry, which serves every discipline, D93), water demand and fire demand, peak factors (**done**, WAT-002, 26 December 2026: Tables 2.2 and 2.3, Cl. 2.2.8, losses, the peak factors and intermittent supply; its populations taken from a saved forecast, D94); transmission main; distribution network with HGL and EGL (solver through the job queue; EPANET import and export); pump selection; ESR, GSR, sump and intake well; rectangular and circular tanks to IS 3370; treatment plant units.
 
 ## Phase 4: sewerage engineering
 

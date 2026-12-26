@@ -503,7 +503,7 @@ These are the designs the modules will be built against. Each becomes real, and 
 |---|---|---|
 | water_schemes | project_id, name, design_year, base_population | |
 | ~~population_forecasts~~ | | **not built** (D93): a population forecast is an element of the design registry, saved as a row of `structural_designs` (element type `population_forecast`, its census and choices in `inputs`, every method's figures in `result`), with its revisions and approval |
-| demand_calculations | scheme_id, per_capita_lpcd, fire_demand, peak_factors json, result json | |
+| ~~demand_calculations~~ | | **not built** (D93, D94): the water demand is an element of the design registry, a row of `structural_designs` (element type `water_demand`); its populations are copied into its `inputs` from a saved forecast, with the forecast's name and revision recorded, not linked by a key |
 | network_nodes | scheme_id, label, kind (junction, reservoir, tank), elevation, demand, geom | |
 | network_links | scheme_id, label, kind (pipe, pump, valve), from_node, to_node, length, diameter, material, roughness, geom | |
 | network_runs | scheme_id, job_id, scenario, result json | HGL / EGL results |

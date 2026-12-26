@@ -186,8 +186,8 @@ Each item is an element of the design registry (D93) unless it says otherwise: a
 | ID | Item | State | Notes |
 |---|---|---|---|
 | WAT-001 | Population forecast: arithmetical, incremental and geometrical increase, decreasing rate of growth, logistic curve; Table 2.1's design periods; one method or the mean adopted | done | 26 December 2026; engine 1.0.0, a calculation that is not a member; the registry across disciplines (D93), the water screen; CPHEEO in the standards library (STD-005); interpretations 246 to 251; module note 49 |
-| WAT-002 | Water demand: per capita supply by the kind of town, institutional and fire demand, losses, average and peak flows with the peak factors, from a forecast or a population entered | next | after WAT-001; the forecast's figures offered as the population |
-| WAT-010 | Transmission main: gravity or pumped, Hazen-Williams or Darcy-Weisbach, economic diameter, surge check | later | after WAT-002 |
+| WAT-002 | Water demand: per capita supply by the kind of town, institutional and fire demand, losses, average and peak flows with the peak factors, from a forecast or a population entered | done | 26 December 2026; engine 1.0.0, a calculation that is not a member; the forecast's figures taken into the populations by a table filled from another design (D94); the property grid's choice columns; interpretations 252 to 257; module note 50 |
+| WAT-010 | Transmission main: gravity or pumped, Hazen-Williams or Darcy-Weisbach, economic diameter, surge check | next | after WAT-002; the demand's average daily demand offered as the flow (D94) |
 | WAT-020 | Reservoirs: ESR, GSR, sump and intake well, their capacity by the mass curve or the percentage of the day's demand; the structure with the IS 3370 tanks (STR) | later | after WAT-002 |
 | WAT-030 | Distribution network: a looped network solved by Hardy Cross or the gradient method, HGL and EGL, residual pressures, through the job queue (PLAT-014) with progress over a WebSocket (PLAT-015) | later | the first feature to need the job queue (D11) |
 | WAT-040 | EPANET import and export (INP) | later | with WAT-030 |

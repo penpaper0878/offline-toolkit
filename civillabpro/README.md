@@ -13,6 +13,7 @@ Release 0.12.0 adds the last three structural members of the roadmap, each with 
 * **RCC dog-legged stairs**: a whole stair from floor to floor, the riser from the height and the two flights' risers, each flight with its part of the mid landing as one slab (Cl. 33.1(c)), the landing over the well carried half by each, one waist for both, the landing's bars across its whole breadth, and the well's strip checked as a slab. A storey of 3000 mm in 20 risers has a waist of 190 with T10 @ 110 in both flights.
 * **RCC quarter-turn and open-well stairs**: two flights at right angles, or three or four round a well, turning at quarter landings; each flight with its landings as one slab (Cl. 33.1(c)), each landing common to two flights at half its load (Cl. 33.2), one waist for the stair, and the flights' bars crossing in the landings checked. A storey of 3000 mm in 20 risers, 4 in the middle flight, has a waist of 160 with T8 @ 100, T8 @ 130 and T8 @ 100; as a quarter-turn stair of two flights of 10, a waist of 190 with T10 @ 130 in each.
 * **Population forecast for a water supply scheme** (the first element of phase 3, water engineering): a town's population at the base year, an intermediate stage and the end of the design period from its census figures, by the arithmetical, incremental and geometrical increase, the decreasing rate of growth and the logistic curve of the CPHEEO manual side by side, each shown where it does not apply and why; the design period checked against Table 2.1; one method or the mean of those that apply adopted, with the methods' spread; a chart of every method against the census. A town counted 42350 to 92180 from 1971 to 2011, served by a distribution system commissioned in 2028, is forecast at 187926 in 2058.
+* **Water demand of a supply scheme** at each stage of its design period: the per capita supply of Table 2.2 for the kind of town (or a larger figure, checked), the floating population, Table 2.3's institutions and bulk consumers, losses added on the net demand; the fire demand, 100 sqrt(P) kL/d, beside the average; the peak flow of the distribution system with the peak factor for the population served, or the factor of the hours of an intermittent supply. Its populations are taken from a population forecast saved in the project with one button, the forecast and its revision recorded on the sheet. Sahyadri Nagar's 187926 people in 2058, with visitors, a hospital, a junction station and bulk consumers, need 30.42 MLD on average and 880 L/s at the peak.
 * **RCC stairs spanning across**: each step with its share of the waist spanning across the flight, between walls or stringer beams, or cantilevered from a wall or beam at one side; the load perpendicular to the flight bending it, the bars a step, the deflection (basic 20 or 7), the cantilever's bars bent down into the support, and the reactions on the supports per metre. The defaults, 1200 mm between walls, take an 80 mm waist with 3-T8 a step; as a cantilever, 2-T8 a step.
 
 The remaining modules are designed and scheduled; see the roadmap.
@@ -43,6 +44,7 @@ The remaining modules are designed and scheduled; see the roadmap.
 | Quantity estimation: schedules of rates, rate analysis, estimates with quantities from the designs, measurement book, running account and final bills | built |
 | Standards library: register, clause index, the designs citing a clause, notes and bookmarks, Ctrl K search | built (no code text shipped) |
 | Water engineering: population forecast (five methods of the CPHEEO manual, Table 2.1's design periods, one method or the mean adopted) | built (engine 1.0.0); the manual's clauses as commonly published |
+| Water engineering: water demand (Table 2.2's per capita supply, floating population, Table 2.3's institutions, losses, fire demand, peak factors and intermittent supply), its populations taken from a saved forecast | built (engine 1.0.0); the manual's clauses as commonly published |
 | Water engineering: demand, mains, reservoirs, networks, pumps, treatment; sewerage, highway, laboratory, GIS, project management, AI assistant | designed, not started |
 
 ## What works today
@@ -93,6 +95,10 @@ Column workspace with its interaction diagrams:
 Water engineering: a population forecast by the five methods of the CPHEEO manual, the mean adopted:
 
 ![Population forecast](docs/screenshots/population-forecast.png)
+
+The water demand at each stage, its populations taken from that forecast:
+
+![Water demand](docs/screenshots/water-demand.png)
 
 | Two-way slab panel | Isolated footing |
 |---|---|
@@ -297,6 +303,7 @@ node e2e/walkthrough.js <folder for screenshots>      # both servers running; CI
 | [docs/modules/47-custom-roles.md](docs/modules/47-custom-roles.md) | an organisation's own roles: named sets of the permissions, what each needs, and no one giving what they do not hold (IDN-011) |
 | [docs/modules/48-single-sign-on.md](docs/modules/48-single-sign-on.md) | single sign-on with an organisation's OpenID Connect provider: setting it up, the flow, the token's checks, how accounts are found or made (IDN-013) |
 | [docs/modules/49-population-forecast.md](docs/modules/49-population-forecast.md) | the population forecast to the CPHEEO manual, and the design registry serving every discipline (WAT-001, D93) |
+| [docs/modules/50-water-demand.md](docs/modules/50-water-demand.md) | the water demand to the CPHEEO manual, and tables filled from another design saved in the project (WAT-002, D94) |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Backup, restore and moving projects between installations; logs, metrics, mail, sign-in limits, two-factor sign-in and single sign-on |
 
 ## A note on engineering use
