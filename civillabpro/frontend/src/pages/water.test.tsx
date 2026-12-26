@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Chart, ElementSpec, Me, SchemaProp } from "../api/types";
@@ -85,6 +85,10 @@ describe("an axis with ticks of its own", () => {
     const ticks = [...container.querySelectorAll(".recharts-cartesian-axis-tick-value")].map((t) => t.textContent);
     expect(ticks.slice(0, 4)).toEqual(["500", "600", "700", "800"]); // the x axis first, then the y axis's round steps from nought
     expect(ticks[4]).toBe("0");
+    cleanup();
+    const wider = render(<ChartView chart={{ ...cost, x: { ...cost.x, ticks: [800, 400, 600] } }} width={480} />).container;
+    const out = [...wider.querySelectorAll(".recharts-cartesian-axis-tick-value")].map((t) => t.textContent);
+    expect(out.slice(0, 3)).toEqual(["400", "600", "800"]); // in order, the axis widened to a tick beyond the points
   });
 });
 

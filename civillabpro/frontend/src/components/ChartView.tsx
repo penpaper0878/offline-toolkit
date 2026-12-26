@@ -51,6 +51,7 @@ export function ChartView({ chart, width }: { chart: Chart; width?: number }) {
   const [asTable, setAsTable] = useState(false);
   const below = chart.series.some((s) => s.points.some(([, y]) => y < 0)); // hogging moments, for one, are drawn negative
   const many = chart.series.length > 3; // the legend takes more than one line
+  const xTicks = [...(chart.x.ticks ?? [])].sort((p, q) => p - q); // ticks of the axis's own: it runs from the first to the last
   // room for the longest tick (a population of 2,40,000 is six digits) beside the turned axis title
   const yDigits = Math.max(...chart.series.flatMap((s) => s.points.map(([, y]) => String(Math.round(Math.abs(y))).length + (y < 0 ? 1 : 0))), 1);
   const yWidth = Math.max(56, 24 + 7 * yDigits);
@@ -95,8 +96,9 @@ export function ChartView({ chart, width }: { chart: Chart; width?: number }) {
             <ScatterChart margin={{ top: 8, right: 16, bottom: 14, left: 4 }} {...(width ? { width, height: many ? 280 : 236 } : {})}>
               <CartesianGrid stroke="var(--viz-grid)" />
               <XAxis type="number" dataKey="x" name={chart.x.label} unit="" tick={{ fontSize: 11, fill: "var(--clp-ink-3)" }} tickLine={false}
-                axisLine={{ stroke: "var(--viz-axis)" }} ticks={chart.x.ticks}
-                domain={chart.x.ticks?.length ? ["dataMin", "dataMax"] : chart.x.from_zero === false ? ["auto", "auto"] : [0, "auto"]}
+                axisLine={{ stroke: "var(--viz-axis)" }} ticks={xTicks.length ? xTicks : undefined}
+                domain={xTicks.length ? [(lo: number) => Math.min(lo, xTicks[0]), (hi: number) => Math.max(hi, xTicks[xTicks.length - 1])]
+                  : chart.x.from_zero === false ? ["auto", "auto"] : [0, "auto"]}
                 tickFormatter={(v: number) => (chart.x.year ? String(Math.round(v)) : String(v))}
                 label={{ value: axisTitle(chart.x), position: "insideBottom", offset: -8, fontSize: 11, fill: "var(--clp-ink-2)" }} />
               <YAxis type="number" dataKey="y" name={chart.y.label} tick={{ fontSize: 11, fill: "var(--clp-ink-3)" }} tickLine={false} axisLine={false}
