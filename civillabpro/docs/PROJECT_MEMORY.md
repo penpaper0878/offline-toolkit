@@ -59,7 +59,7 @@ Since 0.12.0: the RCC dog-legged stair, both flights and the mid landing as one 
 
 Test counts at 0.12.0, with WAT-001, WAT-002 and STR-057, STR-056, STR-058, STR-059, STR-051, STR-053, STR-055, STR-054, STR-061, STR-062 and STR-060 since:
 
-* **Backend.** 1338 passed and 1 skipped (the PostgreSQL-only migration test), covering engineering, architecture, hand checks, the server entry and the API, run on SQLite and PostgreSQL 16.
+* **Backend.** 1360 passed and 1 skipped (the PostgreSQL-only migration test), covering engineering, architecture, hand checks, the server entry and the API, run on SQLite and PostgreSQL 16.
 * **Frontend** 147; **desktop launcher** 11.
 * **Hand checks** (values over alternative-input cases):
   * beam 716 over 27; continuous beam 3182 over 15; by elastic analysis 2796 over 28;
@@ -254,7 +254,7 @@ A water element (or any discipline's) is the same five steps, its engine in `app
   * client `TakeFrom.test.tsx` (5).
   * The walkthrough takes the demand's populations from the forecast it saved, checks the row and the source, makes the demand Not OK and OK again, saves it and downloads its PDF (`17-water-demand`).
 * Docs: README, note 50, CODE_REGISTER (Tables 2.2 and 2.3, Cl. 2.2.8 and the peak factors; interpretations 252 to 257; six items to cross-check), ARCHITECTURE (tables filled from another design), BACKLOG, ROADMAP, this file.
-* Checks: CHECKS_PLACEHOLDER
+* Checks: ruff clean, the 29 hand checks OK, pytest 1360 passed and 1 skipped (the water, design groups and standards API tests also on PostgreSQL 16); the client's type-check, lint, 147 tests and build pass; the walkthrough passes with 0 console errors.
 
 ### Since 0.12.0 (26 December 2026): WAT-001 the population forecast, and the design registry across disciplines
 
