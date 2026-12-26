@@ -1,5 +1,7 @@
-"""Water engineering through the element registry (WAT-001, D93): the population forecast is calculated, saved, revised, reported and
-filed in the standards library as any design is, with no member fields, schedule or drawing; another organisation cannot reach it."""
+"""Water engineering through the element registry (WAT-001, WAT-002, D93, D94): the population forecast and the water demand are
+calculated, saved, revised, reported and filed in the standards library as any design is, with no member fields, schedule or drawing;
+the demand takes its populations from a forecast saved in the project through the same endpoints; another organisation cannot reach
+either."""
 
 from tests.conftest import register
 
@@ -60,3 +62,55 @@ def test_a_saved_forecast_is_revised_reported_and_filed_under_its_clauses(client
     stranger = register(client, "owner@narmada.example", "Narmada Engineers", "Ravi Owner")
     assert client.get(f"{API}/designs/{design['id']}", headers=stranger).status_code == 404
     assert client.get(f"{API}/designs/{design['id']}/report.pdf", headers=stranger).status_code == 404
+
+
+def test_the_demand_is_listed_with_the_forecast_it_takes_its_populations_from(client, owner):
+    elements = {e["type"]: e for e in client.get(f"{API}/structural/elements", headers=owner).json()}
+    wd = elements["water_demand"]
+    assert (wd["discipline"], wd["member"], wd["title"]) == ("water", False, "Water demand") and "members" not in wd["defaults"]
+    stages = wd["input_schema"]["properties"]["stages"]
+    assert stages["import_from"] == {"element_type": "population_forecast", "title": "Population forecast",
+                                     "columns": {"year": "years", "population": "adopted"}, "note": "population_source"}
+    rate = wd["input_schema"]["properties"]["institutions"]["items"]["properties"]["rate"]
+    assert rate["blank"] == "Table 2.3" and {"type": "null"} in rate["anyOf"]
+
+
+def test_a_demand_from_a_saved_forecast_is_saved_reported_and_kept_to_its_organisation(client, team, project):
+    eng = team["engineer"]
+    forecast = client.post(f"{API}/projects/{project['id']}/designs", headers=eng,
+                           json={"element_type": "population_forecast", "name": "Sahyadri Nagar", "inputs": {"census": CENSUS}}).json()
+    # What the client does when "Take from a population forecast" is chosen (D94): list the project's forecasts, read the one chosen,
+    # and zip its years and figures adopted into the rows; no endpoint of its own.
+    listed = client.get(f"{API}/projects/{project['id']}/designs", headers=eng).json()
+    assert [d["id"] for d in listed if d["element_type"] == "population_forecast"] == [forecast["id"]]
+    data = client.get(f"{API}/designs/{forecast['id']}", headers=eng).json()["result"]["data"]
+    stages = [{"year": y, "population": round(p), "floating": 0} for y, p in zip(data["years"], data["adopted"], strict=True)]
+    assert [s["year"] for s in stages] == [2028, 2043, 2058]
+
+    r = client.post(f"{API}/projects/{project['id']}/designs", headers=eng,
+                    json={"element_type": "water_demand", "name": "Sahyadri Nagar demand",
+                          "inputs": {"stages": stages, "population_source": "Population forecast Sahyadri Nagar R0"}})
+    assert r.status_code == 201, r.text
+    demand = r.json()
+    assert demand["status"] == "ok" and demand["max_utilisation"] is None and "members" not in demand["inputs"]
+    keys = {k["label"]: k for k in demand["result"]["key_results"]}
+    assert keys["Peak factor in 2058"]["value"] == 2.5 and keys["Average daily demand in 2058"]["unit"] == "MLD"
+    source = next(i for s in demand["result"]["sheet"]["sections"] for i in s["items"] if i["title"] == "Source of the populations")
+    assert source["value"] == "Population forecast Sahyadri Nagar R0"
+
+    bad = client.put(f"{API}/designs/{demand['id']}", headers=eng, json={"inputs": {**demand["inputs"], "per_capita_lpcd": 100}})
+    assert bad.status_code == 200 and bad.json()["status"] == "not_ok" and bad.json()["revision"] == 1
+    assert client.get(f"{API}/designs/{demand['id']}/report.pdf", headers=team["viewer"]).content.startswith(b"%PDF")
+    assert client.get(f"{API}/designs/{demand['id']}/report.docx", headers=team["viewer"]).status_code == 200
+    r = client.get(f"{API}/designs/{demand['id']}/drawing.dxf", headers=team["viewer"])
+    assert r.status_code == 409 and r.json()["error"]["message"] == "A water demand has no drawing: it is a calculation, not a member."
+
+    client.post(f"{API}/standards/load-built-in", headers=eng)
+    ids = {s["key"]: s["id"] for s in client.get(f"{API}/standards", headers=eng).json()}
+    c = client.get(f"{API}/standards/{ids['CPHEEO Water Supply Manual:1999']}/clause", headers=team["viewer"], params={"key": "Table 2.2"}).json()
+    assert c["clause"] == "Table 2.2" and [e["element_type"] for e in c["cited_by"]] == ["water_demand"]
+    assert [d["name"] for d in c["designs"]] == ["Sahyadri Nagar demand"]
+
+    stranger = register(client, "owner@tapi.example", "Tapi Consultants", "Meera Owner")
+    assert client.get(f"{API}/designs/{forecast['id']}", headers=stranger).status_code == 404
+    assert client.get(f"{API}/designs/{demand['id']}", headers=stranger).status_code == 404

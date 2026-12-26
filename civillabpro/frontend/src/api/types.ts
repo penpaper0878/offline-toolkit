@@ -143,7 +143,12 @@ export interface SchemaProp {
   quiet_default?: boolean;
   /** A list of records (a table): its rows' schema, with the definitions inlined by the server. */
   items?: { properties?: Record<string, SchemaProp>; description?: string }; minItems?: number; maxItems?: number;
+  /** A table that can be filled from another design saved in the project (D94). */
+  import_from?: ImportFrom;
 }
+/** Where a table's rows can be taken from: designs of this type, a column of the rows from each list in their data, and the field
+ * that records which design they came from (D94). */
+export interface ImportFrom { element_type: string; title: string; columns: Record<string, string>; note?: string }
 export interface ElementSpec {
   type: string; title: string; description: string; engine_version: string; code_basis: string[]; limitations: string[];
   defaults: Record<string, unknown>; input_schema: { properties: Record<string, SchemaProp> };

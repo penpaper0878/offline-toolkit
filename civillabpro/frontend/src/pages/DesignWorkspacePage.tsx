@@ -17,11 +17,12 @@ import { createPortal, flushSync } from "react-dom";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError, download } from "../api/client";
 import { useCalculation, useDesign, useElements, useInvalidatingMutation, useOrgLogo, useProject } from "../api/hooks";
-import type { Design, DesignResult, DrawingView, ElementSpec } from "../api/types";
+import type { Design, DesignResult, DrawingView, ElementSpec, ImportFrom } from "../api/types";
 import { CalcSheet, ChecksTable, Flags } from "../components/CalcSheet";
 import { DrawingCanvas } from "../components/DrawingCanvas";
 import { Unit } from "../components/Fx";
-import { PropertyGrid, validateAll, type Values } from "../components/PropertyGrid";
+import { PropertyGrid, tableColumns, validateAll, type Values } from "../components/PropertyGrid";
+import { takenFrom, TakeFromDialog, takeRows } from "../components/TakeFrom";
 import { ChartView } from "../components/ChartView";
 import { BbsTable, QuantitiesPanel } from "../components/Schedule";
 import { PrintSheet } from "../components/PrintSheet";
@@ -48,6 +49,9 @@ interface Workspace {
   /** Put a revision's inputs in the editor, to be saved as the next revision. */
   loadInputs: (inputs: Values, revision: number) => void;
   fail: (e: unknown) => void;
+  projectId: string | undefined;
+  /** Fill a table from a design saved in the project (D94). */
+  take: (key: string, from: ImportFrom, design: Design) => void;
 }
 const Ctx = createContext<Workspace | null>(null);
 const useWorkspace = () => useContext(Ctx)!;
@@ -86,7 +90,17 @@ const Scroll = ({ children }: { children: React.ReactNode }) => <div className="
 // Dock panels. Each reads the shared workspace, so any panel can be moved, tabbed, split or floated.
 function PropertiesPanel() {
   const w = useWorkspace();
-  return <Scroll><PropertyGrid properties={w.spec.input_schema.properties} values={w.values} errors={w.errors} onChange={w.setValue} disabled={w.readOnly} /></Scroll>;
+  const [taking, setTaking] = useState<{ key: string; from: ImportFrom } | null>(null);
+  return (
+    <Scroll>
+      <PropertyGrid properties={w.spec.input_schema.properties} values={w.values} errors={w.errors} onChange={w.setValue} disabled={w.readOnly}
+        onImport={w.projectId ? (key, from) => setTaking({ key, from }) : undefined} />
+      {taking && w.projectId && (
+        <TakeFromDialog projectId={w.projectId} from={taking.from} exclude={w.designId} onClose={() => setTaking(null)}
+          onTake={(design) => w.take(taking.key, taking.from, design)} />
+      )}
+    </Scroll>
+  );
 }
 
 function CalculationPanel() {
@@ -238,6 +252,17 @@ export function DesignWorkspacePage() {
     notify(`The inputs of R${revision} are in the editor: save to issue them as the next revision, or Revert`, "info");
   }, [notify]);
 
+  const take = useCallback((key: string, from: ImportFrom, design: Design) => {
+    if (!spec || !values) return;
+    const prop = spec.input_schema.properties[key];
+    const rows = takeRows(from, tableColumns(prop) ?? [], design.result.data, values[key], prop.maxItems);
+    if (typeof rows === "string") { notify(rows, "error"); return; }
+    const note = from.note ? spec.input_schema.properties[from.note] : undefined;
+    const source = takenFrom(from, design).slice(0, note?.maxLength ?? Infinity);
+    setValues((v) => (v ? { ...v, [key]: rows, ...(from.note ? { [from.note]: source } : {}) } : v));
+    notify(`${prop.title ?? key} taken from ${source}`, "success");
+  }, [spec, values, notify]);
+
   const save = useInvalidatingMutation(async () => {
     if (!values || !spec) throw new Error("Nothing to save.");
     if (designId) return api<Design>(`/designs/${designId}`, { method: "PUT", body: { name, inputs: values } });
@@ -358,7 +383,7 @@ export function DesignWorkspacePage() {
     document.body,
   );
 
-  const workspace: Workspace = { spec, values, errors: { ...serverErrors, ...errors }, setValue, result, readOnly, picks, setPick, designId, loadInputs, fail };
+  const workspace: Workspace = { spec, values, errors: { ...serverErrors, ...errors }, setValue, result, readOnly, picks, setPick, designId, loadInputs, fail, projectId, take };
   const stale = !valid || calc.isError;
   return (
     <Ctx.Provider value={workspace}>

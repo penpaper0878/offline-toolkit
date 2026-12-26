@@ -1,11 +1,12 @@
 import AddOutlined from "@mui/icons-material/AddOutlined";
+import CallReceivedOutlined from "@mui/icons-material/CallReceivedOutlined";
 import CloseOutlined from "@mui/icons-material/CloseOutlined";
 import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
 import Switch from "@mui/material/Switch";
 import Tooltip from "@mui/material/Tooltip";
 import { useState } from "react";
-import type { SchemaProp } from "../api/types";
+import type { ImportFrom, SchemaProp } from "../api/types";
 import { Unit } from "./Fx";
 
 export type Values = Record<string, unknown>;
@@ -96,21 +97,30 @@ function NumberCell({ id, value, onChange, placeholder, disabled, label }: { id:
   );
 }
 
-/** A list of records edited as a small table: a row per record, a column per field, rows added (copying the last) and removed. */
-function TableField({ id, prop, cols, value, onChange, disabled }: { id: string; prop: SchemaProp; cols: [string, SchemaProp][]; value: unknown; onChange: (v: Row[]) => void; disabled?: boolean }) {
+/** The text of a choice: its label, or the value itself. */
+const choice = (p: SchemaProp, o: unknown) => p.labels?.[String(o)] ?? core(p).labels?.[String(o)] ?? String(o);
+/** Where a table can be filled from (D94), if anywhere. */
+const importFrom = (p: SchemaProp): ImportFrom | undefined => p.import_from ?? core(p).import_from;
+
+/** A list of records edited as a small table: a row per record, a column per field (a number, or a choice), rows added (copying the
+ * last) and removed, or all of them taken from another design saved in the project where the field says where from (D94). */
+function TableField({ id, prop, cols, value, onChange, onImport, disabled }: { id: string; prop: SchemaProp; cols: [string, SchemaProp][]; value: unknown; onChange: (v: Row[]) => void; onImport?: () => void; disabled?: boolean }) {
   const rows = Array.isArray(value) ? (value as Row[]) : [];
   const c = core(prop);
   const fresh = (): Row => (rows.length ? { ...rows[rows.length - 1] } : Object.fromEntries(cols.map(([k, p]) => [k, p.default ?? null])));
   const set = (i: number, k: string, v: unknown) => onChange(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
   const th = "px-1.5 py-1 font-semibold text-[11px] text-[var(--clp-ink-2)] text-right align-bottom";
+  // A choice column takes half the width and its cells cut long labels short (the list shows them whole); the table is then laid
+  // out by its header, so a long label cannot widen it past the panel.
+  const choices = cols.some(([, p]) => core(p).enum);
   return (
     <div className="px-2.5 pb-1.5">
-      <table className="w-full border-collapse text-[12px]" aria-label={prop.title}>
+      <table className={`w-full border-collapse text-[12px] ${choices ? "table-fixed" : ""}`} aria-label={prop.title}>
         <thead>
           <tr className="border-b border-[var(--clp-border)]">
             <th className={`${th} w-6 text-left`}>#</th>
             {cols.map(([k, p]) => (
-              <th key={k} className={th} title={p.description}>{p.title ?? k}{p.unit ? <span className="font-normal text-[var(--clp-ink-3)]"> <Unit>{p.unit}</Unit></span> : null}</th>
+              <th key={k} className={`${th} ${core(p).enum ? "w-1/2 text-left" : ""}`} title={p.description}>{p.title ?? k}{p.unit ? <span className="font-normal text-[var(--clp-ink-3)]"> <Unit>{p.unit}</Unit></span> : null}</th>
             ))}
             <th className="w-7"><span className="sr-only">Remove</span></th>
           </tr>
@@ -119,12 +129,24 @@ function TableField({ id, prop, cols, value, onChange, disabled }: { id: string;
           {rows.map((r, i) => (
             <tr key={i} className="border-b border-[var(--clp-border)]">
               <td className="px-1.5 text-[11px] text-[var(--clp-ink-3)] num">{i + 1}</td>
-              {cols.map(([k, p]) => (
-                <td key={k} className="border-l border-[var(--clp-border)]">
-                  <NumberCell id={`${id}-${i}-${k}`} label={`${p.title ?? k}, row ${i + 1}`} value={typeof r[k] === "number" ? (r[k] as number) : null}
-                    onChange={(v) => set(i, k, v)} disabled={disabled} />
-                </td>
-              ))}
+              {cols.map(([k, p]) => {
+                const options = core(p).enum;
+                const label = `${p.title ?? k}, row ${i + 1}`;
+                return (
+                  <td key={k} className="border-l border-[var(--clp-border)]">
+                    {options ? (
+                      <select id={`${id}-${i}-${k}`} aria-label={label} value={r[k] === null || r[k] === undefined ? "" : String(r[k])} disabled={disabled}
+                        title={r[k] === null || r[k] === undefined ? undefined : choice(p, r[k])}
+                        onChange={(e) => set(i, k, typeof options[0] === "number" ? Number(e.target.value) : e.target.value)} className={`${cell} cursor-pointer truncate`}>
+                        {options.map((o) => <option key={String(o)} value={String(o)}>{choice(p, o)}</option>)}
+                      </select>
+                    ) : (
+                      <NumberCell id={`${id}-${i}-${k}`} label={label} value={typeof r[k] === "number" ? (r[k] as number) : null}
+                        onChange={(v) => set(i, k, v)} placeholder={isOptional(p) ? p.blank ?? "auto" : undefined} disabled={disabled} />
+                    )}
+                  </td>
+                );
+              })}
               <td className="text-center">
                 <IconButton size="small" aria-label={`Remove row ${i + 1}`} disabled={disabled || rows.length <= (c.minItems ?? 0)}
                   onClick={() => onChange(rows.filter((_, j) => j !== i))}><CloseOutlined sx={{ fontSize: 14 }} /></IconButton>
@@ -134,16 +156,27 @@ function TableField({ id, prop, cols, value, onChange, disabled }: { id: string;
           {rows.length === 0 && <tr><td colSpan={cols.length + 2} className="px-1.5 py-1 text-[11.5px] text-[var(--clp-ink-3)]">None</td></tr>}
         </tbody>
       </table>
-      <Button size="small" startIcon={<AddOutlined sx={{ fontSize: 15 }} />} className="!mt-1" disabled={disabled || rows.length >= (c.maxItems ?? Infinity)}
-        onClick={() => onChange([...rows, fresh()])}>Add row</Button>
+      <div className="flex flex-wrap gap-x-2">
+        <Button size="small" startIcon={<AddOutlined sx={{ fontSize: 15 }} />} className="!mt-1" disabled={disabled || rows.length >= (c.maxItems ?? Infinity)}
+          onClick={() => onChange([...rows, fresh()])}>Add row</Button>
+        {importFrom(prop) && onImport && (
+          <Button size="small" startIcon={<CallReceivedOutlined sx={{ fontSize: 15 }} />} className="!mt-1" disabled={disabled} onClick={onImport}>
+            Take from a {importFrom(prop)!.title.toLowerCase()}
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
 
-interface Props { properties: Record<string, SchemaProp>; values: Values; errors: Record<string, string>; onChange: (key: string, value: unknown) => void; disabled?: boolean }
+interface Props {
+  properties: Record<string, SchemaProp>; values: Values; errors: Record<string, string>; onChange: (key: string, value: unknown) => void; disabled?: boolean;
+  /** Fill a table from another design saved in the project, where its field says where from (D94); without it the button is not shown. */
+  onImport?: (key: string, from: ImportFrom) => void;
+}
 
 /** Two-column property grid generated from an element's input schema: grouped, with units, limits and conditional rows. */
-export function PropertyGrid({ properties, values, errors, onChange, disabled }: Props) {
+export function PropertyGrid({ properties, values, errors, onChange, onImport, disabled }: Props) {
   const groups = new Map<string, [string, SchemaProp][]>();
   for (const [key, p] of Object.entries(properties)) {
     if (!isVisible(p, values)) continue;
@@ -167,7 +200,8 @@ export function PropertyGrid({ properties, values, errors, onChange, disabled }:
                   <Tooltip title={p.description ?? ""} placement="left">
                     <div className="px-2.5 pt-1 pb-0.5">{p.title ?? key}</div>
                   </Tooltip>
-                  <TableField id={id} prop={p} cols={cols} value={value} onChange={(v) => onChange(key, v)} disabled={disabled} />
+                  <TableField id={id} prop={p} cols={cols} value={value} onChange={(v) => onChange(key, v)} disabled={disabled}
+                    onImport={onImport && importFrom(p) ? () => onImport(key, importFrom(p)!) : undefined} />
                   {error && <div className="px-2.5 pb-1 text-[11px] text-[var(--clp-bad)]" role="alert">{error}</div>}
                 </div>
               );

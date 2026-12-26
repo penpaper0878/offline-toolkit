@@ -6,7 +6,7 @@ The titles are the engines' own step and check titles, not the code's text. The 
 
 CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
     "CPHEEO Water Supply Manual:1999": {
-        "": (("population_forecast",), ()),
+        "": (("population_forecast", "water_demand"), ()),
         "Cl. 2.2.7.1": (("population_forecast",), (
             "Increase ... to ...",
             "Mean increase per interval",
@@ -34,11 +34,23 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Population in ...",
             "Saturation population",
         )),
+        "Cl. 2.2.8": (("water_demand",), (
+            "Fire demand in ...",
+            "Floating population's demand in ...",
+            "Supply for the floating population: ...",
+        )),
         "Table 2.1": (("population_forecast",), (
             "Component designed for",
             "Design period not less than Table 2.1's",
             "Design period of the component",
         )),
+        "Table 2.2": (("water_demand",), (
+            "Losses (unaccounted-for water) on the net demand",
+            "Per capita supply not less than Table 2.2's",
+            "Resident population's demand in ...",
+            "Supply for designing the scheme, losses excluded",
+        )),
+        "Table 2.3": (("water_demand",), ()),
     },
     "IS 1893 (Part 1):2016": {
         "": (("retaining_wall",), (

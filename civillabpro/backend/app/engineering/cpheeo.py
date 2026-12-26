@@ -1,8 +1,9 @@
 """Rules of the CPHEEO Manual on Water Supply and Treatment (third edition, 1999), as commonly published.
 
 The Central Public Health and Environmental Engineering Organisation's manual is the reference for water supply schemes in India.
-This module holds what the engines take from it: the design periods of the components of a scheme (Table 2.1) and the methods of
-forecasting a town's population from its census figures (Cl. 2.2.7). One function per method, named for what it computes, with
+This module holds what the engines take from it: the design periods of the components of a scheme (Table 2.1), the methods of
+forecasting a town's population from its census figures (Cl. 2.2.7), and the demand: the per capita supply (Table 2.2), floating
+population and institutions (Cl. 2.2.8, Table 2.3), losses, fire demand and the peak factors of the distribution system. One function per method, named for what it computes, with
 the clause in its docstring. The clause numbers are as commonly published and have not been compared with a printed copy of the
 manual (see docs/CODE_REGISTER.md).
 
@@ -160,3 +161,62 @@ def logistic_fit(t0: float, p0: float, p1: float, p2: float, interval: float) ->
     m = (ps - p0) / p0
     n = math.log(p0 * (ps - p1) / (p1 * (ps - p0))) / interval
     return Logistic(t0, p0, p1, p2, interval, ps, m, n)
+
+
+# Table 2.2: per capita water supply for designing schemes, litres per head per day. The figures exclude losses (unaccounted-for
+# water), which the note to the table allows in addition, up to 15 per cent (interpretations 252, 253).
+PER_CAPITA: dict[str, tuple[str, float]] = {
+    "stand_posts": ("Towns supplied through public stand posts", 40.0),
+    "piped_no_sewers": ("Towns with piped water supply but no sewerage system", 70.0),
+    "piped_sewers": ("Cities with piped water supply and a sewerage system, existing or planned", 135.0),
+    "metro_sewers": ("Metropolitan and mega cities with piped water supply and a sewerage system, existing or planned", 150.0),
+}
+LOSSES_ALLOWED = 0.15  # Table 2.2, note
+
+# Cl. 2.2.8: a floating population's supply, litres per head per day
+FLOATING: dict[str, tuple[str, float]] = {
+    "bathing": ("Bathing facilities provided", 45.0),
+    "no_bathing": ("Bathing facilities not provided", 25.0),
+    "public_only": ("Using only public facilities (market traders, hawkers, visitors who do not stay)", 15.0),
+}
+
+# Table 2.3: institutional demand, litres a day per unit, beyond the per capita supply of the town (interpretation 254)
+INSTITUTIONS: dict[str, tuple[str, float, str]] = {
+    "hospital_large": ("Hospitals with more than 100 beds, laundry included", 450.0, "bed"),
+    "hospital_small": ("Hospitals with 100 beds or fewer, laundry included", 340.0, "bed"),
+    "hotel": ("Hotels", 180.0, "bed"),
+    "hostel": ("Hostels", 135.0, "resident"),
+    "nurses_home": ("Nurses' homes and medical quarters", 135.0, "resident"),
+    "boarding_school": ("Boarding schools and colleges", 135.0, "resident"),
+    "restaurant": ("Restaurants", 70.0, "seat"),
+    "airport": ("Airports and seaports", 70.0, "person a day"),
+    "junction_station": ("Junction stations, and stations where mail or express trains or buses stop", 70.0, "person a day"),
+    "terminal_station": ("Terminal stations", 45.0, "person a day"),
+    "intermediate_station": ("Intermediate stations (no mail or express stop)", 45.0, "person a day"),
+    "day_school": ("Day schools and colleges", 45.0, "person"),
+    "office": ("Offices", 45.0, "person"),
+    "factory": ("Factories", 45.0, "person"),
+    "cinema": ("Cinemas, concert halls and theatres", 15.0, "seat"),
+}
+
+FIRE_POPULATION = 50_000  # Cl. 2.2.8: the fire provision is for communities larger than this
+
+
+def per_capita(kind: str) -> float:
+    """The per capita supply for designing a scheme in a town of this kind, litres per head per day (Table 2.2)."""
+    return PER_CAPITA[kind][1]
+
+
+def fire_demand(population: float) -> float:
+    """The fire demand, kilolitres a day: 100 sqrt(P), P the population in thousands (Cl. 2.2.8; interpretation 255)."""
+    return 100.0 * math.sqrt(population / 1000.0)
+
+
+def peak_factor(population: float) -> float:
+    """The peak factor of the distribution system for the population it serves, as commonly published from the manual: 3.0 up to
+    50,000; 2.5 from 50,000 to 2,00,000; 2.0 above 2,00,000 (interpretation 256)."""
+    if population <= 50_000:
+        return 3.0
+    if population <= 200_000:
+        return 2.5
+    return 2.0

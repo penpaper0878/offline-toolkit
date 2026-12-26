@@ -1,0 +1,105 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Design, ImportFrom, Me, SchemaProp } from "../api/types";
+import { inputGroups } from "../lib/print";
+import { useAuth } from "../stores/auth";
+import { PropertyGrid, tableColumns } from "./PropertyGrid";
+import { takenFrom, TakeFromDialog, takeRows } from "./TakeFrom";
+
+const FROM: ImportFrom = { element_type: "population_forecast", title: "Population forecast", columns: { year: "years", population: "adopted" }, note: "population_source" };
+const STAGES: SchemaProp = {
+  title: "Populations", type: "array", minItems: 1, maxItems: 6, import_from: FROM,
+  items: { properties: {
+    year: { title: "Year", type: "integer", year: true, default: 2058 },
+    population: { title: "Resident", type: "integer", unit: "persons", default: 10000 },
+    floating: { title: "Floating", type: "integer", unit: "persons", default: 0 },
+  } },
+};
+const INSTITUTIONS: SchemaProp = {
+  title: "Institutions", type: "array", maxItems: 20,
+  items: { properties: {
+    kind: { title: "Institution", type: "string", enum: ["hospital_large", "cinema"], labels: { hospital_large: "Hospitals with more than 100 beds (450 l per bed)", cinema: "Cinemas (15 l per seat)" } },
+    number: { title: "Number", type: "integer", unit: "units" },
+    rate: { title: "Rate", anyOf: [{ type: "number" }, { type: "null" }], blank: "Table 2.3", unit: "l/d" },
+  } },
+};
+const DATA = { years: [2028, 2043, 2058], adopted: [121090.6, 151817.2, 187925.5] };
+
+describe("a table taken from another design saved in the project (D94)", () => {
+  it("zips the design's lists into rows, rounds whole numbers and keeps the other columns", () => {
+    const rows = takeRows(FROM, tableColumns(STAGES)!, DATA, [{ year: 2030, population: 1, floating: 3000 }], 6);
+    expect(rows).toEqual([
+      { year: 2028, population: 121091, floating: 3000 },
+      { year: 2043, population: 151817, floating: 0 },
+      { year: 2058, population: 187926, floating: 0 },
+    ]);
+    expect(takeRows(FROM, tableColumns(STAGES)!, DATA, [], 2)).toHaveLength(2);
+    expect(takeRows(FROM, tableColumns(STAGES)!, {}, [])).toBe("That population forecast has no figures to take: open it and correct it first.");
+    expect(takenFrom(FROM, { name: "Sahyadri Nagar", revision: 2 })).toBe("Population forecast Sahyadri Nagar R2");
+  });
+
+  it("offers the button only where the grid can take, and a choice column as a list", () => {
+    const onImport = vi.fn();
+    const onChange = vi.fn();
+    const props = { stages: STAGES, institutions: INSTITUTIONS };
+    const values = { stages: [{ year: 2058, population: 187926, floating: 4000 }], institutions: [{ kind: "cinema", number: 900, rate: null }] };
+    const { rerender } = render(<PropertyGrid properties={props} values={values} errors={{}} onChange={onChange} onImport={onImport} />);
+    fireEvent.click(screen.getByRole("button", { name: "Take from a population forecast" }));
+    expect(onImport).toHaveBeenCalledWith("stages", FROM);
+    expect(screen.getAllByRole("button", { name: /Take from/ })).toHaveLength(1);
+
+    const kind = screen.getByRole("combobox", { name: "Institution, row 1" });
+    expect(kind).toHaveValue("cinema");
+    fireEvent.change(kind, { target: { value: "hospital_large" } });
+    expect(onChange).toHaveBeenCalledWith("institutions", [{ kind: "hospital_large", number: 900, rate: null }]);
+    expect(screen.getByRole("textbox", { name: "Rate, row 1" })).toHaveAttribute("placeholder", "Table 2.3");
+
+    rerender(<PropertyGrid properties={props} values={values} errors={{}} onChange={onChange} />);
+    expect(screen.queryByRole("button", { name: /Take from/ })).toBeNull();
+  });
+
+  it("prints a choice by its label and a blank cell by what it means", () => {
+    const groups = inputGroups({ institutions: { ...INSTITUTIONS, group: "Other demands" } }, { institutions: [{ kind: "cinema", number: 900, rate: null }] });
+    expect(groups[0][1][0].value).toBe("1. institution Cinemas (15 l per seat), number 900 units, rate Table 2.3");
+  });
+});
+
+const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+const summary = (id: string, name: string, status: string, element_type = "population_forecast") =>
+  ({ id, project_id: "p1", element_type, name, status, review_status: "draft", revision: 1, updated_at: "2026-12-26T10:00:00Z" });
+
+describe("choosing the forecast to take from", () => {
+  beforeEach(() => { useAuth.setState({ accessToken: "a", me: { permissions: ["design:read"] } as unknown as Me }); });
+  afterEach(() => { vi.unstubAllGlobals(); useAuth.setState({ accessToken: null, me: null }); });
+
+  function open(onTake: (d: Design) => void, designs: unknown[]) {
+    vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve(json(url.endsWith("/designs")
+      ? designs : { ...summary("f1", "Sahyadri Nagar", "ok"), inputs: {}, result: { data: DATA } }))));
+    const onClose = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><TakeFromDialog projectId="p1" from={FROM} exclude="self" onClose={onClose} onTake={onTake} /></QueryClientProvider>);
+    return onClose;
+  }
+
+  it("lists the project's forecasts, not a stopped one's figures, and reads the one chosen", async () => {
+    const onTake = vi.fn();
+    const onClose = open(onTake, [summary("f1", "Sahyadri Nagar", "ok"), summary("f2", "Old census", "stopped"), summary("b1", "B1", "ok", "beam"),
+      summary("self", "This one", "ok")]);
+    const ok = await screen.findByRole("radio", { name: /Sahyadri Nagar, R1/ });
+    expect(screen.getByRole("radio", { name: /Old census.*stopped: no figures/ })).toBeDisabled();
+    expect(screen.queryByText(/B1/)).toBeNull();
+    expect(screen.queryByText(/This one/)).toBeNull();
+    fireEvent.click(ok);
+    fireEvent.click(screen.getByRole("button", { name: "Take the figures" }));
+    await waitFor(() => expect(onTake).toHaveBeenCalled());
+    expect(onTake.mock.calls[0][0].result.data).toEqual(DATA);
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("says so when the project has none", async () => {
+    open(vi.fn(), [summary("b1", "B1", "ok", "beam")]);
+    expect(await screen.findByText("No population forecast is saved in this project yet. Save one, then take its figures here.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Take the figures" })).toBeDisabled();
+  });
+});

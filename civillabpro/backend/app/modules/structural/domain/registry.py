@@ -39,7 +39,7 @@ from app.modules.structural.domain import (
     strap_footing,
     trapezoidal_footing,
 )
-from app.modules.water.domain import population
+from app.modules.water.domain import demand, population
 
 DISCIPLINES = ("structural", "water")
 
@@ -493,6 +493,30 @@ ELEMENTS: dict[str, ElementSpec] = {
             "The resident population only: a floating population (pilgrims, tourists, commuters) and institutions are added where the "
             "demand is worked out.",
             "The manual's 1999 edition; its clause numbers and Table 2.1 are as commonly published, not compared with a printed copy "
+            "(see the code register).",
+        ),
+        discipline="water",
+        member=False,
+    ),
+    demand.ELEMENT_TYPE: ElementSpec(
+        type=demand.ELEMENT_TYPE,
+        title="Water demand",
+        description="The daily demand of a scheme at each stage of its design period: the per capita supply of the CPHEEO manual for the "
+                    "kind of town, the floating population, institutions and bulk consumers, losses; the fire demand beside it; the peak "
+                    "flow of the distribution system. The populations may be taken from a population forecast saved in the project.",
+        engine_version=demand.ENGINE_VERSION,
+        code_basis=demand.CODE_BASIS,
+        input_model=demand.DemandInput,
+        design=demand.design_water_demand,
+        limitations=(
+            "Table 2.2's per capita supply for the kind of town, or a larger figure; institutions at Table 2.3's rates, and industries and "
+            "other bulk consumers entered, the same at every stage (interpretation 254).",
+            "Losses added on the net demand (interpretation 253). The fire demand is given beside the average daily demand, for the "
+            "reservoirs and the distribution's fire flow, not added to the daily figure (interpretation 255).",
+            "One peak factor for the population served, or the factor of the hours of an intermittent supply where larger "
+            "(interpretation 256); the transmission main's and the treatment works' design flows follow from the average daily demand "
+            "with their hours of working.",
+            "The manual's 1999 edition; its clause and table numbers are as commonly published, not compared with a printed copy "
             "(see the code register).",
         ),
         discipline="water",

@@ -85,12 +85,21 @@ def input_rows(schema: dict[str, Any], inputs: dict[str, Any]) -> list[InputRow]
     return rows
 
 
+def _cell(col: dict[str, Any], value: Any) -> str:
+    """A cell of a table as entered: a choice by its label, a blank by what it means (its placeholder), a number with its unit."""
+    if value is None or value == "":
+        return str(col.get("blank") or "-")
+    label = (col.get("labels") or {}).get(str(value))
+    if label is not None:
+        return str(label)
+    return plain(value, bool(col.get("year"))) + (f" {col['unit']}" if col.get("unit") else "")
+
+
 def _row(key: str, prop: dict[str, Any], value: Any) -> InputRow:
     group, title = prop.get("group", "Input"), prop.get("title", key)
     if isinstance(value, list):
         cols = (prop.get("items") or {}).get("properties", {})
-        lines = [f"{i}. " + ", ".join(f"{c.get('title', k).lower()} {plain(row.get(k), bool(c.get('year')))}{(' ' + c['unit']) if c.get('unit') else ''}"
-                                      for k, c in cols.items()) for i, row in enumerate(value, 1)]
+        lines = [f"{i}. " + ", ".join(f"{c.get('title', k).lower()} {_cell(c, row.get(k))}" for k, c in cols.items()) for i, row in enumerate(value, 1)]
         return InputRow(key, group, title, lines or ["none"], "")
     shown = "-" if value is None else (prop.get("labels") or {}).get(str(value), plain(value, bool(prop.get("year"))))
     if value is None and prop.get("quiet_default") and prop.get("blank"):
