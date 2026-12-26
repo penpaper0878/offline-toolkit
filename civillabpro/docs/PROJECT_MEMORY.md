@@ -57,9 +57,9 @@ Since 0.12.0: the RCC dog-legged stair, both flights and the mid landing as one 
 | Modules for sewerage onward (phases 4 to 9); water's demand, mains, reservoirs, networks, pumps and treatment | designed in ARCHITECTURE.md and DATABASE_SCHEMA.md, not started |
 | Cloud environment | personal environment `offline-toolkit` (allows law.resource.org; setup script installs the venv, npm packages and PostGIS). The script is unproven until a fresh session starts on it. |
 
-Test counts at 0.12.0, with STR-057, STR-056, STR-058, STR-059, STR-051, STR-053, STR-055, STR-054, STR-061, STR-062 and STR-060 since:
+Test counts at 0.12.0, with WAT-001 and STR-057, STR-056, STR-058, STR-059, STR-051, STR-053, STR-055, STR-054, STR-061, STR-062 and STR-060 since:
 
-* **Backend.** 1312 passed and 1 skipped (the PostgreSQL-only migration test), covering engineering, architecture, hand checks, the server entry and the API, run on SQLite and PostgreSQL 16.
+* **Backend.** 1338 passed and 1 skipped (the PostgreSQL-only migration test), covering engineering, architecture, hand checks, the server entry and the API, run on SQLite and PostgreSQL 16.
 * **Frontend** 142; **desktop launcher** 11.
 * **Hand checks** (values over alternative-input cases):
   * beam 716 over 27; continuous beam 3182 over 15; by elastic analysis 2796 over 28;
@@ -247,7 +247,8 @@ A water element (or any discipline's) is the same five steps, its engine in `app
   * Client: `DisciplinePage` for the structural and water screens; `/water`, and water available in the sidebar; the project's card "Designs"; the workspace's layout for a calculation (the chart above the sheet, no drawing, schedule or take-off panels, no workbook or DXF on the ribbon); `ChartView` with the slots, inks, dashes, a year axis, the legend in the engine's order in the text ink, the y axis as wide as its ticks, the point labels haloed, a single chart at the panel's full width; the five validated categorical colours in `index.css` for light and dark.
 * Tests: the hand check `check_population.py` (six towns, 149 values; four planted faults caught); unit `test_population.py` (17, a sweep of 300 towns), `test_groups.py` (a non-member takes no members), `test_architecture.py`, `test_standards_domain.py` (the manuals' references), `test_reports.py` (the year axis, the wrapped legend, the colours); API `test_water.py` (3). Client `water.test.tsx` (4). The walkthrough forecasts a town's population in the project from the water screen, makes it Not OK and OK again, saves it and downloads its PDF (`16-population-forecast`).
 * Docs: README, note 49, CODE_REGISTER (the CPHEEO section, interpretations 246 to 251, six items to cross-check), ARCHITECTURE (the registry across disciplines), DATABASE_SCHEMA (`population_forecasts` not built), BACKLOG, ROADMAP, this file.
-* Checks: CHECKS_PLACEHOLDER
+* Checks: ruff clean, the 28 hand checks OK, pytest 1338 passed and 1 skipped (the water, standards and structural API tests also on PostgreSQL 16); the client's type-check, lint, 142 tests and build pass; the walkthrough passes with 0 console errors; the desktop smoke test (Linux and Windows, CI) designs the forecast and fetches its reports.
+* The walkthrough's estimation step took the page it was on as the continuous beam's; the forecast step now comes between, so the beam's address is kept before it. The custom role's toast is waited for as the alert: the audit trail below says the same words, and when it refreshed first the wait found two (a race since IDN-011).
 
 ### Since 0.12.0 (24 December 2026): IDN-013 single sign-on with an OpenID Connect provider
 
