@@ -39,7 +39,7 @@ from app.modules.structural.domain import (
     strap_footing,
     trapezoidal_footing,
 )
-from app.modules.water.domain import demand, population, reservoir, transmission
+from app.modules.water.domain import demand, intake, population, reservoir, transmission
 
 DISCIPLINES = ("structural", "water")
 
@@ -569,6 +569,30 @@ ELEMENTS: dict[str, ElementSpec] = {
             "gives them (interpretation 269).",
             "The manual's values for storage (the residual heads, the share of the fire provision) are cited to the manual as a whole, its "
             "clause numbers not confirmed (see the code register).",
+        ),
+        discipline="water",
+        member=False,
+    ),
+    intake.ELEMENT_TYPE: ElementSpec(
+        type=intake.ELEMENT_TYPE,
+        title="Intake well",
+        description="The jack well at a river or reservoir from which the raw water pumps draw: the design flow for the demand with the "
+                    "water used in treatment, the ports in tiers between the lowest water level and the highest flood level, their bar "
+                    "screens sized for the entrance velocity, the well's diameter for the detention, the pumps and the ports, and the floor "
+                    "and deck levels. The demand may be taken from a water demand saved in the project.",
+        engine_version=intake.ENGINE_VERSION,
+        code_basis=intake.CODE_BASIS,
+        input_model=intake.IntakeInput,
+        design=intake.design_intake_well,
+        limitations=(
+            "The hydraulic sizes and levels only: the well's structure and its foundation below the deepest scour, the approach bridge "
+            "and the pump house are the structure's design, and the pumps' suction and duty are the pump selection's (WAT-050).",
+            "Coarse bar screens on the ports; fine screens or strainers on the pumps' suction, a gravity conduit from a well in the river "
+            "to a jack well on the bank, and the velocity in the well are not designed (interpretations 271 to 273).",
+            "The river's levels are entered (the bed, the lowest water level and the highest flood level): the hydrology that gives them "
+            "is not worked (interpretation 274).",
+            "The values commonly taken for intakes (the entrance velocity, the detention, the depths over and under the ports) are inputs, "
+            "and the manual is cited as a whole, its clause numbers not confirmed (see the code register).",
         ),
         discipline="water",
         member=False,
