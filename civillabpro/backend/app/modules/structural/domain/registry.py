@@ -39,7 +39,7 @@ from app.modules.structural.domain import (
     strap_footing,
     trapezoidal_footing,
 )
-from app.modules.water.domain import demand, population, transmission
+from app.modules.water.domain import demand, population, reservoir, transmission
 
 DISCIPLINES = ("structural", "water")
 
@@ -542,6 +542,32 @@ ELEMENTS: dict[str, ElementSpec] = {
             "at the figure entered, to be confirmed by a surge analysis (interpretation 262). Air valves, scour valves and anchor blocks "
             "are not designed.",
             "The manual's values for transmission (the Hazen-Williams C, the velocity limits) are cited to the manual as a whole, its "
+            "clause numbers not confirmed (see the code register).",
+        ),
+        discipline="water",
+        member=False,
+    ),
+    reservoir.ELEMENT_TYPE: ElementSpec(
+        type=reservoir.ELEMENT_TYPE,
+        title="Service reservoir",
+        description="The capacity and levels of a ground or elevated service reservoir, or of a clear water sump: the day's demand at the "
+                    "design year, the balancing storage by the mass curve of the inflow and the outflow (or as hours of the day's "
+                    "demand), the fire and breakdown reserves, the compartments sized and checked, and the lowest water level against the "
+                    "critical point of the zone, with an elevated reservoir's staging. The demand may be taken from a water demand saved "
+                    "in the project.",
+        engine_version=reservoir.ENGINE_VERSION,
+        code_basis=reservoir.CODE_BASIS,
+        input_model=reservoir.ReservoirInput,
+        design=reservoir.design_service_reservoir,
+        limitations=(
+            "The capacity and levels only: the structure (the walls, floor, roof and an elevated reservoir's staging, to IS 3370) is the "
+            "water tank's design (STR-024), and the inlet, outlet, overflow and scour pipes are not sized.",
+            "One day's flows: the inflow at a steady rate in its hours, the outflow by the demand through the day entered (illustrative in "
+            "the worked example) or the hours of pumping out; the day's demand of the design year, the average day unless a maximum "
+            "day factor is entered (interpretations 264, 265).",
+            "The lowest water level checked against one critical point with the losses to it entered; the network's analysis (WAT-030) "
+            "gives them (interpretation 269).",
+            "The manual's values for storage (the residual heads, the share of the fire provision) are cited to the manual as a whole, its "
             "clause numbers not confirmed (see the code register).",
         ),
         discipline="water",

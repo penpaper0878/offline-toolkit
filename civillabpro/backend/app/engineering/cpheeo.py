@@ -234,3 +234,16 @@ PIPES: dict[str, tuple[str, float, float, float]] = {
 }
 V_MIN = 0.6  # m/s: the least velocity to keep a main clear of deposits, as commonly taken (interpretation 260)
 V_MAX = 3.0  # m/s: the most for a lined pressure main, as commonly taken (interpretation 260)
+
+# Service reservoirs. The least residual head in the distribution system for the storeys served, as commonly published from the manual
+# (7 m for one storey, 12 m for two, 17 m for three; higher buildings boost their own supply), its clause not confirmed (interpretation
+# 269). The share of the day's fire provision held in the service reservoirs, a third, as the fire flow for 8 hours; and the balancing
+# storage where no mass curve is drawn, a third of the day's demand, as 8 hours of it: both as commonly taken (interpretations 266, 267).
+RESIDUAL_HEAD: dict[int, float] = {1: 7.0, 2: 12.0, 3: 17.0}
+FIRE_RESERVE_HOURS = 8.0
+BALANCING_HOURS = 8.0
+
+
+def residual_head(storeys: int) -> float:
+    """The least residual head for buildings of 1 to 3 storeys, m (interpretation 269)."""
+    return RESIDUAL_HEAD[storeys]
