@@ -139,3 +139,13 @@ def test_a_sweep_of_towns_never_fails_and_the_peak_exceeds_the_average():
         assert r["status"] == "ok"
         for s in r["data"]["stages"]:
             assert s["peak_lps"] > s["average_lps"] > 0 and s["with_fire"] >= s["average"] >= s["net"]
+
+
+def test_the_lists_offered_to_other_designs_are_whole():
+    """The years and figures another design takes (D94) are lists of one length, one per stage: a main takes `average_mld`, a
+    reservoir `average_mld` and `fire_kld`."""
+    r = design_water_demand(DemandInput())
+    data = r["data"]
+    lists = {k: data[k] for k in ("years", "average_mld", "peak_lps", "fire_kld")}
+    assert {len(v) for v in lists.values()} == {3} and lists["years"] == [2028, 2043, 2058]
+    assert lists["average_mld"] == [20.018, 24.803, 30.423] and lists["peak_lps"][2] == pytest.approx(880.3, abs=0.05)
