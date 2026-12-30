@@ -266,7 +266,7 @@ def design_service_reservoir(inp: ReservoirInput) -> dict[str, Any]:
         for r in inp.pattern:
             sheet.step("Input", f"Demand {_clock(r.start_h)} to {_clock(r.end_h)}, a factor of the average", "k", "", r.factor, "", 2)
         sheet.step("Interpretation 265", "Mean of the factors over the day", "m = sum k dt / 24",
-                   " + ".join(f"{r.factor:g} x {r.end_h - r.start_h:g}" for r in inp.pattern) + " / 24", mean, "", 3)
+                   "(" + " + ".join(f"{r.factor:g} x {r.end_h - r.start_h:g}" for r in inp.pattern) + ") / 24", mean, "", 3)
         peak = max(r.factor for r in inp.pattern) / mean
         sheet.step("Interpretation 265", "Peak of the demand through the day", "k_h = k_max / m", f"{max(r.factor for r in inp.pattern):g} / {mean:.3f}",
                    peak, "", 2)
@@ -293,7 +293,7 @@ def design_service_reservoir(inp: ReservoirInput) -> dict[str, Any]:
             sheet.step("Interpretation 265", f"At {_clock(p['t'])}: inflow and outflow since 00:00, the surplus", "S = I - O",
                        f"{_n(p['inflow'], 0)} - {_n(p['outflow'], 0)}", p["surplus"], "m3", 0)
         sheet.step("Interpretation 265", f"Greatest surplus, at {_clock(hi['t'])}", "S_max", "", hi["surplus"], "m3", 0)
-        sheet.step("Interpretation 265", f"Greatest deficit, at {_clock(lo['t'])}", "S_min", "", lo["surplus"], "m3", 0)
+        sheet.step("Interpretation 265", f"Least surplus, the greatest deficit, at {_clock(lo['t'])}", "S_min", "", lo["surplus"], "m3", 0)
         balancing = mass
         sheet.step("Interpretation 265", "Balancing storage", "V_b = S_max - S_min", f"{_n(hi['surplus'], 0)} - ({_n(lo['surplus'], 0)})",
                    balancing, "m3", 0)
@@ -445,13 +445,13 @@ def design_service_reservoir(inp: ReservoirInput) -> dict[str, Any]:
         },
         {
             "id": "mass", "title": f"Mass curve, {inp.mark}",
-            "x": {"label": "Hour of the day", "unit": "h", "ticks": hours}, "y": {"label": "Volume since 00:00", "unit": "m³"},
+            "x": {"label": "Hour of the day", "unit": "h", "ticks": hours}, "y": {"label": "Volume", "unit": "m³"},
             "series": [
                 {"name": in_name, "kind": "line", "ink": "strong", "points": [[p["t"], round(p["inflow"], 3)] for p in points]},
                 {"name": out_name, "kind": "line", "slot": 1, "points": [[p["t"], round(p["outflow"], 3)] for p in points]},
             ],
-            "note": f"The greatest surplus, {hi['surplus']:.0f} m3 at {_clock(hi['t'])}, less the greatest deficit, {lo['surplus']:.0f} m3 at "
-                    f"{_clock(lo['t'])}: {mass:.0f} m3 to balance them.",
+            "note": f"The volumes since 00:00. The greatest surplus, {hi['surplus']:.0f} m3 at {_clock(hi['t'])}, and the greatest deficit, "
+                    f"{-lo['surplus']:.0f} m3 at {_clock(lo['t'])}: {mass:.0f} m3 to balance them.",
         },
     ]
 

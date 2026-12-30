@@ -54,7 +54,7 @@ def test_a_saved_forecast_is_revised_reported_and_filed_under_its_clauses(client
     ids = {s["key"]: s["id"] for s in client.get(f"{API}/standards", headers=eng).json()}
     manual = ids["CPHEEO Water Supply Manual:1999"]
     c = client.get(f"{API}/standards/{manual}/clause", headers=team["viewer"], params={"key": "Table 2.1"}).json()
-    assert c["clause"] == "Table 2.1" and [e["element_type"] for e in c["cited_by"]] == ["population_forecast"]
+    assert c["clause"] == "Table 2.1" and [e["element_type"] for e in c["cited_by"]] == ["population_forecast", "service_reservoir"]
     assert [d["name"] for d in c["designs"]] == ["Sahyadri Nagar"]
     c = client.get(f"{API}/standards/{manual}/clause", headers=team["viewer"], params={"key": "cl 2.2.7.8"}).json()
     assert c["clause"] == "Cl. 2.2.7.8" and c["designs_total"] == 1
@@ -151,3 +151,41 @@ def test_a_main_takes_its_demand_from_a_saved_demand_and_is_kept_to_its_organisa
 
     stranger = register(client, "owner@krishna.example", "Krishna Consultants", "Asha Owner")
     assert client.get(f"{API}/designs/{main['id']}", headers=stranger).status_code == 404
+
+
+def test_a_reservoir_takes_its_stages_from_a_saved_demand_and_is_kept_to_its_organisation(client, team, project):
+    eng = team["engineer"]
+    elements = {e["type"]: e for e in client.get(f"{API}/structural/elements", headers=eng).json()}
+    sr = elements["service_reservoir"]
+    assert (sr["discipline"], sr["member"]) == ("water", False)
+    assert sr["input_schema"]["properties"]["stages"]["import_from"]["columns"] == {"year": "years", "demand_mld": "average_mld",
+                                                                                  "fire_kld": "fire_kld"}
+
+    demand = client.post(f"{API}/projects/{project['id']}/designs", headers=eng,
+                         json={"element_type": "water_demand", "name": "Sahyadri Nagar", "inputs": {}}).json()
+    data = client.get(f"{API}/designs/{demand['id']}", headers=eng).json()["result"]["data"]
+    stages = [{"year": y, "demand_mld": q, "fire_kld": f} for y, q, f in zip(data["years"], data["average_mld"], data["fire_kld"], strict=True)]
+    r = client.post(f"{API}/projects/{project['id']}/designs", headers=eng,
+                    json={"element_type": "service_reservoir", "name": "MBR",
+                          "inputs": {"stages": stages, "demand_source": "Water demand Sahyadri Nagar R0"}})
+    assert r.status_code == 201, r.text
+    res = r.json()
+    keys = {k["label"]: k["value"] for k in res["result"]["key_results"]}
+    assert res["status"] == "ok" and keys["Capacity required"] == 6405 and keys["Full supply level"] == 610.0
+    assert [c["id"] for c in res["result"]["charts"]] == ["flows", "mass"]
+
+    r = client.put(f"{API}/designs/{res['id']}", headers=eng, json={"inputs": {**res["inputs"], "length_m": 30.0, "width_m": 20.0}})
+    assert r.status_code == 200 and r.json()["status"] == "not_ok" and r.json()["revision"] == 1
+    esr = client.post(f"{API}/structural/service_reservoir/calculate", headers=eng,
+                      json={"kind": "esr", "floor_m": None, "shape": "circular", "compartments": 1})
+    assert esr.status_code == 200 and esr.json()["data"]["staging"] is not None
+    bad = client.post(f"{API}/structural/service_reservoir/calculate", headers=eng, json={"design_year": 2070})
+    assert bad.status_code == 422 and "must lie within the stages" in bad.json()["error"]["message"]
+
+    assert client.get(f"{API}/designs/{res['id']}/report.pdf", headers=team["viewer"]).content.startswith(b"%PDF")
+    assert client.get(f"{API}/designs/{res['id']}/report.docx", headers=team["viewer"]).status_code == 200
+    r = client.get(f"{API}/designs/{res['id']}/drawing.dxf", headers=team["viewer"])
+    assert r.status_code == 409 and r.json()["error"]["message"] == "A service reservoir has no drawing: it is a calculation, not a member."
+
+    stranger = register(client, "owner@godavari.example", "Godavari Consultants", "Ravi Owner")
+    assert client.get(f"{API}/designs/{res['id']}", headers=stranger).status_code == 404

@@ -508,7 +508,7 @@ These are the designs the modules will be built against. Each becomes real, and 
 | network_nodes | scheme_id, label, kind (junction, reservoir, tank), elevation, demand, geom | |
 | network_links | scheme_id, label, kind (pipe, pump, valve), from_node, to_node, length, diameter, material, roughness, geom | |
 | network_runs | scheme_id, job_id, scenario, result json | HGL / EGL results |
-| water_designs | scheme_id, element_type (esr, gsr, sump, intake, pump, wtp_unit), inputs json, result json | likely not built: the registry serves every discipline (D93), so these are rows of `structural_designs`; revisit with WAT-030 if a scheme's network needs to tie them together |
+| water_designs | scheme_id, element_type (esr, gsr, sump, intake, pump, wtp_unit), inputs json, result json | the ESR, GSR and sump not built (D93, D94): rows of `structural_designs` (element type `service_reservoir`), the demand copied into the inputs from a saved water demand; the rest likely not built: the registry serves every discipline (D93), so these are rows of `structural_designs`; revisit with WAT-030 if a scheme's network needs to tie them together |
 
 ### Sewerage engineering (phase 4)
 | Table | Key columns | Purpose |

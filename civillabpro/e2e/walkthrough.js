@@ -1,7 +1,7 @@
 // End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam (check its deflection and
 // crack width by calculation, revise it and compare the revisions with the screen and with each other, print it from the browser), a column, a circular column with a helix, a slab (its deflection calculated), a floor of slab panels (its deflection calculated),
 // isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a pile cap, a pile cap for columns in a line, a continuous beam (by coefficients and by elastic analysis, its deflection calculated), save, forecast a town's population
-// (water engineering) and save it, work out the water demand from it and save that, then the transmission main from that, import a schedule of rates,
+// (water engineering) and save it, work out the water demand from it and save that, then the transmission main and the service reservoir from that, import a schedule of rates,
 // write a rate analysis, reprice it and see an estimate priced from it offered the new rate, write an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
 // the link, the reviewer sets a password from it) who issues it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
@@ -713,6 +713,43 @@ let browser = null;
     const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('[data-ribbon="pdf"]').click()]);
     await dl.saveAs(`${out}/export-transmission-main.pdf`);
     console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-transmission-main.pdf`).size);
+  }
+
+  step('water engineering: the service reservoir, its demand taken from the water demand saved (WAT-020)');
+  await page.getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: /Water engineering/ }).click();
+  await page.getByRole('link', { name: 'New service reservoir' }).click();
+  await page.getByLabel('Reservoir', { exact: true }).waitFor({ timeout: 15000 });
+  if (await page.locator('[data-ribbon="dxf"]').count()) throw new Error('a service reservoir offers a drawing');
+  await page.getByText('Capacity required', { exact: true }).first().waitFor({ timeout: 15000 });
+  await page.getByLabel('Fire provision, row 2').fill('1'); // replaced by the water demand's figure when it is taken
+  await page.getByRole('button', { name: 'Take from a water demand' }).click();
+  await page.getByRole('radio', { name: /Sahyadri Nagar, R0/ }).check();
+  await page.getByRole('button', { name: 'Take the figures' }).click();
+  await page.getByRole('alert').filter({ hasText: 'Demand taken from Water demand Sahyadri Nagar R0' }).waitFor({ timeout: 15000 });
+  {
+    const taken = [await page.getByLabel('Year, row 2').inputValue(), await page.getByLabel('Demand, row 2').inputValue(),
+      await page.getByLabel('Fire provision, row 2').inputValue(), await page.getByLabel('Source of the demand').inputValue()];
+    if (taken.join('|') !== '2043|24.803|1232.14|Water demand Sahyadri Nagar R0') throw new Error(`the demand's figures were not taken: ${taken}`);
+  }
+  await page.getByText('Charts', { exact: true }).first().click();
+  await page.getByRole('img', { name: /Mass curve, Sahyadri Nagar MBR/ }).first().waitFor({ timeout: 15000 });
+  await page.getByLabel('Design year').fill('2035'); // seven years after the first stage: short of Table 2.1's 15
+  await page.getByLabel('Design year').press('Tab');
+  await page.getByText(/Not OK/).first().waitFor({ timeout: 15000 });
+  await page.getByLabel('Design year').fill('2043');
+  await page.getByLabel('Design year').press('Tab');
+  await page.getByText('3 of 3 checks OK').first().waitFor({ timeout: 15000 }); // OK again at 2043
+  await page.getByText('Calculation', { exact: true }).first().click();
+  await page.getByRole('heading', { name: /Balancing storage/ }).first().scrollIntoViewIfNeeded({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  await shot('19-service-reservoir');
+  await page.keyboard.press('Control+s');
+  await page.waitForURL('**/designs/*', { timeout: 10000 });
+  await page.getByText(/saved/i).first().waitFor();
+  {
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('[data-ribbon="pdf"]').click()]);
+    await dl.saveAs(`${out}/export-service-reservoir.pdf`);
+    console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-service-reservoir.pdf`).size);
   }
 
   step('quantity estimation: a schedule of rates, a rate analysis and an estimate');
