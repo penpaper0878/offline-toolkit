@@ -35,7 +35,7 @@ export function Verdict({ ok }: { ok: boolean }) {
 /** A table of results (the nodes or pipes of a network): a column for each figure with its unit, the numbers to their decimals,
  * a dash for none; wider than the panel, it scrolls across. */
 function ResultsTable({ table }: { table: TableItem }) {
-  const cell = "px-1.5 text-right whitespace-nowrap";
+  const cell = "px-2 text-right whitespace-nowrap";
   return (
     <div className="col-span-2 min-w-0">
       <div>{fxNodes(table.title, true)}</div>

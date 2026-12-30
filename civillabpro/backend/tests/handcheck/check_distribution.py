@@ -13,7 +13,8 @@
   * the residual heads, the critical junction, the fastest pipe, the least bore, the least size for the town and the residual head
     for the storeys from their own tables;
   * the route the most water takes, walked back from the critical junction by the pipe bringing the most water into each node, its
-    distances, the gradient and energy line along it, and the chart;
+    distances, the gradient and energy line along it, and the chart, its distance axis's ticks the least round step that gives no more
+    than eight intervals;
   * the checks, the status, the key results and the notes.
 
 Cases: the worked example; a second reservoir at the far end; a branched network; three storeys, short of head; a lower velocity
@@ -119,6 +120,17 @@ CASES = [
         pipes=[pipe(40, 25, 1500, 300), pipe(25, 3, 450, 250), pipe(3, 4, 400, 200), pipe(25, 9, 700, 200), pipe(9, 4, 350, 150),
                pipe(4, 17, 600, 150), pipe(9, 17, 800, 150)])),
 ]
+
+
+def _smaller_steps(step: float) -> list[float]:
+    """The round steps (1, 2, 2.5 and 5 times a power of ten) below a step, down to a tenth of it."""
+    out = []
+    for e in range(-3, 9):
+        for m in (1, 2, 2.5, 5):
+            x = m * 10.0**e
+            if step / 10 - 1e-9 <= x < step - 1e-9:
+                out.append(x)
+    return out
 
 
 def hw_loss(q: float, length: float, d: float, c: float) -> float:
@@ -379,6 +391,14 @@ def check_case(name: str, given: dict, near, equal) -> None:
     chart = res["charts"][0]
     series = {s_["name"]: s_["points"] for s_ in chart["series"]}
     equal(f"{name}: chart series", list(series), ["Ground", "Hydraulic gradient", "Least head needed"])
+    ticks = chart["x"]["ticks"]  # from nought past the route's end, evenly, at most eight intervals of a round step
+    step = ticks[1] - ticks[0]
+    equal(f"{name}: distance ticks from nought, evenly", ticks[0] == 0 and all(abs(b - a - step) < 1e-6 for a, b in zip(ticks, ticks[1:], strict=False)), True)
+    equal(f"{name}: distance ticks span the route", ticks[-2] < dist[-1] - 1e-9 <= ticks[-1] + 1e-9 and len(ticks) - 1 <= 8, True)
+    mantissa = step / 10 ** math.floor(math.log10(step) + 1e-12)
+    equal(f"{name}: distance ticks' step round", any(abs(mantissa - m) < 1e-9 for m in (1, 2, 2.5, 5)), True)
+    equal(f"{name}: distance ticks' step the least round step", (dist[-1] / step <= 8 + 1e-9) and all(
+        dist[-1] / smaller > 8 + 1e-9 for smaller in _smaller_steps(step)), True)
     equal(f"{name}: chart gradient's points", len(series["Hydraulic gradient"]), len(route))
     for (x_got, y_got), m, x in zip(series["Hydraulic gradient"], range(len(route)), route, strict=False):
         near(f"{name}: chart gradient at {ids[x]}, distance", x_got, dist[m])

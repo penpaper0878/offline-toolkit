@@ -172,7 +172,7 @@ flowchart TB
 
 ### 5.1 Long-running work (designed)
 
-Interactive calculations (a member design takes 10 to 100 ms) run in the request. Work that can take seconds or more goes to Celery through Redis: pipe-network solves, batch reports, large imports, AI calls. The API returns a job ID; progress and completion reach the client over a WebSocket channel per user. The queue is introduced with the first module that needs it (water networks), not before.
+Interactive calculations (a member design takes 10 to 100 ms) run in the request. So does a distribution network of the size a design holds, up to 4 reservoirs, 100 junctions and 150 pipes: the gradient method solves the largest in about 10 ms (D95; 3,000 pipes would take about 0.3 s, 6,000 about a second). Work that can take seconds or more goes to Celery through Redis: large network imports and their solves (EPANET files, WAT-040), batch reports, AI calls. The API returns a job ID; progress and completion reach the client over a WebSocket channel per user. The queue is introduced with the first work that takes seconds, not before (D11), and with it how the desktop app, one process without Redis, runs that work.
 
 ## 6. Data architecture
 

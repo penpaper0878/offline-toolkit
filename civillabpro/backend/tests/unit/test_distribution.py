@@ -50,6 +50,7 @@ def test_the_worked_example():
     assert d["imbalance"] < 1e-12 and d["peak_flow"] == pytest.approx(3 * 10_000 * 161.9 / 86_400 / 1000)
     assert [s["title"] for s in r["sheet"]["sections"]] == ["Scheme", "Demand", "Solution", "Junctions", "Pipes", "Gradient to the critical junction"]
     assert [c["id"] for c in r["charts"]] == ["gradient"] and r["bbs"] is None and r["drawing"] is None and r["quantities"] is None
+    assert r["charts"][0]["x"]["ticks"] == [0, 500, 1000, 1500, 2000, 2500, 3000, 3500, 4000]  # 3,680 m of route in steps of 500 m
     assert "Distribution system" in [i.get("value") for i in _items(r, "step")]
     assert r["charts"][0]["note"].startswith("Along the route the most water takes from the reservoir at node 1 to junction 11, through "
                                              "nodes 2, 3, 4, 7 and 10. The energy line runs the velocity head above the gradient, at most 0.032 m")

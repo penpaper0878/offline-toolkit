@@ -810,7 +810,9 @@ let browser = null;
   await page.getByText('Calculation', { exact: true }).first().click();
   {
     const table = page.getByRole('table', { name: /^Pipes at the peak/ });
-    await table.scrollIntoViewIfNeeded({ timeout: 15000 });
+    await table.waitFor({ timeout: 15000 });
+    // the section's heading at the top of the panel, so the table's title and columns show
+    await page.getByRole('heading', { name: 'Pipes', exact: true }).first().evaluate((e) => e.scrollIntoView({ block: 'start' }));
     const first = await table.getByRole('row').nth(1).textContent();
     if (!/^112300300\.01,50056\.220\.80/.test(first)) throw new Error(`the first pipe's row reads ${first}`);
   }

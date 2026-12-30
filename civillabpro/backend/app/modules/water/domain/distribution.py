@@ -28,6 +28,7 @@ Pure Python: no framework imports.
 
 from __future__ import annotations
 
+import math
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -183,6 +184,14 @@ def _n(x: float, dp: int = 2) -> str:
     return f"{x:.{dp}f}"
 
 
+def _distance_ticks(length: float) -> list[float]:
+    """Ticks for the distance along the route, from nought: the first round step (1, 2, 2.5 or 5 times a power of ten metres) that
+    gives no more than eight intervals, to the first tick at or past the route's end."""
+    k = math.floor(math.log10(length / 8.0))
+    step = next(m * 10.0**e for e in (k, k + 1) for m in (1, 2, 2.5, 5) if length / (m * 10.0**e) <= 8 + 1e-9)
+    return [round(i * step, 3) for i in range(math.ceil(length / step - 1e-9) + 1)]
+
+
 def _bore(p: PipeRow) -> float:
     """The bore of a pipe, mm: its internal diameter, or its nominal diameter where none is entered."""
     return p.nominal_mm if p.internal_mm is None else p.internal_mm
@@ -325,7 +334,7 @@ def design_distribution_network(inp: NetworkInput) -> dict[str, Any]:
     points = [(dist[m], i) for m, i in enumerate(route)]
     charts = [{
         "id": "gradient", "title": f"Gradient to the critical junction, {inp.mark}",
-        "x": {"label": "Distance from the reservoir", "unit": "m", "from_zero": True},
+        "x": {"label": "Distance from the reservoir", "unit": "m", "from_zero": True, "ticks": _distance_ticks(dist[-1])},
         "y": {"label": "Level", "unit": "m", "from_zero": False},
         "series": [
             {"name": "Ground", "kind": "line", "ink": "muted", "points": [[round(x, 3), round(ground[i], 3)] for x, i in points if i >= n_s]},
