@@ -138,6 +138,14 @@ def _up(x: float, step: float = 0.1) -> float:
     return math.ceil(x / step - 1e-9) * step
 
 
+def _level_ticks(low: float, high: float) -> list[float]:
+    """Ticks for the river's levels, low to high: the first round step giving no more than eight intervals over the range."""
+    step = next(x for x in (0.1, 0.2, 0.25, 0.5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200, 500, 1000, 5000) if (high - low) / x <= 8)
+    first = math.floor(low / step + 1e-9) * step
+    last = math.ceil(high / step - 1e-9) * step
+    return [round(first + k * step, 3) for k in range(round((last - first) / step) + 1)]
+
+
 def _between(stages: list[StageRow], t: int) -> tuple[float, str]:
     """The demand in year t, straight between the stages either side, with the working."""
     for a, b in zip(stages, stages[1:], strict=False):
@@ -288,7 +296,8 @@ def design_intake_well(inp: IntakeInput) -> dict[str, Any]:
                   if n_t > 1 else f"One tier draws the whole flow at {v:.3f} m/s at every level of the river.")
     charts = [{
         "id": "velocity", "title": f"Entrance velocity as the river rises, {inp.mark}",
-        "x": {"label": "Level of the water", "unit": "m"}, "y": {"label": "Velocity through the screens", "unit": "m/s", "from_zero": True},
+        "x": {"label": "Level of the water", "unit": "m", "ticks": _level_ticks(inp.lwl_m, inp.hfl_m)},
+        "y": {"label": "Velocity", "unit": "m/s", "from_zero": True},
         "series": [
             {"name": "Through the screens", "kind": "line", "ink": "strong", "points": pts},
             {"name": "Most allowed", "kind": "line", "slot": 1, "dashed": True,

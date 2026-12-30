@@ -119,7 +119,8 @@ def _none(design: StructuralDesign, what: str) -> str:
     """Why a design has no bar schedule or drawing: a calculation that is not a member has none (D93), a member stopped before detailing."""
     spec = ELEMENTS.get(design.element_type)
     if spec is not None and not spec.member:
-        return f"A {spec.title.lower()} has no {what}: it is a calculation, not a member."
+        name = spec.title.lower()
+        return f"{'An' if name[0] in 'aeiou' else 'A'} {name} has no {what}: it is a calculation, not a member."
     return f"This design has no {what}: the calculation stopped before detailing."
 
 

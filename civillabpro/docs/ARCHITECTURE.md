@@ -85,7 +85,7 @@ Pydantic is allowed in the domain: it is the value-object and validation library
 | transfer | project archives (export, import) and the database backup | built |
 | standards | register of standards, clause index (the engines' citations and the organisation's entries), search, notes, bookmarks | built (0.8.0; Ctrl K search, amendments in the import and export, status check reminders at 0.9.0) |
 | estimation | schedules of rates, rate analyses, estimates (measurement, design quantities, abstract), measurement book, running account and final bills | built (0.8.0) |
-| water | demand, networks, reservoirs, pumping, treatment; its engines are elements of the design registry (3.3), saved and issued by the structural context | built: population forecast (WAT-001), water demand (WAT-002), transmission main (WAT-010; the hydraulics kernel `app/engineering/hydraulics.py`), service reservoir (WAT-020); the rest designed |
+| water | demand, networks, reservoirs, pumping, treatment; its engines are elements of the design registry (3.3), saved and issued by the structural context | built: population forecast (WAT-001), water demand (WAT-002), transmission main (WAT-010; the hydraulics kernel `app/engineering/hydraulics.py`), service reservoir (WAT-020), intake well (WAT-021); the rest designed |
 | sewerage | sewer networks, STP process design, pumping | designed |
 | highway | pavement, geometry, drainage, road inventory | designed |
 | lims | samples, tests, NABL reports, verification | designed |

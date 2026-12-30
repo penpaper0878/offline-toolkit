@@ -193,6 +193,10 @@ def check_case(name: str, given: dict, near, equal) -> None:
     equal(f"{name}: the limit", [p[1] for p in limit["points"]], [inp.v_max, inp.v_max])
     pts = through["points"]
     equal(f"{name}: the chart spans the river", (pts[0][0], pts[-1][0]), (round(inp.lwl_m, 3), round(inp.hfl_m, 3)))
+    ticks = res["charts"][0]["x"]["ticks"]
+    gaps = {round(b - a, 6) for a, b in zip(ticks, ticks[1:], strict=False)}
+    equal(f"{name}: the level ticks span the river evenly, no more than eight intervals",
+          (ticks[0] <= inp.lwl_m + 1e-9, ticks[-1] >= inp.hfl_m - 1e-9, len(gaps), len(ticks) <= 9), (True, True, 1, True))
     cm = round((inp.hfl_m - inp.lwl_m) * 100)
     for i in range(cm + 1):
         z = inp.lwl_m + i / 100

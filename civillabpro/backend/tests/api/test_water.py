@@ -54,7 +54,7 @@ def test_a_saved_forecast_is_revised_reported_and_filed_under_its_clauses(client
     ids = {s["key"]: s["id"] for s in client.get(f"{API}/standards", headers=eng).json()}
     manual = ids["CPHEEO Water Supply Manual:1999"]
     c = client.get(f"{API}/standards/{manual}/clause", headers=team["viewer"], params={"key": "Table 2.1"}).json()
-    assert c["clause"] == "Table 2.1" and [e["element_type"] for e in c["cited_by"]] == ["population_forecast", "service_reservoir"]
+    assert c["clause"] == "Table 2.1" and [e["element_type"] for e in c["cited_by"]] == ["population_forecast", "service_reservoir", "intake_well"]
     assert [d["name"] for d in c["designs"]] == ["Sahyadri Nagar"]
     c = client.get(f"{API}/standards/{manual}/clause", headers=team["viewer"], params={"key": "cl 2.2.7.8"}).json()
     assert c["clause"] == "Cl. 2.2.7.8" and c["designs_total"] == 1
@@ -188,4 +188,38 @@ def test_a_reservoir_takes_its_stages_from_a_saved_demand_and_is_kept_to_its_org
     assert r.status_code == 409 and r.json()["error"]["message"] == "A service reservoir has no drawing: it is a calculation, not a member."
 
     stranger = register(client, "owner@godavari.example", "Godavari Consultants", "Ravi Owner")
+    assert client.get(f"{API}/designs/{res['id']}", headers=stranger).status_code == 404
+
+
+def test_an_intake_takes_its_demand_from_a_saved_demand_and_is_kept_to_its_organisation(client, team, project):
+    eng = team["engineer"]
+    elements = {e["type"]: e for e in client.get(f"{API}/structural/elements", headers=eng).json()}
+    iw = elements["intake_well"]
+    assert (iw["discipline"], iw["member"]) == ("water", False)
+    assert iw["input_schema"]["properties"]["stages"]["import_from"]["columns"] == {"year": "years", "demand_mld": "average_mld"}
+
+    demand = client.post(f"{API}/projects/{project['id']}/designs", headers=eng,
+                         json={"element_type": "water_demand", "name": "Sahyadri Nagar", "inputs": {}}).json()
+    data = client.get(f"{API}/designs/{demand['id']}", headers=eng).json()["result"]["data"]
+    stages = [{"year": y, "demand_mld": q} for y, q in zip(data["years"], data["average_mld"], strict=True)]
+    r = client.post(f"{API}/projects/{project['id']}/designs", headers=eng,
+                    json={"element_type": "intake_well", "name": "River intake",
+                          "inputs": {"stages": stages, "demand_source": "Water demand Sahyadri Nagar R0"}})
+    assert r.status_code == 201, r.text
+    res = r.json()
+    keys = {k["label"]: k["value"] for k in res["result"]["key_results"]}
+    assert res["status"] == "ok" and keys["Design flow"] == 443.7 and keys["Inside diameter"] == 7.6
+    assert [c["id"] for c in res["result"]["charts"]] == ["velocity"]
+
+    r = client.put(f"{API}/designs/{res['id']}", headers=eng, json={"inputs": {**res["inputs"], "port_width_m": 0.8}})
+    assert r.status_code == 200 and r.json()["status"] == "not_ok" and r.json()["revision"] == 1
+    bad = client.post(f"{API}/structural/intake_well/calculate", headers=eng, json={"lwl_m": 540.0})
+    assert bad.status_code == 422 and "rise from the bed to the lowest water level" in bad.json()["error"]["message"]
+
+    assert client.get(f"{API}/designs/{res['id']}/report.pdf", headers=team["viewer"]).content.startswith(b"%PDF")
+    assert client.get(f"{API}/designs/{res['id']}/report.docx", headers=team["viewer"]).status_code == 200
+    r = client.get(f"{API}/designs/{res['id']}/bbs.xlsx", headers=team["viewer"])
+    assert r.status_code == 409 and r.json()["error"]["message"] == "An intake well has no bar schedule: it is a calculation, not a member."
+
+    stranger = register(client, "owner@krishna.example", "Krishna Consultants", "Meera Owner")
     assert client.get(f"{API}/designs/{res['id']}", headers=stranger).status_code == 404
