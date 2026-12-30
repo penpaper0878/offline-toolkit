@@ -39,7 +39,7 @@ from app.modules.structural.domain import (
     strap_footing,
     trapezoidal_footing,
 )
-from app.modules.water.domain import demand, intake, population, reservoir, transmission
+from app.modules.water.domain import demand, distribution, intake, population, reservoir, transmission
 
 DISCIPLINES = ("structural", "water")
 
@@ -593,6 +593,32 @@ ELEMENTS: dict[str, ElementSpec] = {
             "is not worked (interpretation 274).",
             "The values commonly taken for intakes (the entrance velocity, the detention, the depths over and under the ports) are inputs, "
             "and the manual is cited as a whole, its clause numbers not confirmed (see the code register).",
+        ),
+        discipline="water",
+        member=False,
+    ),
+    distribution.ELEMENT_TYPE: ElementSpec(
+        type=distribution.ELEMENT_TYPE,
+        title="Distribution network",
+        description="A looped or branched network of pipes fed by service reservoirs, solved at the peak of the design year by the "
+                    "gradient method: each junction's draw from its population, the heads and the residual heads at the junctions, the "
+                    "flow, velocity and loss in each pipe, and the hydraulic gradient and energy line along the route to the critical "
+                    "junction, checked against the residual head for the storeys served, the least size of a pipe and the velocity.",
+        engine_version=distribution.ENGINE_VERSION,
+        code_basis=distribution.CODE_BASIS,
+        input_model=distribution.NetworkInput,
+        design=distribution.design_distribution_network,
+        limitations=(
+            "Up to 4 reservoirs, 100 junctions and 150 pipes, entered in the tables and solved in the request; a larger network, and the "
+            "exchange of networks with EPANET, are for its import (WAT-040).",
+            "One steady state, the peak of the design year with each reservoir at its lowest water level: the day's variation (an "
+            "extended period), pumps, valves and a fire flow at a hydrant are not modelled; pumps are the pump selection's (WAT-050).",
+            "One pipe material and one Hazen-Williams C for the network; the minor losses and the velocity heads are neglected in the "
+            "balance of energy (interpretation 277).",
+            "The demand is drawn at the junctions in proportion to their populations at one rate per head: a bulk or institutional draw "
+            "is entered as its population's equivalent (interpretation 276).",
+            "The values commonly taken (the residual heads by storeys, the least size of a pipe, the velocity) are cited to the manual "
+            "as a whole, its clause numbers not confirmed (see the code register).",
         ),
         discipline="water",
         member=False,

@@ -1,7 +1,7 @@
-"""Water engineering through the element registry (WAT-001, WAT-002, D93, D94): the population forecast and the water demand are
-calculated, saved, revised, reported and filed in the standards library as any design is, with no member fields, schedule or drawing;
-the demand takes its populations from a forecast saved in the project through the same endpoints; another organisation cannot reach
-either."""
+"""Water engineering through the element registry (WAT-001 to WAT-030, D93, D94): the water calculations are calculated, saved,
+revised, reported and filed in the standards library as any design is, with no member fields, schedule or drawing; a calculation
+takes its figures from another saved in the project (the demand its populations from a forecast; the main, the reservoir and the
+intake their flows from a demand) through the same endpoints; another organisation cannot reach any of them."""
 
 from tests.conftest import register
 
@@ -54,7 +54,7 @@ def test_a_saved_forecast_is_revised_reported_and_filed_under_its_clauses(client
     ids = {s["key"]: s["id"] for s in client.get(f"{API}/standards", headers=eng).json()}
     manual = ids["CPHEEO Water Supply Manual:1999"]
     c = client.get(f"{API}/standards/{manual}/clause", headers=team["viewer"], params={"key": "Table 2.1"}).json()
-    assert c["clause"] == "Table 2.1" and [e["element_type"] for e in c["cited_by"]] == ["population_forecast", "service_reservoir", "intake_well"]
+    assert c["clause"] == "Table 2.1" and [e["element_type"] for e in c["cited_by"]] == ["population_forecast", "service_reservoir", "intake_well", "distribution_network"]
     assert [d["name"] for d in c["designs"]] == ["Sahyadri Nagar"]
     c = client.get(f"{API}/standards/{manual}/clause", headers=team["viewer"], params={"key": "cl 2.2.7.8"}).json()
     assert c["clause"] == "Cl. 2.2.7.8" and c["designs_total"] == 1
@@ -223,3 +223,42 @@ def test_an_intake_takes_its_demand_from_a_saved_demand_and_is_kept_to_its_organ
 
     stranger = register(client, "owner@krishna.example", "Krishna Consultants", "Meera Owner")
     assert client.get(f"{API}/designs/{res['id']}", headers=stranger).status_code == 404
+
+
+def test_a_distribution_network_is_designed_reported_and_kept_to_its_organisation(client, team, project):
+    eng = team["engineer"]
+    elements = {e["type"]: e for e in client.get(f"{API}/structural/elements", headers=eng).json()}
+    dn = elements["distribution_network"]
+    assert (dn["discipline"], dn["member"], dn["title"]) == ("water", False, "Distribution network")
+    props = dn["input_schema"]["properties"]
+    assert props["pipes"]["maxItems"] == 150 and props["junctions"]["maxItems"] == 100 and props["sources"]["maxItems"] == 4
+    assert props["pipes"]["items"]["properties"]["internal_mm"]["blank"] == "nominal"  # the rows' columns reach the property grid
+    assert len(dn["defaults"]["pipes"]) == 14 and "import_from" not in props["pipes"]
+
+    r = client.post(f"{API}/projects/{project['id']}/designs", headers=eng,
+                    json={"element_type": "distribution_network", "name": "Zone 1", "inputs": {}})
+    assert r.status_code == 201, r.text
+    res = r.json()
+    keys = {k["label"]: k["value"] for k in res["result"]["key_results"]}
+    assert res["status"] == "ok" and keys["Least residual head, junction 11"] == 12.38 and keys["Peak flow"] == 56.22
+    tables = [i for s in res["result"]["sheet"]["sections"] for i in s["items"] if i["kind"] == "table"]
+    assert [len(t["rows"]) for t in tables] == [10, 14, 7] and [c["id"] for c in res["result"]["charts"]] == ["gradient"]
+
+    r = client.put(f"{API}/designs/{res['id']}", headers=eng, json={"inputs": {**res["inputs"], "storeys": 3}})
+    assert r.status_code == 200 and r.json()["status"] == "not_ok" and r.json()["revision"] == 1
+    lost = [p for p in res["inputs"]["pipes"] if p["to_node"] != 11]
+    bad = client.post(f"{API}/structural/distribution_network/calculate", headers=eng, json={"pipes": lost})
+    assert bad.status_code == 422 and "Node 11 reaches no reservoir: join it to the network by a pipe." in bad.json()["error"]["message"]
+    bad = client.post(f"{API}/structural/distribution_network/calculate", headers=eng,
+                      json={"pipes": [*res["inputs"]["pipes"], {"from_node": 3, "to_node": 77, "length_m": 100, "nominal_mm": 150}]})
+    assert bad.status_code == 422 and "Pipe 15 joins node 77, which is neither a reservoir nor a junction." in bad.json()["error"]["message"]
+
+    pdf = client.get(f"{API}/designs/{res['id']}/report.pdf", headers=team["viewer"])
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    assert client.get(f"{API}/designs/{res['id']}/report.docx", headers=team["viewer"]).status_code == 200
+    r = client.get(f"{API}/designs/{res['id']}/bbs.xlsx", headers=team["viewer"])
+    assert r.status_code == 409 and r.json()["error"]["message"] == "A distribution network has no bar schedule: it is a calculation, not a member."
+
+    stranger = register(client, "owner@tapi.example", "Tapi Consultants", "Asha Owner")
+    assert client.get(f"{API}/designs/{res['id']}", headers=stranger).status_code == 404
+    assert client.get(f"{API}/designs/{res['id']}/report.pdf", headers=stranger).status_code == 404

@@ -22,7 +22,7 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
-from reportlab.platypus import BaseDocTemplate, Frame, KeepTogether, PageTemplate, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import BaseDocTemplate, CondPageBreak, Frame, KeepTogether, PageTemplate, Paragraph, Spacer, Table, TableStyle
 
 from app.modules.structural.domain.compare import fmt, input_rows
 from app.modules.structural.exports import chart_layout as cl
@@ -62,6 +62,7 @@ H2 = ParagraphStyle("h2", parent=BODY, fontName=BOLD, fontSize=10.5, leading=14,
 EQ = ParagraphStyle("eq", parent=BODY, fontName=ITAL, fontSize=8.5, leading=11.5)
 EQ_WRAPPED = ParagraphStyle("eq_wrapped", parent=EQ, leading=14)  # room between lines for a subscript above a power
 RIGHT = ParagraphStyle("right", parent=BODY, alignment=2)
+RESULTS_TITLE = ParagraphStyle("results_title", parent=BODY, spaceBefore=3, spaceAfter=2, keepWithNext=1)  # kept with its table
 
 _GREEK = {"tau": "\u03c4", "gamma": "\u03b3", "eps": "\u03b5", "alpha": "\u03b1"}
 _SYMBOL = {"tau": "t", "gamma": "g", "eps": "e", "alpha": "a"}  # the same letters in the PDF base font Symbol
@@ -208,6 +209,18 @@ def _table(data: list[list[Any]], widths: list[float], header: bool = True, extr
     return t
 
 
+def _results(table: dict[str, Any], width: float) -> list[Any]:
+    """A table of results of the calculation sheet (the nodes or pipes of a network) across the page: its title with its clause, then
+    a column for each figure, headed by its title and unit and repeated on each page; numbers to their decimals, a dash for none."""
+    head = ParagraphStyle("results_head", parent=SMALL, fontName=BOLD, alignment=2)
+    cols = table["columns"]
+    rows: list[list[Any]] = [[Paragraph(html.escape(c["title"]) + (f"<br/>{fx(c['unit'])}" if c["unit"] else ""), head) for c in cols]]
+    rows += [[html.escape(fmt(v, c["dp"])) for v, c in zip(row, cols, strict=True)] for row in table["rows"]]
+    t = _table(rows, [width / len(cols)] * len(cols), extra=[("ALIGN", (0, 1), (-1, -1), "RIGHT")])
+    title = Paragraph(f'{fx(table["title"], prose=True)} <font color="#5b6675">[{html.escape(table["ref"])}]</font>', RESULTS_TITLE)
+    return [title, t, Spacer(1, 3)]
+
+
 def _verdict(ok: bool) -> Paragraph:
     colour = "#1a7f4b" if ok else "#b42318"
     return Paragraph(f'<font color="{colour}"><b>{"OK" if ok else "Not OK"}</b></font>', RIGHT)
@@ -318,19 +331,24 @@ def chart_drawing(chart: dict[str, Any], width: float, height: float) -> Drawing
     return d
 
 
+INPUT_LINES = 12  # the most lines of one input in a row of the report's table: a longer table of records runs on in more rows
+
+
 def input_groups(schema: dict[str, Any], inputs: dict[str, Any]) -> list[tuple[str, list[tuple[str, list[str], str]]]]:
     """The inputs grouped as the element's own schema groups them, hidden fields left out: per group, rows of
-    (title, lines of the value, unit). A table of records is a line per row, each value with its column's title and unit."""
+    (title, lines of the value, unit). A table of records is a line per row, each value with its column's title and unit; one of more
+    than INPUT_LINES records runs on in rows without a title, so no row is taller than a page."""
     groups: dict[str, list[tuple[str, list[str], str]]] = {}
     for row in input_rows(schema, inputs):
-        groups.setdefault(row.group, []).append((row.title, row.lines, row.unit))
+        for start in range(0, max(len(row.lines), 1), INPUT_LINES):
+            groups.setdefault(row.group, []).append((row.title if start == 0 else "", row.lines[start:start + INPUT_LINES], row.unit))
     return list(groups.items())
 
 
-def _input_rows(schema: dict[str, Any], inputs: dict[str, Any]) -> list[tuple[str, list[list[Any]]]]:
-    """The input groups as report table rows."""
+def _input_rows(schema: dict[str, Any], inputs: dict[str, Any]) -> list[tuple[str, list[list[Any]], int]]:
+    """The input groups as report table rows, with the lines each group takes."""
     return [(group, [[Paragraph(fx(title, prose=True), BODY), Paragraph("<br/>".join(html.escape(x) for x in lines), BODY),
-                      Paragraph(fx(unit), BODY) if unit else ""] for title, lines, unit in rows])
+                      Paragraph(fx(unit), BODY) if unit else ""] for title, lines, unit in rows], sum(max(len(lines), 1) for _, lines, _ in rows))
             for group, rows in input_groups(schema, inputs)]
 
 
@@ -378,8 +396,9 @@ def build_pdf(meta: dict[str, Any], inputs: dict[str, Any], input_schema: dict[s
         s.append(_table(rows, [width * 0.45, width * 0.35, width * 0.20]))
 
     s.append(Paragraph("Input data", H2))
-    for group, rows in _input_rows(input_schema, inputs):
-        s.append(KeepTogether(_table([[group, "", ""]] + rows, [width * 0.45, width * 0.35, width * 0.20])))
+    for group, rows, lines in _input_rows(input_schema, inputs):
+        t = _table([[group, "", ""]] + rows, [width * 0.45, width * 0.35, width * 0.20])
+        s.append(KeepTogether(t) if lines <= INPUT_LINES else t)  # a long group runs on to the next page between its rows
 
     for flag in result["sheet"]["flags"]:
         colour = {"error": "#b42318", "warning": "#9a6700", "info": "#5b6675"}[flag["level"]]
@@ -393,7 +412,16 @@ def build_pdf(meta: dict[str, Any], inputs: dict[str, Any], input_schema: dict[s
     inner = col[1] - 6  # less the cell's padding
     for section in result["sheet"]["sections"]:
         rows: list[list[Any]] = [[section["title"], "", ""]]
+        titled = True  # the rows begin with the section's title
         for it in section["items"]:
+            if it["kind"] == "table":  # the lines so far, then the table across the page
+                if rows == [[section["title"], "", ""]]:
+                    s.append(CondPageBreak(90))  # a section's title alone at the foot of a page goes over with its table
+                if rows:
+                    s.append(_table(rows, col, header=titled, extra=[("SPAN", (0, 0), (-1, 0))] if titled else None))
+                s += _results(it, width)
+                rows, titled = [], False
+                continue
             if it["kind"] == "step":
                 body = [Paragraph(fx(it["title"], prose=True), BODY)]
                 if it["eq"]:
@@ -408,7 +436,8 @@ def build_pdf(meta: dict[str, Any], inputs: dict[str, Any], input_schema: dict[s
                         f"{fx(it['rhs_label'])} = {fmt(it['rhs'], it['dp'])} {fx(it['unit'])}{util}")
                 rows.append([Paragraph(html.escape(it["ref"]), SMALL), [Paragraph(f"<b>Check:</b> {fx(it['title'], prose=True)}", BODY), _eq(line, inner)],
                              _verdict(it["ok"])])
-        s.append(_table(rows, col, extra=[("SPAN", (0, 0), (-1, 0))]))
+        if rows:
+            s.append(_table(rows, col, header=titled, extra=[("SPAN", (0, 0), (-1, 0))] if titled else None))
         s.append(Spacer(1, 4))
 
     bbs = result.get("bbs")

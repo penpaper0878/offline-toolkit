@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import type { DrawingView, SchemaProp, Sheet } from "../api/types";
@@ -147,6 +147,28 @@ describe("calculation sheet", () => {
     expect(screen.getByText("OK")).toBeInTheDocument();
     expect(screen.getByText("Not OK")).toBeInTheDocument();
     expect(screen.getByRole("note")).toHaveTextContent("Check that the leg fits");
+  });
+
+  it("shows a table of results with its units, the numbers to their decimals and a dash for none", () => {
+    const sheet: Sheet = {
+      flags: [],
+      sections: [{
+        title: "Junctions",
+        items: [
+          { kind: "table", ref: "Interpretation 278", title: "Junctions at the peak", columns: [{ title: "Node", unit: "", dp: 0 },
+            { title: "Ground", unit: "m", dp: 2 }, { title: "Population", unit: "", dp: 0 }], rows: [["2", 589, 1100], ["1000", null, 600]] },
+          { kind: "check", id: "residual", ref: "Interpretation 278", title: "Least residual head", lhs_label: "p_min", lhs: 12.38, op: ">=",
+            rhs_label: "p_r", rhs: 12, unit: "m", ok: true, util: null, dp: 2 },
+        ],
+      }],
+    };
+    render(<MemoryRouter><CalcSheet sheet={sheet} /></MemoryRouter>);
+    const table = screen.getByRole("table", { name: "Junctions at the peak" });
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Node", "Groundm", "Population"]);
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows[0]).toHaveTextContent("2589.001,100"); // the population grouped as in India; the node's number as written
+    expect(within(rows[1]).getAllByRole("cell").map((c) => c.textContent)).toEqual(["1000", "-", "600"]);
+    expect(screen.getByText("OK")).toBeInTheDocument();
   });
 
   it("lists failed checks first", () => {

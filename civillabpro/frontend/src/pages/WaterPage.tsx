@@ -1,7 +1,7 @@
 import { DisciplinePage } from "./DisciplinePage";
 
 // The water engineering items of the backlog, in the roadmap's order (phase 3).
-const NEXT = ["Distribution network with HGL and EGL (solved through the job queue)", "EPANET import and export", "Pump selection", "Treatment plant units"];
+const NEXT = ["EPANET import and export, for networks larger than the screen's 150 pipes", "Pump selection", "Treatment plant units"];
 
 export function WaterPage() {
   return (

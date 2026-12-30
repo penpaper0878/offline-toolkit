@@ -252,6 +252,51 @@ def _picture(doc: Any, png: bytes, width_mm: float) -> None:
     doc.paragraphs[-1].paragraph_format.space_after = Pt(6)
 
 
+def _lines(doc: Any, items: list[dict[str, Any]], title: str | None) -> None:
+    """Steps and checks of the calculation sheet, a row each, under the section's title where they begin it."""
+    if title is None:
+        _gap(doc, 2)  # after a table of results, which Word would otherwise join to this one
+    t = _table(doc, len(items) + (title is not None), [0.20, 0.58, 0.22], header=title is not None)
+    if title is not None:
+        _head_row(t, html.escape(title))
+    for r, it in enumerate(items, int(title is not None)):
+        _cell(t.cell(r, 0), html.escape(it["ref"]), size=7.5, colour=MUTED)
+        body = t.cell(r, 1)
+        if it["kind"] == "step":
+            _cell(body, _md(it["title"]))
+            if it["eq"]:
+                _para(body, _md(it["eq"], prose=False) + (f" = {_md(it['sub'], prose=False)}" if it["sub"] else ""), italic=True)
+            elif it["sub"]:
+                _para(body, _md(it["sub"], prose=False), italic=True)
+            _cell(t.cell(r, 2), f"<b>{html.escape(fmt(it['value'], it['dp']))}</b> {_md(it['unit'], prose=False)}", align=WD_ALIGN_PARAGRAPH.RIGHT)
+        else:
+            util = f" (utilisation {it['util']:.2f})" if it["util"] is not None else ""
+            sign = "≤" if it["op"] == "<=" else "≥"
+            line = (f"{_md(it['lhs_label'], prose=False)} = {fmt(it['lhs'], it['dp'])} {sign} "
+                    f"{_md(it['rhs_label'], prose=False)} = {fmt(it['rhs'], it['dp'])} {_md(it['unit'], prose=False)}{util}")
+            _cell(body, f"<b>Check:</b> {_md(it['title'])}")
+            _para(body, line, italic=True)
+            _cell(t.cell(r, 2), "OK" if it["ok"] else "Not OK", bold=True, colour=OK if it["ok"] else BAD, align=WD_ALIGN_PARAGRAPH.RIGHT)
+
+
+def _results(doc: Any, table: dict[str, Any]) -> None:
+    """A table of results of the calculation sheet (the nodes or pipes of a network): its title with its clause, then a column for
+    each figure, headed by its title and unit and repeated on each page; numbers to their decimals, a dash for none."""
+    _gap(doc, 2)
+    p = _para(doc, _md(table["title"]), keep=True, after=2)
+    _runs(p, html.escape(f' [{table["ref"]}]'), colour=MUTED)
+    cols = table["columns"]
+    t = _table(doc, 1 + len(table["rows"]), [1 / len(cols)] * len(cols))
+    head, *body = t.rows  # each row's cells read once: Table.cell() walks the whole table for every cell
+    for cell, col in zip(head.cells, cols, strict=True):
+        _cell(cell, html.escape(col["title"]), bold=True, size=7.5, colour=MUTED, align=WD_ALIGN_PARAGRAPH.RIGHT)
+        if col["unit"]:
+            _para(cell, _md(col["unit"], prose=False), size=7.5, colour=MUTED, align=WD_ALIGN_PARAGRAPH.RIGHT)
+    for tr, row in zip(body, table["rows"], strict=True):
+        for cell, v, col in zip(tr.cells, row, cols, strict=True):
+            _cell(cell, html.escape(fmt(v, col["dp"])), size=8, align=WD_ALIGN_PARAGRAPH.RIGHT)
+
+
 def build_docx(meta: dict[str, Any], inputs: dict[str, Any], input_schema: dict[str, Any], result: dict[str, Any]) -> bytes:
     """Render the report. ``meta`` holds the title-block strings, as for the PDF."""
     doc = Document()
@@ -303,28 +348,24 @@ def build_docx(meta: dict[str, Any], inputs: dict[str, Any], input_schema: dict[
 
     _heading(doc, "Calculation")
     for section in result["sheet"]["sections"]:
-        items = section["items"]
-        t = _table(doc, 1 + len(items), [0.20, 0.58, 0.22])
-        _head_row(t, html.escape(section["title"]))
-        for r, it in enumerate(items, 1):
-            _cell(t.cell(r, 0), html.escape(it["ref"]), size=7.5, colour=MUTED)
-            body = t.cell(r, 1)
-            if it["kind"] == "step":
-                _cell(body, _md(it["title"]))
-                if it["eq"]:
-                    _para(body, _md(it["eq"], prose=False) + (f" = {_md(it['sub'], prose=False)}" if it["sub"] else ""), italic=True)
-                elif it["sub"]:
-                    _para(body, _md(it["sub"], prose=False), italic=True)
-                _cell(t.cell(r, 2), f"<b>{html.escape(fmt(it['value'], it['dp']))}</b> {_md(it['unit'], prose=False)}", align=WD_ALIGN_PARAGRAPH.RIGHT)
+        # the lines between the tables of results, each run a table of its own, the first under the section's title
+        runs: list[Any] = []
+        for it in section["items"]:
+            if it["kind"] == "table":
+                runs.append(it)
+            elif runs and isinstance(runs[-1], list):
+                runs[-1].append(it)
             else:
-                util = f" (utilisation {it['util']:.2f})" if it["util"] is not None else ""
-                sign = "≤" if it["op"] == "<=" else "≥"
-                line = (f"{_md(it['lhs_label'], prose=False)} = {fmt(it['lhs'], it['dp'])} {sign} "
-                        f"{_md(it['rhs_label'], prose=False)} = {fmt(it['rhs'], it['dp'])} {_md(it['unit'], prose=False)}{util}")
-                _cell(body, f"<b>Check:</b> {_md(it['title'])}")
-                _para(body, line, italic=True)
-                _cell(t.cell(r, 2), "OK" if it["ok"] else "Not OK", bold=True, colour=OK if it["ok"] else BAD, align=WD_ALIGN_PARAGRAPH.RIGHT)
+                runs.append([it])
+        if not runs or not isinstance(runs[0], list):
+            runs.insert(0, [])
+        for n, run in enumerate(runs):
+            if isinstance(run, dict):
+                _results(doc, run)
+            else:
+                _lines(doc, run, section["title"] if n == 0 else None)
         _gap(doc)
+
 
     bbs = result.get("bbs")
     if bbs:

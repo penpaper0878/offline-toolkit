@@ -1,7 +1,7 @@
 // End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam (check its deflection and
 // crack width by calculation, revise it and compare the revisions with the screen and with each other, print it from the browser), a column, a circular column with a helix, a slab (its deflection calculated), a floor of slab panels (its deflection calculated),
 // isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a pile cap, a pile cap for columns in a line, a continuous beam (by coefficients and by elastic analysis, its deflection calculated), save, forecast a town's population
-// (water engineering) and save it, work out the water demand from it and save that, then the transmission main, the service reservoir and the intake well from that, import a schedule of rates,
+// (water engineering) and save it, work out the water demand from it and save that, then the transmission main, the service reservoir and the intake well from that, design a distribution network, import a schedule of rates,
 // write a rate analysis, reprice it and see an estimate priced from it offered the new rate, write an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
 // the link, the reviewer sets a password from it) who issues it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
@@ -787,6 +787,42 @@ let browser = null;
     const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('[data-ribbon="pdf"]').click()]);
     await dl.saveAs(`${out}/export-intake-well.pdf`);
     console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-intake-well.pdf`).size);
+  }
+
+  step('water engineering: the distribution network, solved in the request (WAT-030)');
+  await page.getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: /Water engineering/ }).click();
+  await page.getByRole('link', { name: 'New distribution network' }).click();
+  await page.getByLabel('Network', { exact: true }).waitFor({ timeout: 15000 });
+  if (await page.locator('[data-ribbon="xlsx"]').count()) throw new Error('a distribution network offers a bar schedule');
+  await page.getByText('Least residual head, junction 11', { exact: true }).first().waitFor({ timeout: 15000 });
+  {
+    const pipes = page.getByRole('table', { name: 'Pipes', exact: true });
+    await pipes.getByLabel('Nominal, row 14').fill('100'); // below the least size for the town, and short of head at the far end
+    await pipes.getByLabel('Nominal, row 14').press('Tab');
+    await page.getByText(/Not OK/).first().waitFor({ timeout: 15000 });
+    await page.getByText('Least residual head, junction 11', { exact: true }).first().waitFor({ timeout: 15000 });
+    await pipes.getByLabel('Nominal, row 14').fill('150');
+    await pipes.getByLabel('Nominal, row 14').press('Tab');
+    await page.getByText('4 of 4 checks OK').first().waitFor({ timeout: 15000 }); // OK again
+  }
+  await page.getByText('Charts', { exact: true }).first().click();
+  await page.getByRole('img', { name: /Gradient to the critical junction, Sahyadri Nagar zone 1/ }).first().waitFor({ timeout: 15000 });
+  await page.getByText('Calculation', { exact: true }).first().click();
+  {
+    const table = page.getByRole('table', { name: /^Pipes at the peak/ });
+    await table.scrollIntoViewIfNeeded({ timeout: 15000 });
+    const first = await table.getByRole('row').nth(1).textContent();
+    if (!/^112300300\.01,50056\.220\.80/.test(first)) throw new Error(`the first pipe's row reads ${first}`);
+  }
+  await page.waitForTimeout(600);
+  await shot('21-distribution-network');
+  await page.keyboard.press('Control+s');
+  await page.waitForURL('**/designs/*', { timeout: 10000 });
+  await page.getByText(/saved/i).first().waitFor();
+  {
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('[data-ribbon="pdf"]').click()]);
+    await dl.saveAs(`${out}/export-distribution-network.pdf`);
+    console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-distribution-network.pdf`).size);
   }
 
   step('quantity estimation: a schedule of rates, a rate analysis and an estimate');

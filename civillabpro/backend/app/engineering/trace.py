@@ -1,9 +1,10 @@
 """Calculation sheet: the auditable record every engineering engine returns.
 
 A sheet is a list of sections; a section holds steps (one formula line each,
-with its code clause) and checks (one limit each, with an OK / Not OK verdict
-and a utilisation). Engines build the sheet while they compute, so the report,
-the screen and the tests all read the same numbers.
+with its code clause), checks (one limit each, with an OK / Not OK verdict
+and a utilisation) and tables (the results for many like things at once, the
+nodes or pipes of a network, with their clause). Engines build the sheet while
+they compute, so the report, the screen and the tests all read the same numbers.
 
 Pure Python: no framework imports are allowed in ``app.engineering``.
 """
@@ -50,10 +51,22 @@ class Check:
     kind: str = "check"
 
 
+@dataclass(frozen=True)
+class Table:
+    """The results for many like things, a row each: the nodes or the pipes of a network. Each column has a title, a unit and the
+    decimals it is shown to; a cell is a number, a word, or None (shown as a dash)."""
+
+    ref: str
+    title: str
+    columns: list[dict[str, Any]]  # {"title", "unit", "dp"}
+    rows: list[list[float | str | None]]
+    kind: str = "table"
+
+
 @dataclass
 class Section:
     title: str
-    items: list[Step | Check] = field(default_factory=list)
+    items: list[Step | Check | Table] = field(default_factory=list)
 
 
 @dataclass
@@ -118,6 +131,15 @@ class CalcSheet:
             Check(id, ref, title, lhs_label, round(float(lhs), 6), op, rhs_label, round(float(rhs), 6), unit, ok, util, dp)
         )
         return ok
+
+    def table(self, ref: str, title: str, columns: list[tuple[str, str, int]], rows: list[list[float | str | None]]) -> None:
+        """Record a table of results: the columns as (title, unit, decimals), and the rows, each with a cell for every column."""
+        for row in rows:
+            if len(row) != len(columns):
+                raise ValueError(f"A row of {len(row)} cells in a table of {len(columns)} columns.")
+        self._current().items.append(
+            Table(ref, title, [{"title": t, "unit": u, "dp": dp} for t, u, dp in columns], [[_clean(v) for v in row] for row in rows])
+        )
 
     def flag(self, level: Literal["info", "warning", "error"], message: str, ref: str = "") -> None:
         self.flags.append(Flag(level, message, ref))

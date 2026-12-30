@@ -2,7 +2,7 @@ import CheckCircle from "@mui/icons-material/CheckCircle";
 import ErrorIcon from "@mui/icons-material/Error";
 import InfoOutlined from "@mui/icons-material/InfoOutlined";
 import WarningAmberOutlined from "@mui/icons-material/WarningAmberOutlined";
-import type { Check, Flag, Sheet } from "../api/types";
+import type { Check, Flag, Sheet, TableItem } from "../api/types";
 import { fmt } from "../lib/format";
 import { Fx, fxNodes, Unit } from "./Fx";
 import { RefLink } from "./Standards";
@@ -32,7 +32,38 @@ export function Verdict({ ok }: { ok: boolean }) {
     : <span className="inline-flex items-center gap-1 font-semibold text-[var(--clp-bad)]"><ErrorIcon sx={{ fontSize: 15 }} />Not OK</span>;
 }
 
-/** The calculation as the engine recorded it: one row per formula line, with its clause, and one per check. */
+/** A table of results (the nodes or pipes of a network): a column for each figure with its unit, the numbers to their decimals,
+ * a dash for none; wider than the panel, it scrolls across. */
+function ResultsTable({ table }: { table: TableItem }) {
+  const cell = "px-1.5 text-right whitespace-nowrap";
+  return (
+    <div className="col-span-2 min-w-0">
+      <div>{fxNodes(table.title, true)}</div>
+      <div className="mt-1 overflow-x-auto">
+        <table className="border-collapse text-[12px] num" aria-label={table.title}>
+          <thead>
+            <tr className="border-b border-[var(--clp-border)]">
+              {table.columns.map((c, j) => (
+                <th key={j} scope="col" className={`${cell} py-1 align-bottom font-semibold text-[11px] text-[var(--clp-ink-2)]`}>
+                  {c.title}{c.unit && <span className="block font-normal text-[var(--clp-ink-3)]"><Unit>{c.unit}</Unit></span>}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {table.rows.map((row, r) => (
+              <tr key={r} className="border-b border-[var(--clp-border)] last:border-0">
+                {row.map((v, j) => <td key={j} className={`${cell} py-0.5`}>{fmt(v, table.columns[j]?.dp ?? 2)}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/** The calculation as the engine recorded it: one row per formula line, with its clause, one per check, and the tables of results. */
 export function CalcSheet({ sheet }: { sheet: Sheet }) {
   return (
     <div className="p-3 flex flex-col gap-3">
@@ -45,7 +76,9 @@ export function CalcSheet({ sheet }: { sheet: Sheet }) {
               // Narrow panels stack the clause above the line; from about 600 px it gets its own column.
               <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto] @xl:grid-cols-[168px_minmax(0,1fr)_auto] gap-x-3 px-2 py-1.5 border-b border-[var(--clp-border)] last:border-0">
                 <div className="col-span-2 @xl:col-span-1 text-[11px] text-[var(--clp-ink-3)]"><RefLink text={it.ref} /></div>
-                {it.kind === "step" ? (
+                {it.kind === "table" ? (
+                  <ResultsTable table={it} />
+                ) : it.kind === "step" ? (
                   <>
                     <div className="min-w-0">
                       <div>{fxNodes(it.title, true)}</div>

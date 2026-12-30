@@ -78,7 +78,11 @@ export interface Check {
   unit: string; ok: boolean; util: number | null; dp: number;
 }
 export interface Flag { level: "info" | "warning" | "error"; message: string; ref: string }
-export interface Sheet { sections: { title: string; items: (Step | Check)[] }[]; flags: Flag[] }
+/** The results for many like things, a row each (the nodes or pipes of a network): a cell is a number, a word, or null (a dash). */
+export interface TableItem {
+  kind: "table"; ref: string; title: string; columns: { title: string; unit: string; dp: number }[]; rows: (number | string | null)[][];
+}
+export interface Sheet { sections: { title: string; items: (Step | Check | TableItem)[] }[]; flags: Flag[] }
 
 export interface BbsItem {
   mark: string; description: string; shape: string; dia: number; count: number; dims: Record<string, number>; cutting_length_mm: number;
