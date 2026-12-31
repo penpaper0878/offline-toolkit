@@ -99,6 +99,13 @@ BUILT_IN: tuple[BuiltIn, ...] = (
         used_for="The default unit weight of reinforced concrete, 25 kN/m3 (an input), for self-weight.",
     ),
     BuiltIn(
+        "IS 875 (Part 2)", 1987, "Design loads (other than earthquake) for buildings and structures, Part 2: Imposed loads",
+        "code_of_practice", "not_checked",
+        notes="Cited as commonly published: its clause numbers were not compared with a printed copy (see the code register).",
+        used_for="The circular water tank: the dome's imposed load not less than a curved roof's without access, (0.75 - 0.52 (h/l)^2) "
+                 "kN/m2 and not less than 0.4. The imposed loads of the slabs, the stairs and the tanks' roofs are entered.",
+    ),
+    BuiltIn(
         "IS 1893 (Part 1)", 2016, "Criteria for earthquake resistant design of structures, Part 1: General provisions and buildings",
         "code_of_practice", "not_checked",
         notes="Cited as a whole: its clause numbers were not compared with a printed copy (see the code register).",
@@ -116,24 +123,26 @@ BUILT_IN: tuple[BuiltIn, ...] = (
         "IS 3370 (Part 1)", 2009, "Concrete structures for storage of liquids: code of practice, Part 1 General requirements (second "
         "revision)", "code_of_practice", "not_checked",
         notes="Cited as commonly published: its clause numbers were not compared with a printed copy (see the code register).",
-        used_for="The rectangular water tank: the leanest concrete for a liquid-retaining structure, the unit weight of the liquid, "
-                 "flotation of the empty tank, and the testing for watertightness.",
+        used_for="The rectangular and circular water tanks: the leanest concrete for a liquid-retaining structure, the unit weight of "
+                 "the liquid, flotation of the empty tank, and the testing for watertightness.",
     ),
     BuiltIn(
         "IS 3370 (Part 2)", 2009, "Concrete structures for storage of liquids: code of practice, Part 2 Reinforced concrete structures "
         "(second revision)", "code_of_practice", "not_checked",
         notes="Cited as commonly published: its clause numbers were not compared with a printed copy (see the code register).",
-        used_for="The rectangular water tank: the cover, the width of the cracks allowed in service, the stress in the bars, and the "
-                 "least steel of the surface zones (less for a tank no dimension of which exceeds 15 m; the bottom zone of a floor on the "
-                 "ground 100 mm).",
+        used_for="The rectangular and circular water tanks: the cover, the width of the cracks allowed in service, the stress in the "
+                 "bars, and the least steel of the surface zones (less for a tank no dimension of which exceeds 15 m; the bottom zone of "
+                 "a floor on the ground 100 mm).",
     ),
     BuiltIn(
         "IS 3370 (Part 4)", 1967, "Code of practice for concrete structures for the storage of liquids, Part 4 Design tables",
         "code_of_practice", "not_checked",
         notes="Cited as commonly published: its clause numbers were not compared with a printed copy (see the code register). The "
-              "engine does not read its tables: it solves the same plate theory for all the walls together (interpretation 296).",
-        used_for="The rectangular water tank: the walls as plates fixed or hinged at the base, their tops free or held, whose moments "
-                 "the tables give one panel at a time.",
+              "engines do not read its tables: the rectangular tank solves the same plate theory for all the walls together "
+              "(interpretation 296), the circular tank the same shell theory exactly (interpretation 306).",
+        used_for="The water tanks: the rectangular tank's walls as plates fixed or hinged at the base, their tops free or held, whose "
+                 "moments the tables give one panel at a time; the circular tank's wall as a cylindrical shell fixed, hinged or "
+                 "sliding at the base, whose ring tensions and moments the tables give by H^2 / (D t).",
     ),
     BuiltIn(
         "CPHEEO Water Supply Manual", 1999, "Manual on water supply and treatment (third edition, revised and updated)", "handbook",

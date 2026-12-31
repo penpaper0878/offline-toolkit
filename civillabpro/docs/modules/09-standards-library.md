@@ -27,6 +27,11 @@ The rules are interpretation 123 in [CODE_REGISTER.md](../CODE_REGISTER.md); the
 | IS 2502:1963 | not checked | bar bending schedules |
 | IS 1786:2008 | not checked | bar sizes, unit mass of steel |
 | IS 875 (Part 1):1987 | not checked | unit weight of reinforced concrete |
+| IS 875 (Part 2):1987 | not checked | the least imposed load on the circular water tank's dome |
+| IS 2911 (Part 1/Sec 2):2010 | not checked | the pile cap's spacing of piles, overhang, cover and embedment |
+| IS 1893 (Part 1):2016, (Part 3):2014 | not checked | the retaining walls in the earthquake |
+| IS 3370 (Part 1):2009, (Part 2):2009, (Part 4):1967 | not checked | the rectangular and circular water tanks |
+| CPHEEO Water Supply Manual:1999 | not checked | the water supply engines, from the population forecast to the pumps |
 | IS 1200 (Part 1), (Part 2) | not checked, edition not entered | measurement of earthwork and concrete in estimates |
 
 A standard the register already holds is left as it is, so loading again only adds what is missing. Only IS 456's status was confirmed for the code register, on 16 November 2026, and the built-in register records that date as its **Status checked on** (from 0.9.0). The rest say "not checked" until the organisation confirms them and records the date.
