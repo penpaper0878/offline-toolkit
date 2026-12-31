@@ -713,7 +713,7 @@ def design_rectangular_tank(inp: RectangularTankInput) -> dict[str, Any]:
         sheet.check(f"{key}_stress", is3370.PART2, f"{label}: stress in the bars in service (interpretation 298)", "f_s",
                     v.fs, "<=", "0.8 f_y", is3370.STEEL_STRESS * fy, "N/mm2", 0)
         if add is not None:
-            sheet.step(f"{REF}, Cl. 26.2.3.3", f"{label}: the extra bars' reach from the wall's face, to where the mesh "
+            sheet.step(f"{REF}, Cl. 26.2.3.1, 26.2.1", f"{label}: the extra bars' reach from the wall's face, to where the mesh "
                        "carries the moment, then d or 12 phi, and not less than L_d (interpretation 303)",
                        "M(x) = M_0 e^(-lambda x) (cos lambda x + sin lambda x)", f"L_d = {fl.ld[(where, face)]:.0f} mm", fl.reach[(where, face)],
                        "mm", 0)

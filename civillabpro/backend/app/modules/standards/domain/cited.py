@@ -258,7 +258,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Case ..., ...: design moments",
             "Minimum eccentricity about ...",
         )),
-        "Cl. 26.2.1": (("beam", "continuous_beam", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "combined_pile_cap", "retaining_wall", "staircase", "dog_legged_stair", "open_well_stair", "stair_across"), (
+        "Cl. 26.2.1": (("beam", "continuous_beam", "footing", "combined_footing", "trapezoidal_footing", "strap_footing", "pile_cap", "combined_pile_cap", "retaining_wall", "staircase", "dog_legged_stair", "open_well_stair", "stair_across", "rectangular_tank"), (
             "Band ...: bars developed beyond the column face, at the stress there",
             "Band ...: bars developed beyond the column face, with end bends (straight part to the start of the bend, r = ...)",
             "Bars across developed beyond the stem's face into the ..., with the bend and the leg to the other face (interpretation 172)",
@@ -282,7 +282,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Bars developed beyond the face of the column, with end bends",
             "Bars developed beyond the stem's face into the ..., with the bend and the leg to the other face (interpretation 172)",
         )),
-        "Cl. 26.2.3.1": (("beam", "continuous_beam", "strap_footing", "retaining_wall"), (
+        "Cl. 26.2.3.1": (("beam", "continuous_beam", "strap_footing", "retaining_wall", "rectangular_tank"), (
             "A cut-off would fall within d of a support: no curtailment",
             "Curtailed bars run beyond it by the greater of d and 12 phi, and at least L_d from the face",
             "Curtailed bars stop the greater of d and 12 phi short of it towards the support, and run at least L_d each side of mid-span; set out in 50 mm steps",
@@ -290,7 +290,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Stem: shear where the bars stop, not more than two-thirds of what the section carries",
             "The cut-off would fall within d of the support: no curtailment, as it saves too little",
             "The cut-off would reach the free end: no curtailment",
-            "The other bars stop the greater of d and 12 phi short of where the continuing bars suffice, and at least L_d from the section of greatest moment",
+            "The extra bars' reach from the wall's face, to where the mesh carries the moment, then d or 12 phi, and not less than L_d (interpretation 303)",
         )),
         "Cl. 26.2.3.2": (("beam", "continuous_beam"), (
             "Bars stopped in a tension zone, shear at the cut-off not more than two thirds of the resistance",
@@ -301,7 +301,7 @@ CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
             "Stirrup spacing along the stopped bars",
             "That spacing is below 75 mm: no curtailment",
         )),
-        "Cl. 26.2.3.3": (("beam", "continuous_beam", "staircase", "dog_legged_stair", "open_well_stair", "stair_across", "rectangular_tank"), (
+        "Cl. 26.2.3.3": (("beam", "continuous_beam", "staircase", "dog_legged_stair", "open_well_stair", "stair_across"), (
             "At least a third of the bottom steel runs into the supports",
             "At least a third of the tension steel runs to the support",
             "Bars across beyond the face of each support",
