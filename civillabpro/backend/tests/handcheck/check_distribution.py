@@ -2,12 +2,13 @@
 """Independent hand check of the distribution network (WAT-030), by other routes than the engine's:
 
   * each junction's draw as its share of the population times the rate per head and the peak factor, the factor from its own table
-    of population bands (the engine takes the peak flow first and shares it);
+    of population bands for the population drawing by population (the engine takes the peak flow first and shares it), or the draw
+    entered for it, a negative draw an inflow (engine 1.1.0);
   * the flows by Hardy Cross's corrections round the loops (the engine solves for the heads by the gradient method): a spanning
     forest grown from the reservoirs, the tree's flows carrying the demand beyond each pipe, a loop for each pipe off the tree, a
     pseudo-loop where that pipe joins two reservoirs' trees, corrected in turn until no correction is left; each pipe's loss by
     Hazen-Williams in the form h = K L Q^1.852 / (C^1.852 D^4.87), K from the velocity form (the engine works the slope from the
-    velocity);
+    velocity), with the pipe's own C or the network's;
   * the heads walked down the forest from the reservoirs by the losses, and continuity at every junction and the sum round every
     loop of the engine's own flows;
   * the residual heads, the critical junction, the fastest pipe, the least bore, the least size for the town and the residual head
@@ -21,7 +22,9 @@ Cases: the worked example; a second reservoir at the far end; a branched network
 limit; a DN 100 pipe in a large town; a small town, where DN 100 is the least; a peak factor and a residual head entered; plastic
 pipes with their internal diameters; an old network's C entered; pipes entered against the flow; a design year too soon; a main laid
 twice; the far junction's gradient just below its ground; a large population (peak factors 2.5 and 2.0); a junction at rest on high
-ground; a lower reservoir filled through the network; junctions numbered out of order.
+ground; a lower reservoir filled through the network; junctions numbered out of order; draws entered at three junctions, one an
+inflow; every draw entered; draws entered that take the population drawing by population below a band of the peak factor; pipes of
+their own C; nodes and pipes named by text IDs, as an imported network.
 
 Run:  python tests/handcheck/check_distribution.py
 """
@@ -71,7 +74,8 @@ def variant(**changes) -> dict:
 
 
 def pipes_without(*pairs) -> list[dict]:
-    return [p for p in BASE["pipes"] if (p["from_node"], p["to_node"]) not in pairs]
+    gone = {(str(a), str(b)) for a, b in pairs}
+    return [p for p in BASE["pipes"] if (p["from_node"], p["to_node"]) not in gone]
 
 
 def reversed_pipes(*indices) -> list[dict]:
@@ -85,8 +89,24 @@ def pipe(a, b, length, dn, internal=None) -> dict:
     return {"from_node": a, "to_node": b, "length_m": float(length), "nominal_mm": dn, "internal_mm": internal}
 
 
-def junction(node, ground, population) -> dict:
-    return {"node": node, "ground_m": ground, "population": population}
+def junction(node, ground, population, draw=None) -> dict:
+    return {"node": node, "ground_m": ground, "population": population, "draw_lps": draw}
+
+
+def with_draws(draws: dict) -> list[dict]:
+    """The worked example's junctions, some with their draws entered (node number: L/s)."""
+    return [{**j, "draw_lps": draws.get(int(j["node"]))} for j in BASE["junctions"]]
+
+
+# The worked example named as an EPANET file names its items: nodes by text, pipes by IDs of their own, two left to their row numbers
+NAMES = {"1": "R-Hill", "2": "J-2", "3": "J-3", "4": "Market", "5": "J-5", "6": "J-6", "7": "J-7", "8": "J-8", "9": "School",
+         "10": "J-10", "11": "End"}
+NAMED = variant(
+    sources=[{**s, "node": NAMES[s["node"]]} for s in BASE["sources"]],
+    junctions=[{**j, "node": NAMES[j["node"]]} for j in BASE["junctions"]],
+    pipes=[{**p, "from_node": NAMES[p["from_node"]], "to_node": NAMES[p["to_node"]], "pipe_id": None if k in (4, 9) else f"P-{100 + k}"}
+           for k, p in enumerate(BASE["pipes"])],
+    imported="hill.inp, flows in LPS: each junction's draw at the start of the simulation, its only period")
 
 
 CASES = [
@@ -114,6 +134,14 @@ CASES = [
                                                   pipes=BASE["pipes"] + [pipe(2, 12, 250, 150)])),
     ("a lower reservoir filled through the network", variant(sources=[{"node": 1, "level_m": 605.5}, {"node": 30, "level_m": 597.0}],
                                                              pipes=BASE["pipes"] + [pipe(10, 30, 500, 150)])),
+    ("draws entered at three junctions, one an inflow", variant(junctions=with_draws({5: 8.0, 9: 2.5, 7: -3.0}))),
+    ("every draw entered", variant(junctions=[{**j, "population": 0, "draw_lps": round(0.4 + 0.37 * k, 3)}
+                                              for k, j in enumerate(BASE["junctions"])])),
+    ("draws entered take the population below a band", variant(
+        junctions=[{**j, "population": j["population"] * 6, "draw_lps": 20.0 if int(j["node"]) in (6, 9) else None}
+                   for j in BASE["junctions"]], v_max=6.0)),
+    ("pipes of their own C", variant(pipes=[{**p, "c": (100.0, None, 120.0, 90.0)[k % 4]} for k, p in enumerate(BASE["pipes"])])),
+    ("nodes and pipes named by text IDs, imported", NAMED),
     ("junctions numbered out of order", variant(
         sources=[{"node": 40, "level_m": 605.5}],
         junctions=[junction(17, 588.5, 600), junction(3, 588.0, 900), junction(25, 589.0, 600), junction(9, 582.5, 1300), junction(4, 585.5, 1100)],
@@ -144,8 +172,8 @@ def hw_slope(q: float, length: float, d: float, c: float) -> float:
     return N_HW * K_HW * length * aq ** (N_HW - 1) / (c ** N_HW * d ** (2.63 / 0.54))
 
 
-def hardy_cross(ids, sources, demand, pipes, bores, c):
-    """Flows (m3/s, signed in each pipe's direction) and heads by Hardy Cross."""
+def hardy_cross(ids, sources, demand, pipes, bores):
+    """Flows (m3/s, signed in each pipe's direction) and heads by Hardy Cross: bores holds each pipe's length, bore and C."""
     n = len(ids)
     src = set(sources)
     adj = [[] for _ in range(n)]
@@ -215,8 +243,8 @@ def hardy_cross(ids, sources, demand, pipes, bores, c):
     for _ in range(20_000):
         biggest = 0.0
         for path, head in loops:
-            f = sum(s * hw_loss(q[k], *bores[k], c) for k, s in path) - head
-            df = sum(hw_slope(q[k], *bores[k], c) for k, _ in path)
+            f = sum(s * hw_loss(q[k], *bores[k]) for k, s in path) - head
+            df = sum(hw_slope(q[k], *bores[k]) for k, _ in path)
             dq = -f / df
             for k, s in path:
                 q[k] += s * dq
@@ -231,7 +259,7 @@ def hardy_cross(ids, sources, demand, pipes, bores, c):
             heads[x] = sources[x]
         else:
             k, y = parent[x]
-            loss = hw_loss(q[k], *bores[k], c)  # in the pipe's direction
+            loss = hw_loss(q[k], *bores[k])  # in the pipe's direction
             heads[x] = heads[y] - loss if pipes[k] == (y, x) else heads[y] + loss
     return q, heads, loops
 
@@ -246,24 +274,32 @@ def check_case(name: str, given: dict, near, equal) -> None:
     at = {nid: i for i, nid in enumerate(ids)}
     ns = len(srcs)
 
-    # demand
-    pop = sum(j.population for j in jns)
-    k = peak_factor(pop) if inp.peak_factor is None else inp.peak_factor
-    draws = [k * j.population * inp.rate_lpcd / 86_400.0 for j in jns]  # L/s
+    # demand: by population, the factor by the population drawing so, or as entered
+    pop = sum(j.population for j in jns if j.draw_lps is None)
+    k = (peak_factor(pop) if inp.peak_factor is None else inp.peak_factor) if pop else None
+    draws = [j.draw_lps if j.draw_lps is not None else k * j.population * inp.rate_lpcd / 86_400.0 for j in jns]  # L/s
     equal(f"{name}: population", data["population"], pop)
-    near(f"{name}: peak factor", data["peak_factor"], k)
+    equal(f"{name}: peak factor", data["peak_factor"] is None, k is None)
+    if k is not None:
+        near(f"{name}: peak factor", data["peak_factor"], k)
     near(f"{name}: peak flow, L/s", data["peak_flow"] * 1000, sum(draws))
+    near(f"{name}: inflow, L/s", data["inflow"] * 1000, -sum(d for d in draws if d < 0))
     near(f"{name}: average flow, L/s", data["average_flow"] * 1000, pop * inp.rate_lpcd / 86_400.0)
     for j, want, got in zip(jns, draws, data["junctions"], strict=True):
         near(f"{name}: draw at {j.node}, L/s", got["draw"] * 1000, want)
+    lab = [p.pipe_id or str(kk + 1) for kk, p in enumerate(pps)]
 
     # the solution by Hardy Cross
-    c = C_TABLE[inp.material] if inp.c_value is None else inp.c_value
-    near(f"{name}: C", data["c"], c)
+    c_net = C_TABLE[inp.material] if inp.c_value is None else inp.c_value
+    near(f"{name}: C", data["c"], c_net)
+    cs = [c_net if p.c is None else p.c for p in pps]
+    for kk in range(len(pps)):
+        near(f"{name}: C of pipe {lab[kk]}", data["pipes"][kk]["c"], cs[kk])
+        equal(f"{name}: data names pipe {lab[kk]}", data["pipes"][kk]["pipe"], lab[kk])
     ends = [(at[p.from_node], at[p.to_node]) for p in pps]
-    sizes = [(p.length_m, (p.internal_mm or p.nominal_mm) / 1000.0) for p in pps]
+    sizes = [(p.length_m, (p.internal_mm or p.nominal_mm) / 1000.0, cs[kk]) for kk, p in enumerate(pps)]
     demand = [0.0] * ns + [d / 1000.0 for d in draws]
-    q, heads, loops = hardy_cross(ids, {i: s.level_m for i, s in enumerate(srcs)}, demand, ends, sizes, c)
+    q, heads, loops = hardy_cross(ids, {i: s.level_m for i, s in enumerate(srcs)}, demand, ends, sizes)
     equal(f"{name}: loops", data["loops"], len(pps) - len(ids) + 1)
     equal(f"{name}: Hardy Cross's loops and pseudo-loops, a pipe off the tree each", len(loops), len(pps) - len(ids) + ns)
     for i, j in enumerate(jns):
@@ -271,17 +307,17 @@ def check_case(name: str, given: dict, near, equal) -> None:
         near(f"{name}: head at {j.node}", got["head"], heads[ns + i])
         near(f"{name}: residual at {j.node}", got["residual"], heads[ns + i] - j.ground_m)
     for kk in range(len(pps)):
-        near(f"{name}: flow in pipe {kk + 1}, L/s", data["pipes"][kk]["flow"] * 1000, q[kk] * 1000)
+        near(f"{name}: flow in pipe {lab[kk]}, L/s", data["pipes"][kk]["flow"] * 1000, q[kk] * 1000)
         v = abs(q[kk]) / (math.pi * sizes[kk][1] ** 2 / 4)
-        near(f"{name}: velocity in pipe {kk + 1}", data["pipes"][kk]["velocity"], v)
-        near(f"{name}: loss in pipe {kk + 1}", data["pipes"][kk]["loss"], abs(hw_loss(q[kk], *sizes[kk], c)))
+        near(f"{name}: velocity in pipe {lab[kk]}", data["pipes"][kk]["velocity"], v)
+        near(f"{name}: loss in pipe {lab[kk]}", data["pipes"][kk]["loss"], abs(hw_loss(q[kk], *sizes[kk])))
     # the engine's own flows: continuity at every junction and nothing left round every loop
     eq = [x["flow"] for x in data["pipes"]]
     for i, j in enumerate(jns):
         net = sum(-eq[kk] if a == ns + i else eq[kk] if b == ns + i else 0.0 for kk, (a, b) in enumerate(ends))
         near(f"{name}: continuity at {j.node}, L/s", net * 1000, draws[i])
     for li, (path, head) in enumerate(loops):
-        near(f"{name}: loop {li + 1} closes, m", sum(s * hw_loss(eq[kk], *sizes[kk], c) for kk, s in path), head, rel=1e-9)
+        near(f"{name}: loop {li + 1} closes, m", sum(s * hw_loss(eq[kk], *sizes[kk]) for kk, s in path), head, rel=1e-9)
     supply = [sum(q[kk] if a == i else -q[kk] if b == i else 0.0 for kk, (a, b) in enumerate(ends)) for i in range(ns)]
     near(f"{name}: the reservoirs supply the draw, L/s", sum(supply) * 1000, sum(draws))
 
@@ -296,7 +332,7 @@ def check_case(name: str, given: dict, near, equal) -> None:
     near(f"{name}: residual required", data["residual_required"], p_req)
     vel = [abs(q[kk]) / (math.pi * sizes[kk][1] ** 2 / 4) for kk in range(len(pps))]
     fastest = max(range(len(pps)), key=lambda kk: (round(vel[kk], 9), -kk))
-    equal(f"{name}: fastest pipe", data["fastest"], fastest + 1)
+    equal(f"{name}: fastest pipe", data["fastest"], lab[fastest])
     bores = [p.internal_mm or p.nominal_mm for p in pps]
     smallest = min(range(len(pps)), key=lambda kk: (bores[kk], kk))
     d_min = least_size(inp.town_population)
@@ -316,7 +352,8 @@ def check_case(name: str, given: dict, near, equal) -> None:
         near(f"{name}: {cid} rhs", checks[cid]["rhs"], rhs)
         equal(f"{name}: {cid} verdict", checks[cid]["ok"], ok)
     equal(f"{name}: check of the residual names its junction", f"junction {jns[lo].node}" in checks["residual"]["title"], True)
-    equal(f"{name}: check of the velocity names its pipe", checks["velocity"]["title"].endswith(f"pipe {fastest + 1}"), True)
+    equal(f"{name}: check of the velocity names its pipe", checks["velocity"]["title"].endswith(f"pipe {lab[fastest]}"), True)
+    equal(f"{name}: check of the least bore names its pipe", checks["least_size"]["title"].endswith(f"pipe {lab[smallest]}"), True)
     equal(f"{name}: status", res["status"], "ok" if all(ok for _, _, ok in want.values()) else "not_ok")
     equal(f"{name}: checks passed", (res["checks_passed"], res["checks_total"]), (sum(ok for _, _, ok in want.values()), 4))
 
@@ -332,11 +369,11 @@ def check_case(name: str, given: dict, near, equal) -> None:
     for kk, p in enumerate(pps):
         row = pt[kk]
         a, b = (p.from_node, p.to_node) if q[kk] > -REST else (p.to_node, p.from_node)
-        equal(f"{name}: pipe {kk + 1} runs the water's way", row[:3], [str(kk + 1), str(a), str(b)])
-        loss = abs(hw_loss(q[kk], *sizes[kk], c))
-        for col, want_v in ((3, p.nominal_mm), (4, bores[kk]), (5, p.length_m), (6, abs(q[kk]) * 1000), (7, vel[kk]), (8, loss),
-                            (9, loss / p.length_m * 1000)):
-            near(f"{name}: pipe {kk + 1}, column {col}", row[col], want_v, rel=1e-6)
+        equal(f"{name}: pipe {lab[kk]} runs the water's way", row[:3], [lab[kk], str(a), str(b)])
+        loss = abs(hw_loss(q[kk], *sizes[kk]))
+        for col, want_v in ((3, p.nominal_mm), (4, bores[kk]), (5, cs[kk]), (6, p.length_m), (7, abs(q[kk]) * 1000), (8, vel[kk]),
+                            (9, loss), (10, loss / p.length_m * 1000)):
+            near(f"{name}: pipe {lab[kk]}, column {col}", row[col], want_v, rel=1e-6)
     steps = {st["title"]: st for s in sheet["sections"] for st in s["items"] if st["kind"] == "step"}
     for i, s in enumerate(srcs):
         title = next(t for t in steps if t.startswith(f"Reservoir at node {s.node} "))
@@ -346,8 +383,8 @@ def check_case(name: str, given: dict, near, equal) -> None:
     static = max(s_.level_m for s_ in srcs) - min(j.ground_m for j in jns)
     near(f"{name}: greatest head with nothing drawn", steps["Greatest head with nothing drawn: the highest reservoir over the lowest junction"]["value"],
          static, rel=1e-6)
-    worked = next(st for t, st in steps.items() if t.startswith(f"Loss in pipe {fastest + 1}, the fastest"))
-    near(f"{name}: the worked loss of the fastest pipe", worked["value"], abs(hw_loss(q[fastest], *sizes[fastest], c)), rel=1e-6)
+    worked = next(st for t, st in steps.items() if t.startswith(f"Loss in pipe {lab[fastest]}, the fastest"))
+    near(f"{name}: the worked loss of the fastest pipe", worked["value"], abs(hw_loss(q[fastest], *sizes[fastest])), rel=1e-6)
     near(f"{name}: the error of continuity left, L/s", steps["Greatest error of continuity left at a junction"]["value"], 0.0)
 
     # the route the most water takes, walked back from the critical junction
@@ -369,7 +406,7 @@ def check_case(name: str, given: dict, near, equal) -> None:
     route.reverse()
     used.reverse()
     equal(f"{name}: route", data["route"], [ids[i] for i in route])
-    equal(f"{name}: route's pipes", data["route_pipes"], [kk + 1 for kk in used])
+    equal(f"{name}: route's pipes", data["route_pipes"], [lab[kk] for kk in used])
     dist = [0.0]
     for kk in used:
         dist.append(dist[-1] + pps[kk].length_m)
@@ -412,7 +449,7 @@ def check_case(name: str, given: dict, near, equal) -> None:
     for start, label, value in (("Peak flow", "Peak flow", sum(draws)),
                                 ("Least residual head", f"Least residual head, junction {jns[lo].node}", residual[lo]),
                                 ("Greatest residual head", f"Greatest residual head, junction {jns[hi].node}", residual[hi]),
-                                ("Greatest velocity", f"Greatest velocity, pipe {fastest + 1}", vel[fastest]),
+                                ("Greatest velocity", f"Greatest velocity, pipe {lab[fastest]}", vel[fastest]),
                                 ("Head lost", "Head lost to the critical junction", heads[route[0]] - heads[route[-1]])):
         kr = next((k_ for k_ in keys if k_["label"].startswith(start)), None)
         equal(f"{name}: key result {start}", kr is not None and kr["label"], label)
@@ -422,10 +459,10 @@ def check_case(name: str, given: dict, near, equal) -> None:
     # notes
     flags = [f["message"] for f in sheet["flags"]]
     short = [j.node for i, j in enumerate(jns) if residual[i] < p_req - 1e-9]
-    fast = [kk + 1 for kk in range(len(pps)) if vel[kk] > inp.v_max * (1 + 1e-9)]
-    small = [kk + 1 for kk in range(len(pps)) if bores[kk] < d_min]
+    fast = [lab[kk] for kk in range(len(pps)) if vel[kk] > inp.v_max * (1 + 1e-9)]
+    small = [lab[kk] for kk in range(len(pps)) if bores[kk] < d_min]
 
-    def subject(word: str, things: list[int]) -> str:
+    def subject(word: str, things: list[str]) -> str:
         if len(things) == 1:
             return f"{word.capitalize()} {things[0]} "
         return f"{word.capitalize()}s " + ", ".join(map(str, things[:-1])) + f" and {things[-1]} "
@@ -441,7 +478,9 @@ def check_case(name: str, given: dict, near, equal) -> None:
         if note and things:
             equal(f"{name}: the note of {key} names them all", note.startswith(subject(word, things)), True)
     equal(f"{name}: a note of a branched network", any("branched" in f for f in flags), len(pps) - len(ids) + 1 == 0)
-    equal(f"{name}: the illustrative note", any("illustrative" in f for f in flags), True)
+    equal(f"{name}: the illustrative note, unless imported", any("illustrative" in f for f in flags), inp.imported is None)
+    equal(f"{name}: the note of an import repeats it", any(f.startswith(f"The network was imported: {inp.imported}.") for f in flags),
+          inp.imported is not None)
 
 
 def main() -> int:

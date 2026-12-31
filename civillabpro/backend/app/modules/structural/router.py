@@ -30,6 +30,9 @@ from app.modules.structural.schemas import (
     DesignSummary,
     DesignUpdate,
     ElementOut,
+    FileFormatOut,
+    ImportIn,
+    ImportOut,
     RevisionOut,
 )
 
@@ -40,9 +43,16 @@ router = APIRouter(tags=["structural"])
 def elements(_: User = Depends(require(P.DESIGN_READ))) -> list[ElementOut]:
     return [
         ElementOut(type=e.type, title=e.title, description=e.description, engine_version=e.engine_version, code_basis=list(e.code_basis),
-                   limitations=list(e.limitations), defaults=e.defaults(), input_schema=e.input_schema(), discipline=e.discipline, member=e.member)
+                   limitations=list(e.limitations), defaults=e.defaults(), input_schema=e.input_schema(), discipline=e.discipline, member=e.member,
+                   imports=[FileFormatOut(format=f.format, title=f.title, extensions=list(f.extensions)) for f in e.imports],
+                   exports=[FileFormatOut(format=f.format, title=f.title, suffix=f.suffix) for f in e.exports])
         for e in ELEMENTS.values()
     ]
+
+
+@router.post("/structural/{element_type}/import/{fmt}", response_model=ImportOut, summary="Read an element's inputs from another program's file")
+def import_file(element_type: str, fmt: str, data: ImportIn, _: User = Depends(require(P.DESIGN_READ))) -> dict[str, Any]:
+    return service.read_file(element_type, fmt, data.name, data.text)
 
 
 @router.post("/structural/{element_type}/calculate", response_model=DesignResult, summary="Run a design without saving it")
@@ -138,6 +148,25 @@ def _dxf(design: StructuralDesign, snap: dict[str, Any] | None) -> Response:
     if not result.get("drawing"):
         raise Conflict(_none(design, "drawing"))
     return Response(build_dxf(result["drawing"]), media_type="application/dxf", headers={"Content-Disposition": _filename(design, ".dxf", None if snap is None else snap["revision"])})
+
+
+def _export(db: Session, user: User, design: StructuralDesign, snap: dict[str, Any] | None, fmt: str) -> Response:
+    inputs, result = (design.inputs, design.result) if snap is None else (snap["inputs"], snap["result"])
+    rev = design.revision if snap is None else snap["revision"]
+    text, media_type, suffix = service.write_file(design, fmt, inputs, result, f"{design.name}, revision R{rev}")
+    return Response(text, media_type=media_type, headers={"Content-Disposition": _filename(design, suffix, None if snap is None else rev)})
+
+
+@router.get("/designs/{design_id}/export/{fmt}", summary="The design as another program's file (D96)", response_class=Response)
+def export_file(design_id: uuid.UUID, fmt: str, user: User = Depends(require(P.DESIGN_READ)), db: Session = Depends(get_db, scope="function")) -> Response:
+    return _export(db, user, service.get_design(db, user, design_id), None, fmt)
+
+
+@router.get("/designs/{design_id}/revisions/{rev}/export/{fmt}", summary="A revision as another program's file, as worked then", response_class=Response)
+def revision_export(design_id: uuid.UUID, rev: int, fmt: str, user: User = Depends(require(P.DESIGN_READ)),
+                    db: Session = Depends(get_db, scope="function")) -> Response:
+    snap = service.get_revision(db, user, design_id, rev)
+    return _export(db, user, service.get_design(db, user, design_id), snap, fmt)
 
 
 @router.get("/designs/{design_id}/report.pdf", summary="Calculation report (PDF, A4)", response_class=Response)

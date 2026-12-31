@@ -36,6 +36,13 @@ class DesignResult(BaseModel):
     charts: list[dict[str, Any]] | None = Field(None, description="Charts: id, title, x and y axes, series of points (line or point)")
 
 
+class FileFormatOut(BaseModel):
+    format: str
+    title: str
+    extensions: list[str] = Field(default_factory=list, description="An import's: the file names it reads")
+    suffix: str = Field("", description="An export's: the end of the file's name")
+
+
 class ElementOut(BaseModel):
     type: str
     title: str
@@ -47,6 +54,19 @@ class ElementOut(BaseModel):
     input_schema: dict[str, Any]
     discipline: str = Field("structural", description="structural or water (D93)")
     member: bool = Field(True, description="A structural member: the number of members and their marks, a schedule, quantities and a drawing")
+    imports: list[FileFormatOut] = Field(default_factory=list, description="Files of other programs the inputs are read from (D96)")
+    exports: list[FileFormatOut] = Field(default_factory=list, description="Files of other programs a design is written as (D96)")
+
+
+class ImportIn(BaseModel):
+    name: str = Field("", max_length=255, description="The file's name, for the import's note")
+    text: str = Field(max_length=20_000_000, description="The file's text, decoded by the client")
+
+
+class ImportOut(BaseModel):
+    values: dict[str, Any] = Field(description="The inputs read, to merge into the design's; nothing is saved")
+    summary: list[str]
+    notes: list[str]
 
 
 class DesignSave(BaseModel):

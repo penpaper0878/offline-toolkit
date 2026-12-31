@@ -18,11 +18,22 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.lib.utils import ImageReader
+from reportlab.lib.utils import ImageReader, simpleSplit
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
-from reportlab.platypus import BaseDocTemplate, CondPageBreak, Frame, KeepTogether, PageTemplate, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import (
+    BaseDocTemplate,
+    CondPageBreak,
+    Frame,
+    KeepTogether,
+    LongTable,
+    PageTemplate,
+    Paragraph,
+    Spacer,
+    Table,
+    TableStyle,
+)
 
 from app.modules.structural.domain.compare import fmt, input_rows
 from app.modules.structural.exports import chart_layout as cl
@@ -191,7 +202,10 @@ class _NumberedCanvas(canvas.Canvas):
         self.drawRightString(x1, 9 * mm, f"Page {self._pageNumber} of {total}")
 
 
-def _table(data: list[list[Any]], widths: list[float], header: bool = True, extra: list[tuple[Any, ...]] | None = None) -> Table:
+def _table(data: list[list[Any]], widths: list[float], header: bool = True, extra: list[tuple[Any, ...]] | None = None,
+           long: bool = False) -> Table:
+    """A table of the report's look. A ``long`` one (the inputs, the tables of results) is laid out a page at a time, so a table of
+    thousands of rows does not have its every row measured again at each page it runs on to."""
     style = [
         ("FONT", (0, 0), (-1, -1), REG, 8.5),
         ("TEXTCOLOR", (0, 0), (-1, -1), INK),
@@ -204,7 +218,7 @@ def _table(data: list[list[Any]], widths: list[float], header: bool = True, extr
     ]
     if header:
         style += [("BACKGROUND", (0, 0), (-1, 0), BAND), ("FONT", (0, 0), (-1, 0), BOLD, 8), ("TEXTCOLOR", (0, 0), (-1, 0), MUTED)]
-    t = Table(data, colWidths=widths, repeatRows=1 if header else 0)
+    t = (LongTable if long else Table)(data, colWidths=widths, repeatRows=1 if header else 0)
     t.setStyle(TableStyle(style + (extra or [])))
     return t
 
@@ -215,8 +229,8 @@ def _results(table: dict[str, Any], width: float) -> list[Any]:
     head = ParagraphStyle("results_head", parent=SMALL, fontName=BOLD, alignment=2)
     cols = table["columns"]
     rows: list[list[Any]] = [[Paragraph(html.escape(c["title"]) + (f"<br/>{fx(c['unit'])}" if c["unit"] else ""), head) for c in cols]]
-    rows += [[html.escape(fmt(v, c["dp"])) for v, c in zip(row, cols, strict=True)] for row in table["rows"]]
-    t = _table(rows, [width / len(cols)] * len(cols), extra=[("ALIGN", (0, 1), (-1, -1), "RIGHT")])
+    rows += [[fmt(v, c["dp"]) for v, c in zip(row, cols, strict=True)] for row in table["rows"]]  # plain text, drawn as it is
+    t = _table(rows, [width / len(cols)] * len(cols), extra=[("ALIGN", (0, 1), (-1, -1), "RIGHT")], long=True)
     title = Paragraph(f'{fx(table["title"], prose=True)} <font color="#5b6675">[{html.escape(table["ref"])}]</font>', RESULTS_TITLE)
     return [title, t, Spacer(1, 3)]
 
@@ -345,10 +359,14 @@ def input_groups(schema: dict[str, Any], inputs: dict[str, Any]) -> list[tuple[s
     return list(groups.items())
 
 
-def _input_rows(schema: dict[str, Any], inputs: dict[str, Any]) -> list[tuple[str, list[list[Any]], int]]:
-    """The input groups as report table rows, with the lines each group takes."""
-    return [(group, [[Paragraph(fx(title, prose=True), BODY), Paragraph("<br/>".join(html.escape(x) for x in lines), BODY),
-                      Paragraph(fx(unit), BODY) if unit else ""] for title, lines, unit in rows], sum(max(len(lines), 1) for _, lines, _ in rows))
+def _input_rows(schema: dict[str, Any], inputs: dict[str, Any], width: float) -> list[tuple[str, list[list[Any]], int]]:
+    """The input groups as report table rows, with the lines each group takes. A value is plain text, each line wrapped to its
+    column (``width``, less the cell's padding) by the body's font: a network's thousands of records are not set as paragraphs."""
+    def lines_of(lines: list[str]) -> str:
+        return "\n".join(part for line in lines for part in (simpleSplit(line, REG, BODY.fontSize, width - 6) or [""]))
+
+    return [(group, [[Paragraph(fx(title, prose=True), BODY) if title else "", lines_of(lines), Paragraph(fx(unit), BODY) if unit else ""]
+                     for title, lines, unit in rows], sum(max(len(lines), 1) for _, lines, _ in rows))
             for group, rows in input_groups(schema, inputs)]
 
 
@@ -396,8 +414,9 @@ def build_pdf(meta: dict[str, Any], inputs: dict[str, Any], input_schema: dict[s
         s.append(_table(rows, [width * 0.45, width * 0.35, width * 0.20]))
 
     s.append(Paragraph("Input data", H2))
-    for group, rows, lines in _input_rows(input_schema, inputs):
-        t = _table([[group, "", ""]] + rows, [width * 0.45, width * 0.35, width * 0.20])
+    for group, rows, lines in _input_rows(input_schema, inputs, width * 0.35):
+        t = _table([[group, "", ""]] + rows, [width * 0.45, width * 0.35, width * 0.20], long=lines > INPUT_LINES,
+                   extra=[("LEADING", (0, 1), (-1, -1), BODY.leading)])  # the values' lines spaced as the titles' paragraphs
         s.append(KeepTogether(t) if lines <= INPUT_LINES else t)  # a long group runs on to the next page between its rows
 
     for flag in result["sheet"]["flags"]:

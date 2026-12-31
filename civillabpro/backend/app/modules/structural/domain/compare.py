@@ -74,21 +74,31 @@ def input_value(prop: dict[str, Any], inputs: dict[str, Any], key: str) -> Any:
 
 
 def input_rows(schema: dict[str, Any], inputs: dict[str, Any]) -> list[InputRow]:
-    """The inputs as the report prints them, in the schema's order, hidden fields and quiet fields at their default left out. A table
-    of records is a line per row, each value with its column's title and unit; an empty value reads "-", with the field's description
-    where it has one."""
+    """The inputs as the report prints them, in the schema's order, hidden fields, quiet fields at their default and fields kept for
+    another use (``report`` false: a network's map, for its EPANET file) left out. A table of records is a line per row, each value
+    with its column's title and unit; an empty value reads "-", with the field's description where it has one."""
     rows = []
     for key, prop in schema.get("properties", {}).items():
+        if prop.get("report") is False:
+            continue
         v = input_value(prop, inputs, key)
         if shows(prop, inputs) and not (prop.get("quiet_default") and v == prop.get("default")):
             rows.append(_row(key, prop, v))
     return rows
 
 
+def _text(col: dict[str, Any]) -> bool:
+    """Whether a column holds text (a node's ID, say), blank or not."""
+    return col.get("type") == "string" or any(o.get("type") == "string" for o in col.get("anyOf", []))
+
+
 def _cell(col: dict[str, Any], value: Any) -> str:
-    """A cell of a table as entered: a choice by its label, a blank by what it means (its placeholder), a number with its unit."""
+    """A cell of a table as entered: a choice by its label, a blank by what it means (its placeholder), a number with its unit; a
+    number in a column of text (a node of a network entered under engine 1.0.0, which numbered them) as its digits."""
     if value is None or value == "":
         return str(col.get("blank") or "-")
+    if _text(col) and isinstance(value, int | float) and not isinstance(value, bool):
+        return str(int(value)) if float(value).is_integer() else str(value)
     label = (col.get("labels") or {}).get(str(value))
     if label is not None:
         return str(label)
@@ -99,7 +109,8 @@ def _row(key: str, prop: dict[str, Any], value: Any) -> InputRow:
     group, title = prop.get("group", "Input"), prop.get("title", key)
     if isinstance(value, list):
         cols = (prop.get("items") or {}).get("properties", {})
-        lines = [f"{i}. " + ", ".join(f"{c.get('title', k).lower()} {_cell(c, row.get(k))}" for k, c in cols.items()) for i, row in enumerate(value, 1)]
+        lines = [f"{i}. " + ", ".join(f"{c.get('title', k).lower()} {i if c.get('row_label') and row.get(k) in (None, '') else _cell(c, row.get(k))}"
+                                      for k, c in cols.items()) for i, row in enumerate(value, 1)]  # a row's label left blank: its number
         return InputRow(key, group, title, lines or ["none"], "")
     shown = "-" if value is None else (prop.get("labels") or {}).get(str(value), plain(value, bool(prop.get("year"))))
     if value is None and prop.get("quiet_default") and prop.get("blank"):

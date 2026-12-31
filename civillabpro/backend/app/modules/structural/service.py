@@ -31,6 +31,34 @@ def element_or_404(element_type: str) -> ElementSpec:
     return spec
 
 
+def read_file(element_type: str, fmt: str, name: str, text: str) -> dict[str, Any]:
+    """An element's inputs read from a file of another program (D96): what it holds, what was read and what was left out. Nothing is
+    saved. A format the element does not read is not found; a file it cannot take is invalid, each message naming what."""
+    spec = element_or_404(element_type)
+    reader = spec.importer(fmt)
+    if reader is None:
+        raise NotFound(f"{spec.title} reads no '{fmt}' file.")
+    try:
+        return reader.read(text, name)
+    except ValueError as exc:
+        messages = list(getattr(exc, "messages", None) or [str(exc)])
+        raise Invalid(messages[0], [{"field": "file", "message": m} for m in messages]) from exc
+
+
+def write_file(design: StructuralDesign, fmt: str, inputs: dict[str, Any], result: dict[str, Any], title: str) -> tuple[str, str, str]:
+    """A design written as a file of another program (D96): (text, media type, the end of its name). A format the element does not
+    write is not found."""
+    spec = element_or_404(design.element_type)
+    writer = spec.exporter(fmt)
+    if writer is None:
+        raise NotFound(f"{spec.title} writes no '{fmt}' file.")
+    try:
+        model, _, _ = spec.run(inputs)
+    except ValidationError as exc:
+        raise from_pydantic(exc) from exc
+    return writer.write(model, result, title), writer.media_type, writer.suffix
+
+
 def calculate(element_type: str, inputs: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """Validate the inputs and run the engine, a member's result written for the members the design is for (STR-028). Returns
     (normalised inputs, result)."""

@@ -1,7 +1,11 @@
-"""Water engineering through the element registry (WAT-001 to WAT-030, D93, D94): the water calculations are calculated, saved,
+"""Water engineering through the element registry (WAT-001 to WAT-040, D93, D94, D96): the water calculations are calculated, saved,
 revised, reported and filed in the standards library as any design is, with no member fields, schedule or drawing; a calculation
 takes its figures from another saved in the project (the demand its populations from a forecast; the main, the reservoir and the
-intake their flows from a demand) through the same endpoints; another organisation cannot reach any of them."""
+intake their flows from a demand) through the same endpoints; a distribution network is read from an EPANET file and written as one;
+another organisation cannot reach any of them."""
+
+import pathlib
+import re
 
 from tests.conftest import register
 
@@ -231,7 +235,7 @@ def test_a_distribution_network_is_designed_reported_and_kept_to_its_organisatio
     dn = elements["distribution_network"]
     assert (dn["discipline"], dn["member"], dn["title"]) == ("water", False, "Distribution network")
     props = dn["input_schema"]["properties"]
-    assert props["pipes"]["maxItems"] == 150 and props["junctions"]["maxItems"] == 100 and props["sources"]["maxItems"] == 4
+    assert props["pipes"]["maxItems"] == 4000 and props["junctions"]["maxItems"] == 3000 and props["sources"]["maxItems"] == 20
     assert props["pipes"]["items"]["properties"]["internal_mm"]["blank"] == "nominal"  # the rows' columns reach the property grid
     assert len(dn["defaults"]["pipes"]) == 14 and "import_from" not in props["pipes"]
 
@@ -246,7 +250,7 @@ def test_a_distribution_network_is_designed_reported_and_kept_to_its_organisatio
 
     r = client.put(f"{API}/designs/{res['id']}", headers=eng, json={"inputs": {**res["inputs"], "storeys": 3}})
     assert r.status_code == 200 and r.json()["status"] == "not_ok" and r.json()["revision"] == 1
-    lost = [p for p in res["inputs"]["pipes"] if p["to_node"] != 11]
+    lost = [p for p in res["inputs"]["pipes"] if p["to_node"] != "11"]
     bad = client.post(f"{API}/structural/distribution_network/calculate", headers=eng, json={"pipes": lost})
     assert bad.status_code == 422 and "Node 11 reaches no reservoir: join it to the network by a pipe." in bad.json()["error"]["message"]
     bad = client.post(f"{API}/structural/distribution_network/calculate", headers=eng,
@@ -262,3 +266,71 @@ def test_a_distribution_network_is_designed_reported_and_kept_to_its_organisatio
     stranger = register(client, "owner@tapi.example", "Tapi Consultants", "Asha Owner")
     assert client.get(f"{API}/designs/{res['id']}", headers=stranger).status_code == 404
     assert client.get(f"{API}/designs/{res['id']}/report.pdf", headers=stranger).status_code == 404
+
+
+US_FILE = (pathlib.Path(__file__).resolve().parents[1] / "fixtures" / "epanet" / "us_patterns.inp").read_text()
+
+
+def test_a_network_is_read_from_an_epanet_file_and_written_as_one(client, team, project):
+    eng, viewer = team["engineer"], team["viewer"]
+    elements = {e["type"]: e for e in client.get(f"{API}/structural/elements", headers=viewer).json()}
+    assert elements["distribution_network"]["imports"] == [{"format": "epanet", "title": "EPANET network (INP)", "extensions": [".inp"], "suffix": ""}]
+    assert elements["distribution_network"]["exports"] == [{"format": "epanet", "title": "EPANET network (INP)", "extensions": [], "suffix": ".inp"}]
+    assert elements["beam"]["imports"] == [] and elements["population_forecast"]["exports"] == []
+    props = elements["distribution_network"]["input_schema"]["properties"]
+    assert props["coordinates"]["report"] is False and props["pipes"]["items"]["properties"]["pipe_id"]["row_label"] is True
+    assert props["junctions"]["items"]["properties"]["node"]["pattern"] == "^[!#-:<-Z\\\\-~][!#-:<-~]{0,30}$"
+
+    r = client.post(f"{API}/structural/distribution_network/import/epanet", headers=viewer, json={"name": "hill/us_patterns.inp", "text": US_FILE})
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert got["summary"][0] == "us_patterns.inp: Hill zone in US units: patterns, a tank, demands by category"
+    assert len(got["values"]["junctions"]) == 9 and got["values"]["sources"][1] == {"node": "T1", "level_m": 228.6}
+    assert "Left out: pipes P-5 and P-7, closed." in got["notes"]
+
+    bad = client.post(f"{API}/structural/distribution_network/import/epanet", headers=eng,
+                      json={"name": "x.inp", "text": "[JUNCTIONS]\n J1 1 1\n[PUMPS]\n PU1 R J1 HEAD c\n[PIPES]\n P1 R J1 10 100 100 0 CV\n"})
+    assert bad.status_code == 422
+    err = bad.json()["error"]
+    assert err["message"].startswith("The file has pump PU1:") and [d["field"] for d in err["details"]] == ["file"] * len(err["details"])
+    assert any(d["message"].startswith("The file has check valves in pipe P1") for d in err["details"])
+    assert client.post(f"{API}/structural/distribution_network/import/swmm", headers=eng, json={"text": ""}).status_code == 404
+    r = client.post(f"{API}/structural/beam/import/epanet", headers=eng, json={"text": US_FILE})
+    assert r.status_code == 404 and r.json()["error"]["message"] == "RCC beam reads no 'epanet' file."
+    assert client.post(f"{API}/structural/no_such/import/epanet", headers=eng, json={"text": ""}).status_code == 404
+    assert client.post(f"{API}/structural/distribution_network/import/epanet", json={"text": US_FILE}).status_code == 401
+
+    # the network imported is saved as any design, and written back as a file EPANET opens
+    defaults = elements["distribution_network"]["defaults"]
+    r = client.post(f"{API}/projects/{project['id']}/designs", headers=eng,
+                    json={"element_type": "distribution_network", "name": "Hill zone", "inputs": {**defaults, **got["values"]}})
+    assert r.status_code == 201, r.text
+    design = r.json()
+    flags = [f["message"] for f in design["result"]["sheet"]["flags"]]
+    assert flags[0].startswith("The network was imported: us_patterns.inp, Hill zone in US units") and design["inputs"]["junctions"][0]["node"] == "J-1"
+    r = client.get(f"{API}/designs/{design['id']}/export/epanet", headers=viewer)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/plain")
+    assert r.headers["content-disposition"] == 'attachment; filename="distribution_network_Hill_zone_R0.inp"'
+    assert r.text.startswith("[TITLE]\nHill zone, revision R0\n") and "\n[END]\n" in r.text
+    again = client.post(f"{API}/structural/distribution_network/import/epanet", headers=viewer, json={"name": "back.inp", "text": r.text}).json()
+    assert [j["draw_lps"] for j in again["values"]["junctions"]] == [j["draw_lps"] for j in got["values"]["junctions"]]
+    assert [p["pipe_id"] for p in again["values"]["pipes"]] == [p["pipe_id"] for p in got["values"]["pipes"]]
+    assert {c["node"] for c in again["values"]["coordinates"]} == {s["node"] for s in got["values"]["sources"]} | {j["node"] for j in got["values"]["junctions"]}
+
+    r = client.put(f"{API}/designs/{design['id']}", headers=eng,
+                   json={"inputs": {**design["inputs"], "sources": [{**design["inputs"]["sources"][0], "level_m": 250.0}, design["inputs"]["sources"][1]]}})
+    assert r.status_code == 200 and r.json()["revision"] == 1
+    now = client.get(f"{API}/designs/{design['id']}/export/epanet", headers=viewer).text
+    then = client.get(f"{API}/designs/{design['id']}/revisions/0/export/epanet", headers=viewer)
+    assert re.search(r"^ R1 +250$", now, re.M) and re.search(r"^ R1 +243.84$", then.text, re.M)
+    assert then.headers["content-disposition"] == 'attachment; filename="distribution_network_Hill_zone_R0.inp"'
+    assert client.get(f"{API}/designs/{design['id']}/export/swmm", headers=viewer).status_code == 404
+    assert client.get(f"{API}/designs/{design['id']}/revisions/9/export/epanet", headers=viewer).status_code == 404
+
+    beam = client.post(f"{API}/projects/{project['id']}/designs", headers=eng, json={"element_type": "beam", "name": "B1", "inputs": {}}).json()
+    r = client.get(f"{API}/designs/{beam['id']}/export/epanet", headers=viewer)
+    assert r.status_code == 404 and r.json()["error"]["message"] == "RCC beam writes no 'epanet' file."
+
+    stranger = register(client, "owner@krishna.example", "Krishna Consultants", "Ravi Owner")
+    assert client.get(f"{API}/designs/{design['id']}/export/epanet", headers=stranger).status_code == 404
+    assert client.get(f"{API}/designs/{design['id']}/revisions/0/export/epanet", headers=stranger).status_code == 404

@@ -9,6 +9,10 @@ The registry is every discipline's (D93): a water engineering calculation such a
 engine in its own module's domain. An element that is not a structural member takes no number of members or marks and has no
 schedule, quantities or drawing. The imports of other modules' domains here are the one sanctioned exception to the rule that a
 domain reaches only the kernel and itself.
+
+An element may also read its inputs from a file of another program and write its design as one (D96): its imports and exports,
+each a format with a reader or a writer, served by the same two endpoints for every element (the distribution network's EPANET
+file, WAT-040).
 """
 
 from __future__ import annotations
@@ -39,9 +43,32 @@ from app.modules.structural.domain import (
     strap_footing,
     trapezoidal_footing,
 )
-from app.modules.water.domain import demand, distribution, intake, population, reservoir, transmission
+from app.modules.water.domain import demand, distribution, epanet, intake, population, reservoir, transmission
 
 DISCIPLINES = ("structural", "water")
+
+
+@dataclass(frozen=True)
+class FileImport:
+    """A file an element's inputs are read from (D96): read(text, file name) gives {"values": the inputs to merge into a design's,
+    "summary": lines saying what was read, "notes": what was left out or taken otherwise}, and raises ValueError, its messages in its
+    attribute ``messages`` where it has more than one, for a file it cannot take. Nothing is saved: the editor merges the values."""
+
+    format: str
+    title: str
+    extensions: tuple[str, ...]
+    read: Callable[[str, str], dict[str, Any]]
+
+
+@dataclass(frozen=True)
+class FileExport:
+    """A file a design is written as (D96): write(the engine's input, the result, a title) gives the file's text."""
+
+    format: str
+    title: str
+    suffix: str
+    media_type: str
+    write: Callable[[Any, dict[str, Any], str], str]
 
 
 @dataclass(frozen=True)
@@ -56,6 +83,14 @@ class ElementSpec:
     limitations: tuple[str, ...] = ()
     discipline: str = "structural"
     member: bool = True  # a structural member: the number of members and their marks (STR-028), a schedule, quantities and a drawing
+    imports: tuple[FileImport, ...] = ()
+    exports: tuple[FileExport, ...] = ()
+
+    def importer(self, fmt: str) -> FileImport | None:
+        return next((f for f in self.imports if f.format == fmt), None)
+
+    def exporter(self, fmt: str) -> FileExport | None:
+        return next((f for f in self.exports if f.format == fmt), None)
 
     def input_schema(self) -> dict[str, Any]:
         """The input model's JSON schema with the definitions of list items inlined, as the property grid and the report read it, and,
@@ -601,27 +636,33 @@ ELEMENTS: dict[str, ElementSpec] = {
         type=distribution.ELEMENT_TYPE,
         title="Distribution network",
         description="A looped or branched network of pipes fed by service reservoirs, solved at the peak of the design year by the "
-                    "gradient method: each junction's draw from its population, the heads and the residual heads at the junctions, the "
-                    "flow, velocity and loss in each pipe, and the hydraulic gradient and energy line along the route to the critical "
-                    "junction, checked against the residual head for the storeys served, the least size of a pipe and the velocity.",
+                    "gradient method: each junction's draw from its population or as entered, the heads and the residual heads at the "
+                    "junctions, the flow, velocity and loss in each pipe, and the hydraulic gradient and energy line along the route to "
+                    "the critical junction, checked against the residual head for the storeys served, the least size of a pipe and the "
+                    "velocity; read from an EPANET file and written as one.",
         engine_version=distribution.ENGINE_VERSION,
         code_basis=distribution.CODE_BASIS,
         input_model=distribution.NetworkInput,
         design=distribution.design_distribution_network,
         limitations=(
-            "Up to 4 reservoirs, 100 junctions and 150 pipes, entered in the tables and solved in the request; a larger network, and the "
-            "exchange of networks with EPANET, are for its import (WAT-040).",
+            f"Up to {distribution.MOST_SOURCES} reservoirs, {distribution.MOST_JUNCTIONS:,} junctions and {distribution.MOST_PIPES:,} pipes, "
+            "solved in the request; a network of many long loops, whose equations would take too long to solve, is refused, to be "
+            "designed by zones (D96). A network is entered in the tables or imported from an EPANET file, and exported as one (WAT-040).",
             "One steady state, the peak of the design year with each reservoir at its lowest water level: the day's variation (an "
-            "extended period), pumps, valves and a fire flow at a hydrant are not modelled; pumps are the pump selection's (WAT-050).",
-            "One pipe material and one Hazen-Williams C for the network; the minor losses and the velocity heads are neglected in the "
-            "balance of energy (interpretation 277).",
-            "The demand is drawn at the junctions in proportion to their populations at one rate per head: a bulk or institutional draw "
-            "is entered as its population's equivalent (interpretation 276).",
+            "extended period), pumps, valves and a fire flow at a hydrant are not modelled; pumps are the pump selection's (WAT-050). An "
+            "EPANET file with pumps, valves or check valves is refused; its tanks are taken as reservoirs at their lowest levels.",
+            "One pipe material and one Hazen-Williams C for the network, or a C entered for a pipe; the minor losses and the velocity "
+            "heads are neglected in the balance of energy (interpretation 277).",
+            "The demand is drawn at the junctions in proportion to their populations at one rate per head, or as a draw entered for a "
+            "junction (an EPANET file's demand at its period of greatest demand, interpretation 281); a negative draw is an inflow.",
             "The values commonly taken (the residual heads by storeys, the least size of a pipe, the velocity) are cited to the manual "
             "as a whole, its clause numbers not confirmed (see the code register).",
         ),
         discipline="water",
         member=False,
+        imports=(FileImport("epanet", "EPANET network (INP)", (".inp",), epanet.read_inp),),
+        exports=(FileExport("epanet", "EPANET network (INP)", ".inp", "text/plain; charset=utf-8",
+                            lambda model, _result, title: epanet.write_inp(model, title)),),
     ),
 }
 

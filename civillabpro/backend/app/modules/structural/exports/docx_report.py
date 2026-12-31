@@ -12,6 +12,10 @@ The PDF report's content, in its order, from the same generic result:
 It is for a document to edit, annotate or put in a submission; the PDF stays the issued record. The text is Arial, which
 every office has, with Greek letters and maths signs as characters. Drawings and charts are pictures drawn by
 ``raster.py`` exactly as the PDF draws them.
+
+The rows of the long tables (the inputs, the tables of results) are written as the document's XML in one piece under a table made
+by python-docx, which builds each cell's formatting one element at a time: a network of thousands of pipes took minutes that way
+(WAT-040, D96).
 """
 
 from __future__ import annotations
@@ -20,12 +24,13 @@ import html
 import io
 import re
 from typing import Any
+from xml.sax.saxutils import escape as xml_escape
 
 from docx import Document
 from docx.enum.table import WD_ALIGN_VERTICAL, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
-from docx.oxml import OxmlElement
-from docx.oxml.ns import qn
+from docx.oxml import OxmlElement, parse_xml
+from docx.oxml.ns import nsdecls, qn
 from docx.shared import Mm, Pt, RGBColor
 from docx.table import Table, _Cell
 from docx.text.paragraph import Paragraph
@@ -41,6 +46,47 @@ TEXT_WIDTH = 180.0  # mm: A4 less 15 mm margins
 PT_MM = 25.4 / 72
 
 _TOKENS = re.compile(r"(</?sub>|</?super>|</?b>)")
+_NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")  # characters XML cannot hold
+
+
+def _runs_xml(markup: str, *, size: float = 8.5, colour: RGBColor = INK, bold: bool = False, italic: bool = False) -> str:
+    """``_runs`` as the document's XML: the same runs, for the rows written in one piece."""
+    out = []
+    sub = sup = b = False
+    for token in _TOKENS.split(markup):
+        if token in ("<sub>", "</sub>"):
+            sub = token == "<sub>"
+        elif token in ("<super>", "</super>"):
+            sup = token == "<super>"
+        elif token in ("<b>", "</b>"):
+            b = token == "<b>"
+        elif token:
+            va = '<w:vertAlign w:val="subscript"/>' if sub else '<w:vertAlign w:val="superscript"/>' if sup else ""
+            out.append(f'<w:r><w:rPr>{"<w:b/>" if bold or b else ""}{"<w:i/>" if italic else ""}<w:color w:val="{colour}"/>'
+                       f'<w:sz w:val="{round(size * 2)}"/>{va}</w:rPr>'
+                       f'<w:t xml:space="preserve">{xml_escape(_NOT_XML.sub("", html.unescape(token)))}</w:t></w:r>')
+    return "".join(out)
+
+
+def _p_xml(markup: str = "", *, align: str | None = None, **kw: Any) -> str:
+    """A paragraph of a cell with no space before or after, as ``_cell`` and ``_para`` make one."""
+    jc = f'<w:jc w:val="{align}"/>' if align else ""
+    return f'<w:p><w:pPr><w:spacing w:before="0" w:after="0"/>{jc}</w:pPr>{_runs_xml(markup, **kw)}</w:p>'
+
+
+def _rows_xml(widths: list[float], rows: list[list[str]]) -> str:
+    """Rows that never split across pages, each cell its paragraphs' XML at its column's width."""
+    tw = [int(Mm(TEXT_WIDTH * f).twips) for f in widths]
+    return "".join("<w:tr><w:trPr><w:cantSplit/></w:trPr>" + "".join(
+        f'<w:tc><w:tcPr><w:tcW w:w="{w}" w:type="dxa"/></w:tcPr>{cell or _p_xml()}</w:tc>' for w, cell in zip(tw, row, strict=True))
+        + "</w:tr>" for row in rows)
+
+
+def _append_rows(t: Table, widths: list[float], rows: list[list[str]]) -> None:
+    """Add the rows to the table, parsed in one piece."""
+    if rows:
+        for tr in list(parse_xml(f"<w:tbl {nsdecls('w')}>{_rows_xml(widths, rows)}</w:tbl>")):
+            t._tbl.append(tr)
 
 
 def _runs(p: Paragraph, markup: str, *, size: float = 8.5, colour: RGBColor = INK, bold: bool = False, italic: bool = False) -> None:
@@ -256,27 +302,29 @@ def _lines(doc: Any, items: list[dict[str, Any]], title: str | None) -> None:
     """Steps and checks of the calculation sheet, a row each, under the section's title where they begin it."""
     if title is None:
         _gap(doc, 2)  # after a table of results, which Word would otherwise join to this one
-    t = _table(doc, len(items) + (title is not None), [0.20, 0.58, 0.22], header=title is not None)
+    widths = [0.20, 0.58, 0.22]
+    t = _table(doc, 1 if title is not None else 0, widths, header=title is not None)
     if title is not None:
         _head_row(t, html.escape(title))
-    for r, it in enumerate(items, int(title is not None)):
-        _cell(t.cell(r, 0), html.escape(it["ref"]), size=7.5, colour=MUTED)
-        body = t.cell(r, 1)
+    rows = []
+    for it in items:
+        ref = _p_xml(html.escape(it["ref"]), size=7.5, colour=MUTED)
         if it["kind"] == "step":
-            _cell(body, _md(it["title"]))
+            body = _p_xml(_md(it["title"]))
             if it["eq"]:
-                _para(body, _md(it["eq"], prose=False) + (f" = {_md(it['sub'], prose=False)}" if it["sub"] else ""), italic=True)
+                body += _p_xml(_md(it["eq"], prose=False) + (f" = {_md(it['sub'], prose=False)}" if it["sub"] else ""), italic=True)
             elif it["sub"]:
-                _para(body, _md(it["sub"], prose=False), italic=True)
-            _cell(t.cell(r, 2), f"<b>{html.escape(fmt(it['value'], it['dp']))}</b> {_md(it['unit'], prose=False)}", align=WD_ALIGN_PARAGRAPH.RIGHT)
+                body += _p_xml(_md(it["sub"], prose=False), italic=True)
+            value = _p_xml(f"<b>{html.escape(fmt(it['value'], it['dp']))}</b> {_md(it['unit'], prose=False)}", align="right")
         else:
             util = f" (utilisation {it['util']:.2f})" if it["util"] is not None else ""
             sign = "≤" if it["op"] == "<=" else "≥"
             line = (f"{_md(it['lhs_label'], prose=False)} = {fmt(it['lhs'], it['dp'])} {sign} "
                     f"{_md(it['rhs_label'], prose=False)} = {fmt(it['rhs'], it['dp'])} {_md(it['unit'], prose=False)}{util}")
-            _cell(body, f"<b>Check:</b> {_md(it['title'])}")
-            _para(body, line, italic=True)
-            _cell(t.cell(r, 2), "OK" if it["ok"] else "Not OK", bold=True, colour=OK if it["ok"] else BAD, align=WD_ALIGN_PARAGRAPH.RIGHT)
+            body = _p_xml(f"<b>Check:</b> {_md(it['title'])}") + _p_xml(line, italic=True)
+            value = _p_xml("OK" if it["ok"] else "Not OK", bold=True, colour=OK if it["ok"] else BAD, align="right")
+        rows.append([ref, body, value])
+    _append_rows(t, widths, rows)
 
 
 def _results(doc: Any, table: dict[str, Any]) -> None:
@@ -286,15 +334,14 @@ def _results(doc: Any, table: dict[str, Any]) -> None:
     p = _para(doc, _md(table["title"]), keep=True, after=2)
     _runs(p, html.escape(f' [{table["ref"]}]'), colour=MUTED)
     cols = table["columns"]
-    t = _table(doc, 1 + len(table["rows"]), [1 / len(cols)] * len(cols))
-    head, *body = t.rows  # each row's cells read once: Table.cell() walks the whole table for every cell
-    for cell, col in zip(head.cells, cols, strict=True):
+    widths = [1 / len(cols)] * len(cols)
+    t = _table(doc, 1, widths)
+    for cell, col in zip(t.rows[0].cells, cols, strict=True):
         _cell(cell, html.escape(col["title"]), bold=True, size=7.5, colour=MUTED, align=WD_ALIGN_PARAGRAPH.RIGHT)
         if col["unit"]:
             _para(cell, _md(col["unit"], prose=False), size=7.5, colour=MUTED, align=WD_ALIGN_PARAGRAPH.RIGHT)
-    for tr, row in zip(body, table["rows"], strict=True):
-        for cell, v, col in zip(tr.cells, row, cols, strict=True):
-            _cell(cell, html.escape(fmt(v, col["dp"])), size=8, align=WD_ALIGN_PARAGRAPH.RIGHT)
+    _append_rows(t, widths, [[_p_xml(html.escape(fmt(v, col["dp"])), size=8, align="right") for v, col in zip(row, cols, strict=True)]
+                             for row in table["rows"]])
 
 
 def build_docx(meta: dict[str, Any], inputs: dict[str, Any], input_schema: dict[str, Any], result: dict[str, Any]) -> bytes:
@@ -327,14 +374,11 @@ def build_docx(meta: dict[str, Any], inputs: dict[str, Any], input_schema: dict[
 
     _heading(doc, "Input data")
     for group, rows in input_groups(input_schema, inputs):
-        t = _table(doc, 1 + len(rows), [0.45, 0.35, 0.20])
+        widths = [0.45, 0.35, 0.20]
+        t = _table(doc, 1, widths)
         _head_row(t, html.escape(group))
-        for r, (title, lines, unit) in enumerate(rows, 1):
-            _cell(t.cell(r, 0), _md(title))
-            _cell(t.cell(r, 1), html.escape(lines[0]))
-            for line in lines[1:]:
-                _para(t.cell(r, 1), html.escape(line))
-            _cell(t.cell(r, 2), _md(unit, prose=False) if unit else "")
+        _append_rows(t, widths, [[_p_xml(_md(title)), "".join(_p_xml(html.escape(line)) for line in lines),
+                                  _p_xml(_md(unit, prose=False) if unit else "")] for title, lines, unit in rows])
         _gap(doc)
 
     flags = result["sheet"]["flags"]

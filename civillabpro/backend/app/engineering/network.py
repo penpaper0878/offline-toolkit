@@ -11,6 +11,10 @@ with p = 1 / g and y = p h for each link. The new flows follow from the new head
 positive definite when every part of the network reaches a source; it is solved by Cholesky's factorisation within its envelope, the
 unknown nodes taken in the reverse Cuthill-McKee order that keeps the envelope narrow.
 
+The factorisation's work grows as the square of each row's envelope: a network laid out as a town is (its pipes join near
+neighbours, so its loops are short) keeps the envelope narrow, but many long loops widen it towards the whole matrix.
+``envelope_work`` counts the work before any is done, so a caller can refuse a network that would take too long.
+
 The new flows meet continuity at every node at every iteration; the iterations stop when they also meet energy, every link's loss
 at its flow the fall of head along it within a tolerance in metres. The heads are worked from the highest source's level, so their
 round-off is that of the falls of head, not of the levels: worked from the levels themselves, a network high above the datum or with
@@ -95,6 +99,26 @@ def rcm_order(nodes: list[int], adj: dict[int, set[int]]) -> list[int]:
     return order
 
 
+def envelope(n: int, links: Sequence[tuple[int, int]], sources: set[int]) -> tuple[list[int], list[int]]:
+    """The order in which the nodes that are not sources are taken (reverse Cuthill-McKee) and the first column of each row's
+    envelope in that order."""
+    free = [i for i in range(n) if i not in sources]
+    adj: dict[int, set[int]] = {i: set() for i in free}
+    for a, b in links:
+        if a in adj and b in adj and a != b:
+            adj[a].add(b)
+            adj[b].add(a)
+    order = rcm_order(free, adj)
+    pos = {node: k for k, node in enumerate(order)}
+    return order, [min([k] + [pos[j] for j in adj[node]]) for k, node in enumerate(order)]
+
+
+def envelope_work(n: int, links: Sequence[tuple[int, int]], sources: set[int]) -> int:
+    """About how many multiplications factorising the network's matrix takes: half the sum of the squares of the rows' envelopes."""
+    _, first = envelope(n, links, sources)
+    return sum((k - f) ** 2 for k, f in enumerate(first)) // 2
+
+
 class Envelope:
     """A symmetric positive definite matrix held by rows within its envelope, factorised by Cholesky in place."""
 
@@ -156,18 +180,12 @@ def solve(n: int, links: Sequence[Link], sources: dict[int, float], demands: Seq
 
     Iterates until every link's loss at its flow is the fall of head along it within tol (m), or for max_iter iterations. Raises
     Unconnected if some nodes reach no source."""
-    lost = unconnected(n, [(lk.a, lk.b) for lk in links], set(sources))
+    ends = [(lk.a, lk.b) for lk in links]
+    lost = unconnected(n, ends, set(sources))
     if lost:
         raise Unconnected(lost)
-    free = [i for i in range(n) if i not in sources]
-    adj: dict[int, set[int]] = {i: set() for i in free}
-    for lk in links:
-        if lk.a in adj and lk.b in adj and lk.a != lk.b:
-            adj[lk.a].add(lk.b)
-            adj[lk.b].add(lk.a)
-    order = rcm_order(free, adj)
+    order, first = envelope(n, ends, set(sources))
     pos = {node: k for k, node in enumerate(order)}
-    first = [min([k] + [pos[j] for j in adj[node]]) for k, node in enumerate(order)]
     mat = Envelope(first)
 
     top = max(sources.values())
@@ -224,7 +242,7 @@ def solve(n: int, links: Sequence[Link], sources: dict[int, float], demands: Seq
     for k, lk in enumerate(links):
         net_in[lk.a] -= q[k]
         net_in[lk.b] += q[k]
-    imbalance = max((abs(net_in[i] - demands[i]) for i in free), default=0.0)
+    imbalance = max((abs(net_in[i] - demands[i]) for i in order), default=0.0)
     return Solution(q, heads, it, converged, residual, imbalance)
 
 
