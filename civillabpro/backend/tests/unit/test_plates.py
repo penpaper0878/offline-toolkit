@@ -98,10 +98,12 @@ def test_a_box_is_in_equilibrium_and_its_joints_balance():
     plates = two_compartments()
     an = pl.Analysis(pl.Model(plates, 3.0, 0.2, "fixed", "free"))
     water = ((0.0, 29.43), (3.0, 0.0))
-    rs = an.case({0: water, 3: water, 4: water})  # the west compartment full, the east empty
+    rs = an.case({(0, 0): water, (2, 1): water, 3: water, 4: water})  # the west compartment full: the side walls' west parts too
     for r in rs:
         assert r.reaction == pytest.approx(r.load, rel=1e-9, abs=1e-9)
     assert rs[4].load == pytest.approx(29.43 * 3.0 / 2 * 8.0)
+    assert rs[0].load == pytest.approx(29.43 * 3.0 / 2 * 6.0)  # the south wall loaded west of the junction only
+    assert rs[1].load == 0.0 and rs[1].reaction == pytest.approx(0.0, abs=1e-9)  # the east wall bends with the corners, unloaded
     # at each joint and height, the walls' moments balance: the sum of s (M after - M before) over the walls is nought
     for joint in range(6):
         for j in range(9):

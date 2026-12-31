@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import functools
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -311,6 +312,7 @@ class Analysis:
         # For each plate, node (i, j) and unknown t (w, w_x, w_y, w_xy): (global index or -1, sign).
         self.maps: list[list[list[tuple[tuple[int, int], ...]]]] = []
         self.on_line: list[dict[int, int]] = []  # for each plate, the node i on each line: i -> the line's position in plate.lines
+        self.part: list[list[int]] = []  # for each plate, the part each element from node i lies in: 0 between its first two lines
         for k, p in enumerate(model.plates):
             xs = self.xs[k]
             at = {}
@@ -318,6 +320,7 @@ class Analysis:
                 i = min(range(len(xs)), key=lambda q, x=ln.x: abs(xs[q] - x))
                 at[i] = m
             self.on_line.append(at)
+            self.part.append([max(m for q, m in at.items() if q <= i) for i in range(len(xs) - 1)])
             plate_map = []
             for i in range(len(xs)):
                 col = []
@@ -381,9 +384,10 @@ class Analysis:
                     self.matrix.add(self.pos[gr], self.pos[gc], 2.0 * v if gc == gr and c != r else v)
         self.matrix.factorise()
 
-    def case(self, loads: dict[int, Pressure]) -> list[PlateResult]:
-        """The deflections, moments and forces on the edges of every plate under the pressures given (plate index: its pressure;
-        a plate not given carries none).
+    def case(self, loads: Mapping[int | tuple[int, int], Pressure]) -> list[PlateResult]:
+        """The deflections, moments and forces on the edges of every plate under the pressures given: a plate's (the key its index)
+        or a part's between two of its lines (the key (plate, part), part 0 between its first two lines), a part's in place of its
+        plate's; a plate or part not given carries none.
 
         On a fixed base or top and along a line the moment is taken by equilibrium, from the elements' forces on the unknown it does
         work on (w_y across the base, w_x across a line) spread over the node's share of the edge; where two edges meet (a line on the
@@ -392,8 +396,8 @@ class Analysis:
         top_held, top_fixed, base_fixed = model.top != "free", model.top == "fixed", model.base == "fixed"
         f = [0.0] * self.n
         loads_e: list[list[float] | None] = []
-        for k, _i, j, a, b, emap in self.elements:
-            pts = loads.get(k)
+        for k, i, j, a, b, emap in self.elements:
+            pts = loads.get((k, self.part[k][i]), loads.get(k))
             if not pts:
                 loads_e.append(None)
                 continue
