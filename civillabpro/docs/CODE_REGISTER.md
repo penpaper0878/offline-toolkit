@@ -4,7 +4,7 @@ The standards the engines implement: their status, the clauses taken, every plac
 
 **The comparison with a printed copy is not required** (decision D53, 9 December 2026: STR-009 dropped). The "To cross-check" lists stay as the record of which values rest on the text as commonly published and on secondary sources; nothing in them has been compared with a printed, amended copy.
 
-Status last checked: 16 November 2026. Column clauses added 17 November 2026; slab and footing clauses 18 November 2026; estimation rules 21 November 2026; the standards library's reading of references 6 December 2026; the CPHEEO manual's population forecast and water demand 26 December 2026.
+Status last checked: 16 November 2026. Column clauses added 17 November 2026; slab and footing clauses 18 November 2026; estimation rules 21 November 2026; the standards library's reading of references 6 December 2026; the CPHEEO manual's population forecast and water demand 26 December 2026; IS 3370 31 December 2026.
 
 ## IS 456:2000, Plain and reinforced concrete: code of practice (fourth revision)
 
@@ -1578,7 +1578,7 @@ Used for nominal bar sizes and unit mass (7850 kg/m3).
 
 ## IS 875 (Part 1):1987, Dead loads
 
-Used for the default unit weight of reinforced concrete, 25 kN/m3 (an input in the beams, slabs, the pile cap's own weight on the piles, the retaining wall's weight and the waist and landings of the staircase and the dog-legged stair; a constant for the combined footing's own weight in sliding and overturning), and for the stairs' steps, 25 kN/m3 of concrete or about 20 of brickwork (an input).
+Used for the default unit weight of reinforced concrete, 25 kN/m3 (an input in the beams, slabs, the pile cap's own weight on the piles, the retaining wall's weight and the waist and landings of the staircase and the dog-legged stair; a constant for the combined footing's own weight in sliding and overturning), and for the stairs' steps, 25 kN/m3 of concrete or about 20 of brickwork (an input); and for the water tank's concrete, 25 kN/m3, and earth, 18 kN/m3 dry and 20 saturated (inputs).
 
 ## IS 2911 (Part 1/Sec 2):2010, Design and construction of pile foundations, Part 1 Concrete piles, Section 2 Bored cast in-situ concrete piles
 
@@ -1607,6 +1607,152 @@ Cited as a whole, as commonly published, by the retaining wall (STR-061): the ve
 ## IS 1893 (Part 3):2014, Criteria for earthquake resistant design of structures, Part 3: Bridges and retaining walls
 
 Cited as a whole, as commonly published, by the retaining wall (STR-061): the pseudo-static active and passive pressures of a cohesionless backfill in the earthquake by Mononobe and Okabe's forms, with the seismic inclination lambda = atan(alpha_h / (1 +- alpha_v)), both senses of the vertical acceleration, and the dynamic increments' points of action (interpretation 201). To cross-check against a printed copy: the forms of C_a and C_p as printed, the wall friction they assume, the points of action (0.5 H and 0.66 H), and the clause numbers.
+
+## IS 3370:2009 (Parts 1 and 2) and IS 3370 (Part 4):1967, Concrete structures for the storage of liquids (STR-024)
+
+| | |
+|---|---|
+| Publisher | Bureau of Indian Standards, CED 2 |
+| Status | Parts 1 (general requirements) and 2 (reinforced concrete structures), second revision, 2009; Part 4 (design tables), 1967. Not checked with the Bureau's catalogue. |
+| Used by | rectangular water tank engine 1.0.0 (`app/modules/structural/domain/rectangular_tank.py`), with the kernels `app/engineering/is3370.py` and `app/engineering/plates.py` |
+
+The code text was not read (D53). Parts 1 and 2 are cited as a whole, as commonly published, because their clause numbers are not confirmed. IS 456's clauses are cited by number where the engine applies them.
+
+### Rectangular water tank, engine 1.0.0: clauses taken
+
+A tank resting on the ground (`rectangular_tank`): a ground service reservoir or a sump of one to four compartments side by side. It designs the walls and the floor. The roof slab is designed with the slab elements; here it only holds the walls' tops or rests on them.
+
+| Clause | Subject | Where |
+|---|---|---|
+| IS 3370 (Part 1) | M 30, the leanest reinforced concrete retaining a liquid | `is3370.LEAST_GRADE`, check `grade` |
+| IS 3370 (Part 1) | the unit weight of the liquid, 9.81 kN/m3 for water (entered) | input `liquid_kn_m3` |
+| IS 3370 (Part 1) | safety against flotation of the empty tank, at least 1.2, as commonly taken (interpretation 304) | `FLOTATION`, check `flotation` |
+| IS 3370 (Part 2) | the cover to every bar, 45 mm | `is3370.LEAST_COVER`, check `cover` |
+| IS 3370 (Part 2) | the width of the cracks allowed: 0.2 mm, or 0.1 mm for an aggressive liquid or exposure | `CRACK_WIDTH`, checks `*_crack` |
+| IS 3370 (Part 2), its annex on crack widths | the concrete's stiffening between the cracks in flexure and in direct tension (interpretation 298) | `is3370.crack_width` |
+| IS 3370 (Part 2) | the bars' stress in service not above 0.8 f_y, where the widths' expressions hold | `is3370.STEEL_STRESS`, checks `*_stress` |
+| IS 3370 (Part 2) | the least steel of each surface zone in each direction, and the zones (interpretation 299) | `is3370.surface_zones`, `least_steel`, checks `*_least` |
+| IS 3370 (Part 4) | the walls as plates, fixed or hinged at the base, their tops free or held; its tables are not read (interpretation 296) | `plates.Analysis` |
+| IS 456 Cl. 6.2.3.1 | E_c = 5000 sqrt(f_ck), halved for the crack widths (interpretation 298) | `is3370.long_term_ratio` |
+| IS 456 Table 18 | gamma_f = 1.5 on the liquid and the earth at collapse (interpretation 300) | `GAMMA_F` |
+| IS 456 Cl. 38.1, Annex G-1.1(b), (c) | flexure with direct tension at collapse; the moment about the bars within the limiting moment (interpretation 297) | `is3370.tension_steel`, checks `*_collapse`, `*_mlim` |
+| IS 456 Annex F | a_cr and the width's form (interpretation 298) | `is3370.a_cr`, `crack_width` |
+| IS 456 Cl. 40.2.1.1, Table 19 | shear without shear reinforcement, with the slabs' factor k (interpretation 302) | `shear_of`, checks `*_shear` |
+| IS 456 Cl. 26.3.3(b)(1) | the bars not more than 3 d nor 300 mm apart | `LONGEST_SPACING`, checks `*_spacing` |
+| IS 456 Cl. 26.5.2.2 | no bar larger than an eighth of the thickness | `design_face`, `_mesh` |
+| IS 456 Cl. 26.2.3.3 | the floor's extra bars carried d or 12 phi beyond where they are no longer needed (interpretation 303) | `design_floor` |
+| IS 456 Cl. 26.2.5.1(c) | laps of bars in direct tension, 2 L_d and not less than 30 phi (interpretation 305) | `rectangular_tank_detailing` |
+| IS 2502 | the schedule's bends and cutting lengths (interpretation 76) | `rectangular_tank_detailing.bar_schedule` |
+| IS 875 (Part 1) | the unit weights of the concrete and the earth (entered) | inputs |
+
+### Rectangular water tank: interpretations
+
+296. **The walls analysed together as plates.**
+    * IS 3370 (Part 4)'s tables give the moments in one rectangular panel at a time, by the classical theory of thin plates: for a few edge conditions, at points of a grid, over a range of ratios of length to height. Where two panels of unequal stiffness or load meet at a corner, the designer then balances their moments.
+    * The engine solves the same theory for all the walls together, by finite elements (`engineering/plates.py`). This is Kirchhoff's theory, D nabla^4 w = p, with Poisson's ratio 0.2. The elements are the conforming rectangles of Bogner, Fox and Schmit.
+    * The walls are joined at the corners, and where the dividing walls meet the side walls. Each joint holds the walls meeting there in their planes and turns them alike, so the moments at the corners are found, not balanced by hand.
+    * The base is fixed or hinged (an input). The tops are free, or held by a roof tied to the walls; a roof resting on the walls holds nothing.
+    * The walls' rigidity is that of their uncracked sections with E_c = 5000 sqrt(f_ck), one grade for every wall, so only the walls' thicknesses bear on the moments.
+    * A fixed base is taken as fixed by a rigid floor. The floor's own rotation under the base moment is not worked back into the walls, which gives the greater base moment.
+    * The moments are taken at the nodes. Within a plate they are averaged over the elements meeting at a node. Along a fixed edge and at a joint they are found by equilibrium, from the elements' forces, which converge faster there than the curvatures do.
+    * A roof tied to the walls takes their tops' reaction. The greatest reaction along the top is given, in service and at collapse, for designing the slab as a tie.
+    * The kernel is tested against classical solutions (Navier's simply supported plate, Timoshenko's clamped plate, a long wall's middle as a cantilever). The engine's moments are compared with the hand check's finite differences, an independent method.
+297. **Flexure with direct tension at collapse.**
+    * The walls meeting a wall pull on it (interpretation 301). At collapse (IS 456 Cl. 38.1's assumptions), the tension N_u acts at mid-depth together with the moment M_u. M_s = M_u - N_u (d - h/2) is the moment about the near bars.
+    * Where M_s > 0, the resultant lies outside the bars. The section is designed for M_s by Annex G-1.1(b), in SP 16's form with 4.6 for 4/0.87 (interpretation 2), and N_u / (0.87 f_y) is added. M_s is checked within M_u,lim (Annex G-1.1(c)); no compression steel is designed.
+    * Where M_s <= 0, the resultant lies between the bars, and both faces are in tension. They share N_u by statics about the far bars: the near face's T = [M_u + N_u (h/2 - d')] / (d - d') at 0.87 f_y.
+    * Each point of the walls (each case, height and place along a wall) is checked with its own moment and tension, not with the greatest of each taken apart. Only the points that can govern are kept: those that no other point exceeds in both moment and tension.
+298. **The widths of the cracks and the stress in service.**
+    * In service, the loads are unfactored. The section is elastic and cracked, and the concrete's tension is neglected.
+    * The modular ratio is m = E_s / (E_c / 2), with E_c = 5000 sqrt(f_ck) halved for the creep under the liquid's lasting load, as commonly taken for structures retaining a liquid.
+    * Under a moment with tension, the neutral axis is found from the ratio of the moment to the tension, or else the whole section is in tension.
+    * In flexure: W = 3 a_cr eps_m / [1 + 2 (a_cr - C_min) / (h - x)], with eps_m = eps_1 - eps_2.
+      * eps_2 = b (h - x)^2 / [3 E_s A_s (d - x)] at the surface for a limit of 0.2 mm, and 1.5 times that for 0.1 mm.
+    * In direct tension: W = 3 a_cr eps_m, where A_s is all the bars.
+      * eps_2 = 2 b h / (3 E_s A_s) for 0.2 mm, and b h / (E_s A_s) for 0.1 mm.
+    * a_cr is the distance from the surface midway between two bars to the nearest bar's surface (IS 456 Annex F).
+    * The stress in the bars in service is checked against 0.8 f_y, the range in which the expressions hold. These expressions are IS 3370 (Part 2)'s method as commonly published.
+299. **The least steel.**
+    * Each surface zone takes, in each direction:
+      * deformed bars: 0.35 per cent of the zone, or 0.24 per cent where no dimension of the tank exceeds 15 m;
+      * plain bars: 0.64 and 0.40 per cent.
+    * The dimensions compared with 15 m are the tank's outside length and width and its walls' height.
+    * A face's zone is half the section's thickness, not more than 250 mm. The bottom zone of a floor on the ground is 100 mm.
+    * The least steel of a zone is laid at that face.
+300. **The cases and their loads.**
+    * The liquid's pressure is hydrostatic to the full supply level, gamma_w h, where gamma_w is entered (9.81 kN/m3 for water).
+    * Every case is worked in service and at collapse. At collapse, gamma_f = 1.5 applies to the liquid and the earth alike: IS 456 Table 18's factor for dead and imposed loads.
+    * The cases are:
+      * every compartment full, with no earth outside: the tank tested for watertightness before it is backfilled;
+      * with two or more compartments, each full and the others empty, which loads the dividing walls from one side;
+      * with three or more, each empty and the others full;
+      * the tank empty, with the earth outside.
+    * The earth's pressure is at rest, K_0 = 1 - sin phi' (Jaky's), since the corners and the floor hold the walls from yielding:
+      * it acts on the effective stress, with the groundwater's own pressure below its level, gamma_w = 9.81 kN/m3 whatever the liquid held;
+      * a surcharge q on the ground adds K_0 q.
+    * The liquid and the earth are not combined: a full tank's earth outside relieves the walls.
+    * The roof's weight bears on the walls' tops in their plane. It does not enter their bending.
+301. **The direct tension in the walls.**
+    * Each wall puts a force on its joints, along the wall's normal: the reaction at its edge there.
+    * Along a wall, the tension in each part between two of its joints is found by statics from either end, and the greater is taken. It is taken as not less than nought: a compression, which helps, is not worked.
+    * The tension is found at each height, and pairs with that height's moments (interpretation 297).
+302. **The bars of each face.**
+    * The walls fall into three groups: the side walls (which the dividing walls meet), the end walls and the dividing walls.
+    * Each face's bars in each direction are uniform over a group, and the greatest demand of any point in the group governs them. Extra bars at the corners over a lighter field are not worked (a note says so).
+    * The vertical bars are outermost, the horizontal bars inside them.
+    * Each face's bars are chosen as follows:
+      * the sizes are 10 to 25 mm, none larger than an eighth of the thickness (IS 456 Cl. 26.5.2.2);
+      * for each size, the widest spacing is taken, in 10 mm steps from 100 mm to 3 d or 300 mm (Cl. 26.3.3(b)(1)), that passes every point at collapse and in service, the least steel and the shear;
+      * of those, the one with the least steel is taken.
+    * Each face is first designed against the far face's least steel, then checked again with the far face's bars as chosen.
+    * Shear is checked at the base, on the vertical bars in tension there, and at the joints, on the horizontal bars. It is checked without shear reinforcement by IS 456 Cl. 40.2, with Table 19 and Cl. 40.2.1.1's k for a slab: tau_v = V_u / (b d) <= k tau_c. The direct tension's effect on tau_c is not worked.
+303. **The floor.**
+    * The floor rests on the ground. Its weight and the liquid's go straight to the ground, and it is not designed as a slab spanning between the walls.
+    * It has two meshes, top and bottom, both ways. Each is the least steel of its surface zone, in the lightest size and spacing within 3 d and 300 mm.
+    * The two meshes together are checked for the walls' thrust across the floor as direct tension, at collapse and for the crack width.
+    * At the walls' feet, the floor's edge takes the wall's base moment, with its shear as tension. Under a dividing wall, the floor is continuous and takes half the moment on each side.
+    * Where the mesh alone does not pass, extra bars of one size go between the mesh's bars. Their run is found as follows:
+      * the moment spreads into the floor as into a beam on an elastic foundation: M = M_0 e^(-lambda x) (cos lambda x + sin lambda x), with lambda = [k_s / (4 E_c I)]^(1/4), k_s entered and E_c the short-term modulus;
+      * the bars run from the wall's face to where that moment falls to the mesh's share, then on by d or 12 phi (IS 456 Cl. 26.2.3.3), and not less than L_d.
+    * Against the groundwater's uplift, the floor's own weight must exceed the uplift on it by 1.2: gamma_c t_f / (gamma_w h_u) >= 1.2. The floor does not span against the uplift. Where its weight falls short, a warning asks for a raft or for relief under the floor; neither is designed.
+304. **Flotation and the ground.**
+    * Flotation: the empty tank's weight, against the uplift on the floor gamma_w h_u A_f with the groundwater at its highest (entered), at least 1.2, as commonly taken.
+      * The weight counts the walls, the floor, the roof and the earth on the floor's projection beyond the walls.
+      * The earth's friction on the walls is not counted.
+    * The net pressure on the ground of the full tank is checked against the safe bearing pressure (entered).
+      * The whole weight counts the walls, the floor, the roof with its imposed load, the liquid and the earth on the projection.
+      * It is taken over the floor's plan, less the weight of the earth dug out, gamma D, with D from the ground to the floor's underside.
+      * The pressure is taken as uniform under the rigid floor. The groundwater's relief of the full tank is not taken.
+305. **The detailing and the take-off.**
+    * The bars are arranged as the detailing module describes:
+      * the vertical bars stand on the floor's bottom mesh with their feet along it: an outer wall's inner bars outward to the floor's edge, its outer bars inward by L_d, and a dividing wall's away from it on each side by L_d;
+      * at the corners, the inner horizontal bars cross the meeting wall and turn along its outer face by L_d, and the side walls' outer bars turn round the corners and lap with the end walls';
+      * the floor's extra bars under an outer wall are turned up its outer face.
+    * Runs longer than the 12 m stock are lapped by 2 L_d, not less than 30 phi (IS 456 Cl. 26.2.5.1(c), the bars being in direct tension), and the laps are staggered.
+    * The schedule is the whole tank's walls and floor.
+    * The quantities are:
+      * the concrete of the walls and the floor;
+      * the formwork of both faces of every wall and of the floor's edges;
+      * the steel from the schedule;
+      * the levelling course, excavation and backfill (interpretation 121).
+    * The member's length is the tank's outside length across the compartments.
+
+### Rectangular water tank: to cross-check against a printed copy
+
+* The clause numbers of IS 3370 (Parts 1 and 2):2009 for each provision cited to a Part as a whole: the leanest grade M 30, the cover of 45 mm, the widths of the cracks, the stress limit, the least steel and its zones, flotation, and the testing for watertightness before backfilling.
+* The least steel (interpretation 299):
+  * the ratios 0.35 and 0.24 per cent for deformed bars, and 0.64 and 0.40 for plain bars;
+  * the 15 m limit, and which of the tank's dimensions it applies to;
+  * the zones: half the thickness, not more than 250 mm, and 100 mm at the bottom of a floor on the ground;
+  * whether a thin section takes its least steel in one layer.
+* Part 2's annex on crack widths: the stiffening in flexure and in direct tension, the factor 1.5 for a limit of 0.1 mm, and the steel's stress limit 0.8 f_y (interpretation 298).
+* The modular ratio for the crack widths (interpretation 298): E_c halved for creep, against E_c / (1 + theta) with a creep coefficient.
+* The partial factor on the liquid at collapse: 1.5 as for an imposed load, against 1.4 or 1.2 that some texts take for a liquid's pressure known closely (interpretation 300).
+* The earth at rest on a wall held at its corners, and whether a backfill compacted against the wall should take a higher coefficient (interpretation 300).
+* The factor against flotation, 1.2 as commonly taken, and whether the earth's friction on the walls may be counted (interpretation 304).
+* Shear with direct tension: whether tau_c is to be reduced for the tension. IS 456 Cl. 40.2.2 gives an increase for compression only (interpretation 302).
+* A fixed base on a floor taken as rigid, and the floor's rotation left out of the walls (interpretations 296, 303).
+* Part 4's tables against the walls solved together, for a single panel. The kernel's tests compare a long wall's middle and a square box with classical solutions (interpretation 296).
 
 ## IS 1200, Method of measurement of building and civil engineering works; CPWD analysis of rates (estimation, EST-001 to EST-003)
 
