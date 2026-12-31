@@ -197,7 +197,7 @@ def _clock(t: float) -> str:
 
 def _up(x: float, step: float = 0.1) -> float:
     """Rounded up to the step (0.1 m), a whisker of rounding noise forgiven."""
-    return math.ceil(x / step - 1e-9) * step
+    return round(math.ceil(x / step - 1e-9) * step, 9)
 
 
 def _between(stages: list[StageRow], t: int, attr: str) -> tuple[float, str]:
