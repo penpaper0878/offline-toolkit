@@ -26,6 +26,7 @@ from pydantic import BaseModel
 from app.modules.structural.domain import (
     beam,
     circular_column,
+    circular_tank,
     column,
     combined_footing,
     combined_pile_cap,
@@ -526,8 +527,9 @@ ELEMENTS: dict[str, ElementSpec] = {
         input_model=rectangular_tank.RectangularTankInput,
         design=rectangular_tank.design_rectangular_tank,
         limitations=(
-            "Rectangular, resting on the ground, the compartments side by side across their widths; a circular tank, an elevated tank "
-            "and its staging, and the earthquake's hydrodynamic pressures (IS 1893 (Part 2)) are not covered.",
+            "Rectangular, resting on the ground, the compartments side by side across their widths; a circular tank is designed with its "
+            "own element; an elevated tank and its staging, and the earthquake's hydrodynamic pressures (IS 1893 (Part 2)) are not "
+            "covered.",
             "The walls of uniform thickness, as plates of elastic, uncracked concrete (Poisson's ratio 0.2) on the theory of IS 3370 "
             "(Part 4)'s tables, solved together by finite elements in place of the tables' single panels; the floor holds a fixed base "
             "rigidly, and a roof tied to the walls holds their tops in their planes without restraining their turning (interpretation "
@@ -542,6 +544,46 @@ ELEMENTS: dict[str, ElementSpec] = {
             "against it, a floor spanning between the walls as a raft is not designed (interpretation 303).",
             "The roof slab, its beams and columns are designed with their own elements; here the roof's weight is on the floor and the "
             "ground, and a tied roof's force along the walls' tops is given for its design.",
+            "Temperature and shrinkage beyond the least steel, the construction and movement joints, and the testing for watertightness "
+            "are the site's (IS 3370 (Part 1)).",
+        ),
+    ),
+    circular_tank.ELEMENT_TYPE: ElementSpec(
+        type=circular_tank.ELEMENT_TYPE,
+        title="RCC circular water tank",
+        description="A ground service reservoir or sump of a circular plan resting on the ground, to IS 3370: the wall a cylindrical "
+                    "shell fixed, hinged or free to slide at the floor, its top free or held by the roof, solved exactly; full, and empty "
+                    "with the earth outside and the groundwater; the hoop bars in bands for the ring tension, the vertical bars for the "
+                    "moment with extra bars at the foot, the widths of the cracks, the stress in the bars, the least steel and the shear; "
+                    "a domed roof and its ring beam; the floor's mesh for the wall's thrust and its edge; flotation and the pressure on "
+                    "the ground. The diameter and levels may be taken from a circular service reservoir saved in the project, each "
+                    "compartment a tank.",
+        engine_version=circular_tank.ENGINE_VERSION,
+        code_basis=circular_tank.CODE_BASIS,
+        input_model=circular_tank.CircularTankInput,
+        design=circular_tank.design_circular_tank,
+        limitations=(
+            "Circular, resting on the ground, one tank of a uniform wall; a reservoir of two or more compartments is as many tanks alike "
+            "(its members). Tanks in a ring or with a central column, an elevated tank and its staging (an Intze tank), a conical or "
+            "tapered wall, and the earthquake's hydrodynamic pressures (IS 1893 (Part 2)) are not covered.",
+            "The wall a thin cylindrical shell of elastic, uncracked concrete (Poisson's ratio 0.2) under axisymmetric pressures, solved "
+            "exactly on the theory of IS 3370 (Part 4)'s tables in place of them, the pressures on its mid-surface; the floor holds a "
+            "fixed or hinged foot rigidly, and a roof tied to the wall holds its top from moving without restraining its turning "
+            "(interpretation 306).",
+            "The limit state method throughout: the liquid and the earth at 1.5 at collapse, the widths of the cracks in service by IS 456 "
+            "Annex F and IS 3370 (Part 2)'s direct tension with the creep's long-term modulus, the stress in the bars within 0.8 f_y; the "
+            "working-stress alternative is not offered (interpretations 297, 298).",
+            "The hoop bars alike on both faces and over each band's height, for its greatest ring tension; the vertical bars uniform round "
+            "the wall, extra bars at the foot where its moment needs them (interpretation 307).",
+            "The dome by the membrane theory: its compression, its buckling against a quarter of the classical pressure with the long-term "
+            "modulus, and the least steel; the bending near its foot is not worked. The ring beam takes the dome's thrust alone, as a "
+            "tie, the wall's top free beneath it (interpretations 308, 309).",
+            "The floor on the ground: the least steel both faces, raised where the wall's thrust needs more, and the wall's base moment at "
+            "its edge spread by a beam on an elastic foundation (the modulus of subgrade reaction entered); under uplift its own weight "
+            "against it, a floor spanning as a raft is not designed (interpretations 303, 310).",
+            "A roof slab, its beams and columns are designed with their own elements; here the roof's weight is on the floor and the "
+            "ground, and a tied roof's pull at the wall's top is given for its design. The joints of a hinged or sliding foot are not "
+            "designed.",
             "Temperature and shrinkage beyond the least steel, the construction and movement joints, and the testing for watertightness "
             "are the site's (IS 3370 (Part 1)).",
         ),
