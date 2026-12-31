@@ -10,7 +10,7 @@ import { useState } from "react";
 import { api } from "../api/client";
 import { useDesigns } from "../api/hooks";
 import type { Design, ImportFrom, SchemaProp } from "../api/types";
-import { fmtDate } from "../lib/format";
+import { fmtDate, withArticle } from "../lib/format";
 
 type Row = Record<string, unknown>;
 
@@ -18,7 +18,7 @@ type Row = Record<string, unknown>;
  * row by row; a whole-number column rounded; the other columns kept from the row in the same place, or their default. Returns why
  * not, as a sentence, where the design has no such lists (a calculation that stopped). */
 export function takeRows(from: ImportFrom, cols: [string, SchemaProp][], data: Record<string, unknown>, current: unknown, maxItems?: number): Row[] | string {
-  const lists = Object.entries(from.columns).map(([col, source]) => [col, data[source]] as const);
+  const lists = Object.entries(from.columns ?? {}).map(([col, source]) => [col, data[source]] as const);
   if (lists.some(([, l]) => !Array.isArray(l) || l.length === 0)) return `That ${from.title.toLowerCase()} has no figures to take: open it and correct it first.`;
   const n = Math.min(...lists.map(([, l]) => (l as unknown[]).length), maxItems ?? Infinity);
   const kept = Array.isArray(current) ? (current as Row[]) : [];
@@ -33,10 +33,26 @@ export function takeRows(from: ImportFrom, cols: [string, SchemaProp][], data: R
   });
 }
 
+/** The figures a text field's hint takes from a saved design's data (D97): each field named in ``from.fields`` the figure of that name
+ * (a number, a word, or nothing where the design leaves it blank), a whole-number field rounded. Returns why not, as a sentence, where
+ * the design gives no such figure (a revision saved before it did). */
+export function takeFields(from: ImportFrom, properties: Record<string, SchemaProp>, data: Record<string, unknown>): Record<string, unknown> | string {
+  const values: Record<string, unknown> = {};
+  for (const [field, source] of Object.entries(from.fields ?? {})) {
+    const p = properties[field];
+    const v = data[source];
+    if (v === undefined) return `That ${from.title.toLowerCase()} has no figure for "${p?.title ?? field}": open it and save it again.`;
+    const type = (p?.anyOf?.find((o) => o.type !== "null") ?? p)?.type;
+    values[field] = typeof v === "number" && type === "integer" ? Math.round(v) : v;
+  }
+  return values;
+}
+
 /** The note a table taken from a design records: which design, at which revision (interpretation 257). */
 export const takenFrom = (from: ImportFrom, d: Pick<Design, "name" | "revision">) => `${from.title} ${d.name} R${d.revision}`;
 
-/** Choose a design of the kind a table can be filled from, among those saved in the project, and read it whole (D94). */
+/** Choose a design of the kind a table or a form's figures can be filled from, among those saved in the project, and read it whole
+ * (D94, D97). */
 export function TakeFromDialog({ projectId, from, exclude, onClose, onTake }: {
   projectId: string; from: ImportFrom; exclude?: string; onClose: () => void; onTake: (design: Design) => void;
 }) {
@@ -60,13 +76,13 @@ export function TakeFromDialog({ projectId, from, exclude, onClose, onTake }: {
   };
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth aria-labelledby="take-from-title">
-      <DialogTitle id="take-from-title">Take from a {what}</DialogTitle>
+      <DialogTitle id="take-from-title">Take from {withArticle(what)}</DialogTitle>
       <DialogContent>
         {designs.isLoading ? <div className="text-[var(--clp-ink-3)]">Loading</div>
           : offered.length === 0 ? <div className="text-[13px] text-[var(--clp-ink-2)]">No {what} is saved in this project yet. Save one, then take its figures here.</div>
           : (
             <>
-              <p className="mt-0 text-[12.5px] text-[var(--clp-ink-2)]">Its figures replace the rows; the sheet records which {what} and revision they came from. Revising it later leaves these as they are: take them again.</p>
+              <p className="mt-0 text-[12.5px] text-[var(--clp-ink-2)]">Its figures replace {from.fields ? "those entered" : "the rows"}; the sheet records which {what} and revision they came from. Revising it later leaves these as they are: take them again.</p>
               <RadioGroup value={picked} onChange={(e) => setPicked(e.target.value)} aria-label={`The ${what}`}>
                 {offered.map((d) => (
                   <FormControlLabel key={d.id} value={d.id} disabled={d.status === "stopped"} control={<Radio size="small" />}

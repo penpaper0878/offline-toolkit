@@ -23,3 +23,5 @@ export function timeAgo(iso: string, now = Date.now()): string {
 }
 
 export const titleCase = (s: string) => s.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+/** A noun with its indefinite article, by its first letter as the server words it: "a water demand", "an intake well". */
+export const withArticle = (s: string) => `${/^[aeiou]/i.test(s) ? "an" : "a"} ${s}`;

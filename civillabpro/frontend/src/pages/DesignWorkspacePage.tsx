@@ -25,7 +25,7 @@ import { DrawingCanvas } from "../components/DrawingCanvas";
 import { FileImportDialog, importFile, type FileOutcome } from "../components/FileImport";
 import { Unit } from "../components/Fx";
 import { PropertyGrid, tableColumns, validateAll, type Values } from "../components/PropertyGrid";
-import { takenFrom, TakeFromDialog, takeRows } from "../components/TakeFrom";
+import { takeFields, takenFrom, TakeFromDialog, takeRows } from "../components/TakeFrom";
 import { ChartView } from "../components/ChartView";
 import { BbsTable, QuantitiesPanel } from "../components/Schedule";
 import { PrintSheet } from "../components/PrintSheet";
@@ -256,15 +256,20 @@ export function DesignWorkspacePage() {
     notify(`The inputs of R${revision} are in the editor: save to issue them as the next revision, or Revert`, "info");
   }, [notify]);
 
+  // A table's rows (D94), or the figures a text field names (D97), taken from another design saved in the project: the field that
+  // records where from is the table's note, or the text field itself.
   const take = useCallback((key: string, from: ImportFrom, design: Design) => {
     if (!spec || !values) return;
-    const prop = spec.input_schema.properties[key];
-    const rows = takeRows(from, tableColumns(prop) ?? [], design.result.data, values[key], prop.maxItems);
-    if (typeof rows === "string") { notify(rows, "error"); return; }
-    const note = from.note ? spec.input_schema.properties[from.note] : undefined;
-    const source = takenFrom(from, design).slice(0, note?.maxLength ?? Infinity);
-    setValues((v) => (v ? { ...v, [key]: rows, ...(from.note ? { [from.note]: source } : {}) } : v));
-    notify(`${prop.title ?? key} taken from ${source}`, "success");
+    const props = spec.input_schema.properties;
+    const prop = props[key];
+    const taken = from.fields ? takeFields(from, props, design.result.data)
+      : takeRows(from, tableColumns(prop) ?? [], design.result.data, values[key], prop.maxItems);
+    if (typeof taken === "string") { notify(taken, "error"); return; }
+    const noteKey = from.fields ? key : from.note;
+    const source = takenFrom(from, design).slice(0, (noteKey ? props[noteKey]?.maxLength : undefined) ?? Infinity);
+    const changes = from.fields ? (taken as Record<string, unknown>) : { [key]: taken };
+    setValues((v) => (v ? { ...v, ...changes, ...(noteKey ? { [noteKey]: source } : {}) } : v));
+    notify(from.fields ? `The figures of ${source} taken` : `${prop.title ?? key} taken from ${source}`, "success");
   }, [spec, values, notify]);
 
   // A file read into the inputs (an EPANET network, D96): the values it gives replace those on screen, to be saved as any change.

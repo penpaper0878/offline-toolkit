@@ -1,7 +1,7 @@
 import { DisciplinePage } from "./DisciplinePage";
 
 // The water engineering items of the backlog, in the roadmap's order (phase 3).
-const NEXT = ["Pump selection: the duty point against the system curve, NPSH", "Treatment plant units", "Extended period simulation of a network, with its pumps and valves"];
+const NEXT = ["Treatment plant units", "Extended period simulation of a network, with its pumps and valves"];
 
 export function WaterPage() {
   return (

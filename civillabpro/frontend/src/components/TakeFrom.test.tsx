@@ -5,7 +5,7 @@ import type { Design, ImportFrom, Me, SchemaProp } from "../api/types";
 import { inputGroups } from "../lib/print";
 import { useAuth } from "../stores/auth";
 import { PropertyGrid, tableColumns } from "./PropertyGrid";
-import { takenFrom, TakeFromDialog, takeRows } from "./TakeFrom";
+import { takeFields, takenFrom, TakeFromDialog, takeRows } from "./TakeFrom";
 
 const FROM: ImportFrom = { element_type: "population_forecast", title: "Population forecast", columns: { year: "years", population: "adopted" }, note: "population_source" };
 const STAGES: SchemaProp = {
@@ -65,6 +65,42 @@ describe("a table taken from another design saved in the project (D94)", () => {
   });
 });
 
+const MAIN: ImportFrom = { element_type: "transmission_main", title: "Transmission main",
+  fields: { bore_mm: "bore_mm", c_value: "c", roughness_mm: "roughness_mm", formula: "formula", working: "pumps" } };
+const LEVELS: ImportFrom[] = [
+  { element_type: "service_reservoir", title: "Service reservoir", fields: { low_level_m: "lwl", high_level_m: "fsl" } },
+  { element_type: "intake_well", title: "Intake well", fields: { low_level_m: "lwl", high_level_m: "hfl" } },
+];
+const FORM: Record<string, SchemaProp> = {
+  main_source: { title: "Source of the main", type: "string", group: "Rising main", import_from: MAIN },
+  bore_mm: { title: "Bore of the main", type: "number", unit: "mm", group: "Rising main" },
+  c_value: { title: "Hazen-Williams C", anyOf: [{ type: "number" }, { type: "null" }], group: "Rising main" },
+  roughness_mm: { title: "Roughness k", anyOf: [{ type: "number" }, { type: "null" }], group: "Rising main" },
+  formula: { title: "Friction loss by", type: "string", enum: ["hazen_williams", "darcy_weisbach"], group: "Rising main" },
+  working: { title: "Working pumps", type: "integer", group: "Rising main" },
+  levels_source: { title: "Source of the levels", type: "string", group: "Suction", import_from: LEVELS },
+  low_level_m: { title: "Lowest water level", type: "number", unit: "m", group: "Suction" },
+};
+
+describe("a form's figures taken from another design saved in the project (D97)", () => {
+  it("takes each field from the figure of its name, a blank as nothing, a whole number rounded", () => {
+    expect(takeFields(MAIN, FORM, { bore_mm: 600, c: 140, roughness_mm: null, formula: "hazen_williams", pumps: 2.0000001 }))
+      .toEqual({ bore_mm: 600, c_value: 140, roughness_mm: null, formula: "hazen_williams", working: 2 });
+    expect(takeFields(MAIN, FORM, { c: 140 })).toBe('That transmission main has no figure for "Bore of the main": open it and save it again.');
+  });
+
+  it("offers a button under the text field for each kind of design it can take from", () => {
+    const onImport = vi.fn();
+    render(<PropertyGrid properties={FORM} values={{ main_source: "", levels_source: "", formula: "hazen_williams" }} errors={{}} onChange={vi.fn()} onImport={onImport} />);
+    fireEvent.click(screen.getByRole("button", { name: "Take from a transmission main" }));
+    expect(onImport).toHaveBeenLastCalledWith("main_source", MAIN);
+    fireEvent.click(screen.getByRole("button", { name: "Take from an intake well" }));
+    expect(onImport).toHaveBeenLastCalledWith("levels_source", LEVELS[1]);
+    expect(screen.getAllByRole("button", { name: /Take from/ }).map((b) => b.textContent))
+      .toEqual(["Take from a transmission main", "Take from a service reservoir", "Take from an intake well"]);
+  });
+});
+
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
 const summary = (id: string, name: string, status: string, element_type = "population_forecast") =>
   ({ id, project_id: "p1", element_type, name, status, review_status: "draft", revision: 1, updated_at: "2026-12-26T10:00:00Z" });
@@ -95,6 +131,15 @@ describe("choosing the forecast to take from", () => {
     await waitFor(() => expect(onTake).toHaveBeenCalled());
     expect(onTake.mock.calls[0][0].result.data).toEqual(DATA);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("names a design by its article and says the figures replace those entered", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(json([summary("w1", "River intake", "ok", "intake_well")]))));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><TakeFromDialog projectId="p1" from={LEVELS[1]} onClose={vi.fn()} onTake={vi.fn()} /></QueryClientProvider>);
+    expect(await screen.findByRole("radio", { name: /River intake, R1/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Take from an intake well" })).toBeInTheDocument();
+    expect(screen.getByText(/Its figures replace those entered/)).toBeInTheDocument();
   });
 
   it("says so when the project has none", async () => {

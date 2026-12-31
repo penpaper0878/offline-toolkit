@@ -1,7 +1,8 @@
 // End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam (check its deflection and
 // crack width by calculation, revise it and compare the revisions with the screen and with each other, print it from the browser), a column, a circular column with a helix, a slab (its deflection calculated), a floor of slab panels (its deflection calculated),
 // isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a pile cap, a pile cap for columns in a line, a continuous beam (by coefficients and by elastic analysis, its deflection calculated), save, forecast a town's population
-// (water engineering) and save it, work out the water demand from it and save that, then the transmission main, the service reservoir and the intake well from that, design a distribution network (write it as an EPANET file, read a zone from one and widen its pipes), import a schedule of rates,
+// (water engineering) and save it, work out the water demand from it and save that, then the transmission main, the service reservoir and the intake well from that, design a distribution network (write it as an EPANET file, read a zone from one and widen its pipes),
+// select the pumps for the main (its figures taken into the form), import a schedule of rates,
 // write a rate analysis, reprice it and see an estimate priced from it offered the new rate, write an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
 // the link, the reviewer sets a password from it) who issues it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
@@ -936,6 +937,48 @@ const ZONE_2 = [
     await page.getByText('Least residual head, junction J-7', { exact: true }).first().waitFor({ timeout: 15000 });
     await page.keyboard.press('Control+s');
     await page.getByText('Saved as revision R1').first().waitFor({ timeout: 15000 });
+  }
+
+  step('water engineering: the pump selection, its demand, main and levels taken from the designs saved (WAT-050)');
+  await page.getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: /Water engineering/ }).click();
+  await page.getByRole('link', { name: 'New pump selection' }).click();
+  await page.getByLabel('Pumping station', { exact: true }).waitFor({ timeout: 15000 });
+  if (await page.locator('[data-ribbon="dxf"]').count()) throw new Error('a pump selection offers a drawing');
+  await page.getByText('Duty flow', { exact: true }).first().waitFor({ timeout: 15000 });
+  await page.getByLabel('Demand, row 2').fill('1'); // replaced by the water demand's figure when it is taken
+  await page.getByRole('button', { name: 'Take from a water demand' }).click();
+  await page.getByRole('radio', { name: /Sahyadri Nagar, R0/ }).check();
+  await page.getByRole('button', { name: 'Take the figures' }).click();
+  await page.getByRole('alert').filter({ hasText: 'Demand taken from Water demand Sahyadri Nagar R0' }).waitFor({ timeout: 15000 });
+  // the main's figures fill the fields its source names (D97); the sump's or the intake's levels likewise
+  await page.getByLabel('Bore of the main').fill('500'); // replaced by the bore of the main adopted when it is taken
+  await page.getByRole('button', { name: 'Take from a transmission main' }).click();
+  await page.getByRole('radio', { name: /Sahyadri Nagar rising main, R0/ }).check();
+  await page.getByRole('button', { name: 'Take the figures' }).click();
+  await page.getByRole('alert').filter({ hasText: 'The figures of Transmission main Sahyadri Nagar rising main R0 taken' }).waitFor({ timeout: 15000 });
+  {
+    const taken = [await page.getByLabel('Bore of the main').inputValue(), await page.getByLabel('Length of the main').inputValue(),
+      await page.getByLabel('Source of the main').inputValue()];
+    if (taken.join('|') !== '600|4200|Transmission main Sahyadri Nagar rising main R0') throw new Error(`the main's figures were not taken: ${taken}`);
+  }
+  await page.getByRole('button', { name: 'Take from a service reservoir' }).waitFor();
+  await page.getByRole('button', { name: 'Take from an intake well' }).waitFor();
+  await page.getByText('17 of 17 checks OK').first().waitFor({ timeout: 15000 });
+  await page.getByLabel("Pump's centreline").fill('562'); // a suction lift of 4.5 m: too little NPSH with the sump low
+  await page.getByText('15 of 17 checks OK').first().waitFor({ timeout: 15000 });
+  await page.getByLabel("Pump's centreline").fill('556.5');
+  await page.getByText('17 of 17 checks OK').first().waitFor({ timeout: 15000 });
+  await page.getByText('Charts', { exact: true }).first().click();
+  await page.getByRole('img', { name: /Head and flow, Sahyadri Nagar clear water pumps/ }).first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  await shot('23-pump-selection');
+  await page.keyboard.press('Control+s');
+  await page.waitForURL('**/designs/*', { timeout: 10000 });
+  await page.getByText(/saved/i).first().waitFor();
+  {
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('[data-ribbon="pdf"]').click()]);
+    await dl.saveAs(`${out}/export-pump-selection.pdf`);
+    console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-pump-selection.pdf`).size);
   }
 
   step('quantity estimation: a schedule of rates, a rate analysis and an estimate');

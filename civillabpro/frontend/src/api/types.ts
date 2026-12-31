@@ -150,8 +150,9 @@ export interface SchemaProp {
   quiet_default?: boolean;
   /** A list of records (a table): its rows' schema, with the definitions inlined by the server. */
   items?: { properties?: Record<string, SchemaProp>; description?: string }; minItems?: number; maxItems?: number;
-  /** A table that can be filled from another design saved in the project (D94). */
-  import_from?: ImportFrom;
+  /** Where a field can be filled from another design saved in the project: a table's rows (D94), or the figures a text field names
+   * (D97); a list where there is more than one kind of design to take from. */
+  import_from?: ImportFrom | ImportFrom[];
   /** Text to match (an ID), and what to say of text that does not. */
   pattern?: string; invalid?: string;
   /** A table's column that names its row: blank, the row's number. */
@@ -163,9 +164,10 @@ export interface SchemaProp {
 export interface FileFormat { format: string; title: string; extensions: string[]; suffix: string }
 /** A file read: the inputs to merge into the design's, lines saying what was read, and what was left out or taken otherwise. */
 export interface FileRead { values: Record<string, unknown>; summary: string[]; notes: string[] }
-/** Where a table's rows can be taken from: designs of this type, a column of the rows from each list in their data, and the field
- * that records which design they came from (D94). */
-export interface ImportFrom { element_type: string; title: string; columns: Record<string, string>; note?: string }
+/** Where figures can be taken from: designs of this type, and either a table's columns, each from the list of that name in their data,
+ * with the field that records which design they came from (D94); or fields of the form, each from the figure of that name, the text
+ * field the hint is on recording the design (D97). */
+export interface ImportFrom { element_type: string; title: string; columns?: Record<string, string>; fields?: Record<string, string>; note?: string }
 export interface ElementSpec {
   type: string; title: string; description: string; engine_version: string; code_basis: string[]; limitations: string[];
   defaults: Record<string, unknown>; input_schema: { properties: Record<string, SchemaProp> };

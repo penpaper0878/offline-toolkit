@@ -7,6 +7,7 @@ import Switch from "@mui/material/Switch";
 import Tooltip from "@mui/material/Tooltip";
 import { useState } from "react";
 import type { ImportFrom, SchemaProp } from "../api/types";
+import { withArticle } from "../lib/format";
 import { Unit } from "./Fx";
 import { Pager, usePaging } from "./Pager";
 
@@ -127,13 +128,28 @@ function TextCell({ id, value, onChange, placeholder, disabled, label, error }: 
 
 /** The text of a choice: its label, or the value itself. */
 const choice = (p: SchemaProp, o: unknown) => p.labels?.[String(o)] ?? core(p).labels?.[String(o)] ?? String(o);
-/** Where a table can be filled from (D94), if anywhere. */
-const importFrom = (p: SchemaProp): ImportFrom | undefined => p.import_from ?? core(p).import_from;
+/** Where a field can be filled from (D94, D97): none, one or more kinds of design. */
+const importsFrom = (p: SchemaProp): ImportFrom[] => {
+  const hint = p.import_from ?? core(p).import_from;
+  return hint ? (Array.isArray(hint) ? hint : [hint]) : [];
+};
+
+/** A button for each kind of design a field can be filled from. */
+function TakeButtons({ hints, onImport, disabled }: { hints: ImportFrom[]; onImport: (from: ImportFrom) => void; disabled?: boolean }) {
+  return (
+    <>
+      {hints.map((h) => (
+        <Button key={h.element_type} size="small" startIcon={<CallReceivedOutlined sx={{ fontSize: 15 }} />} className="!mt-1" disabled={disabled}
+          onClick={() => onImport(h)}>Take from {withArticle(h.title.toLowerCase())}</Button>
+      ))}
+    </>
+  );
+}
 
 /** A list of records edited as a small table: a row per record, a column per field (a number, a choice or text), rows added (copying
  * the last, its label left blank) and removed, or all of them taken from another design saved in the project where the field says
  * where from (D94). More rows than a page are shown a page at a time, with a way to the first row that breaks a limit. */
-function TableField({ id, prop, cols, value, onChange, onImport, disabled }: { id: string; prop: SchemaProp; cols: [string, SchemaProp][]; value: unknown; onChange: (v: Row[]) => void; onImport?: () => void; disabled?: boolean }) {
+function TableField({ id, prop, cols, value, onChange, onImport, disabled }: { id: string; prop: SchemaProp; cols: [string, SchemaProp][]; value: unknown; onChange: (v: Row[]) => void; onImport?: (from: ImportFrom) => void; disabled?: boolean }) {
   const rows = Array.isArray(value) ? (value as Row[]) : [];
   const c = core(prop);
   const paging = usePaging(rows.length, PAGE_ROWS);
@@ -206,11 +222,7 @@ function TableField({ id, prop, cols, value, onChange, onImport, disabled }: { i
       <div className="flex flex-wrap gap-x-2">
         <Button size="small" startIcon={<AddOutlined sx={{ fontSize: 15 }} />} className="!mt-1" disabled={disabled || rows.length >= (c.maxItems ?? Infinity)}
           onClick={() => { onChange([...rows, fresh()]); paging.showRow(rows.length); }}>Add row</Button>
-        {importFrom(prop) && onImport && (
-          <Button size="small" startIcon={<CallReceivedOutlined sx={{ fontSize: 15 }} />} className="!mt-1" disabled={disabled} onClick={onImport}>
-            Take from a {importFrom(prop)!.title.toLowerCase()}
-          </Button>
-        )}
+        {onImport && <TakeButtons hints={importsFrom(prop).filter((h) => h.columns)} onImport={onImport} disabled={disabled} />}
       </div>
     </div>
   );
@@ -218,7 +230,8 @@ function TableField({ id, prop, cols, value, onChange, onImport, disabled }: { i
 
 interface Props {
   properties: Record<string, SchemaProp>; values: Values; errors: Record<string, string>; onChange: (key: string, value: unknown) => void; disabled?: boolean;
-  /** Fill a table from another design saved in the project, where its field says where from (D94); without it the button is not shown. */
+  /** Fill a table, or the fields a text field names, from another design saved in the project, where the field says where from (D94,
+   * D97); without it the buttons are not shown. */
   onImport?: (key: string, from: ImportFrom) => void;
 }
 
@@ -248,12 +261,13 @@ export function PropertyGrid({ properties, values, errors, onChange, onImport, d
                     <div className="px-2.5 pt-1 pb-0.5">{p.title ?? key}</div>
                   </Tooltip>
                   <TableField id={id} prop={p} cols={cols} value={value} onChange={(v) => onChange(key, v)} disabled={disabled}
-                    onImport={onImport && importFrom(p) ? () => onImport(key, importFrom(p)!) : undefined} />
+                    onImport={onImport ? (from) => onImport(key, from) : undefined} />
                   {error && <div className="px-2.5 pb-1 text-[11px] text-[var(--clp-bad)]" role="alert">{error}</div>}
                 </div>
               );
             }
             const options = c.enum;
+            const fills = importsFrom(p).filter((h) => h.fields);
             let control;
             if (c.type === "boolean") {
               control = <div className="flex justify-end pr-1"><Switch id={id} size="small" checked={!!value} onChange={(e) => onChange(key, e.target.checked)} /></div>;
@@ -281,6 +295,11 @@ export function PropertyGrid({ properties, values, errors, onChange, onImport, d
                 <div className="border-l border-[var(--clp-border)]">{control}</div>
                 <div className="px-1.5 text-[11px] text-[var(--clp-ink-3)] border-l border-[var(--clp-border)] h-7 flex items-center"><Unit>{p.unit ?? ""}</Unit></div>
                 {error && <div className="col-span-3 px-2.5 pb-1 text-[11px] text-[var(--clp-bad)]" role="alert">{error}</div>}
+                {onImport && fills.length > 0 && (
+                  <div className="col-span-3 flex flex-wrap gap-x-2 px-2.5 pb-1">
+                    <TakeButtons hints={fills} onImport={(from) => onImport(key, from)} disabled={disabled} />
+                  </div>
+                )}
               </div>
             );
           })}
