@@ -40,6 +40,8 @@ export function takeRows(from: ImportFrom, cols: [string, SchemaProp][], data: R
 export function takeFields(from: ImportFrom, properties: Record<string, SchemaProp>, data: Record<string, unknown>): Record<string, unknown> | string {
   const what = from.title.toLowerCase();
   for (const [key, words] of Object.entries(from.only ?? {})) {
+    // a design saved before it gave the figure is not known to be of another kind: it is asked to be saved again, as for a figure
+    if (data[key] === undefined) return `That ${what} does not give its ${key.replace(/_/g, " ")}: open it and save it again.`;
     if (!words.includes(data[key] as string)) return `That ${what} cannot be taken: ${from.only_why ?? "it is not of a kind designed here"}.`;
   }
   const values: Record<string, unknown> = {};
