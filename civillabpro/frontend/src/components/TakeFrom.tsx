@@ -35,13 +35,18 @@ export function takeRows(from: ImportFrom, cols: [string, SchemaProp][], data: R
 
 /** The figures a text field's hint takes from a saved design's data (D97): each field named in ``from.fields`` the figure of that name
  * (a number, a word, or nothing where the design leaves it blank), a whole-number field rounded. Returns why not, as a sentence, where
- * the design gives no such figure (a revision saved before it did). */
+ * the design is not of a kind the hint takes (``from.only``: a circular reservoir for a rectangular tank) or gives no such figure (a
+ * revision saved before it did). */
 export function takeFields(from: ImportFrom, properties: Record<string, SchemaProp>, data: Record<string, unknown>): Record<string, unknown> | string {
+  const what = from.title.toLowerCase();
+  for (const [key, words] of Object.entries(from.only ?? {})) {
+    if (!words.includes(data[key] as string)) return `That ${what} cannot be taken: ${from.only_why ?? "it is not of a kind designed here"}.`;
+  }
   const values: Record<string, unknown> = {};
   for (const [field, source] of Object.entries(from.fields ?? {})) {
     const p = properties[field];
     const v = data[source];
-    if (v === undefined) return `That ${from.title.toLowerCase()} has no figure for "${p?.title ?? field}": open it and save it again.`;
+    if (v === undefined) return `That ${what} has no figure for "${p?.title ?? field}": open it and save it again.`;
     const type = (p?.anyOf?.find((o) => o.type !== "null") ?? p)?.type;
     values[field] = typeof v === "number" && type === "integer" ? Math.round(v) : v;
   }

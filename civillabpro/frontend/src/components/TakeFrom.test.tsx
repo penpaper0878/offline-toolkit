@@ -89,6 +89,25 @@ describe("a form's figures taken from another design saved in the project (D97)"
     expect(takeFields(MAIN, FORM, { c: 140 })).toBe('That transmission main has no figure for "Bore of the main": open it and save it again.');
   });
 
+  it("takes only from a design of the kind the hint names, and says why not of another", () => {
+    const plan: ImportFrom = {
+      element_type: "service_reservoir", title: "Service reservoir", fields: { compartments: "compartments", length_m: "length" },
+      only: { shape: ["rectangular"], kind: ["gsr", "sump"] },
+      only_why: "it is circular or elevated, and only a rectangular tank resting on the ground is designed here",
+    };
+    const tank: Record<string, SchemaProp> = {
+      compartments: { title: "Compartments", type: "integer" }, length_m: { title: "Length of a compartment", type: "number", unit: "m" },
+    };
+    expect(takeFields(plan, tank, { shape: "rectangular", kind: "sump", compartments: 1, length: 8 })).toEqual({ compartments: 1, length_m: 8 });
+    const refused = "That service reservoir cannot be taken: it is circular or elevated, and only a rectangular tank resting on the ground is designed here.";
+    expect(takeFields(plan, tank, { shape: "circular", kind: "gsr", compartments: 1, length: null })).toBe(refused);
+    expect(takeFields(plan, tank, { shape: "rectangular", kind: "esr", compartments: 1, length: 8 })).toBe(refused);
+    // a revision saved before the data gave its shape is refused too, rather than taken unchecked
+    expect(takeFields(plan, tank, { kind: "gsr", compartments: 1, length: 8 })).toBe(refused);
+    expect(takeFields({ ...plan, only_why: undefined }, tank, { shape: "circular", kind: "gsr" }))
+      .toBe("That service reservoir cannot be taken: it is not of a kind designed here.");
+  });
+
   it("offers a button under the text field for each kind of design it can take from", () => {
     const onImport = vi.fn();
     render(<PropertyGrid properties={FORM} values={{ main_source: "", levels_source: "", formula: "hazen_williams" }} errors={{}} onChange={vi.fn()} onImport={onImport} />);

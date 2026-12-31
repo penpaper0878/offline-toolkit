@@ -166,8 +166,12 @@ export interface FileFormat { format: string; title: string; extensions: string[
 export interface FileRead { values: Record<string, unknown>; summary: string[]; notes: string[] }
 /** Where figures can be taken from: designs of this type, and either a table's columns, each from the list of that name in their data,
  * with the field that records which design they came from (D94); or fields of the form, each from the figure of that name, the text
- * field the hint is on recording the design (D97). */
-export interface ImportFrom { element_type: string; title: string; columns?: Record<string, string>; fields?: Record<string, string>; note?: string }
+ * field the hint is on recording the design (D97). ``only``: the words a design's data must give for it to be taken (a rectangular
+ * reservoir on the ground), and ``only_why`` the reason, said of one that does not. */
+export interface ImportFrom {
+  element_type: string; title: string; columns?: Record<string, string>; fields?: Record<string, string>; note?: string;
+  only?: Record<string, string[]>; only_why?: string;
+}
 export interface ElementSpec {
   type: string; title: string; description: string; engine_version: string; code_basis: string[]; limitations: string[];
   defaults: Record<string, unknown>; input_schema: { properties: Record<string, SchemaProp> };
