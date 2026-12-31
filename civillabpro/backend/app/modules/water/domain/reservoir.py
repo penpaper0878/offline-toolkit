@@ -317,6 +317,9 @@ def design_service_reservoir(inp: ReservoirInput) -> dict[str, Any]:
     need = balancing + v_fire + v_break
     sheet.step("Interpretation 267", "Capacity required, between the lowest and full supply levels", "V = V_b + V_f + V_e",
                f"{_n(balancing, 0)} + {_n(v_fire, 0)} + {_n(v_break, 0)}", need, "m3", 0)
+    if need <= 0:
+        return _stopped(sheet, "The capacity required is nothing: the inflow and the outflow keep pace through the day and no reserve is "
+                               "entered. Enter the hours of each as they run, or a reserve for a breakdown.")
 
     # Plan
     sheet.section("Plan")
@@ -483,4 +486,13 @@ def design_service_reservoir(inp: ReservoirInput) -> dict[str, Any]:
             "staging": round(staging, 6) if esr else None, "lwl_required": None if need_lwl is None else round(need_lwl, 6),
         },
         "reinforcement": None, "sheet": sheet.to_dict(), "bbs": None, "quantities": None, "drawing": None, "charts": charts,
+    }
+
+
+def _stopped(sheet: CalcSheet, message: str) -> dict[str, Any]:
+    sheet.flag("error", message)
+    return {
+        "element_type": ELEMENT_TYPE, "engine_version": ENGINE_VERSION, "code_basis": list(CODE_BASIS), "status": "stopped", "stop_message": message,
+        "checks_passed": 0, "checks_total": 0, "max_utilisation": None, "key_results": [],
+        "data": {}, "reinforcement": None, "sheet": sheet.to_dict(), "bbs": None, "quantities": None, "drawing": None, "charts": [],
     }

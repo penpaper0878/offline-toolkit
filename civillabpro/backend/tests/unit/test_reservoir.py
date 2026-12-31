@@ -86,6 +86,12 @@ def test_a_sump_balances_the_treatment_works_against_the_pumps():
     assert not any(t.startswith("Fire") for t in _titles(r))
 
 
+def test_a_sump_whose_inflow_and_pumping_keep_pace_holds_nothing_and_stops():
+    r = design_service_reservoir(ReservoirInput(kind="sump"))  # the pumps out run in the very hours the water comes in
+    assert r["status"] == "stopped" and "The capacity required is nothing" in r["stop_message"] and r["data"] == {}
+    assert design_service_reservoir(ReservoirInput(kind="sump", breakdown_hours=2.0))["status"] == "ok"
+
+
 def test_a_reservoir_filled_by_gravity_all_day_balances_the_pattern_alone():
     r = design_service_reservoir(ReservoirInput(inflow=[{"start_h": 0, "end_h": 24}]))
     assert r["data"]["balancing"] == pytest.approx(r["data"]["mass_curve_storage"]) and r["data"]["inflow_hours"] == 24
