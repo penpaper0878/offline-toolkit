@@ -113,6 +113,29 @@ BUILT_IN: tuple[BuiltIn, ...] = (
                  "increments and where they act, and the inertia of the wall.",
     ),
     BuiltIn(
+        "IS 3370 (Part 1)", 2009, "Concrete structures for storage of liquids: code of practice, Part 1 General requirements (second "
+        "revision)", "code_of_practice", "not_checked",
+        notes="Cited as commonly published: its clause numbers were not compared with a printed copy (see the code register).",
+        used_for="The rectangular water tank: the leanest concrete for a liquid-retaining structure, the unit weight of the liquid, "
+                 "flotation of the empty tank, and the testing for watertightness.",
+    ),
+    BuiltIn(
+        "IS 3370 (Part 2)", 2009, "Concrete structures for storage of liquids: code of practice, Part 2 Reinforced concrete structures "
+        "(second revision)", "code_of_practice", "not_checked",
+        notes="Cited as commonly published: its clause numbers were not compared with a printed copy (see the code register).",
+        used_for="The rectangular water tank: the cover, the width of the cracks allowed in service, the stress in the bars, and the "
+                 "least steel of the surface zones (less for a tank no dimension of which exceeds 15 m; the bottom zone of a floor on the "
+                 "ground 100 mm).",
+    ),
+    BuiltIn(
+        "IS 3370 (Part 4)", 1967, "Code of practice for concrete structures for the storage of liquids, Part 4 Design tables",
+        "code_of_practice", "not_checked",
+        notes="Cited as commonly published: its clause numbers were not compared with a printed copy (see the code register). The "
+              "engine does not read its tables: it solves the same plate theory for all the walls together (interpretation 296).",
+        used_for="The rectangular water tank: the walls as plates fixed or hinged at the base, their tops free or held, whose moments "
+                 "the tables give one panel at a time.",
+    ),
+    BuiltIn(
         "CPHEEO Water Supply Manual", 1999, "Manual on water supply and treatment (third edition, revised and updated)", "handbook",
         "not_checked", body="Central Public Health and Environmental Engineering Organisation, Ministry of Urban Development",
         notes="A manual of the Government of India, not a Bureau standard. Its clause numbers and Table 2.1 are as commonly published, "

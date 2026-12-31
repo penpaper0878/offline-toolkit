@@ -35,6 +35,7 @@ from app.modules.structural.domain import (
     groups,
     open_well_stair,
     pile_cap,
+    rectangular_tank,
     retaining_wall,
     slab,
     slab_panels,
@@ -508,6 +509,41 @@ ELEMENTS: dict[str, ElementSpec] = {
             "its own plane. Between walls the waist alone is designed, the steps' triangles carried as load; for a cantilever the step's "
             "mean depth is taken, the bars' centroid mid-tread (interpretation 196).",
             "Uniform imposed load on plan; a concentrated load at a cantilever's free end, vibration and earthquake forces are not covered.",
+        ),
+    ),
+    rectangular_tank.ELEMENT_TYPE: ElementSpec(
+        type=rectangular_tank.ELEMENT_TYPE,
+        title="RCC rectangular water tank",
+        description="A ground service reservoir or sump resting on the ground, of one to four compartments side by side, to IS 3370: the "
+                    "walls analysed together as plates joined at the corners and the dividing walls, fixed or hinged at the floor and "
+                    "their tops free or held by the roof; each compartment full or empty and the earth outside with the groundwater; each "
+                    "face's bars for the moment with the direct tension from the meeting walls, the widths of the cracks, the stress in "
+                    "the bars, the least steel of the surface zones and shear; the floor's mesh and the extra bars at the walls' feet; "
+                    "flotation and the pressure on the ground. The plan and levels may be taken from a service reservoir saved in the "
+                    "project.",
+        engine_version=rectangular_tank.ENGINE_VERSION,
+        code_basis=rectangular_tank.CODE_BASIS,
+        input_model=rectangular_tank.RectangularTankInput,
+        design=rectangular_tank.design_rectangular_tank,
+        limitations=(
+            "Rectangular, resting on the ground, the compartments side by side across their widths; a circular tank, an elevated tank "
+            "and its staging, and the earthquake's hydrodynamic pressures (IS 1893 (Part 2)) are not covered.",
+            "The walls of uniform thickness, as plates of elastic, uncracked concrete (Poisson's ratio 0.2) on the theory of IS 3370 "
+            "(Part 4)'s tables, solved together by finite elements in place of the tables' single panels; the floor holds a fixed base "
+            "rigidly, and a roof tied to the walls holds their tops in their planes without restraining their turning (interpretation "
+            "296).",
+            "The limit state method throughout: the liquid and the earth at 1.5 at collapse, the widths of the cracks in service by IS 456 "
+            "Annex F with the creep's long-term modulus, the stress in the bars within 0.8 f_y; the working-stress alternative is not "
+            "offered (interpretations 297, 298).",
+            "Each face's bars uniform over a group of walls (the side, the end, the dividing walls), the greatest of the group governing; "
+            "extra bars at the corners over a lighter field are not worked (interpretation 302).",
+            "The floor on the ground: the least steel both faces, the walls' thrust as direct tension, the walls' base moments at its "
+            "edges spread by a beam on an elastic foundation (the modulus of subgrade reaction entered); under uplift its own weight "
+            "against it, a floor spanning between the walls as a raft is not designed (interpretation 303).",
+            "The roof slab, its beams and columns are designed with their own elements; here the roof's weight is on the floor and the "
+            "ground, and a tied roof's force along the walls' tops is given for its design.",
+            "Temperature and shrinkage beyond the least steel, the construction and movement joints, and the testing for watertightness "
+            "are the site's (IS 3370 (Part 1)).",
         ),
     ),
     population.ELEMENT_TYPE: ElementSpec(
