@@ -9,7 +9,7 @@ its present flow, h(Q + dQ) = h(Q) + g dQ, and solves the nodes' continuity for 
 
 with p = 1 / g and y = p h for each link. The new flows follow from the new heads, Q' = Q - y + p (H_a - H_b). A is symmetric and
 positive definite when every part of the network reaches a source; it is solved by Cholesky's factorisation within its envelope, the
-unknown nodes taken in the reverse Cuthill-McKee order that keeps the envelope narrow.
+unknown nodes taken in the reverse Cuthill-McKee order that keeps the envelope narrow (``envelope.py``, shared with the plates).
 
 The factorisation's work grows as the square of each row's envelope: a network laid out as a town is (its pipes join near
 neighbours, so its loops are short) keeps the envelope narrow, but many long loops widen it towards the whole matrix.
@@ -28,7 +28,8 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from operator import mul
+
+from app.engineering.envelope import Envelope, first_columns, rcm_order
 
 # A link's head loss from its first node to its second at a flow q (m3/s, signed: positive from the first to the second), and the
 # loss's rate of change with the flow, which must be positive: (h, dh/dq).
@@ -77,28 +78,6 @@ def unconnected(n: int, links: Sequence[tuple[int, int]], sources: set[int]) -> 
     return [i for i in range(n) if i not in seen]
 
 
-def rcm_order(nodes: list[int], adj: dict[int, set[int]]) -> list[int]:
-    """The reverse Cuthill-McKee order of the nodes: breadth first from a node of least degree in each part, neighbours by
-    increasing degree, then reversed."""
-    order: list[int] = []
-    seen: set[int] = set()
-    for start in sorted(nodes, key=lambda i: (len(adj[i]), i)):
-        if start in seen:
-            continue
-        seen.add(start)
-        queue = [start]
-        head = 0
-        while head < len(queue):
-            i = queue[head]
-            head += 1
-            for j in sorted(adj[i] - seen, key=lambda k: (len(adj[k]), k)):
-                seen.add(j)
-                queue.append(j)
-        order.extend(queue)
-    order.reverse()
-    return order
-
-
 def envelope(n: int, links: Sequence[tuple[int, int]], sources: set[int]) -> tuple[list[int], list[int]]:
     """The order in which the nodes that are not sources are taken (reverse Cuthill-McKee) and the first column of each row's
     envelope in that order."""
@@ -109,68 +88,13 @@ def envelope(n: int, links: Sequence[tuple[int, int]], sources: set[int]) -> tup
             adj[a].add(b)
             adj[b].add(a)
     order = rcm_order(free, adj)
-    pos = {node: k for k, node in enumerate(order)}
-    return order, [min([k] + [pos[j] for j in adj[node]]) for k, node in enumerate(order)]
+    return order, first_columns(order, adj)
 
 
 def envelope_work(n: int, links: Sequence[tuple[int, int]], sources: set[int]) -> int:
     """About how many multiplications factorising the network's matrix takes: half the sum of the squares of the rows' envelopes."""
     _, first = envelope(n, links, sources)
     return sum((k - f) ** 2 for k, f in enumerate(first)) // 2
-
-
-class Envelope:
-    """A symmetric positive definite matrix held by rows within its envelope, factorised by Cholesky in place."""
-
-    def __init__(self, first: list[int]):
-        self.first = first  # the first column of each row's envelope
-        self.rows = [[0.0] * (i - f + 1) for i, f in enumerate(first)]
-
-    def zero(self) -> None:
-        for r in self.rows:
-            for k in range(len(r)):
-                r[k] = 0.0
-
-    def add(self, i: int, j: int, v: float) -> None:
-        """Add v to A_ij (and so to A_ji), i and j in either order."""
-        if j > i:
-            i, j = j, i
-        self.rows[i][j - self.first[i]] += v
-
-    def factorise(self) -> None:
-        """L L^T = A, L kept in place of A's lower triangle. Raises ValueError if A is not positive definite."""
-        first, rows = self.first, self.rows
-        for i, row in enumerate(rows):
-            fi = first[i]
-            for j in range(fi, i):
-                fj = first[j]
-                k0 = max(fi, fj)
-                rj = rows[j]
-                s = row[j - fi] - sum(map(mul, row[k0 - fi:j - fi], rj[k0 - fj:j - fj]))
-                row[j - fi] = s / rj[j - fj]
-            d = row[i - fi] - sum(map(mul, row[:i - fi], row[:i - fi]))
-            if not d > 0:
-                raise ValueError("The network's matrix is not positive definite.")
-            row[i - fi] = math.sqrt(d)
-
-    def solve(self, b: list[float]) -> list[float]:
-        """x with L L^T x = b, after factorise."""
-        first, rows = self.first, self.rows
-        n = len(rows)
-        y = [0.0] * n
-        for i in range(n):  # L y = b
-            fi = first[i]
-            row = rows[i]
-            y[i] = (b[i] - sum(map(mul, row[:i - fi], y[fi:i]))) / row[i - fi]
-        x = y
-        for i in range(n - 1, -1, -1):  # L^T x = y
-            fi = first[i]
-            row = rows[i]
-            x[i] /= row[i - fi]
-            xi = x[i]
-            for k in range(fi, i):
-                x[k] -= row[k - fi] * xi
-        return x
 
 
 def solve(n: int, links: Sequence[Link], sources: dict[int, float], demands: Sequence[float], start: Sequence[float],
@@ -186,7 +110,7 @@ def solve(n: int, links: Sequence[Link], sources: dict[int, float], demands: Seq
         raise Unconnected(lost)
     order, first = envelope(n, ends, set(sources))
     pos = {node: k for k, node in enumerate(order)}
-    mat = Envelope(first)
+    mat = Envelope(first, "The network's matrix")
 
     top = max(sources.values())
     fixed = {i: h - top for i, h in sources.items()}  # the sources' heads below the highest
