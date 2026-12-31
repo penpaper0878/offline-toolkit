@@ -927,8 +927,9 @@ def design_rectangular_tank(inp: RectangularTankInput) -> dict[str, Any]:
                    f"gamma_w = {GAMMA_GW} kN/m3 for the groundwater", -earth[0][1], "kN/m2", 2)
     sheet.step(f"{REF}, Table 18", "Partial factor at collapse, the liquid and the earth (interpretation 300)", "gamma_f", "", GAMMA_F, "", 1)
     cases = cases_of(inp, g)
-    sheet.table("Interpretation 300", "The cases", [("Case", "", 0), ("Compartments full", "", 0), ("Earth outside", "", 0)],
-                [[c.name, ", ".join(str(x + 1) for x in c.water) or "none", "yes" if c.earth else "no"] for c in cases])
+    # numbered, and named in a column wide enough for the longest; the table of forces refers to them by number
+    sheet.table("Interpretation 300", "The cases", [("Case", "", 0), ("The liquid and the earth", "", 0)],
+                [[k + 1, c.name] for k, c in enumerate(cases)])
 
     sheet.section("4. The walls analysed as plates")
     try:
@@ -940,10 +941,12 @@ def design_rectangular_tank(inp: RectangularTankInput) -> dict[str, Any]:
                f"the floor, their tops {'held by the roof' if top == 'hinged' else 'free'}; Poisson's ratio (interpretation 296)",
                "nu", f"{analysis.n} unknowns", NU, "", 1)
     env = envelope(g, analysis, cases)
-    sheet.table("Interpretation 296", "The greatest moments and forces in service, positive with the outer face (the east face of a dividing "
-                "wall) in tension",
+    number = {c.name: k + 1 for k, c in enumerate(cases)}
+    sheet.table("Interpretation 296", "The greatest moments and forces in service in each case numbered above, positive with the outer "
+                "face (the east face of a dividing wall) in tension",
                 [("Case", "", 0), ("Walls", "", 0), ("M_y least", "kN m/m", 2), ("M_y most", "kN m/m", 2), ("M_x least", "kN m/m", 2),
-                 ("M_x most", "kN m/m", 2), ("N most", "kN/m", 2), ("V at the base", "kN/m", 2)], env.table)
+                 ("M_x most", "kN m/m", 2), ("N most", "kN/m", 2), ("V at the base", "kN/m", 2)],
+                [[number[row[0]], str(row[1]).split()[0], *row[2:]] for row in env.table])
     if top == "hinged":
         sheet.step("Analysis", "The greatest pull of the walls' tops on the roof, in service: the roof slab takes it in its plane as a tie",
                    "R_top", "", env.tie, "kN/m", 2)
@@ -1072,18 +1075,19 @@ def design_rectangular_tank(inp: RectangularTankInput) -> dict[str, Any]:
         wd = walls[gr]
         return " / ".join(wd.faces[(d, f)].bars.label for f in _faces(gr))
 
+    # the first six, short, head the workspace; the bars of each face follow
     key_results = [
         {"label": "Compartments", "sym": "n, B x L", "value": f"{g.n}, {g.B:g} x {g.L:g} m", "unit": "", "dp": 0},
         {"label": "Liquid held", "sym": "V", "value": round(w.volume, 0), "unit": "m3", "dp": 0},
         {"label": "Walls / dividing / floor", "sym": "", "value": f"{inp.wall_mm:.0f} / {inp.dividing_mm:.0f} / {inp.floor_mm:.0f}" if g.n > 1
          else f"{inp.wall_mm:.0f} / - / {inp.floor_mm:.0f}", "unit": "mm", "dp": 0},
+        {"label": "Widest crack", "sym": "W", "value": round(widest, 3), "unit": "mm", "dp": 3},
+        {"label": "Net pressure on the ground", "sym": "q_net", "value": round(q_net, 1), "unit": "kN/m2", "dp": 1},
+        {"label": "Steel", "sym": "", "value": quantities["steel_kg"], "unit": "kg", "dp": 1},
         *({"label": f"{GROUP_TITLES[gr]}, {DIRECTION_WORDS[d]}" + (" (inner / outer)" if gr != "dividing" else ""), "sym": "",
            "value": label(gr, d), "unit": "", "dp": 0} for gr in walls for d in ("vertical", "horizontal")),
         {"label": "Floor mesh (top / bottom)", "sym": "", "value": f"{fl.top.label} / {fl.bottom.label}", "unit": "", "dp": 0},
-        {"label": "Widest crack", "sym": "W", "value": round(widest, 3), "unit": "mm", "dp": 3},
         *([{"label": "Against flotation", "sym": "W/U", "value": round(flotation, 2), "unit": "", "dp": 2}] if flotation is not None else []),
-        {"label": "Net pressure on the ground", "sym": "q_net", "value": round(q_net, 1), "unit": "kN/m2", "dp": 1},
-        {"label": "Steel", "sym": "", "value": quantities["steel_kg"], "unit": "kg", "dp": 1},
         {"label": "Concrete", "sym": "", "value": quantities["concrete_m3"], "unit": "m3", "dp": 3},
     ]
     return {
@@ -1172,16 +1176,40 @@ def reinforcement_of(inp: RectangularTankInput, g: Geometry, walls: dict[str, Wa
     }
 
 
+ALIKE = 0.01  # profiles within this part of the greatest moment at every height are drawn as one line
+
+
+def _profiles(env: Envelope) -> list[tuple[list[str], list[tuple[float, float]]]]:
+    """The groups' profiles up the height; those that coincide (the middles of long walls, each bending as a propped cantilever) drawn
+    once, for every group they stand for, so that no line hides another."""
+    big = max((abs(m) for pts in env.profiles.values() for m, _ in pts), default=0.0)
+    kept: list[tuple[list[str], list[tuple[float, float]]]] = []
+    for gr, pts in env.profiles.items():
+        same = next((groups for groups, other in kept if len(other) == len(pts)
+                     and all(abs(a - b) <= ALIKE * big and abs(y - z) < 1e-9 for (a, y), (b, z) in zip(other, pts, strict=True))), None)
+        if same is None:
+            kept.append(([gr], pts))
+        else:
+            same.append(gr)
+    return kept
+
+
+def _and(words: list[str]) -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
 def _charts(inp: RectangularTankInput, g: Geometry, env: Envelope) -> list[dict[str, Any]]:
-    series = [{"name": f"{GROUP_TITLES[gr]}, {env.profile_x[gr]:.2f} m along" + (", compartment 1 full" if gr == "dividing" else ""), "kind": "line",
-               **({"ink": "strong"} if no == 0 else {"slot": no}), "points": [[mm, y] for mm, y in pts]}
-              for no, (gr, pts) in enumerate(env.profiles.items())]
+    profiles = _profiles(env)
+    series = [{"name": _and(groups).capitalize() + " walls", "kind": "line", **({"ink": "strong"} if no == 0 else {"slot": no}),
+               "points": [[mm, y] for mm, y in pts]} for no, (groups, pts) in enumerate(profiles)]
+    where = _and([f"the {gr} walls {x:.2f} m along" for gr, x in env.profile_x.items()])
+    alike = " Walls whose moments agree within 1 per cent at every height are drawn as one line." if len(profiles) < len(env.profiles) else ""
     return [
-        {"id": "vertical", "title": f"Vertical moment up the walls, {inp.mark}", "x": {"label": "M_y, positive with the outer face in tension",
-                                                                                     "unit": "kN m/m"},
+        {"id": "vertical", "title": f"Vertical moment up the walls, {inp.mark}",
+         "x": {"label": "M_y, positive with the outer face in tension", "unit": "kN m/m", "from_zero": False},
          "y": {"label": "Height above the floor", "unit": "m"}, "series": series,
-         "note": "Every compartment full (the dividing wall with one full): the moment at the base is the floor's, the top "
-                 + ("held by the roof." if inp.roof == "tied" else "free.")},
+         "note": "Every compartment full" + (", the dividing walls with compartment 1 full alone" if g.n > 1 else "") + f": {where}. The "
+                 "moment at the base is the floor's, the top " + ("held by the roof." if inp.roof == "tied" else "free.") + alike},
         {"id": "horizontal", "title": f"Horizontal moment along the south wall, {env.along_y:.2f} m above the floor, {inp.mark}",
          "x": {"label": "Distance from the south-west corner's centreline", "unit": "m"}, "y": {"label": "M_x", "unit": "kN m/m"},
          "series": [{"name": "Every compartment full", "kind": "line", "ink": "strong", "points": [[x, mm] for x, mm in env.along]}],

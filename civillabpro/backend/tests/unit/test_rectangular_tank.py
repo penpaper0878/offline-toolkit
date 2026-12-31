@@ -50,6 +50,8 @@ def test_worked_example():
     assert fl["zones"] == [225, 100] and fl["edge"]["outer_top"]["extra"] == {"dia": 10, "spacing": 250}
     assert d["volume"] == pytest.approx(2 * 21.8 * 32.7 * 4.8, abs=1e-3) and d["flotation"] is None
     assert 0 < d["widest"] <= 0.2 and d["tie"] > 0 and d["q_net"] < 150
+    labels = [k["label"] for k in r["key_results"]]  # the six short ones first: they head the workspace
+    assert labels[:6] == ["Compartments", "Liquid held", "Walls / dividing / floor", "Widest crack", "Net pressure on the ground", "Steel"]
     kr = {k["label"]: k["value"] for k in r["key_results"]}
     assert kr["Compartments"] == "2, 21.8 x 32.7 m" and kr["Walls / dividing / floor"] == "450 / 400 / 450"
     assert kr["Side walls, vertical bars (inner / outer)"] == "T16 @ 220 / T16 @ 250"
@@ -197,16 +199,25 @@ def test_outputs():
     assert q["concrete_m3"] == pytest.approx(q["walls_concrete_m3"] + q["floor_concrete_m3"], abs=2e-3)
     assert q["formwork_m2"] == pytest.approx(2 * 14 * 4.0 + 2 * 15.2 * 4.0 + 2 * 16.4 * 0.35, abs=1e-3)
     assert q["excavation_m3"] > 0 and len(q["basis"]) >= 2
-    assert [v["id"] for v in r["drawing"]["views"]] == ["plan", "section", "side_foot", "end_foot"]
+    assert [v["id"] for v in r["drawing"]["views"]] == ["plan", "section_aa", "side_foot", "end_foot"]
     layers = {it["layer"] for v in r["drawing"]["views"] for it in v["items"] if "layer" in it}
     assert {"concrete", "rebar", "dimension", "text"} <= layers
     assert [c["id"] for c in r["charts"]] == ["vertical", "horizontal"]
     vertical = r["charts"][0]
-    # along the centre lines, 6.3 m and 8.3 m long between the corners
-    assert [s["name"] for s in vertical["series"]] == ["Side walls, 3.15 m along", "End walls, 4.15 m along"]
+    # at their middles, along the centre lines 6.3 m and 8.3 m long between the corners; the moments at the foot negative
+    assert [s["name"] for s in vertical["series"]] == ["Side walls", "End walls"]
+    assert vertical["note"].startswith("Every compartment full: the side walls 3.15 m along and the end walls 4.15 m along. The moment")
+    assert vertical["x"]["from_zero"] is False and min(x for s in vertical["series"] for x, _ in s["points"]) < 0
+    # the middles of long walls bend alike, as propped cantilevers: one line, for every wall it stands for, hides no other
+    long = design_rectangular_tank(RectangularTankInput())["charts"][0]
+    assert [s["name"] for s in long["series"]] == ["Side, end and dividing walls"]
+    assert long["note"] == ("Every compartment full, the dividing walls with compartment 1 full alone: the side walls 11.11 m along, the end "
+                            "walls 16.57 m along and the dividing walls 16.57 m along. The moment at the base is the floor's, the top held "
+                            "by the roof. Walls whose moments agree within 1 per cent at every height are drawn as one line.")
+    assert not vertical["note"].endswith("drawn as one line.")
     two = design_rectangular_tank(RectangularTankInput(**dict(SMALL, compartments=2, dividing_mm=250)))
     assert [v["id"] for v in two["drawing"]["views"]][-1] == "dividing_foot"
-    assert two["charts"][0]["series"][-1]["name"].endswith("compartment 1 full")
+    assert two["charts"][0]["note"].startswith("Every compartment full, the dividing walls with compartment 1 full alone: the side walls")
     reinf = r["reinforcement"]
     assert reinf["x_out"] == pytest.approx(6600) and reinf["walls"]["side"]["vertical_inner"]["ld"] == pytest.approx(
         rt.is456.development_length(reinf["walls"]["side"]["vertical_inner"]["dia"], 30, 500), abs=0.05)

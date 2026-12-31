@@ -255,7 +255,7 @@ def _plan(view: View, r: dict[str, Any]) -> None:
         xi = x0 + to + k * (B + td)
         view.rect(xi, y0 + to, B, L, "concrete")
         view.text(xi + B / 2, y0 + to + L / 2, f"Compartment {k + 1}", th, "middle")
-    ys = y0 + y_out / 2
+    ys = y0 + to + 0.3 * L  # off the middle, clear of the side dimensions' figures and the compartments' names
     view.line(-1.5 * th, ys, x_f + 1.5 * th, ys, "centerline")
     view.text(-1.8 * th, ys + 0.4 * th, "A", th, "end")
     view.text(x_f + 1.8 * th, ys + 0.4 * th, "A", th)
@@ -280,7 +280,8 @@ def _section(view: View, r: dict[str, Any]) -> None:
         view.rect(x, tf, t, H, "concrete")
     yw = tf + r["hw"]
     view.line(proj + to, yw, x_f - proj - to, yw, "centerline")
-    view.text(proj + to + 0.5 * th, yw + 0.3 * th, f"FSL {lv['fsl']:.3f}", 0.8 * th)
+    # at the far end of its line, clear of the walls' top marked at the near end
+    view.text(x_f - proj - to - 0.5 * th, yw + 0.3 * th, f"FSL {lv['fsl']:.3f}", 0.8 * th, "end")
     if he > 0:
         view.line(-0.15 * x_f, tf + he, proj, tf + he, "support")
         view.line(x_f - proj, tf + he, 1.15 * x_f, tf + he, "support")
@@ -291,7 +292,7 @@ def _section(view: View, r: dict[str, Any]) -> None:
         view.line(-0.15 * x_f, yg, 0, yg, "centerline")
         view.line(x_f, yg, 1.15 * x_f, yg, "centerline")
         view.text(1.15 * x_f, yg - 1.1 * th, f"groundwater {gw:.3f}", 0.8 * th, "end")
-    view.dim(x_f, 0, x_f, tf, 1.4 * th, f"{tf:.0f}", th)
+    view.dim(x_f, 0, x_f, tf, 3.2 * th, f"{tf:.0f}", th)  # outside the walls' height, whose figure would cover it
     view.dim(x_f - proj, tf, x_f - proj, tf + H, 1.4 * th + proj, f"H = {H:.0f}", th)
     view.text(proj + to + 0.5 * th, tf + 0.5 * th, f"floor {lv['floor']:.3f}", 0.8 * th)
     view.text(proj, tf + H + 0.4 * th, f"top {lv['top']:.3f}", 0.8 * th)
@@ -417,7 +418,8 @@ def _dividing(view: View, r: dict[str, Any]) -> None:
 def drawing(inp: RectangularTankInput, r: dict[str, Any]) -> dict[str, Any]:
     model = DrawingModel(f"Water tank {inp.mark}: general arrangement and reinforcement details")
     _plan(model.view("plan", "Plan", "to scale"), r)
-    _section(model.view("section", "Section A-A across the compartments", "to scale"), r)
+    # not "section": a report gives a member's cross-section a narrow box, and this one is the tank's length
+    _section(model.view("section_aa", "Section A-A across the compartments", "to scale"), r)
     _foot(model.view("side_foot", "Detail at the foot of a side wall", "to scale"), r, "side")
     _foot(model.view("end_foot", "Detail at the foot of an end wall", "to scale"), r, "end")
     if r["n"] > 1:
