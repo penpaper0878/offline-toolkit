@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Chart, ElementSpec, Me, SchemaProp } from "../api/types";
-import { axisTitle, ChartView } from "../components/ChartView";
+import { axisTitle, ChartView, labelLeft } from "../components/ChartView";
 import { inputGroups } from "../lib/print";
 import { useAuth } from "../stores/auth";
 import { StructuralPage } from "./StructuralPage";
@@ -71,6 +71,38 @@ describe("a chart against the years", () => {
     expect(screen.getAllByText("2058").length).toBeGreaterThan(0);
     expect(screen.queryByText("2,058.00")).toBeNull();
     expect(screen.getAllByText("1,87,926.0")).toHaveLength(2); // the mean and the adopted point, with Indian digit grouping
+  });
+});
+
+describe("labels of points close together", () => {
+  it("draws each label on the side the series gives, or none, the table naming every point", () => {
+    const efficiency: Chart = {
+      id: "efficiency", title: "Efficiency of a pump", x: { label: "Flow of a pump", unit: "L/s" }, y: { label: "Efficiency", unit: "%" },
+      series: [
+        { name: "Efficiency of a pump", kind: "line", slot: 2, points: [[0, 0], [100, 68.6], [175, 84.0], [250, 67.0]] },
+        { name: "Operating points", kind: "point", ink: "strong", points: [[177.5, 84.0], [190.5, 82.9], [210.1, 80.3], [225.7, 76.5]],
+          labels: ["2 at lowest", "2 at highest", "1 at lowest", "1 at highest"], label_sides: ["left", "none", "none", "right"] },
+      ],
+    };
+    const drawn = (width: number) => {
+      const { container } = render(<ChartView chart={efficiency} width={width} />);
+      const out = [...container.querySelectorAll(".recharts-label-list text")].map((t) => [t.textContent, t.getAttribute("text-anchor")]);
+      cleanup();
+      return out;
+    };
+    expect(drawn(800)).toEqual([["2 at lowest", "end"], ["1 at highest", "start"]]);
+    expect(drawn(480)).toEqual([["2 at lowest", "end"], ["1 at highest", "end"]]); // narrower: the last would run off the chart
+    render(<ChartView chart={efficiency} />);
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
+    for (const name of ["2 at lowest", "2 at highest", "1 at lowest", "1 at highest"]) expect(screen.getByText(name)).toBeInTheDocument();
+  });
+
+  it("reads a label to the other side where it would run off the chart", () => {
+    const plot = { x: 60, width: 300 }; // the plot from 60 to 360 px, with 16 px of margin to its right
+    expect(labelLeft(false, 200, "1 at highest", plot)).toBe(false); // room to the right
+    expect(labelLeft(false, 340, "1 at highest", plot)).toBe(true); // the last point near the right edge
+    expect(labelLeft(true, 80, "2 at lowest", plot)).toBe(false); // near the axis: read to the right
+    expect(labelLeft(true, 80, "2 at lowest")).toBe(true); // no plot measured: as asked
   });
 });
 

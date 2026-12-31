@@ -117,12 +117,15 @@ export interface Drawing { title: string; views: DrawingView[]; notes: string[] 
 
 /**
  * A series of a chart. `slot` is its fixed categorical colour (1 to 5), kept when another series is left out; `ink` draws it in a neutral
- * ink instead (the data, the figure adopted); `dashed` dashes a line; `labels_left` sets its points' labels to their left.
+ * ink instead (the data, the figure adopted); `dashed` dashes a line; `labels_left` sets its points' labels to their left; `label_sides`,
+ * one for each point, draws its label to its left or right, or not at all where labels of points close together would run into each
+ * other (the table and the tooltip still name it).
  */
 export interface ChartSeries {
   name: string; kind: "line" | "point"; points: [number, number][]; labels?: string[];
-  slot?: number; ink?: "muted" | "strong"; dashed?: boolean; labels_left?: boolean;
+  slot?: number; ink?: "muted" | "strong"; dashed?: boolean; labels_left?: boolean; label_sides?: LabelSide[];
 }
+export type LabelSide = "left" | "right" | "none";
 /** An axis starts at nothing unless `from_zero` is false; `year` shows its values as years. */
 export interface ChartAxis { label: string; unit: string; from_zero?: boolean; year?: boolean; /** Ticks of its own (the diameters offered): the axis runs from the first to the last. */ ticks?: number[] }
 export interface Chart { id: string; title: string; x: ChartAxis; y: ChartAxis; series: ChartSeries[]; note?: string }

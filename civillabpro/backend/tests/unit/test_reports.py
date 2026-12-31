@@ -115,6 +115,22 @@ def test_a_chart_against_the_years_keeps_each_methods_colour_and_wraps_its_legen
     assert greens > 50  # the geometrical increase, in the third slot'
 
 
+def test_labels_of_points_close_together_are_drawn_on_the_side_given_or_not_at_all():
+    from app.modules.structural.exports import chart_layout as cl
+
+    _, result = calculate("pump_selection", {})
+    head, efficiency = result["charts"][0], result["charts"][1]
+    points = next(s for s in head["series"] if s.get("labels"))
+    assert [p and p[2] for p in cl.label_places(cl.frame(head, 480, 260), points)] == ["end", "start", "end", "start"]  # each level
+    points = efficiency["series"][-1]
+    assert [p and p[2] for p in cl.label_places(cl.frame(efficiency, 480, 260), points)] == ["end", None, None, "start"]  # the ends
+    two = {"name": "Design forces", "kind": "point", "points": [[90, 1200], [90, 1200]], "labels": ["Case 1", "Case 2"]}
+    assert [p and p[:2] for p in cl.label_places(cl.frame({**head, "series": [two]}, 480, 260), two)] == [(4.0, 3), (4.0, 10)]  # stacked
+    assert chart_png(efficiency, 480, 260)[:4] == b"\x89PNG"
+    edge = {**two, "points": [[10, 1200], [90, 1200]], "labels": ["Case 1", "Case 2"]}  # Case 2 at the axis's end, on a narrow chart
+    assert [p and p[2] for p in cl.label_places(cl.frame({**head, "series": [edge]}, 160, 120), edge)] == ["start", "end"]
+
+
 def test_an_axis_with_ticks_of_its_own_ticks_there():
     from app.modules.structural.exports import chart_layout as cl
 

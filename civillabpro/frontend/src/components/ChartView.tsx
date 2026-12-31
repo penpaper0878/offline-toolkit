@@ -1,7 +1,7 @@
 import Button from "@mui/material/Button";
 import { type ReactElement, useState } from "react";
 import { CartesianGrid, LabelList, Legend, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
-import type { Chart, ChartAxis, ChartSeries } from "../api/types";
+import type { Chart, ChartAxis, ChartSeries, LabelSide } from "../api/types";
 import { fmt } from "../lib/format";
 import { Fx, Prose } from "./Fx";
 
@@ -27,15 +27,29 @@ function onAxis(a: ChartAxis, v: number, dp: number): string {
   return a.year ? String(Math.round(v)) : fmt(v, dp);
 }
 
-interface Point { x: number; y: number; label?: string; series: string; side: "left" | "right" }
+interface Point { x: number; y: number; label?: string; series: string; side: LabelSide }
 
 /** Labels read away from each other: in a series of points, the leftmost label goes to the left of its point; a series may set all
- * its labels to the left. */
-function sides(points: [number, number][], left = false): ("left" | "right")[] {
+ * its labels to the left, or each point's side (or none, its label not drawn). */
+function sides(points: [number, number][], left = false, given?: LabelSide[]): LabelSide[] {
+  if (given) return points.map((_, i) => given[i] ?? "right");
   if (left) return points.map(() => "left");
   if (points.length < 2) return points.map(() => "right");
   const leftmost = points.reduce((best, p, i) => (p[0] < points[best][0] ? i : best), 0);
   return points.map((_, i) => (i === leftmost ? "left" : "right"));
+}
+
+interface Box { x?: number; width?: number }
+const MARGIN = { top: 8, right: 16, bottom: 14, left: 4 };
+const LABEL_EM = 6.4; // the width of a character of an 11 px label, near enough to keep a label within the chart
+
+/** Whether a point's label reads to its left: on the side asked, unless it would run off the chart there and fits on the other side
+ * (the last point of a curve near the plot's right edge, on a narrow panel). */
+export function labelLeft(left: boolean, cx: number, label: string, plot?: Box): boolean {
+  if (plot?.x === undefined || plot.width === undefined) return left;
+  const wide = 9 + label.length * LABEL_EM;
+  const offRight = cx + wide > plot.x + plot.width + MARGIN.right, offLeft = cx - wide < plot.x;
+  return left ? !(offLeft && !offRight) : offRight && !offLeft;
 }
 
 /** The chart at a fixed width as it is, or in a container that follows its panel. */
@@ -56,7 +70,7 @@ export function ChartView({ chart, width }: { chart: Chart; width?: number }) {
   const yDigits = Math.max(...chart.series.flatMap((s) => s.points.map(([, y]) => String(Math.round(Math.abs(y))).length + (y < 0 ? 1 : 0))), 1);
   const yWidth = Math.max(56, 24 + 7 * yDigits);
   const data = chart.series.map((s) => {
-    const side = sides(s.points, s.labels_left);
+    const side = sides(s.points, s.labels_left, s.label_sides);
     return s.points.map(([x, y], i): Point => ({ x, y, label: s.labels?.[i], series: s.name, side: side[i] }));
   });
 
@@ -93,7 +107,7 @@ export function ChartView({ chart, width }: { chart: Chart; width?: number }) {
       ) : (
         <div className={many ? "h-[280px]" : "h-[236px]"} role="img" aria-label={`${chart.title}: ${chart.series.map((s) => s.name).join(" and ")}`}>
           <Sized width={width}>
-            <ScatterChart margin={{ top: 8, right: 16, bottom: 14, left: 4 }} {...(width ? { width, height: many ? 280 : 236 } : {})}>
+            <ScatterChart margin={MARGIN} {...(width ? { width, height: many ? 280 : 236 } : {})}>
               <CartesianGrid stroke="var(--viz-grid)" />
               <XAxis type="number" dataKey="x" name={chart.x.label} unit="" tick={{ fontSize: 11, fill: "var(--clp-ink-3)" }} tickLine={false}
                 axisLine={{ stroke: "var(--viz-axis)" }} ticks={xTicks.length ? xTicks : undefined}
@@ -132,10 +146,10 @@ export function ChartView({ chart, width }: { chart: Chart; width?: number }) {
                     dataKey="label"
                     content={(p) => {
                       const pt = data[i][Number(p.index)];
-                      if (!pt?.label || p.x === undefined || p.y === undefined) return null;
-                      const left = pt.side === "left";
+                      if (!pt?.label || pt.side === "none" || p.x === undefined || p.y === undefined) return null;
                       // p.x / p.y locate the marker's box; its centre is half the marker size further on
                       const cx = Number(p.x) + Number(p.width ?? 0) / 2, cy = Number(p.y) + Number(p.height ?? 0) / 2;
+                      const left = labelLeft(pt.side === "left", cx, pt.label, p.parentViewBox as Box | undefined);
                       return <text x={cx + (left ? -9 : 9)} y={cy} dy={4} textAnchor={left ? "end" : "start"} fontSize={11} fill="var(--clp-ink-2)"
                         stroke="var(--clp-panel)" strokeWidth={3} paintOrder="stroke">{pt.label}</text>; // a halo, to read across a line
                     }}

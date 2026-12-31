@@ -164,12 +164,11 @@ def chart_png(chart: dict[str, Any], width: float, height: float) -> bytes:
         if series["kind"] == "line":
             stroke([(fr.X(p[0]), fr.Y(p[1])) for p in series["points"]], colour, bool(series.get("dashed")))
         else:
-            labels = series.get("labels") or []
-            rises, (dx, anchor) = cl.label_rises(fr, series["points"], labels), cl.label_dx(series)
-            for j, p in enumerate(series["points"]):
+            for j, (p, place) in enumerate(zip(series["points"], cl.label_places(fr, series), strict=True)):
                 c.circle(fr.X(p[0]), fr.Y(p[1]), 2.6, WHITE, 0.6, colour)
-                if j < len(labels):
-                    c.text(fr.X(p[0]) + dx, fr.Y(p[1]) + rises[j], labels[j], 6.5, INK, anchor)
+                if place:
+                    dx, rise, anchor = place
+                    c.text(fr.X(p[0]) + dx, fr.Y(p[1]) + rise, series["labels"][j], 6.5, INK, anchor)
     for i, lx, ly in fr.legend:
         series = chart["series"][i]
         colour = _hex(cl.series_colour(i, series))

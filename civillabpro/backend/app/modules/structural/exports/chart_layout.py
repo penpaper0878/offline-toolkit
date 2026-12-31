@@ -6,7 +6,9 @@ A chart of the result contract has an x and a y axis and series of points, drawn
 * a series takes the colour of its fixed categorical slot (``"slot"``, 1 to 5), so an entity keeps its colour when another series is
   left out; ``"ink": "muted"`` or ``"strong"`` draws it in a neutral ink instead (data and the figure adopted); ``"dashed"`` dashes
   a line, and ``"labels_left"`` sets its points' labels to their left. A series with none of these takes slot 1 if it is the first,
-  slot 2 otherwise.
+  slot 2 otherwise;
+* ``"label_sides"``, one for each point, draws its label to the ``"left"`` or the ``"right"`` of the point, or not at all
+  (``"none"``), where labels of points close together would run into each other: the table of the series still names every point.
 
 The five slots are validated together for colour-blind separation on the white page (light mode); three sit below 3:1 contrast, so a
 chart using them carries its figures in a table too (the calculation sheet). The legend sits inside the plot's top edge where it fits
@@ -137,19 +139,33 @@ def frame(chart: dict[str, Any], width: float, height: float) -> Frame:
     return Frame(xmin, xmax, xs, ymin, ymax, ys, LEFT, BOTTOM, pw, ph, legend, xt)
 
 
-def label_rises(fr: Frame, points: list[list[float]], labels: list[str]) -> list[float]:
-    """How far above its point each label sits: 3 points, and 7 more for each labelled point before it within 12 points, so labels
-    of points that coincide (two load cases) do not overprint."""
-    out: list[float] = []
-    for j, p in enumerate(points[:len(labels)]):
-        near = sum(1 for q in points[:j] if math.hypot(fr.X(q[0]) - fr.X(p[0]), fr.Y(q[1]) - fr.Y(p[1])) < 12)
-        out.append(3 + 7 * near)
+LABEL_EM = 3.6  # the width of a character of a 6.5 point label, near enough to keep a label within the chart
+
+
+def label_places(fr: Frame, series: dict[str, Any]) -> list[tuple[float, float, str] | None]:
+    """Where each point's label is drawn, as how far across and up from its point it starts and its alignment, or None where it is
+    not drawn: to the right of its point, or the left where the series says so (``"labels_left"``, or the point's side in
+    ``"label_sides"``), and nowhere where its side is ``"none"``; on the other side where it would run off the chart and fits there,
+    as on screen. A label sits 3 points above its point, and 7 more for each label drawn for a point before it within 12 points, so
+    labels of points that coincide (two load cases) do not overprint."""
+    points, labels, sides = series["points"], series.get("labels") or [], series.get("label_sides") or []
+    out: list[tuple[float, float, str] | None] = []
+    drawn: list[list[float]] = []
+    for j, p in enumerate(points):
+        side = sides[j] if j < len(sides) else "left" if series.get("labels_left") else "right"
+        if j >= len(labels) or side == "none":
+            out.append(None)
+            continue
+        wide, x = 4 + len(labels[j]) * LABEL_EM, fr.X(p[0])
+        off_right, off_left = x + wide > fr.left + fr.pw + RIGHT, x - wide < fr.left
+        if side == "right" and off_right and not off_left:
+            side = "left"
+        elif side == "left" and off_left and not off_right:
+            side = "right"
+        near = sum(1 for q in drawn if math.hypot(fr.X(q[0]) - fr.X(p[0]), fr.Y(q[1]) - fr.Y(p[1])) < 12)
+        out.append((-4.0, 3 + 7 * near, "end") if side == "left" else (4.0, 3 + 7 * near, "start"))
+        drawn.append(p)
     return out
-
-
-def label_dx(series: dict[str, Any]) -> tuple[float, str]:
-    """Where a point's label starts from its point, and its alignment."""
-    return (-4.0, "end") if series.get("labels_left") else (4.0, "start")
 
 
 def dashes(points: list[tuple[float, float]], on: float = DASH[0], off: float = DASH[1]) -> list[list[tuple[float, float]]]:
