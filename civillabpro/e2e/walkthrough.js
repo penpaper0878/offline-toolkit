@@ -2,7 +2,8 @@
 // crack width by calculation, revise it and compare the revisions with the screen and with each other, print it from the browser), a column, a circular column with a helix, a slab (its deflection calculated), a floor of slab panels (its deflection calculated),
 // isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a pile cap, a pile cap for columns in a line, a continuous beam (by coefficients and by elastic analysis, its deflection calculated), save, forecast a town's population
 // (water engineering) and save it, work out the water demand from it and save that, then the transmission main, the service reservoir and the intake well from that, design a distribution network (write it as an EPANET file, read a zone from one and widen its pipes),
-// select the pumps for the main (its figures taken into the form), design a rectangular water tank with the service reservoir's plan and levels, import a schedule of rates,
+// select the pumps for the main (its figures taken into the form), design a rectangular water tank with the service reservoir's plan and levels
+// and a circular one (the rectangular reservoir refused as its plan), import a schedule of rates,
 // write a rate analysis, reprice it and see an estimate priced from it offered the new rate, write an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
 // the link, the reviewer sets a password from it) who issues it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
@@ -1022,6 +1023,45 @@ const ZONE_2 = [
     const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.locator(`[data-ribbon="${id}"]`).click()]);
     await dl.saveAs(`${out}/export-rectangular-tank${ext}`);
     console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-rectangular-tank${ext}`).size);
+  }
+
+  step('structural: the circular water tank, the rectangular reservoir refused as its plan, its wall a cylindrical shell (STR-073)');
+  await page.locator('[data-ribbon="project"]').click();
+  await page.getByRole('link', { name: /New RCC circular water tank/ }).click();
+  await page.getByLabel('Tank mark', { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByText('78 of 78 checks OK').first().waitFor({ timeout: 30000 });
+  // the reservoir saved is rectangular: its figures are refused, the form saying why (D98) and keeping its own
+  await page.getByRole('button', { name: 'Take from a service reservoir' }).click();
+  await page.getByRole('radio', { name: /Sahyadri Nagar MBR, R0/ }).check();
+  await page.getByRole('button', { name: 'Take the figures' }).click();
+  await page.getByRole('alert').filter({ hasText: 'That service reservoir cannot be taken: it is rectangular or elevated' }).waitFor({ timeout: 15000 });
+  if (await page.getByLabel('Diameter', { exact: true }).inputValue() !== '30.2') throw new Error('a refused reservoir changed the diameter');
+  // the reservoir's two compartments as two circular tanks alike: the members of one design (D99)
+  await page.getByLabel('Number of members', { exact: true }).fill('2');
+  await page.getByLabel('Wall', { exact: true }).fill('150'); // too thin for the moment at its foot: no extra bars there pass
+  await page.getByText('82 of 84 checks OK').first().waitFor({ timeout: 30000 });
+  await page.getByText(/Not OK/).first().waitFor({ timeout: 15000 });
+  await page.getByLabel('Wall', { exact: true }).fill('400');
+  await page.getByText('78 of 78 checks OK').first().waitFor({ timeout: 30000 });
+  await page.getByText('Charts', { exact: true }).first().click();
+  await page.getByRole('img', { name: /Ring tension up the wall, Sahyadri Nagar MBR/ }).first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  await shot('27-circular-tank-charts');
+  await page.getByText('Section A-A through the tank', { exact: true }).first().click();
+  await page.waitForTimeout(600);
+  await shot('28-circular-tank-section');
+  await page.getByText('Calculation', { exact: true }).first().click();
+  await page.getByText(/The design is for 2 members: the calculation is for each of them/).first().waitFor({ timeout: 15000 });
+  await page.getByRole('heading', { name: /The wall analysed as a cylindrical shell/ }).first().scrollIntoViewIfNeeded({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  await shot('29-circular-tank-calculation');
+  await page.keyboard.press('Control+s');
+  await page.waitForURL('**/designs/*', { timeout: 10000 });
+  await page.getByText(/saved/i).first().waitFor();
+  for (const [id, ext] of [['pdf', '.pdf'], ['xlsx', '.xlsx'], ['dxf', '.dxf']]) {
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.locator(`[data-ribbon="${id}"]`).click()]);
+    await dl.saveAs(`${out}/export-circular-tank${ext}`);
+    console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-circular-tank${ext}`).size);
   }
 
   step('quantity estimation: a schedule of rates, a rate analysis and an estimate');
