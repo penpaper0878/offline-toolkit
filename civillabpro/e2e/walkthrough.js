@@ -1165,7 +1165,9 @@ const ZONE_2 = [
   await page.getByRole('cell', { name: '5.83' }).first().waitFor({ timeout: 10000 });
   await page.getByLabel('Quantity from, item 2').selectOption('design');
   const designQty = page.getByLabel('Design quantity, item 2');
-  const steel = await designQty.locator('option', { hasText: 'reinforcement steel' }).first().getAttribute('value');
+  // CB2's steel by name: the options list the project's designs most recently saved first, and the water tank saved later offers steel too
+  const steel = await designQty.locator('option', { hasText: /^CB2 \(.*: reinforcement steel/ }).first().getAttribute('value');
+  if (!steel) throw new Error('the continuous beam CB2 offers no steel to the estimate');
   await designQty.selectOption(steel);
   if (!(await designQty.locator('option', { hasText: 'excavation' }).count())) throw new Error('the footing offers no excavation to the estimate');
   await page.getByText(/recorded with its revision when the estimate is saved/).waitFor({ timeout: 10000 });
