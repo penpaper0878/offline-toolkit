@@ -73,7 +73,8 @@ def main() -> int:
             for row in b["summary"]:
                 length, mass = by_dia[row["dia"]]
                 near(f"{tag} T{row['dia']} length", row["length_m"], length, 0.005 * n + 0.01)
-                near(f"{tag} T{row['dia']} mass", row["weight_kg"], mass, 0.005 * n * len(b["items"]) + mass * 0.00005)
+                # the unit weight is shown to four places: half a unit of the fourth over the size's whole length, as for each bar
+                near(f"{tag} T{row['dia']} mass", row["weight_kg"], mass, 0.005 * n * len(b["items"]) + length * 0.00005)
             near(f"{tag} schedule mass", b["total_weight_kg"], sum(row["weight_kg"] for row in b["summary"]), 0.005 * len(b["summary"]) + 1e-9)
 
             q1, q = one["quantities"], r["quantities"]
