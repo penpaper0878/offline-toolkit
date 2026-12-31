@@ -26,7 +26,8 @@ The codes are cited "as commonly published" (D53): IS 3370's clause numbers were
 | D98: a hint taking only from designs of the kinds it names | done: `only` and `only_why` on an `import_from` hint; the client refuses another kind with the reason, before any field changes, and asks for a design saved before it gave the figure to be saved again |
 | The service reservoir's shape and ground level offered | done: `shape`, `ground` in its data (data only, no new engine version) |
 | IS 3370 (Parts 1, 2 and 4) in the standards library | done: built-in entries, cited by the tank |
-| A circular tank, an elevated reservoir and its staging, the tank in the earthquake | not done: STR-073, STR-074, STR-075 |
+| A circular tank | done: STR-073, its own element ([note 58](58-circular-tank.md)) |
+| An elevated reservoir and its staging, the tank in the earthquake | not done: STR-074, STR-075 |
 
 ## What it does
 
@@ -144,7 +145,7 @@ The walkthrough takes the figures from the service reservoir saved and checks th
 
 ## Limits
 
-* A rectangular tank resting on the ground, of one to four compartments in a row. A circular tank (STR-073), an elevated reservoir and its staging (STR-074), compartments in two rows, and walls of varying thickness are not designed.
+* A rectangular tank resting on the ground, of one to four compartments in a row. An elevated reservoir and its staging (STR-074), compartments in two rows, and walls of varying thickness are not designed. A circular tank is an element of its own (STR-073, [note 58](58-circular-tank.md)).
 * The earthquake is not worked: neither the liquid's impulsive and convective pressures nor the walls' inertia (IS 1893 (Part 2), STR-075).
 * Each face's bars are uniform over a group of walls. Extra bars at the corners over a lighter field are not worked (STR-076).
 * The floor rests on the ground and does not span. Where the uplift exceeds its weight, a raft, relief or piles are needed (STR-077), and a warning says so.

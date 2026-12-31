@@ -1578,7 +1578,11 @@ Used for nominal bar sizes and unit mass (7850 kg/m3).
 
 ## IS 875 (Part 1):1987, Dead loads
 
-Used for the default unit weight of reinforced concrete, 25 kN/m3 (an input in the beams, slabs, the pile cap's own weight on the piles, the retaining wall's weight and the waist and landings of the staircase and the dog-legged stair; a constant for the combined footing's own weight in sliding and overturning), and for the stairs' steps, 25 kN/m3 of concrete or about 20 of brickwork (an input); and for the water tank's concrete, 25 kN/m3, and earth, 18 kN/m3 dry and 20 saturated (inputs).
+Used for the default unit weight of reinforced concrete, 25 kN/m3 (an input in the beams, slabs, the pile cap's own weight on the piles, the retaining wall's weight and the waist and landings of the staircase and the dog-legged stair; a constant for the combined footing's own weight in sliding and overturning), and for the stairs' steps, 25 kN/m3 of concrete or about 20 of brickwork (an input); and for the water tanks' concrete, 25 kN/m3, and earth, 18 kN/m3 dry and 20 saturated (inputs), with the circular tank's dome and its finishes.
+
+## IS 875 (Part 2):1987, Imposed loads
+
+Used by the circular water tank (STR-073), as commonly published (D53): the dome's imposed load, an input, is checked to be not less than a curved roof's without access, (0.75 - 0.52 (h/l)^2) kN/m2 with h/l the rise over the span, and not less than 0.4 (check `dome_imposed`, interpretation 308; to be cross-checked against a printed copy). The slabs', the stairs' and the tanks' roofs' imposed loads are inputs whose descriptions name this Part; no engine takes a figure from it but the dome's.
 
 ## IS 2911 (Part 1/Sec 2):2010, Design and construction of pile foundations, Part 1 Concrete piles, Section 2 Bored cast in-situ concrete piles
 
@@ -1608,13 +1612,13 @@ Cited as a whole, as commonly published, by the retaining wall (STR-061): the ve
 
 Cited as a whole, as commonly published, by the retaining wall (STR-061): the pseudo-static active and passive pressures of a cohesionless backfill in the earthquake by Mononobe and Okabe's forms, with the seismic inclination lambda = atan(alpha_h / (1 +- alpha_v)), both senses of the vertical acceleration, and the dynamic increments' points of action (interpretation 201). To cross-check against a printed copy: the forms of C_a and C_p as printed, the wall friction they assume, the points of action (0.5 H and 0.66 H), and the clause numbers.
 
-## IS 3370:2009 (Parts 1 and 2) and IS 3370 (Part 4):1967, Concrete structures for the storage of liquids (STR-024)
+## IS 3370:2009 (Parts 1 and 2) and IS 3370 (Part 4):1967, Concrete structures for the storage of liquids (STR-024, STR-073)
 
 | | |
 |---|---|
 | Publisher | Bureau of Indian Standards, CED 2 |
 | Status | Parts 1 (general requirements) and 2 (reinforced concrete structures), second revision, 2009; Part 4 (design tables), 1967. Not checked with the Bureau's catalogue. |
-| Used by | rectangular water tank engine 1.0.1 (`app/modules/structural/domain/rectangular_tank.py`), with the kernels `app/engineering/is3370.py` and `app/engineering/plates.py` |
+| Used by | rectangular water tank engine 1.0.1 (`app/modules/structural/domain/rectangular_tank.py`), with the kernels `app/engineering/is3370.py` and `app/engineering/plates.py`; circular water tank engine 1.0.0 (`app/modules/structural/domain/circular_tank.py`), with `app/engineering/is3370.py` and `app/engineering/shells.py`; both with the tanks' sections, `app/modules/structural/domain/tank_sections.py` |
 
 The code text was not read (D53). Parts 1 and 2 are cited as a whole, as commonly published, because their clause numbers are not confirmed. IS 456's clauses are cited by number where the engine applies them.
 
@@ -1640,7 +1644,7 @@ A tank resting on the ground (`rectangular_tank`): a ground service reservoir or
 | IS 456 Cl. 40.2.1.1, Table 19 | shear without shear reinforcement, with the slabs' factor k (interpretation 302) | `shear_of`, checks `*_shear` |
 | IS 456 Cl. 26.3.3(b)(1) | the bars not more than 3 d nor 300 mm apart | `LONGEST_SPACING`, checks `*_spacing` |
 | IS 456 Cl. 26.5.2.2 | no bar larger than an eighth of the thickness | `design_face`, `_mesh` |
-| IS 456 Cl. 26.2.3.3 | the floor's extra bars carried d or 12 phi beyond where they are no longer needed (interpretation 303) | `design_floor` |
+| IS 456 Cl. 26.2.3.1, 26.2.1 | the floor's extra bars carried d or 12 phi beyond where they are no longer needed, and not less than L_d (interpretation 303) | `tank_sections.edge_bars` |
 | IS 456 Cl. 26.2.5.1(c) | laps of bars in direct tension, 2 L_d and not less than 30 phi (interpretation 305) | `rectangular_tank_detailing` |
 | IS 2502 | the schedule's bends and cutting lengths (interpretation 76) | `rectangular_tank_detailing.bar_schedule` |
 | IS 875 (Part 1) | the unit weights of the concrete and the earth (entered) | inputs |
@@ -1716,7 +1720,7 @@ A tank resting on the ground (`rectangular_tank`): a ground service reservoir or
     * At the walls' feet, the floor's edge takes the wall's base moment, with its shear as tension. Under a dividing wall, the floor is continuous and takes half the moment on each side.
     * Where the mesh alone does not pass, extra bars of one size go between the mesh's bars. Their run is found as follows:
       * the moment spreads into the floor as into a beam on an elastic foundation: M = M_0 e^(-lambda x) (cos lambda x + sin lambda x), with lambda = [k_s / (4 E_c I)]^(1/4), k_s entered and E_c the short-term modulus;
-      * the bars run from the wall's face to where that moment falls to the mesh's share, then on by d or 12 phi (IS 456 Cl. 26.2.3.3), and not less than L_d.
+      * the bars run from the wall's face to where that moment falls to the mesh's share, then on by d or 12 phi, and not less than L_d (IS 456 Cl. 26.2.3.1 with 26.2.1, the general rule for curtailment).
     * Against the groundwater's uplift, the floor's own weight must exceed the uplift on it by 1.2: gamma_c t_f / (gamma_w h_u) >= 1.2. The floor does not span against the uplift. Where its weight falls short, a warning asks for a raft or for relief under the floor; neither is designed.
 304. **Flotation and the ground.**
     * Flotation: the empty tank's weight, against the uplift on the floor gamma_w h_u A_f with the groundwater at its highest (entered), at least 1.2, as commonly taken.
@@ -1756,6 +1760,135 @@ A tank resting on the ground (`rectangular_tank`): a ground service reservoir or
 * Shear with direct tension: whether tau_c is to be reduced for the tension. IS 456 Cl. 40.2.2 gives an increase for compression only (interpretation 302).
 * A fixed base on a floor taken as rigid, and the floor's rotation left out of the walls (interpretations 296, 303).
 * Part 4's tables against the walls solved together, for a single panel. The kernel's tests compare a long wall's middle and a square box with classical solutions (interpretation 296).
+
+### Circular water tank, engine 1.0.0: clauses taken
+
+A tank resting on the ground (`circular_tank`): a ground service reservoir or a sump of a circular plan. A reservoir of two or more compartments is as many tanks alike, the members of one design (D99). It designs the wall, the floor, and a dome with its ring beam. A flat roof is designed with the slab elements; here it only holds the wall's top or rests on it. The provisions the tank shares with the rectangular tank are the same code (`tank_sections.py`), and their interpretations (297 to 300, 302 to 304) hold for both.
+
+| Clause | Subject | Where |
+|---|---|---|
+| IS 3370 (Part 1) | M 30, the leanest reinforced concrete retaining a liquid | `is3370.LEAST_GRADE`, check `grade` |
+| IS 3370 (Part 1) | the unit weight of the liquid, 9.81 kN/m3 for water (entered) | input `liquid_kn_m3` |
+| IS 3370 (Part 1) | safety against flotation of the empty tank, at least 1.2, as commonly taken (interpretation 304) | `tank_sections.FLOTATION`, check `flotation` |
+| IS 3370 (Part 2) | the cover to every bar, 45 mm, the dome's bars at mid-thickness within it | `is3370.LEAST_COVER`, checks `cover`, `dome_cover` |
+| IS 3370 (Part 2) | the width of the cracks allowed: 0.2 mm, or 0.1 mm for an aggressive liquid or exposure | checks `*_crack`, `ring_crack`, `floor_tension_crack` |
+| IS 3370 (Part 2), its annex on crack widths | the concrete's stiffening between the cracks in flexure and in direct tension (interpretation 298) | `is3370.crack_width` |
+| IS 3370 (Part 2) | the bars' stress in service not above 0.8 f_y | `is3370.STEEL_STRESS`, checks `*_stress`, `ring_stress` |
+| IS 3370 (Part 2) | the least steel of each surface zone in each direction, and the zones (interpretation 299) | `is3370.surface_zones`, `least_steel`, checks `*_least` |
+| IS 3370 (Part 4) | the wall as a cylindrical shell, fixed or hinged at the base, by the theory of its tables for circular tanks; its tables are not read (interpretation 306) | `shells.solve` |
+| IS 456 Cl. 6.2.3.1 | E_c = 5000 sqrt(f_ck), halved for the crack widths (interpretation 298) and the dome's buckling (interpretation 308) | `is3370.long_term_ratio`, `design_dome` |
+| IS 456 Table 18 | gamma_f = 1.5 on the liquid, the earth and the roof's loads at collapse (interpretation 300) | `tank_sections.GAMMA_F` |
+| IS 456 Cl. 38.1, Annex G-1.1(b), (c) | flexure with direct tension at collapse, the moment about the bars within the limiting moment (interpretation 297); the ring beam's and the floor's direct tension at 0.87 f_y (interpretations 309, 310) | `is3370.tension_steel`, checks `*_collapse`, `*_mlim`, `ring_collapse`, `floor_tension` |
+| IS 456 Cl. 39.3 | the concrete alone in compression, 0.4 f_ck: the wall in ring compression and the dome (interpretations 307, 308) | checks `ring_compression`, `dome_stress` |
+| IS 456 Annex F | a_cr and the width's form (interpretation 298) | `is3370.a_cr`, `crack_width` |
+| IS 456 Cl. 40.2.1.1, Table 19 | shear at the wall's foot without shear reinforcement, with the slabs' factor k (interpretation 302) | `tank_sections.shear_of`, checks `*_shear` |
+| IS 456 Cl. 26.3.3(b)(1) | the wall's and the floor's bars not more than 3 d nor 300 mm apart | `tank_sections.LONGEST_SPACING`, checks `*_spacing` |
+| IS 456 Cl. 26.3.3(b)(2) | the dome's bars not more than 5 d nor 450 mm apart, d to its mid-thickness (interpretation 308) | check `dome_spacing` |
+| IS 456 Cl. 26.3.2 | the ring beam's bars at least phi, and the aggregate's size and 5 mm, apart clear (interpretation 309) | check `ring_spacing` |
+| IS 456 Cl. 26.5.2.1 | the dome's least steel, 0.12 per cent of its section each way (interpretation 308) | `DOME_LEAST`, check `dome_least` |
+| IS 456 Cl. 26.5.2.2 | no bar larger than an eighth of the thickness | `tank_sections.sizes_for`, `design_dome` |
+| IS 456 Cl. 26.5.1.5 | the ring beam's links (interpretation 309) | `design_ring` |
+| IS 456 Cl. 26.2.3.1, 26.2.1 | the extra bars at the wall's foot and the floor's edge carried d or 12 phi beyond where they are no longer needed, and not less than L_d (interpretations 303, 307) | `design_vertical`, `tank_sections.edge_bars` |
+| IS 456 Cl. 26.2.5.1(c) | laps of bars in direct tension, 2 L_d and not less than 30 phi (interpretation 311) | `circular_tank_detailing` |
+| IS 2502 | the schedule's bends and cutting lengths (interpretation 76) | `circular_tank_detailing.bar_schedule` |
+| IS 875 (Part 1) | the unit weights of the concrete and the earth (entered) | inputs |
+| IS 875 (Part 2) | the dome's imposed load not less than a curved roof's without access, as commonly published (interpretation 308) | `design_dome`, check `dome_imposed` |
+
+### Circular water tank: interpretations
+
+306. **The wall analysed as a cylindrical shell.**
+    * IS 3370 (Part 4)'s tables give a circular wall's ring tension and vertical moment at tenths of its height, for a fixed or hinged base and a free top, by the parameter H^2 / (D t). They come from the classical theory of thin cylindrical shells under an axisymmetric pressure. The engine solves the same theory exactly (`engineering/shells.py`) for any height and pressure, rather than reading the tables or interpolating in them.
+    * The equation is D w'''' + (E t / R^2) w = p, with D = E t^3 / [12 (1 - nu^2)] and Poisson's ratio 0.2. R is the radius of the wall's mid-surface, and the pressures are taken on it. With one material and one thickness, the forces do not depend on E.
+    * The height is cut where a pressure steps or bends: the liquid's surface, the ground and the groundwater. In each part, w is the pressure carried by the rings alone, p R^2 / (E t), plus four waves, two decaying from each end of the part, e^(-beta s) (A cos beta s + B sin beta s), with beta^4 = 3 (1 - nu^2) / (R t)^2. Their constants follow from the conditions at the foot and the top and from w, w', w'' and w''' continuous between the parts, solved as one set of equations.
+    * The foot is fixed (w = w' = 0) by a floor taken as rigid, hinged on it (w = M = 0), or free to slide on it (M = Q = 0). The floor's own turning under a fixed foot's moment is not worked back into the wall, which gives the greater moment at the foot.
+    * The top is free (M = Q = 0) under a dome on its ring beam, under a roof slab resting on the wall, or with no roof. A roof slab tied to the wall holds its top from moving, but not from turning (w = M = 0). The tie's greatest pull is given, in service and at collapse, for the slab's design.
+    * The forces follow from w:
+      * the ring tension N = E t w / R;
+      * the vertical moment M = -D w'', positive with the outer face in tension;
+      * the shear Q = dM/dx;
+      * the ring moment nu M, which puts the same face in tension as the vertical moment.
+    * The forces are read at 120 equal parts of the wall's height, a multiple of every number of bands.
+    * The joint of a hinged or sliding foot is not designed. A note gives a hinged joint's radial shear at collapse, for its dowels or key. A sliding joint's floor takes no thrust from the wall.
+    * The kernel is tested against Timoshenko's long tank with a fixed and with a hinged foot, the short wall as a cantilever and as a propped cantilever, the whole wall's equilibrium, and superposition and continuity at a step. The hand check integrates the equation step by step by Runge-Kutta, an independent method.
+307. **The wall's bars.**
+    * The hoop bars are outermost on both faces, in one to six bands of equal height up the wall. A band's bars are alike on both faces and over its height.
+    * A band is designed for every point within it, in each case and at each height read: the ring tension N with the ring moment nu M on each face. A ring compression is taken as no tension.
+    * Both faces share the ring tension. Each face is checked with its own moment and the other face's bars as the far layer, so the far face's bars count in the width of the cracks in direct tension (interpretations 297, 298).
+    * For each size, the widest spacing at which both faces pass is taken, in 10 mm steps from 100 mm to 3 d or 300 mm; of those, the one with the least steel. Where none passes, the largest size at 100 mm is taken, with a warning.
+    * The vertical bars are inside the hoops, uniform round each face. They are designed for the vertical moment alone: the wall's own weight, a compression, is not counted.
+    * Where a face's moment at the foot is the greatest on the wall, the foot's zone is the height up to which the moment falls from it. The main bars are designed for the points above the zone.
+    * Where the main bars do not pass the points within the zone, extra bars of one size go between them, the smallest that passes. They run from the floor to the height above which the main bars alone pass, the next height read, then on by d or 12 phi, and not less than L_d (IS 456 Cl. 26.2.3.1, 26.2.1).
+    * The shear at the foot is checked on the face in tension there (by the moment at the foot for a fixed foot, just above it for a hinged one), without shear reinforcement, as in interpretation 302. A sliding foot takes no shear.
+    * Each face's vertical bars are designed against the far face's least steel, then checked again with the far face's bars as chosen.
+    * Where the empty tank's earth puts the wall in ring compression, the concrete alone is checked at collapse: 1.5 N / t within 0.4 f_ck, IS 456 Cl. 39.3's share of the concrete in a short column, as commonly taken. The steel is not counted, and the wall's buckling under the ring compression is not worked.
+308. **The dome.**
+    * The dome is a spherical cap springing from the wall's mid-surface. Its rise is a tenth to a fifth of its span (entered). Its radius a = [(l/2)^2 + h^2] / (2 h) and the angle of its foot from the crown follow.
+    * Its forces are by the membrane theory, under its weight and finishes g per unit of its surface and an imposed load q per unit of its plan, compression negative:
+      * N_phi = -g a / (1 + cos phi) - q a / 2;
+      * N_theta = g a [1 / (1 + cos phi) - cos phi] - (q a / 2) cos 2 phi.
+    * With its foot at no more than 44 degrees from the crown, the dome is in compression both ways throughout, and no tension is worked in it.
+    * The bending near its foot, where the ring beam holds it, is not worked. A note asks for the dome to be thickened there and given bars, as is customary.
+    * The greatest of N_phi at the foot and N_theta at the foot and the crown is checked at collapse on the concrete alone, within 0.4 f_ck (IS 456 Cl. 39.3).
+    * Buckling: the pressure at collapse 1.5 (g + q) must be within a quarter of the classical critical pressure of a sphere (Zoelly's), p_cr = 2 E t^2 / [a^2 sqrt(3 (1 - nu^2))]. E is the long-term modulus E_c / 2, for the creep. The quarter allows for the shell's imperfections, as commonly taken for concrete domes.
+    * The imposed load is entered. It is checked to be not less than IS 875 (Part 2)'s for a curved roof without access, as commonly published: (0.75 - 0.52 gamma^2) kN/m2 with gamma = h / l, the rise over the span, and not less than 0.4. For the domes allowed (the chord from the springing to the crown sloping 11 to 22 degrees), this is 0.73 to 0.74 kN/m2.
+      * The engine as first built took 52 for 0.52, which gives the 0.4 for every dome allowed. It was corrected before the engine was released.
+    * The bars are one mesh both ways at mid-thickness, with as much steel meridionally as round the dome:
+      * the least steel of a slab, 0.12 per cent of the section each way (IS 456 Cl. 26.5.2.1);
+      * in T10 or T12, not more than an eighth of the thickness;
+      * at the widest spacing within 5 d and 450 mm (Cl. 26.3.3(b)(2)), with d to mid-thickness;
+      * with the cover to the bars at mid-thickness at least IS 3370's 45 mm.
+309. **The ring beam.**
+    * The dome's thrust at its foot, H = -N_phi cos phi_0, pulls the ring beam outward all round. The ring beam takes it alone, as a tie: T = H R in service, R being the wall's mid-surface radius. The wall's top beneath it is free, and the ring beam's hold on the dome's foot and the wall's top is not worked.
+    * Its bars go round its section, an even number and at least four. One is at each corner and the rest along its sides in proportion to their lengths, alike on opposite sides, inset by the cover and the links.
+    * They are checked for:
+      * the tension at collapse at 0.87 f_y (IS 456 Cl. 38.1);
+      * the width of the cracks in direct tension, with IS 3370's stiffening, and a_cr midway across the widest gap between neighbouring bars;
+      * the stress in service, within 0.8 f_y;
+      * the clear spacing (Cl. 26.3.2): at least phi, and the aggregate's size (20 mm) and 5 mm.
+    * For each size, 12 to 25 mm, the fewest bars that pass are taken; of those, the least steel. Where none passes, the most bars of the largest size that fit are taken, with a warning.
+    * The links are 10 mm at 0.75 d or 300 mm, whichever is less (Cl. 26.5.1.5), as for a beam. No shear is worked in the ring.
+    * The ring beam's own weight and the dome's bear on the wall and the floor.
+310. **The floor's tension.**
+    * A fixed or hinged foot pulls the floor's edge outward all round by the wall's shear there, V_0. Across the disc, this is a uniform direct tension, the same both ways: N = V_0, the plane stress of a disc pulled evenly at its edge.
+    * The greatest outward V_0 of the cases is taken. An inward thrust, a compression, is not worked, and a sliding foot puts no thrust in the floor.
+    * The two meshes together must carry the tension at collapse, at 0.87 f_y. Its cracks in direct tension are checked at each mesh's inner layer, the other mesh counting.
+    * Where the meshes do not pass at the least steel, both are raised by a tenth at a time, up to 25 times. A warning is given where even that does not pass.
+    * At the wall's foot, the floor's edge takes the base moment with this tension (interpretation 303).
+311. **The detailing and the take-off.**
+    * The hoop bars are outermost on each face: rings at the band's spacing or closer, the first half a spacing above the band's foot.
+      * A ring is in as many lengths of the 12 m stock as it needs, each joint lapped by 2 L_d and not less than 30 phi (IS 456 Cl. 26.2.5.1(c), the bars being in direct tension).
+      * The laps of neighbouring rings are staggered round the wall.
+    * The vertical bars are inside the hoops, spaced round each face at their spacing or closer.
+      * With the wall fixed at the floor, they stand on its bottom mesh: the inner face's with their feet outward to the floor's edge, and the outer face's with their feet inward along it by L_d, as at a rectangular tank's outer wall. Any extra bars at the foot are alike.
+      * Hinged on the floor or free to slide on it, they stop at the joint.
+      * Under a dome, they run on into the ring beam.
+    * The floor's meshes are straight chords both ways with the cover at the floor's edge, scheduled at their mean length. Any radial extra bars at the wall's foot are spaced along its inner face at the mesh's spacing: the top ones turned up the wall's outer face by L_d, the bottom ones run to the floor's edge.
+    * The dome's mesh is at mid-thickness. Each bar is an arc across the dome at its offset, its ends run into the ring beam by L_d, and it is scheduled at its mean length. Where longer than the stock, the bars are lapped by L_d and not less than 30 phi, since they carry no tension that is worked.
+    * The ring beam's bars are rings at its mean radius, lapped as the hoops, with closed links.
+    * The quantities are:
+      * the concrete of the wall, the floor, the dome and the ring beam;
+      * the formwork of both faces of the wall, the floor's edge, the dome's soffit, and the ring beam's sides and its soffit beyond the wall;
+      * the steel from the schedule;
+      * the levelling course, a disc wider than the floor by its margin;
+      * the excavation from the ground to the levelling course's underside, an exact frustum of a cone with the working space and the side slope;
+      * the backfill: the pit less the levelling course, the floor, and the wall with the space it encloses up to the ground (interpretation 121).
+    * The member's length is the tank's outside diameter.
+
+### Circular water tank: to cross-check against a printed copy
+
+* The clause numbers of IS 3370 (Parts 1 and 2) for each provision cited to a Part as a whole, as for the rectangular tank.
+* IS 3370 (Part 4)'s tables for circular tanks against the shell solved exactly (interpretation 306):
+  * the ring tension and the moment at tenths of the height, for a fixed and a hinged base with a free top, at the tabulated values of H^2 / (D t);
+  * whether the tables take D to the inside face or to the mid-surface (the sheet gives the parameter with D to the mid-surface), and the Poisson's ratio they assume.
+* IS 875 (Part 2)'s imposed load on a curved roof (interpretation 308): the form (0.75 - 0.52 gamma^2) kN/m2, the coefficient 0.52, gamma = h / l for a dome, and the least of 0.4.
+* The dome's buckling: a quarter of the classical pressure, with the long-term modulus E_c / 2, against the factors that texts on concrete shells give (interpretation 308).
+* The dome's least steel as a slab's, 0.12 per cent, rather than IS 3370 (Part 2)'s least steel of its surface zones: the dome holds no liquid (interpretation 308).
+* The ring beam's cracks in direct tension by the expression for a wall's section, with a_cr midway across the widest gap; and whether the limit of 0.2 mm applies to a member that does not retain the liquid (interpretation 309).
+* The hoop bars alike on both faces, the ring tension shared, rather than each face designed apart (interpretation 307).
+* The wall in ring compression on the concrete alone at 0.4 f_ck, with its buckling not worked (interpretation 307).
+* The earth at rest on the wall, K_0 = 1 - sin phi': a ring held by its hoops does not yield (interpretation 300).
+* IS 456 Cl. 26.2.3.2's conditions for stopping bars in a tension zone are not checked where the extra bars at the wall's foot and at the floor's edge stop. They are: the shear there within two-thirds of the section's, more stirrups, or the continuing bars twice the area needed (interpretations 303, 307). The same holds for the rectangular tank's floor.
+* The floor's thrust as a uniform tension across the disc: the floor is taken as rigid in its plane, and the ground's friction under it is not counted (interpretation 310).
 
 ## IS 1200, Method of measurement of building and civil engineering works; CPWD analysis of rates (estimation, EST-001 to EST-003)
 
