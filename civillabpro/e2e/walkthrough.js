@@ -2,7 +2,7 @@
 // crack width by calculation, revise it and compare the revisions with the screen and with each other, print it from the browser), a column, a circular column with a helix, a slab (its deflection calculated), a floor of slab panels (its deflection calculated),
 // isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a pile cap, a pile cap for columns in a line, a continuous beam (by coefficients and by elastic analysis, its deflection calculated), save, forecast a town's population
 // (water engineering) and save it, work out the water demand from it and save that, then the transmission main, the service reservoir and the intake well from that, design a distribution network (write it as an EPANET file, read a zone from one and widen its pipes),
-// select the pumps for the main (its figures taken into the form), import a schedule of rates,
+// select the pumps for the main (its figures taken into the form), design a rectangular water tank with the service reservoir's plan and levels, import a schedule of rates,
 // write a rate analysis, reprice it and see an estimate priced from it offered the new rate, write an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
 // the link, the reviewer sets a password from it) who issues it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
@@ -979,6 +979,49 @@ const ZONE_2 = [
     const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('[data-ribbon="pdf"]').click()]);
     await dl.saveAs(`${out}/export-pump-selection.pdf`);
     console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-pump-selection.pdf`).size);
+  }
+
+  step('structural: the rectangular water tank, its plan and levels taken from the service reservoir saved (STR-024)');
+  await page.locator('[data-ribbon="project"]').click();
+  await page.getByRole('link', { name: /New RCC rectangular water tank/ }).click();
+  await page.getByLabel('Tank mark', { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByText('95 of 95 checks OK').first().waitFor({ timeout: 30000 });
+  // the plan and the levels fill the fields the reservoir's figures name (D97), taken only from a rectangular one on the ground
+  await page.getByLabel('Length of a compartment', { exact: true }).fill('30'); // replaced by the reservoir's length when it is taken
+  await page.getByRole('button', { name: 'Take from a service reservoir' }).click();
+  await page.getByRole('radio', { name: /Sahyadri Nagar MBR, R0/ }).check();
+  await page.getByRole('button', { name: 'Take the figures' }).click();
+  await page.getByRole('alert').filter({ hasText: 'The figures of Service reservoir Sahyadri Nagar MBR R0 taken' }).waitFor({ timeout: 15000 });
+  {
+    const taken = [];
+    for (const label of ['Compartments', 'Length of a compartment', 'Width of a compartment', 'Full supply level', 'Ground outside the tank',
+      'Source of the plan and levels']) taken.push(await page.getByLabel(label, { exact: true }).inputValue());
+    if (taken.join('|') !== '2|32.7|21.8|610|606|Service reservoir Sahyadri Nagar MBR R0') throw new Error(`the reservoir's figures were not taken: ${taken}`);
+  }
+  await page.getByText('95 of 95 checks OK').first().waitFor({ timeout: 30000 });
+  await page.getByLabel('Outer walls', { exact: true }).fill('200'); // too thin for 4.8 m of water: no bars pass the outer walls' inner faces
+  await page.getByText('87 of 95 checks OK').first().waitFor({ timeout: 30000 });
+  await page.getByText(/Not OK/).first().waitFor({ timeout: 15000 });
+  await page.getByLabel('Outer walls', { exact: true }).fill('450');
+  await page.getByText('95 of 95 checks OK').first().waitFor({ timeout: 30000 });
+  await page.getByText('Charts', { exact: true }).first().click();
+  await page.getByRole('img', { name: /Vertical moment up the walls, Sahyadri Nagar MBR/ }).first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  await shot('24-rectangular-tank-charts');
+  await page.getByText('Section A-A across the compartments', { exact: true }).first().click();
+  await page.waitForTimeout(600);
+  await shot('25-rectangular-tank-section');
+  await page.getByText('Calculation', { exact: true }).first().click();
+  await page.getByRole('heading', { name: /The walls analysed as plates/ }).first().scrollIntoViewIfNeeded({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  await shot('26-rectangular-tank-calculation');
+  await page.keyboard.press('Control+s');
+  await page.waitForURL('**/designs/*', { timeout: 10000 });
+  await page.getByText(/saved/i).first().waitFor();
+  for (const [id, ext] of [['pdf', '.pdf'], ['xlsx', '.xlsx'], ['dxf', '.dxf']]) {
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.locator(`[data-ribbon="${id}"]`).click()]);
+    await dl.saveAs(`${out}/export-rectangular-tank${ext}`);
+    console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-rectangular-tank${ext}`).size);
   }
 
   step('quantity estimation: a schedule of rates, a rate analysis and an estimate');
