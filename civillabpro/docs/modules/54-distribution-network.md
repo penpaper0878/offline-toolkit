@@ -1,6 +1,6 @@
 # Module note: distribution network (WAT-030)
 
-Built 30 December 2026. The sixth element of water engineering (phase 3), the **Distribution network** (`distribution_network`, engine 1.0.0). It is the network of pipes that carries the water from the service reservoirs to the junctions of a zone, looped or branched. It works out:
+Built 30 December 2026; engine 1.1.0 on 31 December 2026 (WAT-040, note 55: text IDs, draws entered and a C for any pipe, up to 20 reservoirs, 3,000 junctions and 4,000 pipes, read from an EPANET file and written as one). The sixth element of water engineering (phase 3), the **Distribution network** (`distribution_network`, engine 1.0.0). It is the network of pipes that carries the water from the service reservoirs to the junctions of a zone, looped or branched. It works out:
 * the draw at each junction at the peak of the design year, its population's share of the network's peak flow;
 * the heads at the junctions and the flows in the pipes, by the gradient method (Todini and Pilati), each pipe's loss by Hazen-Williams;
 * the residual head at every junction, checked against the least for the storeys served;

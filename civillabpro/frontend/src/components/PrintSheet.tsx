@@ -113,7 +113,7 @@ export function PrintSheet({ spec, values, result, meta, notReady }: {
           </table>
 
           <h2 className={h2}>Calculation</h2>
-          <CalcSheet sheet={result.sheet} />
+          <CalcSheet sheet={result.sheet} all />
 
           <h2 className={`${h2} clp-print-break`}>Checks</h2>
           <ChecksTable sheet={result.sheet} />

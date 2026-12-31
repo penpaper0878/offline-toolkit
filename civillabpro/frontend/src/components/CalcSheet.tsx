@@ -5,6 +5,7 @@ import WarningAmberOutlined from "@mui/icons-material/WarningAmberOutlined";
 import type { Check, Flag, Sheet, TableItem } from "../api/types";
 import { fmt } from "../lib/format";
 import { Fx, fxNodes, Unit } from "./Fx";
+import { Pager, usePaging } from "./Pager";
 import { RefLink } from "./Standards";
 import { Utilisation } from "./Status";
 
@@ -32,10 +33,14 @@ export function Verdict({ ok }: { ok: boolean }) {
     : <span className="inline-flex items-center gap-1 font-semibold text-[var(--clp-bad)]"><ErrorIcon sx={{ fontSize: 15 }} />Not OK</span>;
 }
 
+/** Rows of a table of results shown at a time: a network of thousands of pipes is paged (WAT-040); the report prints them all. */
+export const RESULT_ROWS = 100;
+
 /** A table of results (the nodes or pipes of a network): a column for each figure with its unit, the numbers to their decimals,
- * a dash for none; wider than the panel, it scrolls across. */
-function ResultsTable({ table }: { table: TableItem }) {
+ * a dash for none; wider than the panel, it scrolls across; longer than a page, it is paged. */
+function ResultsTable({ table, all }: { table: TableItem; all?: boolean }) {
   const cell = "px-2 text-right whitespace-nowrap";
+  const paging = usePaging(table.rows.length, all ? Math.max(1, table.rows.length) : RESULT_ROWS);
   return (
     <div className="col-span-2 min-w-0">
       <div>{fxNodes(table.title, true)}</div>
@@ -51,20 +56,22 @@ function ResultsTable({ table }: { table: TableItem }) {
             </tr>
           </thead>
           <tbody>
-            {table.rows.map((row, r) => (
-              <tr key={r} className="border-b border-[var(--clp-border)] last:border-0">
+            {table.rows.slice(paging.start, paging.end).map((row, r) => (
+              <tr key={paging.start + r} className="border-b border-[var(--clp-border)] last:border-0">
                 {row.map((v, j) => <td key={j} className={`${cell} py-0.5`}>{fmt(v, table.columns[j]?.dp ?? 2)}</td>)}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      <div className="mt-1"><Pager paging={paging} label={table.title} /></div>
     </div>
   );
 }
 
-/** The calculation as the engine recorded it: one row per formula line, with its clause, one per check, and the tables of results. */
-export function CalcSheet({ sheet }: { sheet: Sheet }) {
+/** The calculation as the engine recorded it: one row per formula line, with its clause, one per check, and the tables of results,
+ * paged on screen; ``all`` shows every row of them (the print version). */
+export function CalcSheet({ sheet, all }: { sheet: Sheet; all?: boolean }) {
   return (
     <div className="p-3 flex flex-col gap-3">
       <Flags flags={sheet.flags} />
@@ -77,7 +84,7 @@ export function CalcSheet({ sheet }: { sheet: Sheet }) {
               <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto] @xl:grid-cols-[168px_minmax(0,1fr)_auto] gap-x-3 px-2 py-1.5 border-b border-[var(--clp-border)] last:border-0">
                 <div className="col-span-2 @xl:col-span-1 text-[11px] text-[var(--clp-ink-3)]"><RefLink text={it.ref} /></div>
                 {it.kind === "table" ? (
-                  <ResultsTable table={it} />
+                  <ResultsTable table={it} all={all} />
                 ) : it.kind === "step" ? (
                   <>
                     <div className="min-w-0">

@@ -149,7 +149,17 @@ export interface SchemaProp {
   items?: { properties?: Record<string, SchemaProp>; description?: string }; minItems?: number; maxItems?: number;
   /** A table that can be filled from another design saved in the project (D94). */
   import_from?: ImportFrom;
+  /** Text to match (an ID), and what to say of text that does not. */
+  pattern?: string; invalid?: string;
+  /** A table's column that names its row: blank, the row's number. */
+  row_label?: boolean;
+  /** False for a field kept for another use (a network's map, for its EPANET file), which the report does not print. */
+  report?: boolean;
 }
+/** A file an element reads its inputs from, or writes a saved revision as (D96). */
+export interface FileFormat { format: string; title: string; extensions: string[]; suffix: string }
+/** A file read: the inputs to merge into the design's, lines saying what was read, and what was left out or taken otherwise. */
+export interface FileRead { values: Record<string, unknown>; summary: string[]; notes: string[] }
 /** Where a table's rows can be taken from: designs of this type, a column of the rows from each list in their data, and the field
  * that records which design they came from (D94). */
 export interface ImportFrom { element_type: string; title: string; columns: Record<string, string>; note?: string }
@@ -161,6 +171,8 @@ export interface ElementSpec {
   /** A structural member: the number of members and their marks, a bar schedule, quantities and a drawing. A calculation (a population
    * forecast) has none of these. */
   member: boolean;
+  /** The files its inputs can be read from, and a saved revision written as (an EPANET network, D96). */
+  imports?: FileFormat[]; exports?: FileFormat[];
 }
 
 export interface DesignSummary {

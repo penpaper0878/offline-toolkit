@@ -2,6 +2,8 @@ import ArticleOutlined from "@mui/icons-material/ArticleOutlined";
 import DescriptionOutlined from "@mui/icons-material/DescriptionOutlined";
 import DesignServicesOutlined from "@mui/icons-material/DesignServicesOutlined";
 import DashboardCustomizeOutlined from "@mui/icons-material/DashboardCustomizeOutlined";
+import FileDownloadOutlined from "@mui/icons-material/FileDownloadOutlined";
+import FileUploadOutlined from "@mui/icons-material/FileUploadOutlined";
 import PictureAsPdfOutlined from "@mui/icons-material/PictureAsPdfOutlined";
 import PrintOutlined from "@mui/icons-material/PrintOutlined";
 import RestoreOutlined from "@mui/icons-material/RestoreOutlined";
@@ -17,9 +19,10 @@ import { createPortal, flushSync } from "react-dom";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError, download } from "../api/client";
 import { useCalculation, useDesign, useElements, useInvalidatingMutation, useOrgLogo, useProject } from "../api/hooks";
-import type { Design, DesignResult, DrawingView, ElementSpec, ImportFrom } from "../api/types";
+import type { Design, DesignResult, DrawingView, ElementSpec, FileFormat, ImportFrom } from "../api/types";
 import { CalcSheet, ChecksTable, Flags } from "../components/CalcSheet";
 import { DrawingCanvas } from "../components/DrawingCanvas";
+import { FileImportDialog, importFile, type FileOutcome } from "../components/FileImport";
 import { Unit } from "../components/Fx";
 import { PropertyGrid, tableColumns, validateAll, type Values } from "../components/PropertyGrid";
 import { takenFrom, TakeFromDialog, takeRows } from "../components/TakeFrom";
@@ -160,7 +163,8 @@ function defaultLayout(dock: DockviewApi, member = true) {
     dock.addPanel({ id: "charts", component: "charts", title: "Charts", position: { referencePanel: "properties", direction: "right" } });
     dock.addPanel({ id: "calculation", component: "calculation", title: "Calculation", position: { referencePanel: "charts", direction: "below" } });
     dock.addPanel({ id: "checks", component: "checks", title: "Checks", position: { referencePanel: "calculation", direction: "within" }, inactive: true });
-    dock.getPanel("properties")?.group.api.setSize({ width: 340 });
+    // wider than a member's: its tables have more columns (a network's pipes: their IDs, ends, sizes and C)
+    dock.getPanel("properties")?.group.api.setSize({ width: 400 });
     dock.getPanel("charts")?.group.api.setSize({ height: Math.max(340, Math.round(dock.height * 0.56)) });
     return;
   }
@@ -263,6 +267,30 @@ export function DesignWorkspacePage() {
     notify(`${prop.title ?? key} taken from ${source}`, "success");
   }, [spec, values, notify]);
 
+  // A file read into the inputs (an EPANET network, D96): the values it gives replace those on screen, to be saved as any change.
+  const picker = useRef<HTMLInputElement>(null);
+  const picking = useRef<FileFormat | null>(null);
+  const [outcome, setOutcome] = useState<FileOutcome | null>(null);
+  const [reading, setReading] = useState(false);
+  const pick = useCallback((format: FileFormat) => {
+    picking.current = format;
+    if (picker.current) { picker.current.accept = format.extensions.join(","); picker.current.click(); }
+  }, []);
+  const readFile = useCallback(async (file: File | undefined) => {
+    const format = picking.current;
+    if (!file || !format || !spec) return;
+    setReading(true);
+    try {
+      const got = await importFile(spec.type, format, file);
+      if ("read" in got) setValues((v) => (v ? { ...v, ...got.read.values } : v));
+      setOutcome(got);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setReading(false);
+    }
+  }, [spec, fail]);
+
   const save = useInvalidatingMutation(async () => {
     if (!values || !spec) throw new Error("Nothing to save.");
     if (designId) return api<Design>(`/designs/${designId}`, { method: "PUT", body: { name, inputs: values } });
@@ -283,7 +311,7 @@ export function DesignWorkspacePage() {
   }, [canSave, save, notify, designId, navigate, fail]);
 
   const issued = !!designId && !dirty; // exports always describe a saved revision
-  const doExport = useCallback((file: string) => { download(`/designs/${designId}/${file}`, file).catch(fail); }, [designId, fail]);
+  const doExport = useCallback((file: string, name = file) => { download(`/designs/${designId}/${file}`, name).catch(fail); }, [designId, fail]);
   const dockRef = useRef<DockviewApi | null>(null);
   const titlesRef = useRef("");
   const member = spec?.member ?? true;
@@ -299,6 +327,11 @@ export function DesignWorkspacePage() {
     { title: "File", actions: [
       { id: "save", label: designId ? "Save revision" : "Save", icon: <SaveOutlined />, onClick: doSave, disabled: !canSave, shortcut: "Ctrl S", primary: true },
       { id: "revert", label: "Revert", icon: <RestoreOutlined />, onClick: () => baseline && setValues({ ...baseline }), disabled: !dirty || !designId, hint: "Discard changes since the last save" },
+      ...(spec?.imports ?? []).map((f) => ({
+        id: `import-${f.format}`, label: `Import ${(f.extensions[0] ?? f.format).replace(".", "").toUpperCase()}`, icon: <FileUploadOutlined />, onClick: () => pick(f),
+        disabled: readOnly || reading,
+        hint: `Read the inputs from an ${f.title}: what the file holds replaces the inputs on screen, the others are kept, and nothing is saved until you save`,
+      })),
     ] },
     { title: "Issue", actions: [
       { id: "pdf", label: "Report PDF", icon: <PictureAsPdfOutlined />, onClick: () => doExport("report.pdf"), disabled: !issued, hint: exportHint ?? "Calculation report, A4", shortcut: "Alt R" },
@@ -308,6 +341,10 @@ export function DesignWorkspacePage() {
         { id: "xlsx", label: "BBS Excel", icon: <TableChartOutlined />, onClick: () => doExport("bbs.xlsx"), disabled: !issued || !saved.data?.result.bbs, hint: exportHint ?? "Bar bending schedule" },
         { id: "dxf", label: "Drawing DXF", icon: <DesignServicesOutlined />, onClick: () => doExport("drawing.dxf"), disabled: !issued || !saved.data?.result.drawing, hint: exportHint ?? "Reinforcement drawing for CAD" },
       ] : []),
+      ...(spec?.exports ?? []).map((f) => ({
+        id: `export-${f.format}`, label: `${f.title.split(" ")[0]} file`, icon: <FileDownloadOutlined />,
+        onClick: () => doExport(`export/${f.format}`, `${spec?.type ?? "design"}${f.suffix}`), disabled: !issued, hint: exportHint ?? `The saved revision as an ${f.title}`,
+      })),
       { id: "print", label: "Print", icon: <PrintOutlined />, onClick: () => window.print(), disabled: !result, shortcut: "Ctrl P",
         hint: issued ? "Print the saved revision from the browser" : "Print the calculation on screen, marked as a trial: it is not saved" },
     ] },
@@ -319,7 +356,7 @@ export function DesignWorkspacePage() {
       { id: "layout", label: "Reset layout", icon: <DashboardCustomizeOutlined />, onClick: resetLayout },
       { id: "project", label: "Project", icon: <DescriptionOutlined />, onClick: () => navigate(`/projects/${projectId}`) },
     ] },
-  ], [designId, canSave, dirty, issued, canApprove, doSave, doExport, projectId, saved.data, baseline, !!result, member]);
+  ], [designId, canSave, dirty, issued, canApprove, doSave, doExport, projectId, saved.data, baseline, !!result, member, spec, readOnly, reading, pick]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -415,12 +452,14 @@ export function DesignWorkspacePage() {
           {calc.isError && valid && <div className="mt-1 text-xs text-[var(--clp-bad)]" role="alert">{(calc.error as Error).message}</div>}
           {result?.status === "stopped" && <div className="mt-2"><Flags flags={result.sheet.flags.filter((f) => f.level === "error")} /></div>}
         </div>
-        <div className="h-0.5 shrink-0">{calc.isFetching && <LinearProgress sx={{ height: 2 }} />}</div>
+        <div className="h-0.5 shrink-0">{(calc.isFetching || reading) && <LinearProgress sx={{ height: 2 }} />}</div>
         <div className="flex-1 min-h-0">
           <DockviewReact className="clp-dock" theme={dark ? themeDark : themeLight} components={PANELS} onReady={onReady} />
         </div>
       </div>
       {printed}
+      <input ref={picker} type="file" hidden aria-label="File to import" onChange={(e) => { void readFile(e.target.files?.[0]); e.target.value = ""; }} />
+      {outcome && <FileImportDialog outcome={outcome} onClose={() => setOutcome(null)} />}
     </Ctx.Provider>
   );
 }

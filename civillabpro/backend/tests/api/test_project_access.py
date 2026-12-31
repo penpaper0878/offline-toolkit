@@ -45,6 +45,8 @@ def closed(client, team, project):
     assert r.status_code == 201, r.text
     team["outsider"] = login(client, "outsider@sahyadri.example")
     d = client.post(f"/api/v1/projects/{pid}/designs", headers=team["engineer"], json={"element_type": "beam", "name": "B1", "inputs": {}}).json()
+    net = client.post(f"/api/v1/projects/{pid}/designs", headers=team["engineer"],
+                      json={"element_type": "distribution_network", "name": "Zone 1", "inputs": {}}).json()
     est = client.post(f"/api/v1/projects/{pid}/estimates", headers=team["engineer"], json={"title": "Foundations"}).json()
     assert client.put(f"/api/v1/estimates/{est['id']}", headers=team["engineer"], json={"title": "Foundations", "doc": DOC}).status_code == 200
     assert client.post(f"/api/v1/estimates/{est['id']}/issue", headers=team["reviewer"]).status_code == 200
@@ -69,7 +71,7 @@ def closed(client, team, project):
     assert r.status_code == 200, r.text
     return {"project_id": pid, "design_id": d["id"], "estimate_id": est["id"], "entry_id": m.json()["id"], "bill_id": b.json()["id"], "rev": "0",
             "file_id": f.json()["id"], "document_id": doc.json()["id"], "revision_id": doc.json()["current"]["id"], "transmittal_id": t.json()["id"],
-            "users": users}
+            "network_id": net["id"], "fmt": "epanet", "users": users}
 
 
 def _scoped_routes():
@@ -81,12 +83,14 @@ def _scoped_routes():
 
 
 def _call(client, headers, method, path, names, values):
+    if "fmt" in names:  # a design written as a file: the network, which writes EPANET files (a beam writes none)
+        values = {**values, "design_id": values["network_id"]}
     url = path.format(**{n: values[n] for n in names})
     return client.request(method.upper(), url, headers=headers, json={} if method in BODY else None)
 
 
 def test_every_route_of_a_restricted_project_answers_a_non_member_as_for_a_record_that_does_not_exist(client, team, closed):
-    nowhere = {**{k: str(uuid.uuid4()) for k in SCOPED}, "rev": "0"}
+    nowhere = {**{k: str(uuid.uuid4()) for k in SCOPED}, "rev": "0", "fmt": "epanet", "network_id": str(uuid.uuid4())}
     routes = list(_scoped_routes())
     assert len(routes) >= 60  # the walk reaches every project-scoped route, not a chosen few
     for method, path, names in routes:
@@ -120,7 +124,7 @@ def test_lists_counts_search_and_the_audit_leave_the_project_out(client, team, c
         assert client.get("/api/v1/search", headers=h, params={"q": "B1"}).json() == []
         s = client.get("/api/v1/dashboard/summary", headers=h).json()
         assert (s["projects"]["total"], s["designs"]["total"], s["recent_designs"]) == (0, 0, [])
-        assert all(a["entity_id"] not in (pid, closed["design_id"], closed["estimate_id"]) for a in s["activity"])
+        assert all(a["entity_id"] not in (pid, closed["design_id"], closed["network_id"], closed["estimate_id"]) for a in s["activity"])
         assert sum(day["count"] for day in s["design_activity"]) == 0
     log = client.get("/api/v1/users/audit", headers=team["reviewer"]).json()
     assert {"user.created", "organization.created"} <= {e["action"] for e in log}
@@ -130,7 +134,7 @@ def test_lists_counts_search_and_the_audit_leave_the_project_out(client, team, c
         h = team[who]
         assert client.get("/api/v1/projects", headers=h).json()["total"] == 1
         assert [x["kind"] for x in client.get("/api/v1/search", headers=h, params={"q": "B1"}).json()] == ["design"]
-        assert client.get("/api/v1/dashboard/summary", headers=h).json()["designs"]["total"] == 1
+        assert client.get("/api/v1/dashboard/summary", headers=h).json()["designs"]["total"] == 2  # the beam and the network
     assert client.get("/api/v1/projects", headers=team["owner"]).json()["items"][0]["restricted"] is True
     audit = client.get("/api/v1/users/audit", headers=team["admin"]).json()
     assert audit[0]["action"] == "project.access_changed" and audit[0]["summary"] == "Access to SC-2026-014: members only, 1 members"

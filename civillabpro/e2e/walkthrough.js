@@ -1,7 +1,7 @@
 // End-to-end walkthrough in a real browser: register, create a project and edit its settings, design a beam (check its deflection and
 // crack width by calculation, revise it and compare the revisions with the screen and with each other, print it from the browser), a column, a circular column with a helix, a slab (its deflection calculated), a floor of slab panels (its deflection calculated),
 // isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a pile cap, a pile cap for columns in a line, a continuous beam (by coefficients and by elastic analysis, its deflection calculated), save, forecast a town's population
-// (water engineering) and save it, work out the water demand from it and save that, then the transmission main, the service reservoir and the intake well from that, design a distribution network, import a schedule of rates,
+// (water engineering) and save it, work out the water demand from it and save that, then the transmission main, the service reservoir and the intake well from that, design a distribution network (write it as an EPANET file, read a zone from one and widen its pipes), import a schedule of rates,
 // write a rate analysis, reprice it and see an estimate priced from it offered the new rate, write an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
 // the link, the reviewer sets a password from it) who issues it, measure work and have it checked,
 // prepare a running account bill and have the reviewer pass it, revise and compare the estimate, load the standards library and open a
@@ -86,6 +86,80 @@ const out = process.argv[2] || '.';
 const BASE = process.argv[3] || process.env.BASE || 'http://127.0.0.1:5173';
 const errors = [];
 let browser = null;
+// An illustrative zone of the town as an EPANET model holds it (WAT-040): made up for this walkthrough.
+const ZONE_2 = [
+  '[TITLE]',
+  "Sahyadri Nagar zone 2, from the town's EPANET model",
+  'An illustrative network made up for this walkthrough',
+  '',
+  '[JUNCTIONS]',
+  ';ID   Elev   Demand  Pattern',
+  ' J-1  584.0  1.8     DAY',
+  ' J-2  582.5  2.4     DAY',
+  ' J-3  581.0  2.1     DAY',
+  ' J-4  583.0  1.6     DAY',
+  ' J-5  579.5  2.8     DAY',
+  ' J-6  580.0  2.2     DAY',
+  ' J-7  578.5  1.9     DAY',
+  ' J-8  577.0  2.6     DAY',
+  ' J-9  576.5  1.4     DAY',
+  '',
+  '[RESERVOIRS]',
+  ';ID   Head',
+  ' ESR-1 614.0',
+  '',
+  '[TANKS]',
+  ';ID   Elev   Init  Min  Max  Diam  MinVol',
+  ' ESR-2 597.0 3.0   1.5  5.0  14    0',
+  '',
+  '[PIPES]',
+  ';ID    Node1  Node2  Length  Diam  Rough  Minor  Status',
+  ' P-1   ESR-1  J-1    900     250   130    0      Open',
+  ' P-2   J-1    J-2    420     200   130    0      Open',
+  ' P-3   J-2    J-3    380     150   130    0      Open',
+  ' P-4   J-1    J-4    400     200   130    0      Open',
+  ' P-5   J-2    J-5    410     150   130    0      Open',
+  ' P-6   J-4    J-5    450     150   130    0      Open',
+  ' P-7   J-3    J-6    360     150   130    0      Open',
+  ' P-8   J-5    J-6    390     150   130    0      Open',
+  ' P-9   J-5    J-8    430     150   130    0      Open',
+  ' P-10  J-6    J-7    350     100   130    0      Open',
+  ' P-11  J-7    J-8    370     100   130    0      Closed',
+  ' P-12  J-8    J-9    300     100   130    0      Open',
+  ' P-13  ESR-2  J-7    650     200   130    0.5    Open',
+  '',
+  '[PATTERNS]',
+  ';ID   Multipliers',
+  ' DAY  0.6 0.5 0.5 0.6 0.9 1.6 2.2 2.0 1.6 1.2 1.0 0.9',
+  ' DAY  0.9 0.8 0.8 0.9 1.1 1.5 1.9 1.8 1.3 1.0 0.8 0.7',
+  '',
+  '[TIMES]',
+  ' Duration           24:00',
+  ' Hydraulic Timestep 1:00',
+  ' Pattern Timestep   1:00',
+  '',
+  '[OPTIONS]',
+  ' Units      LPS',
+  ' Headloss   H-W',
+  ' Pattern    DAY',
+  '',
+  '[COORDINATES]',
+  ';Node  X       Y',
+  ' ESR-1  0      1000',
+  ' ESR-2  1500   -300',
+  ' J-1    700    900',
+  ' J-2    1100   900',
+  ' J-3    1450   900',
+  ' J-4    700    500',
+  ' J-5    1100   500',
+  ' J-6    1450   500',
+  ' J-7    1450   100',
+  ' J-8    1100   100',
+  ' J-9    1100   -200',
+  '',
+  '[END]',
+].join('\n') + '\n';
+
 (async () => {
   browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(process.env.DSF || 1), acceptDownloads: true, colorScheme: 'light' });
@@ -814,7 +888,7 @@ let browser = null;
     // the section's heading at the top of the panel, so the table's title and columns show
     await page.getByRole('heading', { name: 'Pipes', exact: true }).first().evaluate((e) => e.scrollIntoView({ block: 'start' }));
     const first = await table.getByRole('row').nth(1).textContent();
-    if (!/^112300300\.01,50056\.220\.80/.test(first)) throw new Error(`the first pipe's row reads ${first}`);
+    if (!/^112300300\.01401,50056\.220\.80/.test(first)) throw new Error(`the first pipe's row reads ${first}`);
   }
   await page.waitForTimeout(600);
   await shot('21-distribution-network');
@@ -825,6 +899,43 @@ let browser = null;
     const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('[data-ribbon="pdf"]').click()]);
     await dl.saveAs(`${out}/export-distribution-network.pdf`);
     console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-distribution-network.pdf`).size);
+  }
+
+  step('water engineering: the network written as an EPANET file, and a zone read from one (WAT-040)');
+  {
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('[data-ribbon="export-epanet"]').click()]);
+    await dl.saveAs(`${out}/export-distribution-network.inp`);
+    const inp = require('fs').readFileSync(`${out}/export-distribution-network.inp`, 'utf8');
+    if (!/^\[TITLE\]\n/.test(inp) || !inp.includes('\n[JUNCTIONS]\n') || !inp.includes('\n[END]\n')) throw new Error(`the EPANET file reads ${inp.slice(0, 300)}`);
+    if (!/^distribution_network_.*_R0\.inp$/.test(dl.suggestedFilename())) throw new Error(`the EPANET file is named ${dl.suggestedFilename()}`);
+    console.log('download', dl.suggestedFilename(), inp.length);
+  }
+  {
+    // an illustrative zone of the town as its EPANET model holds it: a day's pattern of demand, a tank, a closed pipe and two pipes of
+    // 100 mm, below the least size for the town
+    const zonePath = `${out}/zone-2.inp`;
+    require('fs').writeFileSync(zonePath, ZONE_2);
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 10000 }), page.locator('[data-ribbon="import-epanet"]').click()]);
+    await chooser.setFiles(zonePath);
+    const dialog = page.getByRole('dialog', { name: 'EPANET network (INP) read' });
+    await dialog.waitFor({ timeout: 15000 });
+    await dialog.getByText('9 junctions, 2 reservoirs (1 tank among them) and 12 pipes', { exact: true }).waitFor();
+    await dialog.getByText(/^Each junction's draw at 6:00 into the 24:00 simulation, the period of greatest demand: 41\.36 L\/s together$/).waitFor();
+    await dialog.getByText('Left out: pipe P-11, closed.', { exact: true }).waitFor();
+    await page.getByText('Least residual head, junction J-7', { exact: true }).first().waitFor({ timeout: 15000 });
+    await page.getByText(/Not OK/).first().waitFor({ timeout: 15000 });
+    await page.waitForTimeout(600);
+    await shot('22-epanet-import');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await page.getByText('Pipes P-10 and P-12 are smaller than the least size of 150 mm for the town.').first().waitFor({ timeout: 15000 });
+    const pipes = page.getByRole('table', { name: 'Pipes', exact: true });
+    if (await pipes.getByLabel('Pipe, row 11').inputValue() !== 'P-12') throw new Error('the closed pipe P-11 was not left out');
+    for (const row of [10, 11]) await pipes.getByLabel(`Nominal, row ${row}`).fill('150');
+    await pipes.getByLabel('Nominal, row 11').press('Tab');
+    await page.getByText('4 of 4 checks OK').first().waitFor({ timeout: 15000 });
+    await page.getByText('Least residual head, junction J-7', { exact: true }).first().waitFor({ timeout: 15000 });
+    await page.keyboard.press('Control+s');
+    await page.getByText('Saved as revision R1').first().waitFor({ timeout: 15000 });
   }
 
   step('quantity estimation: a schedule of rates, a rate analysis and an estimate');

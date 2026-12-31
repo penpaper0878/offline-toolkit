@@ -18,7 +18,8 @@ The manual's clause numbers for distribution are not confirmed: its values are c
 Engine 1.1.0 (WAT-040) takes a network as EPANET holds one, so that an EPANET file can be imported and exported (``epanet.py``):
 nodes named by text IDs, pipes by IDs of their own (blank: the row number), a Hazen-Williams C for any pipe (blank: the network's),
 a draw entered at any junction (blank: its population's share; a negative draw an inflow), the nodes' coordinates on a map (for the
-export only), and up to 20 reservoirs, 3,000 junctions and 3,000 pipes. A design of 1.0.0, its nodes whole numbers, reads the same.
+export only), and up to 20 reservoirs, 3,000 junctions and 4,000 pipes, a network of many long loops refused before it is solved
+(D96). A design of 1.0.0, its nodes whole numbers, reads the same.
 
 Worked example (the defaults): zone 1 of Sahyadri Nagar, 10,000 persons in 2058, 30 years after 2028, fed from the master balancing
 reservoir at its lowest water level, 605.5 m (WAT-020), by a 1.5 km main of DN 300 into four loops of ductile iron pipes of DN 150

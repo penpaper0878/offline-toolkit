@@ -8,6 +8,7 @@ import Tooltip from "@mui/material/Tooltip";
 import { useState } from "react";
 import type { ImportFrom, SchemaProp } from "../api/types";
 import { Unit } from "./Fx";
+import { Pager, usePaging } from "./Pager";
 
 export type Values = Record<string, unknown>;
 type Row = Record<string, unknown>;
@@ -27,22 +28,37 @@ export function tableColumns(p: SchemaProp): [string, SchemaProp][] | null {
   return c.type === "array" && c.items?.properties ? Object.entries(c.items.properties) : null;
 }
 
+/** Rows a table shows at a time (WAT-040): a network's thousands of pipes are paged. */
+export const PAGE_ROWS = 50;
+
+const patterns = new Map<string, RegExp>();
+/** A text field's pattern, compiled once for the thousands of cells of a network that share it. */
+function pattern(source: string): RegExp {
+  let re = patterns.get(source);
+  if (!re) { re = new RegExp(source); patterns.set(source, re); }
+  return re;
+}
+
+/** The first row of a table that breaks a limit, and how: its index from nought, or null for a limit of the table itself. */
+export function tableError(p: SchemaProp, value: unknown): { row: number | null; message: string } | null {
+  const c = core(p);
+  const cols = tableColumns(p) ?? [];
+  const rows = Array.isArray(value) ? (value as Row[]) : [];
+  if (c.minItems !== undefined && rows.length < c.minItems) return { row: null, message: `At least ${c.minItems} rows.` };
+  if (c.maxItems !== undefined && rows.length > c.maxItems) return { row: null, message: `At most ${c.maxItems.toLocaleString("en-IN")} rows.` };
+  for (const [i, row] of rows.entries()) {
+    for (const [k, col] of cols) {
+      const e = validateField(col, row?.[k]);
+      if (e) return { row: i, message: `Row ${(i + 1).toLocaleString("en-IN")}, ${(col.title ?? k).toLowerCase()}: ${e}` };
+    }
+  }
+  return null;
+}
+
 /** Client-side check against the limits the schema declares; the server remains the authority. */
 export function validateField(p: SchemaProp, value: unknown): string | null {
   const c = core(p);
-  const cols = tableColumns(p);
-  if (cols) {
-    const rows = Array.isArray(value) ? (value as Row[]) : [];
-    if (c.minItems !== undefined && rows.length < c.minItems) return `At least ${c.minItems} rows.`;
-    if (c.maxItems !== undefined && rows.length > c.maxItems) return `At most ${c.maxItems} rows.`;
-    for (const [i, row] of rows.entries()) {
-      for (const [k, col] of cols) {
-        const e = validateField(col, row?.[k]);
-        if (e) return `Row ${i + 1}, ${(col.title ?? k).toLowerCase()}: ${e}`;
-      }
-    }
-    return null;
-  }
+  if (tableColumns(p)) return tableError(p, value)?.message ?? null;
   if (value === null || value === undefined || value === "") return isOptional(p) ? null : "Enter a value.";
   if (c.type === "number" || c.type === "integer") {
     if (typeof value !== "number" || !Number.isFinite(value)) return "Enter a number.";
@@ -54,6 +70,7 @@ export function validateField(p: SchemaProp, value: unknown): string | null {
   if (c.type === "string" && typeof value === "string") {
     if (c.minLength !== undefined && value.length < c.minLength) return "Enter a value.";
     if (c.maxLength !== undefined && value.length > c.maxLength) return `At most ${c.maxLength} characters.`;
+    if (c.pattern && !pattern(c.pattern).test(value)) return p.invalid ?? c.invalid ?? "Not a valid entry.";
   }
   return null;
 }
@@ -97,18 +114,34 @@ function NumberCell({ id, value, onChange, placeholder, disabled, label }: { id:
   );
 }
 
+/** A cell of text (an ID): blank is null where the column may be left blank, its placeholder what blank means (the row's number for
+ * a row's label). A number saved before the column took text (a node of a network under engine 1.0.0) shows as its digits. */
+function TextCell({ id, value, onChange, placeholder, disabled, label, error }: { id: string; value: unknown; onChange: (v: string | null) => void; placeholder?: string; disabled?: boolean; label: string; error: string | null }) {
+  return (
+    <input id={id} aria-label={label} value={value === null || value === undefined ? "" : String(value)} placeholder={placeholder} disabled={disabled}
+      spellCheck={false} autoComplete="off" aria-invalid={error ? true : undefined} title={error ?? undefined}
+      onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}
+      className={`${cell} text-left ${error ? "bg-[color-mix(in_srgb,var(--clp-bad)_12%,transparent)]" : ""}`} />
+  );
+}
+
 /** The text of a choice: its label, or the value itself. */
 const choice = (p: SchemaProp, o: unknown) => p.labels?.[String(o)] ?? core(p).labels?.[String(o)] ?? String(o);
 /** Where a table can be filled from (D94), if anywhere. */
 const importFrom = (p: SchemaProp): ImportFrom | undefined => p.import_from ?? core(p).import_from;
 
-/** A list of records edited as a small table: a row per record, a column per field (a number, or a choice), rows added (copying the
- * last) and removed, or all of them taken from another design saved in the project where the field says where from (D94). */
+/** A list of records edited as a small table: a row per record, a column per field (a number, a choice or text), rows added (copying
+ * the last, its label left blank) and removed, or all of them taken from another design saved in the project where the field says
+ * where from (D94). More rows than a page are shown a page at a time, with a way to the first row that breaks a limit. */
 function TableField({ id, prop, cols, value, onChange, onImport, disabled }: { id: string; prop: SchemaProp; cols: [string, SchemaProp][]; value: unknown; onChange: (v: Row[]) => void; onImport?: () => void; disabled?: boolean }) {
   const rows = Array.isArray(value) ? (value as Row[]) : [];
   const c = core(prop);
-  const fresh = (): Row => (rows.length ? { ...rows[rows.length - 1] } : Object.fromEntries(cols.map(([k, p]) => [k, p.default ?? null])));
+  const paging = usePaging(rows.length, PAGE_ROWS);
+  const fresh = (): Row => (rows.length ? { ...rows[rows.length - 1], ...Object.fromEntries(cols.filter(([, p]) => p.row_label).map(([k]) => [k, null])) }
+    : Object.fromEntries(cols.map(([k, p]) => [k, p.default ?? null])));
   const set = (i: number, k: string, v: unknown) => onChange(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+  const bad = paging.pages > 1 ? tableError(prop, rows) : null;
+  const elsewhere = bad?.row !== null && bad?.row !== undefined && (bad.row < paging.start || bad.row >= paging.end) ? bad.row : null;
   const th = "px-1.5 py-1 font-semibold text-[11px] text-[var(--clp-ink-2)] text-right align-bottom";
   // A choice column takes half the width and its cells cut long labels short (the list shows them whole); the table is then laid
   // out by its header, so a long label cannot widen it past the panel.
@@ -126,15 +159,22 @@ function TableField({ id, prop, cols, value, onChange, onImport, disabled }: { i
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, i) => (
+          {rows.slice(paging.start, paging.end).map((r, n) => {
+            const i = paging.start + n;
+            return (
             <tr key={i} className="border-b border-[var(--clp-border)]">
               <td className="px-1.5 text-[11px] text-[var(--clp-ink-3)] num">{i + 1}</td>
               {cols.map(([k, p]) => {
                 const options = core(p).enum;
                 const label = `${p.title ?? k}, row ${i + 1}`;
+                const text = core(p).type === "string" && !options;
                 return (
-                  <td key={k} className="border-l border-[var(--clp-border)]">
-                    {options ? (
+                  <td key={k} className={`border-l border-[var(--clp-border)] ${text ? "min-w-[40px]" : ""}`}>
+                    {text ? (
+                      <TextCell id={`${id}-${i}-${k}`} label={label} value={r[k]} disabled={disabled} error={validateField(p, r[k])}
+                        placeholder={p.row_label ? String(i + 1) : isOptional(p) ? p.blank : undefined}
+                        onChange={(v) => set(i, k, v === null && !isOptional(p) ? "" : v)} />
+                    ) : options ? (
                       <select id={`${id}-${i}-${k}`} aria-label={label} value={r[k] === null || r[k] === undefined ? "" : String(r[k])} disabled={disabled}
                         title={r[k] === null || r[k] === undefined ? undefined : choice(p, r[k])}
                         onChange={(e) => set(i, k, typeof options[0] === "number" ? Number(e.target.value) : e.target.value)} className={`${cell} cursor-pointer truncate`}>
@@ -152,13 +192,20 @@ function TableField({ id, prop, cols, value, onChange, onImport, disabled }: { i
                   onClick={() => onChange(rows.filter((_, j) => j !== i))}><CloseOutlined sx={{ fontSize: 14 }} /></IconButton>
               </td>
             </tr>
-          ))}
+            );
+          })}
           {rows.length === 0 && <tr><td colSpan={cols.length + 2} className="px-1.5 py-1 text-[11.5px] text-[var(--clp-ink-3)]">None</td></tr>}
         </tbody>
       </table>
+      <div className="mt-1 flex flex-wrap items-center gap-x-2">
+        <Pager paging={paging} label={prop.title ?? id} />
+        {elsewhere !== null && (
+          <Button size="small" color="error" onClick={() => paging.showRow(elsewhere)}>Show row {(elsewhere + 1).toLocaleString("en-IN")}</Button>
+        )}
+      </div>
       <div className="flex flex-wrap gap-x-2">
         <Button size="small" startIcon={<AddOutlined sx={{ fontSize: 15 }} />} className="!mt-1" disabled={disabled || rows.length >= (c.maxItems ?? Infinity)}
-          onClick={() => onChange([...rows, fresh()])}>Add row</Button>
+          onClick={() => { onChange([...rows, fresh()]); paging.showRow(rows.length); }}>Add row</Button>
         {importFrom(prop) && onImport && (
           <Button size="small" startIcon={<CallReceivedOutlined sx={{ fontSize: 15 }} />} className="!mt-1" disabled={disabled} onClick={onImport}>
             Take from a {importFrom(prop)!.title.toLowerCase()}

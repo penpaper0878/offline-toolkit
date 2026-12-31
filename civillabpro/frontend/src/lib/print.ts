@@ -7,28 +7,33 @@ export interface InputRow { key: string; title: string; value: string; unit: str
 /** A value as entered; a year (a field marked `year`) without a thousands separator. */
 const plain = (v: unknown, year = false): string => (v === null || v === undefined || v === "" ? "-"
   : typeof v === "number" ? (year ? String(Math.round(v)) : fmt(v, Number.isInteger(v) ? 0 : 2)) : String(v));
-/** A cell of a table as entered: a choice by its label, a blank by what it means (its own placeholder), a number with its unit. */
-const cellText = (c: SchemaProp, v: unknown): string => {
-  if (v === null || v === undefined || v === "") return c.blank ?? "-";
+/** Whether a column holds text (a node's ID), blank or not. */
+const isText = (c: SchemaProp) => c.type === "string" || !!c.anyOf?.some((o) => o.type === "string");
+/** A cell of a table as entered: a choice by its label, a blank by what it means (its own placeholder; a row's label, the row's
+ * number), a number with its unit; a number in a column of text (a node numbered under engine 1.0.0) as its digits. */
+const cellText = (c: SchemaProp, v: unknown, row: number): string => {
+  if (v === null || v === undefined || v === "") return c.row_label ? String(row) : (c.blank ?? "-");
+  if (isText(c) && typeof v === "number") return String(v);
   const label = c.labels?.[String(v)] ?? c.anyOf?.find((o) => o.type !== "null")?.labels?.[String(v)];
   return label ?? `${plain(v, !!c.year)}${c.unit ? ` ${c.unit}` : ""}`;
 };
 
 /**
- * The inputs for print, grouped as the property grid groups them, in its order. Hidden fields are left out. A blank optional field
- * says what blank means; a table gives one line per row, each value with its column's title and unit (as the PDF report does).
+ * The inputs for print, grouped as the property grid groups them, in its order. Hidden fields, and fields kept for another use (a
+ * network's map, for its EPANET file), are left out. A blank optional field says what blank means; a table gives one line per row,
+ * each value with its column's title and unit (as the PDF report does).
  */
 export function inputGroups(props: Record<string, SchemaProp>, values: Values): [string, InputRow[]][] {
   const groups = new Map<string, InputRow[]>();
   for (const [key, p] of Object.entries(props)) {
-    if (!isVisible(p, values)) continue;
+    if (!isVisible(p, values) || p.report === false) continue;
     const v = p.quiet_default ? (values[key] ?? p.default) : values[key];
     if (p.quiet_default && (v ?? null) === (p.default ?? null)) continue;  // a field every element shares, printed only away from its default
     const core = p.anyOf?.find((o) => o.type !== "null") ?? p;
     let value: string;
     if (Array.isArray(v)) {
       const cols = Object.entries(core.items?.properties ?? {});
-      value = v.map((row: Record<string, unknown>, i) => `${i + 1}. ` + cols.map(([k, c]) => `${(c.title ?? k).toLowerCase()} ${cellText(c, row?.[k])}`).join(", ")).join("\n") || "none";
+      value = v.map((row: Record<string, unknown>, i) => `${i + 1}. ` + cols.map(([k, c]) => `${(c.title ?? k).toLowerCase()} ${cellText(c, row?.[k], i + 1)}`).join(", ")).join("\n") || "none";
     } else if (typeof v === "boolean") {
       value = v ? "Yes" : "No";
     } else if (v === null || v === undefined || v === "") {
