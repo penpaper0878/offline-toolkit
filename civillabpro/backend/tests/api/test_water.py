@@ -1,8 +1,8 @@
-"""Water engineering through the element registry (WAT-001 to WAT-040, D93, D94, D96): the water calculations are calculated, saved,
-revised, reported and filed in the standards library as any design is, with no member fields, schedule or drawing; a calculation
-takes its figures from another saved in the project (the demand its populations from a forecast; the main, the reservoir and the
-intake their flows from a demand) through the same endpoints; a distribution network is read from an EPANET file and written as one;
-another organisation cannot reach any of them."""
+"""Water engineering through the element registry (WAT-001 to WAT-050, D93, D94, D96, D97): the water calculations are calculated,
+saved, revised, reported and filed in the standards library as any design is, with no member fields, schedule or drawing; a
+calculation takes its figures from another saved in the project (the demand its populations from a forecast; the main, the reservoir
+and the intake their flows from a demand; the pumps their main and their levels from a main and a sump) through the same endpoints; a
+distribution network is read from an EPANET file and written as one; another organisation cannot reach any of them."""
 
 import pathlib
 import re
@@ -58,7 +58,8 @@ def test_a_saved_forecast_is_revised_reported_and_filed_under_its_clauses(client
     ids = {s["key"]: s["id"] for s in client.get(f"{API}/standards", headers=eng).json()}
     manual = ids["CPHEEO Water Supply Manual:1999"]
     c = client.get(f"{API}/standards/{manual}/clause", headers=team["viewer"], params={"key": "Table 2.1"}).json()
-    assert c["clause"] == "Table 2.1" and [e["element_type"] for e in c["cited_by"]] == ["population_forecast", "service_reservoir", "intake_well", "distribution_network"]
+    assert c["clause"] == "Table 2.1" and [e["element_type"] for e in c["cited_by"]] == ["population_forecast", "service_reservoir", "intake_well", "distribution_network",
+                                                                                                   "pump_selection"]
     assert [d["name"] for d in c["designs"]] == ["Sahyadri Nagar"]
     c = client.get(f"{API}/standards/{manual}/clause", headers=team["viewer"], params={"key": "cl 2.2.7.8"}).json()
     assert c["clause"] == "Cl. 2.2.7.8" and c["designs_total"] == 1
@@ -334,3 +335,52 @@ def test_a_network_is_read_from_an_epanet_file_and_written_as_one(client, team, 
     stranger = register(client, "owner@krishna.example", "Krishna Consultants", "Ravi Owner")
     assert client.get(f"{API}/designs/{design['id']}/export/epanet", headers=stranger).status_code == 404
     assert client.get(f"{API}/designs/{design['id']}/revisions/0/export/epanet", headers=stranger).status_code == 404
+
+
+def test_pumps_take_their_main_and_levels_from_saved_designs_and_are_kept_to_their_organisation(client, team, project):
+    eng = team["engineer"]
+    elements = {e["type"]: e for e in client.get(f"{API}/structural/elements", headers=eng).json()}
+    ps = elements["pump_selection"]
+    assert (ps["discipline"], ps["member"], ps["title"]) == ("water", False, "Pump selection")
+    props = ps["input_schema"]["properties"]
+    main_hint, level_hints = props["main_source"]["import_from"], props["levels_source"]["import_from"]
+    assert main_hint["element_type"] == "transmission_main" and main_hint["fields"]["bore_mm"] == "bore_mm" and "note" not in main_hint
+    assert [h["element_type"] for h in level_hints] == ["service_reservoir", "intake_well"]
+    assert props["stages"]["import_from"]["columns"] == {"year": "years", "demand_mld": "average_mld"}
+    assert props["curve"]["items"]["properties"]["npshr_m"]["title"] == "NPSH required"
+
+    def saved(element_type, name, inputs):
+        r = client.post(f"{API}/projects/{project['id']}/designs", headers=eng, json={"element_type": element_type, "name": name, "inputs": inputs})
+        assert r.status_code == 201, r.text
+        return client.get(f"{API}/designs/{r.json()['id']}", headers=eng).json()
+
+    main = saved("transmission_main", "Rising main", {})
+    sump = saved("service_reservoir", "Clear water sump", {"kind": "sump", "inflow": [{"start_h": 0, "end_h": 24}], "floor_m": 557.2,
+                                                           "depth_m": 3.5})
+    # what the client's "Take from" does with the hints (D97): each field the figure of its name in the design's data, the text field
+    # recording which design and revision
+    inputs = {field: main["result"]["data"][key] for field, key in main_hint["fields"].items()}
+    inputs |= {field: sump["result"]["data"][key] for field, key in level_hints[0]["fields"].items()}
+    inputs |= {"main_source": f"Transmission main {main['name']} R{main['revision']}", "levels_source": f"Service reservoir {sump['name']} R0"}
+    r = client.post(f"{API}/projects/{project['id']}/designs", headers=eng,
+                    json={"element_type": "pump_selection", "name": "Clear water pumps", "inputs": inputs})
+    assert r.status_code == 201, r.text
+    res = r.json()
+    keys = {k["label"]: k["value"] for k in res["result"]["key_results"]}
+    assert res["status"] == "ok" and keys["Duty flow"] == 355.0 and keys["Motor"] == 200.0 and keys["Least NPSH margin"] == 4.59
+    assert [c["id"] for c in res["result"]["charts"]] == ["head", "efficiency", "npsh"]
+    sources = [i["value"] for s in res["result"]["sheet"]["sections"] for i in s["items"] if i["title"] in ("Source of the main", "Source of the levels")]
+    assert sources == ["Transmission main Rising main R0", "Service reservoir Clear water sump R0"]
+
+    r = client.put(f"{API}/designs/{res['id']}", headers=eng, json={"inputs": {**res["inputs"], "pump_level_m": 562.0, "suction_k": 2.5}})
+    assert r.status_code == 200 and r.json()["status"] == "not_ok" and r.json()["revision"] == 1
+    bad = client.post(f"{API}/structural/pump_selection/calculate", headers=eng, json={"high_level_m": 550.0})
+    assert bad.status_code == 422 and "cannot be below the lowest" in bad.json()["error"]["message"]
+
+    assert client.get(f"{API}/designs/{res['id']}/report.pdf", headers=team["viewer"]).content.startswith(b"%PDF")
+    assert client.get(f"{API}/designs/{res['id']}/report.docx", headers=team["viewer"]).status_code == 200
+    r = client.get(f"{API}/designs/{res['id']}/bbs.xlsx", headers=team["viewer"])
+    assert r.status_code == 409 and r.json()["error"]["message"] == "A pump selection has no bar schedule: it is a calculation, not a member."
+
+    stranger = register(client, "owner@narmada.example", "Narmada Consultants", "Asha Owner")
+    assert client.get(f"{API}/designs/{res['id']}", headers=stranger).status_code == 404

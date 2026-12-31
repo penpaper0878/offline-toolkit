@@ -132,6 +132,16 @@ def test_the_import_from_a_water_demand_and_the_source_on_the_sheet():
     assert next(i for s in r["sheet"]["sections"] for i in s["items"] if i["title"] == "Source of the demand")["value"] == "Entered"
 
 
+def test_the_figures_offered_to_the_pump_selection():
+    d = design_transmission_main(MainInput())["data"]
+    assert (d["bore_mm"], d["formula"], d["c"], d["roughness_mm"], d["minor_pct"]) == (600.0, "hazen_williams", 140.0, None, 10.0)
+    assert (d["hours"], d["max_day_factor"], d["length"], d["delivery_level"], d["residual"]) == (20.0, 1.0, 4200.0, 610.0, 0.0)
+    d = design_transmission_main(MainInput(formula="darcy_weisbach", residual_m=2.0, diameter_mm=700,
+                                           pipes=[{"nominal_mm": 600, "wall_mm": 9.9, "rate": 16500},
+                                                  {"nominal_mm": 700, "internal_mm": 688.0, "wall_mm": 10.8, "rate": 22000}]))["data"]
+    assert (d["bore_mm"], d["formula"], d["c"], d["roughness_mm"], d["residual"]) == (688.0, "darcy_weisbach", None, 0.1, 2.0)
+
+
 def test_a_sweep_of_mains_never_fails_and_the_economical_is_the_cheapest_passing():
     rnd = random.Random(2010)
     for _ in range(200):

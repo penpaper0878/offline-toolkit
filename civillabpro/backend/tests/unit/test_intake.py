@@ -112,6 +112,11 @@ def test_the_import_from_a_water_demand_and_the_source_on_the_sheet():
     assert next(i for s in r["sheet"]["sections"] for i in s["items"] if i["title"] == "Source of the demand")["value"] == "Entered"
 
 
+def test_the_rivers_levels_are_offered_to_the_pump_selection():
+    d = design_intake_well(IntakeInput(lwl_m=550.0, hfl_m=560.0))["data"]
+    assert (d["lwl"], d["hfl"]) == (550.0, 560.0)
+
+
 def test_the_chart_steps_down_as_tiers_start_to_draw():
     chart = design_intake_well(IntakeInput())["charts"][0]
     through, limit = chart["series"]

@@ -43,7 +43,7 @@ from app.modules.structural.domain import (
     strap_footing,
     trapezoidal_footing,
 )
-from app.modules.water.domain import demand, distribution, epanet, intake, population, reservoir, transmission
+from app.modules.water.domain import demand, distribution, epanet, intake, population, pumps, reservoir, transmission
 
 DISCIPLINES = ("structural", "water")
 
@@ -663,6 +663,32 @@ ELEMENTS: dict[str, ElementSpec] = {
         imports=(FileImport("epanet", "EPANET network (INP)", (".inp",), epanet.read_inp),),
         exports=(FileExport("epanet", "EPANET network (INP)", ".inp", "text/plain; charset=utf-8",
                             lambda model, _result, title: epanet.write_inp(model, title)),),
+    ),
+    pumps.ELEMENT_TYPE: ElementSpec(
+        type=pumps.ELEMENT_TYPE,
+        title="Pump selection",
+        description="The pumps that lift the design flow from a sump or an intake well into a rising main: the system's curve at the "
+                    "lowest and highest water levels against the pump's curve published, the operating points with all the working pumps "
+                    "in parallel and with fewer, or in series, checked against the design flow, the curve and the preferred region about "
+                    "the best efficiency; the net positive suction head at each, the motor, the standby and the energy. The demand, the "
+                    "main and the levels may be taken from designs saved in the project.",
+        engine_version=pumps.ENGINE_VERSION,
+        code_basis=pumps.CODE_BASIS,
+        input_model=pumps.PumpInput,
+        design=pumps.design_pump_selection,
+        limitations=(
+            "Centrifugal pumps alike at their rated speed, on the curve their maker publishes, taken straight between its points and not "
+            "beyond them; a variable speed drive, a trimmed impeller, pumps of different sizes together and sets in series run in "
+            "parallel are not worked (interpretations 288, 289).",
+            "One rising main from one sump or well to a delivery at a fixed level, its losses by the main's formula with its minor losses "
+            "as a share; a station's header and a main fed by more than one station are not modelled (interpretation 287).",
+            "Steady running only: the surge of a pump's trip is the transmission main's (WAT-010); starting and priming, the sump's "
+            "submergence against vortices, the pump house's layout and the switchgear are not designed.",
+            "The values commonly taken (the preferred region, the NPSH margin, the velocities, the standby, the motors' ratings) are inputs "
+            "or as commonly published, and the manual is cited as a whole, its clause numbers not confirmed (see the code register).",
+        ),
+        discipline="water",
+        member=False,
     ),
 }
 

@@ -338,6 +338,7 @@ def design_intake_well(inp: IntakeInput) -> dict[str, Any]:
             "detention_volume": round(vol, 6), "diameter_detention": round(d_det, 6), "diameter_pumps": round(d_pumps, 6),
             "diameter_ports": round(d_ports, 6), "diameter": round(dia, 6), "detention": round(held, 6),
             "floor": round(floor, 6), "deck": round(deck, 6), "height": round(deck - floor, 6),
+            "lwl": inp.lwl_m, "hfl": inp.hfl_m,  # the river's levels, offered to the pump selection (D97)
         },
         "reinforcement": None, "sheet": sheet.to_dict(), "bbs": None, "quantities": None, "drawing": None, "charts": charts,
     }

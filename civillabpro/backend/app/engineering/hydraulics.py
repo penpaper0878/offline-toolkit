@@ -1,4 +1,5 @@
-"""Pipe flow: friction losses by Hazen-Williams or Darcy-Weisbach (Colebrook-White), water hammer, and the head of the atmosphere.
+"""Pipe flow: friction losses by Hazen-Williams or Darcy-Weisbach (Colebrook-White), water hammer, and the heads of the atmosphere
+and of water's vapour.
 
 The formulas are general hydraulics, as the CPHEEO manual and the textbooks of public health engineering present them; the values the
 manual gives for design (the Hazen-Williams C of each pipe material, velocity limits) are in ``app.engineering.cpheeo``. SI units:
@@ -72,6 +73,12 @@ def surge_head(a: float, v: float, length: float, closure_s: float) -> tuple[flo
 def atmospheric_head(z: float) -> float:
     """The head of the standard atmosphere at a level z metres above the sea, as metres of water."""
     return SEA_LEVEL_HEAD * (1.0 - 2.25577e-5 * z) ** 5.25588
+
+
+def vapour_head(t: float) -> float:
+    """The vapour pressure of water at t degrees C as a head of water, m: by Antoine's equation, log10 p = 8.07131 - 1730.63 /
+    (233.426 + t), p in millimetres of mercury (133.322 Pa each), fitted from 1 to 100 degrees C."""
+    return 10.0 ** (8.07131 - 1730.63 / (233.426 + t)) * 133.322 / (RHO * G)
 
 
 def lea_diameter(q: float) -> tuple[float, float]:

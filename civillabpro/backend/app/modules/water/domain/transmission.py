@@ -472,6 +472,9 @@ def design_transmission_main(inp: MainInput) -> dict[str, Any]:
         "data": {
             "kind": inp.kind, "hours": hours, "flow": round(q, 9), "least_flow": round(q0, 9), "length": length, "static": round(static, 6),
             "c": c if hw else None, "roughness_mm": None if hw else k_mm, "present_worth_factor": round(pwf, 9),
+            # offered to the pump selection (D97): the adopted pipe's bore and the main's own figures
+            "bore_mm": round(best["d"] * 1000, 6), "formula": inp.formula, "minor_pct": inp.minor_pct, "max_day_factor": inp.max_day_factor,
+            "delivery_level": inp.delivery_level_m, "residual": inp.residual_m,
             "candidates": [{k_: (round(v_, 9) if isinstance(v_, float) else v_) for k_, v_ in r.items()} for r in cands],
             "adopted": best["nominal"], "adopted_mld": inp.flows[-1].demand_mld,
             "profile": [{k_: round(v_, 6) for k_, v_ in p.items()} for p in points],
