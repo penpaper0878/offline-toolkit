@@ -36,10 +36,22 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.engineering import is456, is3370
 from app.engineering import plates as pl
-from app.engineering.is456_slabs import shear_factor_k
-from app.engineering.rebar import bar_area
 from app.engineering.trace import CalcSheet
+from app.modules.structural.domain import tank_sections as ts
 from app.modules.structural.domain.earthwork import pcc_margin_field, pcc_thickness_field, side_slope_field, working_space_field
+from app.modules.structural.domain.tank_sections import (
+    CRACK_LABELS,
+    CRACK_WIDTH,
+    DIRECTION_WORDS,
+    FACE_WORDS,
+    Bars,
+    Context,
+    FaceDesign,
+    Point,
+    design_face,
+    pareto,
+    verify,
+)
 
 ELEMENT_TYPE = "rectangular_tank"
 ENGINE_VERSION = "1.0.0"
@@ -49,8 +61,6 @@ CODE_BASIS = (is3370.PART1, is3370.PART2, is3370.PART4, is456.CODE, "IS 875 (Par
 ROOF_LABELS = {"tied": "A slab tied to the walls (their tops held)", "resting": "A slab resting on the walls (their tops free)",
                "none": "None: an open tank"}
 BASE_LABELS = {"fixed": "Fixed: the floor holds them from turning", "hinged": "Hinged: free to turn on the floor (a sliding or pinned joint)"}
-CRACK_LABELS = {"normal": "0.2 mm", "tight": "0.1 mm: an aggressive liquid or exposure"}
-CRACK_WIDTH = {"normal": 0.2, "tight": 0.1}
 IMPORT_PLAN = {
     "element_type": "service_reservoir", "title": "Service reservoir",
     "fields": {"compartments": "compartments", "length_m": "length", "width_m": "width", "floor_level_m": "floor", "fsl_m": "fsl",
@@ -63,13 +73,6 @@ Roof = Literal["tied", "resting", "none"]
 Crack = Literal["normal", "tight"]
 
 _ROOFED = {"roof": ["tied", "resting"]}
-GAMMA_F = 1.5  # IS 456 Table 18 for the dead and imposed loads; the water and the earth alike (interpretation 300)
-NU = 0.2  # Poisson's ratio of concrete, as commonly taken
-GAMMA_GW = 9.81  # kN/m3, the groundwater, whatever the liquid held
-FLOTATION = 1.2  # the least factor against flotation, as commonly taken
-DIAS = (10, 12, 16, 20, 25)
-LEAST_SPACING = 100.0  # mm, between bars' centres
-LONGEST_SPACING = 300.0  # mm: IS 456 Cl. 26.3.3(b)(1), not more than 3 d nor 300 mm
 STOCK = 12000.0  # mm, the bars' stock length: longer runs are lapped
 MOST_HEIGHT = 10.0  # m, the walls' height
 
@@ -226,7 +229,7 @@ def direction(k: int) -> tuple[tuple[float, float], tuple[float, float]]:
 
 def rigidity(t: float, fck: float) -> float:
     """D = E t^3 / [12 (1 - nu^2)], kN m, E = 5000 sqrt(f_ck) (IS 456 Cl. 6.2.3.1); only the walls' ratios bear on the moments."""
-    return 5000.0 * math.sqrt(fck) * 1000.0 * t ** 3 / (12.0 * (1.0 - NU * NU))
+    return 5000.0 * math.sqrt(fck) * 1000.0 * t ** 3 / (12.0 * (1.0 - ts.NU * ts.NU))
 
 
 def plates_of(g: Geometry, fck: float) -> tuple[pl.Plate, ...]:
@@ -254,29 +257,9 @@ def water_pressure(gamma: float, hw: float) -> pl.Pressure:
 
 
 def earth_pressure(inp: RectangularTankInput, g: Geometry) -> tuple[pl.Pressure, float]:
-    """The pressure on an outer wall of the empty tank, inward (negative along n), at rest: K_0 = 1 - sin phi' (Jaky, as commonly
-    taken for a wall the corners hold from yielding), on the effective stress, the surcharge's K_0 q to the ground, and the
-    groundwater's own pressure below its level (interpretation 300). Returns the pressure and K_0."""
-    k0 = 1.0 - math.sin(math.radians(inp.phi_deg))
-    he, gw = g.he, GAMMA_GW
-    if he <= 0:
-        return (), k0
-    hg = min(max(g.hg, 0.0), he) if g.hg is not None else 0.0
-    gs, gsat, q = inp.soil_kn_m3, inp.soil_sat_kn_m3, inp.surcharge_kn_m2
-
-    def p(y: float) -> float:
-        above = gs * (he - max(y, hg)) if y < he else 0.0
-        below = (gsat - GAMMA_GW) * (hg - y) if y < hg else 0.0
-        water = gw * (hg - y) if y < hg else 0.0
-        return -(k0 * (above + below + q) + water)
-
-    pts: list[tuple[float, float]] = [(0.0, p(0.0))]
-    if 0 < hg < he:
-        pts.append((hg, p(hg)))
-    pts.append((he, -k0 * q))
-    if q > 0:
-        pts.append((he, 0.0))
-    return tuple(pts), k0
+    """The pressure on an outer wall of the empty tank, inward (negative along n), at rest, with its surcharge and the groundwater
+    (``tank_sections.earth_at_rest``; interpretation 300). Returns the pressure and K_0."""
+    return ts.earth_at_rest(inp.phi_deg, inp.soil_kn_m3, inp.soil_sat_kn_m3, inp.surcharge_kn_m2, g.he, g.hg)
 
 
 def cases_of(inp: RectangularTankInput, g: Geometry) -> list[Case]:
@@ -311,29 +294,6 @@ def cases_of(inp: RectangularTankInput, g: Geometry) -> list[Case]:
     if earth:
         out.append(Case("Empty, the earth outside" + (" with the groundwater" if g.hg is not None and g.hg > 0 else ""),
                         {k: earth for k in range(4)}, (), True))
-    return out
-
-
-@dataclass(frozen=True)
-class Point:
-    """A moment and the direct tension with it, in service (kN m/m, kN/m), and where: the case, the plate, x and y (m)."""
-
-    m: float
-    n: float
-    case: int
-    plate: int
-    x: float
-    y: float
-
-
-def pareto(points: list[Point]) -> list[Point]:
-    """The points not exceeded in both the moment and the tension by another: the steel each face needs rises with both."""
-    out: list[Point] = []
-    best = -math.inf
-    for p in sorted(points, key=lambda q: (-q.m, -q.n)):
-        if p.n > best + 1e-9:
-            out.append(p)
-            best = p.n
     return out
 
 
@@ -504,153 +464,6 @@ def envelope(g: Geometry, analysis: pl.Analysis, cases: list[Case]) -> Envelope:
 # ---------------------------------------------------------------------------------------------------------------- the design
 
 
-@dataclass(frozen=True)
-class Bars:
-    dia: int
-    spacing: float
-
-    @property
-    def area(self) -> float:
-        return 1000.0 * bar_area(self.dia) / self.spacing
-
-    @property
-    def label(self) -> str:
-        return f"T{self.dia} @ {self.spacing:.0f}"
-
-
-@dataclass(frozen=True)
-class Context:
-    fck: float
-    fy: float
-    m: float  # the long-term modular ratio
-    limit: float  # mm
-    cover: float  # mm
-    small: bool  # no dimension above 15 m
-
-
-@dataclass(frozen=True)
-class Verdict:
-    """A face's bars against its points: the greatest steel needed at collapse (and where), the greatest moment about the bars there
-    against the limiting moment, the widest crack (and where, its kind), the greatest stress in service."""
-
-    req: float
-    req_point: Point | None
-    m_s: float  # kN m/m
-    m_lim: float
-    width: float
-    width_point: Point | None
-    kind: str
-    fs: float
-
-
-def verdict(ctx: Context, t: float, area: float, depth: float, acr: float, c_min: float, far: is3370.Layer, points: list[Point]) -> Verdict:
-    near = is3370.Layer(area, depth)
-    m_lim = is456.limiting_moment(ctx.fck, ctx.fy, 1000.0, depth)
-    req, req_p, ms = 0.0, None, -math.inf
-    width, width_p, kind, fs = 0.0, None, "compression", 0.0
-    for p in points:
-        st = is3370.tension_steel(1000.0, t, depth, far.depth, ctx.fck, ctx.fy, GAMMA_F * p.m * 1e6, GAMMA_F * p.n * 1e3)
-        ms = max(ms, st.m_s)
-        a = st.area
-        if not math.isfinite(a):  # beyond the limiting moment: the steel at it, the check of the moment failing
-            a = is3370.tension_steel(1000.0, t, depth, far.depth, ctx.fck, ctx.fy, m_lim + GAMMA_F * p.n * 1e3 * (depth - t / 2.0),
-                                     GAMMA_F * p.n * 1e3).area
-        if a > req or req_p is None:
-            req, req_p = a, p
-        w = is3370.crack_width(1000.0, t, near, far, ctx.m, p.m * 1e6, p.n * 1e3, acr, c_min, ctx.limit)
-        if w.width > width or width_p is None:
-            width, width_p, kind = w.width, p, w.kind
-        fs = max(fs, w.fs)
-    return Verdict(req, req_p, max(ms, 0.0) / 1e6, m_lim / 1e6, width, width_p, kind, fs)
-
-
-def passes(ctx: Context, v: Verdict, area: float, least: float, spacing: float, s_max: float) -> bool:
-    return (area >= least - 1e-6 and spacing <= s_max + 1e-9 and v.req <= area + 1e-6 and v.m_s <= v.m_lim + 1e-9
-            and v.width <= ctx.limit + 1e-9 and v.fs <= is3370.STEEL_STRESS * ctx.fy + 1e-9)
-
-
-@dataclass(frozen=True)
-class Shear:
-    """Shear without shear reinforcement (IS 456 Cl. 40.2 with Cl. 40.2.1.1's k for a slab) on a face's bars in tension: at the base
-    on the vertical bars, at the joints on the horizontal (interpretation 302)."""
-
-    where: str  # "base" or "joints"
-    face: str
-    vu: float  # kN/m
-    d: float
-    pt: float
-    k: float
-    tc: float
-    tau: float
-    point: Point
-
-    @property
-    def ok(self) -> bool:
-        return self.tau <= self.k * self.tc + 1e-9
-
-
-def shear_of(ctx: Context, t: float, where: str, face: str, p: Point, area: float, depth: float) -> Shear:
-    vu = GAMMA_F * p.m
-    pt = min(100.0 * area / (1000.0 * depth), 3.0)
-    return Shear(where, face, vu, depth, pt, shear_factor_k(t), is456.tau_c(ctx.fck, pt), vu * 1e3 / (1000.0 * depth), p)
-
-
-@dataclass(frozen=True)
-class FaceDesign:
-    """One face's bars in one direction of a group of walls, or of the floor's edge, and what governs them."""
-
-    group: str
-    direction: str
-    face: str
-    t: float  # mm
-    bars: Bars
-    area: float  # mm2/m, with any extra bars
-    depth: float  # mm, the bars' centre from the far face
-    cover: float  # mm, to the bars' surface
-    least: float  # mm2/m
-    s_max: float
-    v: Verdict
-    ok: bool
-    shear: Shear | None = None  # the shear on these bars in tension, where they carry one
-
-
-def design_face(ctx: Context, group: str, direction_: str, face: str, t: float, points: list[Point], least: float,
-                depth_of: Any, cover_of: Any, far: is3370.Layer, shear: tuple[str, Point] | None = None) -> FaceDesign:
-    """The bars of one face (interpretation 302): of each size the widest spacing, in 10 mm steps from 100 mm to the most allowed,
-    that passes every point and the shear on them, and of those the least steel; the largest size at 100 mm where none passes."""
-
-    def trial(bars: Bars) -> FaceDesign:
-        depth, cover = depth_of(bars.dia), cover_of(bars.dia)
-        s_max = min(LONGEST_SPACING, 3.0 * depth)
-        v = verdict(ctx, t, bars.area, depth, is3370.a_cr(bars.spacing, cover, bars.dia), cover, far, points)
-        sh = shear_of(ctx, t, shear[0], face, shear[1], bars.area, depth) if shear is not None else None
-        return FaceDesign(group, direction_, face, t, bars, bars.area, depth, cover, least, s_max, v,
-                          passes(ctx, v, bars.area, least, bars.spacing, s_max) and (sh is None or sh.ok), sh)
-
-    best: FaceDesign | None = None
-    sizes = [d for d in DIAS if d <= t / 8.0] or [DIAS[0]]  # IS 456 Cl. 26.5.2.2: not more than an eighth of the thickness
-    for dia in sizes:
-        s_max = min(LONGEST_SPACING, 3.0 * depth_of(dia))
-        steps = [LEAST_SPACING + 10.0 * q for q in range(int((s_max - LEAST_SPACING) / 10.0 + 1e-9) + 1)]
-        if not steps or not trial(Bars(dia, steps[0])).ok:
-            continue
-        lo, hi = 0, len(steps) - 1
-        while lo < hi:  # the widest that passes: passing is monotone in the spacing
-            mid = (lo + hi + 1) // 2
-            lo, hi = (mid, hi) if trial(Bars(dia, steps[mid])).ok else (lo, mid - 1)
-        fd = trial(Bars(dia, steps[lo]))
-        if best is None or fd.area < best.area * (1.0 - 1e-6):
-            best = fd
-    return best if best is not None else trial(Bars(sizes[-1], LEAST_SPACING))
-
-
-def verify(ctx: Context, fd: FaceDesign, points: list[Point], far: is3370.Layer) -> FaceDesign:
-    """The face again with the far face's bars as provided."""
-    v = verdict(ctx, fd.t, fd.area, fd.depth, is3370.a_cr(fd.bars.spacing, fd.cover, fd.bars.dia), fd.cover, far, points)
-    return FaceDesign(fd.group, fd.direction, fd.face, fd.t, fd.bars, fd.area, fd.depth, fd.cover, fd.least, fd.s_max, v,
-                      passes(ctx, v, fd.area, fd.least, fd.bars.spacing, fd.s_max) and (fd.shear is None or fd.shear.ok), fd.shear)
-
-
 OTHER = {"inner": "outer", "outer": "inner", "each": "each"}
 
 
@@ -678,13 +491,13 @@ def design_walls(ctx: Context, group: str, t: float, env: Envelope) -> WallDesig
 
     for f in faces:
         out[("vertical", f)] = design_face(ctx, group, "vertical", f, t, env.points[(group, "vertical", f)], least,
-                                           lambda dia: t - c - dia / 2.0, lambda dia: c, is3370.Layer(least, c + DIAS[0] / 2.0),
+                                           lambda dia: t - c - dia / 2.0, lambda dia: c, is3370.Layer(least, c + ts.DIAS[0] / 2.0),
                                            shear(env.base_shear, "base", f))
     for f in faces:
         dv, dv_far = out[("vertical", f)].bars.dia, out[("vertical", OTHER[f])].bars.dia
         out[("horizontal", f)] = design_face(ctx, group, "horizontal", f, t, env.points[(group, "horizontal", f)], least,
                                              lambda dia, dv=dv: t - c - dv - dia / 2.0, lambda dia, dv=dv: c + dv,
-                                             is3370.Layer(least, c + dv_far + DIAS[0] / 2.0), shear(env.joint_shear, "joints", f))
+                                             is3370.Layer(least, c + dv_far + ts.DIAS[0] / 2.0), shear(env.joint_shear, "joints", f))
     for (d, f), fd in list(out.items()):
         o = out[(d, OTHER[f])]
         out[(d, f)] = verify(ctx, fd, env.points[(group, d, f)], is3370.Layer(o.area, t - o.depth))
@@ -709,21 +522,6 @@ class FloorDesign:
     ld: dict[tuple[str, str], float]
 
 
-def _mesh(least: float, depth_of: Any, t: float) -> Bars:
-    """The least steel of a mesh: of each size the widest spacing in 10 mm steps that gives the area and is within 3 d and 300 mm,
-    and of those the least steel."""
-    best: Bars | None = None
-    for dia in [d for d in DIAS if d <= t / 8.0] or [DIAS[0]]:
-        s_max = min(LONGEST_SPACING, 3.0 * depth_of(dia))
-        s = math.floor(min(1000.0 * bar_area(dia) / least, s_max) / 10.0 + 1e-9) * 10.0
-        if s < LEAST_SPACING:
-            continue
-        b = Bars(dia, s)
-        if best is None or b.area < best.area * (1.0 - 1e-6):
-            best = b
-    return best or Bars(DIAS[-1], LEAST_SPACING)
-
-
 def design_floor(ctx: Context, inp: RectangularTankInput, env: Envelope) -> FloorDesign:
     """The floor (interpretation 303): each face's mesh the least steel of its surface zone (the bottom zone 100 mm, the floor on the
     ground), checked for the walls' thrust across the floor as direct tension; at the edges the walls' base moments with their thrust,
@@ -736,15 +534,14 @@ def design_floor(ctx: Context, inp: RectangularTankInput, env: Envelope) -> Floo
     def inner_layer(dia: int) -> float:  # the depth of a mesh's inner layer, the worse of its two directions
         return t - c - 1.5 * dia
 
-    top, bottom = _mesh(least[0], inner_layer, t), _mesh(least[1], inner_layer, t)
+    top, bottom = ts.mesh(least[0], inner_layer, t), ts.mesh(least[1], inner_layer, t)
     d_top, d_bottom = inner_layer(top.dia), inner_layer(bottom.dia)
     tension = max(env.floor_tension.values()) if env.floor_tension else 0.0
     width = 0.0
     if tension > 0:
         width = is3370.crack_width(1000.0, t, is3370.Layer(bottom.area, d_bottom), is3370.Layer(top.area, t - d_top), ctx.m, 0.0,
                                    tension * 1e3, is3370.a_cr(bottom.spacing, c + bottom.dia, bottom.dia), c + bottom.dia, ctx.limit).width
-    ec = 5000.0 * math.sqrt(ctx.fck) * 1000.0  # kN/m2, short-term
-    lam = (inp.subgrade_kn_m3 / (4.0 * ec * (t / 1000.0) ** 3 / 12.0)) ** 0.25
+    lam = ts.floor_lambda(ctx.fck, t, inp.subgrade_kn_m3)
     edge: dict[tuple[str, str], FaceDesign] = {}
     extra: dict[tuple[str, str], Bars | None] = {}
     reach: dict[tuple[str, str], float] = {}
@@ -755,39 +552,7 @@ def design_floor(ctx: Context, inp: RectangularTankInput, env: Envelope) -> Floo
         if not pts:
             continue
         key = (where, face)
-        far = is3370.Layer(other.area, t - other_d)
-        s_max = min(LONGEST_SPACING, 3.0 * dpt)
-        cover_to = c + mesh.dia
-
-        def trial(add: Bars | None, mesh: Bars = mesh, dpt: float = dpt, far: is3370.Layer = far, pts: list[Point] = pts,
-                  s_max: float = s_max, cover_to: float = cover_to, face: str = face, zl: float = zl) -> FaceDesign:
-            area = mesh.area + (add.area if add is not None else 0.0)
-            spacing, dia = (mesh.spacing, mesh.dia) if add is None else (mesh.spacing / 2.0, min(mesh.dia, add.dia))
-            v = verdict(ctx, t, area, dpt, is3370.a_cr(spacing, cover_to, dia), cover_to, far, pts)
-            return FaceDesign("floor", "edge", face, t, mesh, area, dpt, cover_to, zl, s_max, v,
-                              passes(ctx, v, area, zl, mesh.spacing, s_max))
-
-        fd = trial(None)
-        add: Bars | None = None
-        if not fd.ok:
-            for dia in [d for d in DIAS if d <= t / 8.0] or [DIAS[0]]:
-                add = Bars(dia, mesh.spacing)
-                fd = trial(add)
-                if fd.ok:
-                    break
-        edge[key], extra[key] = fd, add
-        if add is None:
-            reach[key], ld[key] = 0.0, 0.0
-            continue
-        # M = M_0 e^-lx (cos lx + sin lx) into a beam on an elastic foundation, l = [k_s / (4 E_c I)]^(1/4): the extra bars run to
-        # where the mesh carries the moment by its share of the steel, on by d or 12 phi, and not less than L_d
-        share = mesh.area / fd.area
-        lo, hi = 0.0, 3.0 * math.pi / (4.0 * lam)
-        for _ in range(80):
-            mid = (lo + hi) / 2.0
-            lo, hi = (mid, hi) if math.exp(-lam * mid) * (math.cos(lam * mid) + math.sin(lam * mid)) > share else (lo, mid)
-        ld[key] = is456.development_length(add.dia, ctx.fck, ctx.fy)
-        reach[key] = max(hi * 1000.0 + max(dpt, 12.0 * add.dia), ld[key])
+        edge[key], extra[key], reach[key], ld[key] = ts.edge_bars(ctx, t, face, mesh, other, dpt, other_d, zl, pts, lam)
     return FloorDesign(t, zones, least, top, bottom, d_top, d_bottom, tension, width, edge, extra, reach, lam, ld)
 
 
@@ -818,10 +583,6 @@ def weights(inp: RectangularTankInput, g: Geometry) -> Weights:
 
 # ---------------------------------------------------------------------------------------------------------------- the sheet
 
-FACE_WORDS = {"inner": "inner face", "outer": "outer face", "each": "each face"}
-DIRECTION_WORDS = {"vertical": "vertical bars", "horizontal": "horizontal bars"}
-
-
 WALLS = (("the south wall", "west"), ("the east wall", "south"), ("the north wall", "east"), ("the west wall", "north"))
 
 
@@ -832,49 +593,6 @@ def _where(p: Point | None, cases: list[Case], foot: bool = False) -> str:
     wall, end = WALLS[p.plate] if p.plate < 4 else (f"dividing wall {p.plate - 3}", "south")
     at = f"at the foot of {wall}" if foot else wall
     return f"{cases[p.case].name.lower()}: {at}, {p.x:.2f} m from its {end} end" + ("" if foot else f", {p.y:.2f} m up")
-
-
-def _face_sheet(sheet: CalcSheet, ctx: Context, fd: FaceDesign, cases: list[Case], key: str) -> None:
-    v = fd.v
-    what = f"{DIRECTION_WORDS[fd.direction].capitalize()}, {FACE_WORDS[fd.face]}"
-    rp, wp = v.req_point, v.width_point
-    if rp is not None:
-        sheet.step("Analysis", f"{what}: the moment and the direct tension needing most steel ({_where(rp, cases)})", "M, N",
-                   "in service", f"{rp.m:.2f} kN m/m, {rp.n:.2f} kN/m", "")
-    sheet.step(f"{REF}, Annex G-1.1(b)", f"{what}: steel at collapse, {fd.bars.dia} mm bars at d = {fd.depth:.0f} mm (interpretation 297)",
-               "A_req = A_1(M_u - N_u (d - h/2)) + N_u / 0.87 f_y", f"M_u, N_u = {GAMMA_F} M, {GAMMA_F} N", v.req, "mm2/m", 0)
-    zone = min(fd.t / 2.0, is3370.DEEPEST_ZONE)
-    sheet.step(is3370.PART2, f"{what}: the least steel, {100.0 * fd.least / (1000.0 * zone):.2f} % of the surface zone (interpretation 299)",
-               "A_min = rho_min z b", f"z = {zone:.0f} mm", fd.least, "mm2/m", 0)
-    sheet.step("Provided", f"{what}: {fd.bars.label}", "A_s", "", fd.area, "mm2/m", 0)
-    sheet.check(f"{key}_collapse", f"{REF}, Annex G-1.1(b)", f"{what}: steel at collapse (interpretation 297)", "A_s", fd.area, ">=", "A_req",
-                v.req, "mm2/m", 0)
-    sheet.check(f"{key}_mlim", f"{REF}, Annex G-1.1(c)", f"{what}: the moment about the bars within the limiting moment", "M_s", v.m_s, "<=",
-                "M_u,lim", v.m_lim, "kN m/m", 1)
-    if wp is not None:
-        sheet.step(f"{REF}, Annex F",
-                   f"{what}: the widest crack ({_where(wp, cases)}; {'the whole section in tension' if v.kind == 'tension' else 'in flexure'}; "
-                   "interpretation 298)",
-                   "W = 3 a_cr eps_m / [1 + 2 (a_cr - c_min)/(h - x)]" if v.kind != "tension" else "W = 3 a_cr eps_m",
-                   f"M = {wp.m:.2f} kN m/m, N = {wp.n:.2f} kN/m, a_cr = {is3370.a_cr(fd.bars.spacing, fd.cover, fd.bars.dia):.1f} mm",
-                   v.width, "mm", 3)
-    sheet.check(f"{key}_crack", is3370.PART2, f"{what}: width of the cracks (interpretation 298)", "W", v.width, "<=", "W_lim",
-                ctx.limit, "mm", 3)
-    sheet.check(f"{key}_stress", is3370.PART2, f"{what}: stress in the bars in service, not above 0.8 f_y (interpretation 298)", "f_s",
-                v.fs, "<=", "0.8 f_y", is3370.STEEL_STRESS * ctx.fy, "N/mm2", 0)
-    sheet.check(f"{key}_least", is3370.PART2, f"{what}: the least steel of the surface zone (interpretation 299)", "A_s", fd.area, ">=",
-                "A_min", fd.least, "mm2/m", 0)
-    sheet.check(f"{key}_spacing", f"{REF}, Cl. 26.3.3(b)(1)", f"{what}: spacing, not more than 3 d nor 300 mm", "s", fd.bars.spacing, "<=",
-                "s_max", fd.s_max, "mm", 0)
-    sh = fd.shear
-    if sh is not None:
-        place = "at the base" if sh.where == "base" else "at the joints"
-        sheet.step("Analysis", f"Shear {place} on the {FACE_WORDS[fd.face]} in tension ({_where(sh.point, cases)})", "V_u = 1.5 V",
-                   f"V = {sh.point.m:.2f} kN/m", sh.vu, "kN/m", 2)
-        sheet.step(f"{REF}, Table 19 and Cl. 40.2.1.1", f"Shear strength {place}, p_t = {sh.pt:.3f} %", "k tau_c", f"k = {sh.k:.2f}",
-                   sh.k * sh.tc, "N/mm2", 3)
-        sheet.check(f"{key}_shear", f"{REF}, Cl. 40.2.1.1", f"Shear {place} without shear reinforcement (interpretation 302)", "tau_v", sh.tau,
-                    "<=", "k tau_c", sh.k * sh.tc, "N/mm2", 3)
 
 
 def design_rectangular_tank(inp: RectangularTankInput) -> dict[str, Any]:
@@ -889,15 +607,7 @@ def design_rectangular_tank(inp: RectangularTankInput) -> dict[str, Any]:
     ctx = Context(fck, fy, m, limit, inp.cover_mm, small)
     top = "hinged" if inp.roof == "tied" else "free"
 
-    sheet.section("1. Materials and durability")
-    sheet.step("Input", "Concrete grade and steel", "f_ck, f_y", "", f"M{inp.fck}, Fe {inp.fy}", "")
-    sheet.check("grade", f"{is3370.PART1}", "The leanest reinforced concrete retaining a liquid, as commonly published", "f_ck", fck, ">=",
-                "f_ck,min", float(is3370.LEAST_GRADE), "N/mm2", 0, ratio=False)
-    sheet.check("cover", f"{is3370.PART2}", "Cover to every bar, as commonly published", "c", inp.cover_mm, ">=", "c_min",
-                is3370.LEAST_COVER, "mm", 0, ratio=False)
-    sheet.step(f"{REF}, Cl. 6.2.3.1", "Modular ratio for the crack widths, the concrete's modulus halved for creep (interpretation 298)",
-               "m = E_s / (E_c / 2), E_c = 5000 sqrt(f_ck)", f"E_c = {5000.0 * math.sqrt(fck):.0f} N/mm2", m, "", 2)
-    sheet.step(f"{is3370.PART2}", "Width of the cracks allowed", "W_lim", CRACK_LABELS[inp.crack], limit, "mm", 1)
+    ts.materials(sheet, inp.fck, inp.fy, inp.cover_mm, inp.crack, m, limit)
 
     sheet.section("2. Plan and levels")
     if inp.plan_source.strip():
@@ -924,8 +634,8 @@ def design_rectangular_tank(inp: RectangularTankInput) -> dict[str, Any]:
         sheet.step("Interpretation 300", "Earth at rest, the walls held at their corners (Jaky)", "K_0 = 1 - sin phi'", f"phi' = {inp.phi_deg:g} deg",
                    k0, "", 3)
         sheet.step("Interpretation 300", "Pressure of the earth on the walls at the floor", "p_e = K_0 (sigma'_v + q) + gamma_w h_g",
-                   f"gamma_w = {GAMMA_GW} kN/m3 for the groundwater", -earth[0][1], "kN/m2", 2)
-    sheet.step(f"{REF}, Table 18", "Partial factor at collapse, the liquid and the earth (interpretation 300)", "gamma_f", "", GAMMA_F, "", 1)
+                   f"gamma_w = {ts.GAMMA_GW} kN/m3 for the groundwater", -earth[0][1], "kN/m2", 2)
+    sheet.step(f"{REF}, Table 18", "Partial factor at collapse, the liquid and the earth (interpretation 300)", "gamma_f", "", ts.GAMMA_F, "", 1)
     cases = cases_of(inp, g)
     # numbered, and named in a column wide enough for the longest; the table of forces refers to them by number
     sheet.table("Interpretation 300", "The cases", [("Case", "", 0), ("The liquid and the earth", "", 0)],
@@ -933,13 +643,13 @@ def design_rectangular_tank(inp: RectangularTankInput) -> dict[str, Any]:
 
     sheet.section("4. The walls analysed as plates")
     try:
-        analysis = pl.Analysis(pl.Model(plates_of(g, fck), g.H, NU, inp.base, top))
+        analysis = pl.Analysis(pl.Model(plates_of(g, fck), g.H, ts.NU, inp.base, top))
     except ValueError as e:
         return _stopped(sheet, str(e))
     sheet.step(is3370.PART4,
                f"The walls as plates joined at the corners and the dividing walls' feet, {'fixed at' if inp.base == 'fixed' else 'hinged on'} "
                f"the floor, their tops {'held by the roof' if top == 'hinged' else 'free'}; Poisson's ratio (interpretation 296)",
-               "nu", f"{analysis.n} unknowns", NU, "", 1)
+               "nu", f"{analysis.n} unknowns", ts.NU, "", 1)
     env = envelope(g, analysis, cases)
     number = {c.name: k + 1 for k, c in enumerate(cases)}
     sheet.table("Interpretation 296", "The greatest moments and forces in service in each case numbered above, positive with the outer "
@@ -962,7 +672,7 @@ def design_rectangular_tank(inp: RectangularTankInput) -> dict[str, Any]:
         length = g.yc if gr != "side" else g.xc
         sheet.section(f"{5 + no}. {GROUP_TITLES[gr]}, {t:.0f} mm, {length:.2f} m between centrelines")
         for (d, f), fd in wd.faces.items():
-            _face_sheet(sheet, ctx, fd, cases, f"{gr}_{d[0]}_{f}")
+            ts.face_sheet(sheet, ctx, fd, f"{gr}_{d[0]}_{f}", lambda p: _where(p, cases))
 
     sheet.section("8. The floor")
     fl = design_floor(ctx, inp, env)
@@ -973,11 +683,11 @@ def design_rectangular_tank(inp: RectangularTankInput) -> dict[str, Any]:
         sheet.check(f"floor_{face}_least", is3370.PART2, f"Floor, {face} mesh: the least steel (interpretation 299)", "A_s", mesh.area, ">=",
                     "A_min", lst, "mm2/m", 0)
         sheet.check(f"floor_{face}_spacing", f"{REF}, Cl. 26.3.3(b)(1)", f"Floor, {face} mesh: spacing", "s", mesh.spacing, "<=", "s_max",
-                    min(LONGEST_SPACING, 3.0 * dd), "mm", 0)
+                    min(ts.LONGEST_SPACING, 3.0 * dd), "mm", 0)
     if fl.tension > 0:
         sheet.step("Analysis", "The walls' thrust at their base, across the floor as direct tension", "N", "", fl.tension, "kN/m", 2)
         sheet.check("floor_tension", f"{REF}, Cl. 38.1", "Floor: both meshes for the direct tension at collapse (interpretation 303)",
-                    "0.87 f_y (A_t + A_b)", 0.87 * fy * (fl.top.area + fl.bottom.area) / 1e3, ">=", "N_u", GAMMA_F * fl.tension, "kN/m", 1)
+                    "0.87 f_y (A_t + A_b)", 0.87 * fy * (fl.top.area + fl.bottom.area) / 1e3, ">=", "N_u", ts.GAMMA_F * fl.tension, "kN/m", 1)
         sheet.check("floor_tension_crack", is3370.PART2, "Floor: width of the cracks in the direct tension (interpretation 298)", "W",
                     fl.tension_width, "<=", "W_lim", limit, "mm", 3)
     sheet.step("Interpretation 303", "The floor on the ground as a beam on an elastic foundation", "lambda = [k_s / (4 E_c I)]^(1/4)",
@@ -1008,12 +718,12 @@ def design_rectangular_tank(inp: RectangularTankInput) -> dict[str, Any]:
                        "M(x) = M_0 e^(-lambda x) (cos lambda x + sin lambda x)", f"L_d = {fl.ld[(where, face)]:.0f} mm", fl.reach[(where, face)],
                        "mm", 0)
     w = weights(inp, g)
-    gw = GAMMA_GW
+    gw = ts.GAMMA_GW
     if g.hg is not None:
         p_up = gw * g.uplift
         sheet.step("Interpretation 303", "Uplift on the floor", "p_u = gamma_w h_u", f"{_n(gw)} x {_n(g.uplift, 3)}", p_up, "kN/m2", 2)
         sheet.check("floor_uplift", "Interpretation 303", "The floor's weight against the uplift on it (the floor does not span)",
-                    "gamma_c t_f / p_u", inp.concrete_kn_m3 * g.tf / p_up if p_up > 0 else 99.0, ">=", "F_min", FLOTATION, "", 2)
+                    "gamma_c t_f / p_u", inp.concrete_kn_m3 * g.tf / p_up if p_up > 0 else 99.0, ">=", "F_min", ts.FLOTATION, "", 2)
 
     sheet.section("9. Flotation and the ground")
     flotation = None
@@ -1024,7 +734,7 @@ def design_rectangular_tank(inp: RectangularTankInput) -> dict[str, Any]:
         sheet.step("Statics", "The empty tank's weight: walls, floor, roof and the earth on the floor's projection", "W", "", resist, "kN", 0)
         sheet.step("Statics", "Uplift on the floor", "U = gamma_w h_u A_f", f"A_f = {_n(w.area)} m2", up, "kN", 0)
         sheet.check("flotation", is3370.PART1, "Flotation of the empty tank, as commonly taken (interpretation 304)", "W / U", flotation, ">=",
-                    "F_min", FLOTATION, "", 2)
+                    "F_min", ts.FLOTATION, "", 2)
     total = w.walls + w.floor + w.roof + w.roof_imposed + w.water + w.earth
     depth = inp.ground_m - (inp.floor_level_m - g.tf)
     q_gross = total / w.area
@@ -1043,17 +753,17 @@ def design_rectangular_tank(inp: RectangularTankInput) -> dict[str, Any]:
                                       f"{fd.bars.label}: thicken the walls or raise the concrete's grade.")
     if any(not fd.ok for fd in fl.edge.values()):
         sheet.flag("warning", "The floor at the walls' feet does not pass with the largest extra bars: thicken the floor.")
-    if g.hg is not None and g.uplift > 0 and inp.concrete_kn_m3 * g.tf < FLOTATION * gw * g.uplift:
+    if g.hg is not None and g.uplift > 0 and inp.concrete_kn_m3 * g.tf < ts.FLOTATION * gw * g.uplift:
         sheet.flag("warning", "The groundwater's uplift on the floor exceeds its own weight with the margin: the floor must then span "
                               "between the walls against it, as a raft, or the uplift be relieved by drains or relief valves under the "
                               "floor; neither is designed here (interpretation 303).")
-    if flotation is not None and flotation < FLOTATION:
+    if flotation is not None and flotation < ts.FLOTATION:
         sheet.flag("warning", "The empty tank would float: widen the floor's projection to carry more earth, thicken the floor, or keep "
                               "the groundwater down by drains (interpretation 304).")
     if q_net > inp.sbc_kn_m2:
         sheet.flag("warning", "The ground is overloaded: widen the floor's projection, or found the tank deeper or on piles.")
     if inp.roof == "tied":
-        sheet.flag("info", f"The roof slab holds the walls' tops: design it with the slab elements, and as a tie of {GAMMA_F * env.tie:.1f} kN/m "
+        sheet.flag("info", f"The roof slab holds the walls' tops: design it with the slab elements, and as a tie of {ts.GAMMA_F * env.tie:.1f} kN/m "
                            "at collapse along the walls (interpretation 296).")
     if inp.roof != "none":
         sheet.flag("info", "The roof slab, its beams and columns are designed with their own elements; here the roof's weight is on the "
@@ -1101,26 +811,6 @@ def design_rectangular_tank(inp: RectangularTankInput) -> dict[str, Any]:
     }
 
 
-def _fd_data(fd: FaceDesign) -> dict[str, Any]:
-    v = fd.v
-
-    def where(p: Point | None) -> dict[str, Any] | None:
-        return None if p is None else {"m": round(p.m, 6), "n": round(p.n, 6), "case": p.case, "plate": p.plate, "x": round(p.x, 6),
-                                       "y": round(p.y, 6)}
-
-    sh = fd.shear
-    return {"dia": fd.bars.dia, "spacing": fd.bars.spacing, "area": round(fd.area, 4), "depth": round(fd.depth, 3), "cover": fd.cover,
-            "least": round(fd.least, 4), "s_max": round(fd.s_max, 3), "req": round(v.req, 4), "req_at": where(v.req_point),
-            "m_s": round(v.m_s, 6), "m_lim": round(v.m_lim, 6), "width": round(v.width, 6), "width_at": where(v.width_point), "kind": v.kind,
-            "fs": round(v.fs, 4), "ok": fd.ok,
-            "shear": None if sh is None else {"where": sh.where, "vu": round(sh.vu, 6), "d": round(sh.d, 3), "pt": round(sh.pt, 6),
-                                              "k": round(sh.k, 6), "tc": round(sh.tc, 6), "tau": round(sh.tau, 6)}}
-
-
-def _points(pts: list[Point]) -> list[list[float]]:
-    return [[round(p.m, 6), round(p.n, 6)] for p in pts]
-
-
 def _data(inp: RectangularTankInput, g: Geometry, ctx: Context, analysis: pl.Analysis, cases: list[Case], env: Envelope,
           walls: dict[str, WallDesign], fl: FloorDesign, w: Weights, flotation: float | None, q_net: float, k0: float,
           widest: float) -> dict[str, Any]:
@@ -1132,7 +822,7 @@ def _data(inp: RectangularTankInput, g: Geometry, ctx: Context, analysis: pl.Ana
         "m": round(ctx.m, 6), "limit": ctx.limit, "small": ctx.small, "k0": round(k0, 6), "top": "hinged" if inp.roof == "tied" else "free",
         "cases": [c.name for c in cases], "unknowns": analysis.n, "table": env.table, "tie": round(env.tie, 6),
         "walls": {gr: {"t": wd.t, "least": round(wd.least, 4), "zone": wd.zone,
-                       **{f"{d}_{f}": {**_fd_data(fd), "points": _points(env.points[(gr, d, f)])} for (d, f), fd in wd.faces.items()}}
+                       **{f"{d}_{f}": {**ts.fd_data(fd), "points": ts.points_data(env.points[(gr, d, f)])} for (d, f), fd in wd.faces.items()}}
                   for gr, wd in walls.items()},
         "shears": {f"{where}_{gr}_{face}": {"v": round(p.m, 6), "case": p.case, "plate": p.plate, "x": round(p.x, 6), "y": round(p.y, 6)}
                    for where, table in (("base", env.base_shear), ("joints", env.joint_shear)) for (gr, face), p in sorted(table.items())},
@@ -1141,7 +831,7 @@ def _data(inp: RectangularTankInput, g: Geometry, ctx: Context, analysis: pl.Ana
         "floor": {"t": fl.t, "zones": list(fl.zones), "least": [round(x, 4) for x in fl.least], "top": {"dia": fl.top.dia, "spacing": fl.top.spacing},
                   "bottom": {"dia": fl.bottom.dia, "spacing": fl.bottom.spacing}, "tension": round(fl.tension, 6),
                   "tension_width": round(fl.tension_width, 6), "lam": round(fl.lam, 6),
-                  "edge": {f"{wh}_{fa}": {**_fd_data(fd), "points": _points(env.floor_edge[(wh, fa)]),
+                  "edge": {f"{wh}_{fa}": {**ts.fd_data(fd), "points": ts.points_data(env.floor_edge[(wh, fa)]),
                                           "extra": None if fl.extra[(wh, fa)] is None else
                                           {"dia": fl.extra[(wh, fa)].dia, "spacing": fl.extra[(wh, fa)].spacing},  # type: ignore[union-attr]
                                           "reach": round(fl.reach[(wh, fa)], 3), "ld": round(fl.ld[(wh, fa)], 3)}

@@ -49,6 +49,7 @@ from pydantic import ValidationError  # noqa: E402
 
 from app.modules.structural.domain import rectangular_tank as rt  # noqa: E402
 from app.modules.structural.domain import rectangular_tank_detailing as det  # noqa: E402
+from app.modules.structural.domain import tank_sections as ts  # noqa: E402
 from app.modules.structural.domain.rectangular_tank import RectangularTankInput, design_rectangular_tank  # noqa: E402
 
 GW = 9.81  # kN/m3, water and the groundwater
@@ -880,23 +881,23 @@ STOPS = [
 _ORIG_COUNT, _ORIG_WEIGHTS, _ORIG_EARTH, _ORIG_LD = det.count, rt.weights, rt.earth_pressure, rt.is456.development_length
 
 FAULTS = [
-    ("the partial factor 1.4", "app.modules.structural.domain.rectangular_tank.GAMMA_F", 1.4, "base"),
-    ("Poisson's ratio 0.15", "app.modules.structural.domain.rectangular_tank.NU", 0.15, "long open tank"),
+    ("the partial factor 1.4", "app.modules.structural.domain.tank_sections.GAMMA_F", 1.4, "base"),
+    ("Poisson's ratio 0.15", "app.modules.structural.domain.tank_sections.NU", 0.15, "long open tank"),
     ("no direct tension in the walls", "app.modules.structural.domain.rectangular_tank.tensions",
      lambda model, rs: [[[0.0] * (model.ny + 1) for _ in range(len(p.lines) - 1)] for p in model.plates], "square tank"),
     ("the least steel of a small tank", "app.engineering.is3370.least_ratio", lambda fy, small: 0.0024, "base"),
     ("the short-term modular ratio", "app.engineering.is3370.long_term_ratio", lambda fck: 2e5 / (5000.0 * math.sqrt(fck)), "base"),
     ("a_cr to the bar's surface", "app.engineering.is3370.a_cr", lambda s, c, d: math.hypot(s / 2.0, c) - d / 2.0, "base"),
-    ("k for a thin slab", "app.modules.structural.domain.rectangular_tank.shear_factor_k", lambda t: 1.3, "base"),
-    ("spacing up to 450 mm", "app.modules.structural.domain.rectangular_tank.LONGEST_SPACING", 450.0, "base"),
+    ("k for a thin slab", "app.modules.structural.domain.tank_sections.shear_factor_k", lambda t: 1.3, "base"),
+    ("spacing up to 450 mm", "app.modules.structural.domain.tank_sections.LONGEST_SPACING", 450.0, "base"),
     ("the floor's bottom zone half its thickness", "app.engineering.is3370.surface_zones",
      lambda h, on_ground=False: (min(h / 2.0, 250.0), min(h / 2.0, 250.0)), "base"),
     ("the water 5 per cent heavier", "app.modules.structural.domain.rectangular_tank.water_pressure",
      lambda gamma, hw: ((0.0, 1.05 * gamma * hw), (hw, 0.0)), "long open tank"),
     ("the earth a fifth heavier", "app.modules.structural.domain.rectangular_tank.earth_pressure",
      lambda inp, g: (tuple((y, 1.2 * v) for y, v in _ORIG_EARTH(inp, g)[0]), _ORIG_EARTH(inp, g)[1]), "long open tank with the earth"),
-    ("the groundwater at 10 kN/m3", "app.modules.structural.domain.rectangular_tank.GAMMA_GW", 10.0, "three compartments in groundwater"),
-    ("flotation's margin 1.0", "app.modules.structural.domain.rectangular_tank.FLOTATION", 1.0, "three compartments in groundwater"),
+    ("the groundwater at 10 kN/m3", "app.modules.structural.domain.tank_sections.GAMMA_GW", 10.0, "three compartments in groundwater"),
+    ("flotation's margin 1.0", "app.modules.structural.domain.tank_sections.FLOTATION", 1.0, "three compartments in groundwater"),
     ("the earth on the projection left out", "app.modules.structural.domain.rectangular_tank.weights",
      lambda inp, g: dataclasses.replace(_ORIG_WEIGHTS(inp, g), earth=0.0), "three compartments in groundwater"),
     ("laps of 30 phi", "app.modules.structural.domain.rectangular_tank_detailing.lap", lambda dia, fck, fy: 30.0 * dia, "base"),
@@ -974,7 +975,7 @@ def main() -> int:
             caught += 1
         else:
             bad.append(f"faulty engine not caught: {label}")
-    assert rt.GAMMA_F == GAMMA_F and rt.NU == NU and det.count is _ORIG_COUNT and rt.weights is _ORIG_WEIGHTS  # the patches are undone
+    assert ts.GAMMA_F == GAMMA_F and ts.NU == NU and det.count is _ORIG_COUNT and rt.weights is _ORIG_WEIGHTS  # the patches are undone
     for line in bad:
         print("BAD", line)
     if bad:

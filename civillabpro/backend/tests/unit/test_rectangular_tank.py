@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from app.modules.structural.domain import rectangular_tank as rt
 from app.modules.structural.domain import rectangular_tank_detailing as det
+from app.modules.structural.domain import tank_sections as ts
 from app.modules.structural.domain.rectangular_tank import RectangularTankInput, design_rectangular_tank
 
 SMALL = dict(compartments=1, width_m=6.0, length_m=8.0, floor_level_m=100.0, fsl_m=103.5, top_level_m=104.0, ground_m=100.5,
@@ -114,7 +115,7 @@ def test_the_middle_of_a_long_open_wall_is_a_cantilever():
     my = d["profiles"]["side"]["my"]
     assert d["top"] == "free" and my[0][0] == pytest.approx(-9.81 * 1.8 ** 3 / 6, rel=1e-3) and my[-1] == [0.0, 2.0]
     mid = min(d["along"]["mx"], key=lambda q: abs(q[0] - d["profiles"]["side"]["x"]))
-    assert mid[1] / next(m for m, y in my if y == d["along"]["y"]) == pytest.approx(rt.NU, abs=2e-3)
+    assert mid[1] / next(m for m, y in my if y == d["along"]["y"]) == pytest.approx(ts.NU, abs=2e-3)
     assert d["shears"]["base_side_inner"]["v"] == pytest.approx(9.81 * 1.8 ** 2 / 2, rel=0.015)
     assert not any(s["title"].startswith("The greatest pull") for s in _steps(r))
     assert not any(f["message"].startswith("The roof slab") for f in r["sheet"]["flags"])
