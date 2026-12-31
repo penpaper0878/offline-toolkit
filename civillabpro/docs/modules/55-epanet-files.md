@@ -115,7 +115,7 @@ Read back, the network solves to the same heads within 2 mm, the draws rounded t
 
 ## Limits
 
-* Pumps, valves and check valves are refused. A network with them is designed without them (a pumping main as a transmission main, WAT-010), or in EPANET. They wait for pump selection (WAT-050) and an extended period simulation (a later item).
+* Pumps, valves and check valves are refused. A network with them is designed without them (a pumping main as a transmission main, WAT-010), or in EPANET. They wait for an extended period simulation (WAT-041), which can take pumps with their curves from the pump selection's kernel (WAT-050, note 56).
 * The design solves one steady state, at the period of greatest demand. Tanks are taken at their lowest levels, not filled and drawn through the day. Patterns are read only to find the peak.
 * Only Hazen-Williams is taken. A file worked by Darcy-Weisbach or Chezy-Manning is refused (a later item).
 * Minor losses, emitters, controls and rules, water quality and energy are left out, each with a note. The export writes none of them.

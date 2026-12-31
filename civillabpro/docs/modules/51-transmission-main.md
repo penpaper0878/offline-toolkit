@@ -22,6 +22,7 @@ Its demand table is marked in the schema (`import_from`: designs of type `water_
 | WAT-010 transmission main | done |
 | The hydraulics kernel (`app/engineering/hydraulics.py`) | done: Hazen-Williams, Reynolds, Colebrook-White, Darcy-Weisbach, the wave speed, Joukowsky and Michaud, the standard atmosphere, Lea's estimate; the reservoirs and the network will use it |
 | A chart axis with ticks of its own | done: `x.ticks` in the chart contract (the diameters offered, the points of the route), on screen and in the PDF and Word pictures |
+| Its figures offered to the pump selection (WAT-050) | done: the adopted bore, the formula, the minor losses, the maximum day factor, the delivery level and the residual head in its data, without a new engine version (D97) |
 
 ## What it does
 
@@ -98,7 +99,7 @@ OK, 6 of 6 checks. Without protection, both surge checks fail: the up-surge reac
   * by Joukowsky or Michaud, all along the main, on the safe side;
   * the protection is taken at the figure entered, to be confirmed by a surge analysis;
   * no transient analysis of the protection (interpretation 262).
-* Air valves, scour valves, thrust and anchor blocks, and the pumps themselves (number, duty point, NPSH) are not designed.
+* Air valves, scour valves, thrust and anchor blocks are not designed. The pumps themselves (number, duty point, NPSH, motor) are the pump selection's (WAT-050, note 56), which takes the main's figures from a saved main.
 * The economical diameter counts the pipe, the plant and the energy. It does not count the pumps' replacement, other running costs or salvage. The worked example's rates are illustrative (interpretation 263).
 * The demand taken from a water demand is copied, not linked (D94).
 * The manual's 1999 edition as commonly published, its clause numbers for transmission not confirmed (the code register lists them to cross-check).

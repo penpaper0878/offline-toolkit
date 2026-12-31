@@ -131,7 +131,7 @@ Changes to the example:
 
 * One steady state: the peak of the design year, the reservoirs at their lowest water levels. Not modelled:
   * an extended period over the day;
-  * pumps, valves and tanks filling and emptying (the pumps are WAT-050);
+  * pumps, valves and tanks filling and emptying (an extended period simulation, WAT-041; the pumps on a main are the pump selection, WAT-050);
   * the fire flow at a hydrant.
 * One material and C for every pipe. Minor losses and velocity heads are neglected in the solution (interpretation 277).
 * The demand is by population, at one rate per head for the whole network. A bulk draw is entered as an equivalent population (interpretation 276).

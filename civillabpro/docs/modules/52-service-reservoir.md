@@ -33,6 +33,7 @@ The intake well, listed with the reservoirs when the roadmap was written, is a d
 | WAT-020 service reservoir and sump | done |
 | The water demand's fire provision offered to other designs | done: `fire_kld` to three decimals in its data, beside `average_mld` |
 | The water demand's peak flows in its data | fixed: a comment added in WAT-010 had left the list out (the sheet was unaffected) |
+| A sump whose inflow and pumping keep pace (31 December 2026) | fixed in WAT-050: with no reserve it holds nothing, and the plan divided by nought; it now stops with a message asking for the hours as they run or a reserve for a breakdown |
 
 ## What it does
 
@@ -138,7 +139,7 @@ An ESR for a ward is worked the same way, its floor left blank. The hand check's
 * The capacity and levels only. The structure is the water tank's design (STR-024, to IS 3370). The inlet, outlet, overflow and scour pipes are not sized.
 * One day's flows, the inflow at a steady rate in its hours. No hour-by-hour records, no flows varying through the year, and no reservoirs in series. A town's own demand through the day should replace the illustrative pattern.
 * One critical point, with the losses to it entered. The network's analysis (WAT-030) gives them.
-* No sump fire reserve. A sump's levels are not checked against the pumps' submergence (WAT-050 pump selection).
+* No sump fire reserve. A sump's levels are not checked against the pumps' submergence against vortices (the maker's); the pump selection (WAT-050, note 56) takes them for its NPSH, from a saved sump.
 * The manual's 1999 edition as commonly published, its clause numbers for storage not confirmed (the code register lists them to cross-check).
 
 ## Tests

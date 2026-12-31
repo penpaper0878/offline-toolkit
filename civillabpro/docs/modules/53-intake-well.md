@@ -19,12 +19,13 @@ The values commonly taken (the entrance velocity, the detention, the depths over
 * it is saved, revised, approved, reported, compared and archived as any design is;
 * it has no bar schedule, take-off or drawing.
 
-The well's structure and its foundation below the deepest scour are the structure's design. The pumps' suction and duty are the pump selection's (WAT-050).
+The well's structure and its foundation below the deepest scour are the structure's design. The pumps' suction and duty are the pump selection's (WAT-050, note 56), which takes the river's lowest water level and highest flood level from a saved intake well.
 
 | Item | State |
 |---|---|
 | WAT-021 intake well | done |
 | The 409 for a calculation that is not a member | fixed: "An intake well has no ..." (the article follows the title's first letter) |
+| The river's levels offered to the pump selection (WAT-050) | done: `lwl` and `hfl` in its data, without a new engine version (D97) |
 
 ## What it does
 
@@ -108,7 +109,7 @@ As the river rises past 555.25 m, the middle tier draws too and the velocity hal
   * fine screens or strainers on the pumps' suction;
   * a gravity conduit from a well in the river to a jack well on the bank;
   * the velocity in the well.
-* The pumps' suction depth and room are entered from their maker. Their duty and submergence are the pump selection's (WAT-050).
+* The pumps' suction depth and room are entered from their maker. Their duty and NPSH are the pump selection's (WAT-050, note 56); their submergence against vortices is the maker's.
 * The river's levels are entered; the hydrology that gives the lowest water level and the highest flood level is not worked.
 * The values commonly taken for intakes are inputs, and the manual is cited as a whole, its clause numbers not confirmed (the code register lists them to cross-check).
 
