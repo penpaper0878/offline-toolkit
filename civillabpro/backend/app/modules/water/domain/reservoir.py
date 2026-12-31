@@ -477,7 +477,8 @@ def design_service_reservoir(inp: ReservoirInput) -> dict[str, Any]:
         "checks_passed": sum(1 for c in checks if c.ok), "checks_total": len(checks), "max_utilisation": None,
         "key_results": key_results,
         "data": {
-            "kind": inp.kind, "design_year": t, "demand_mld": round(mld, 9), "day_m3": round(day, 6), "fire_kld": round(fire, 6),
+            "kind": inp.kind, "shape": inp.shape, "ground": round(inp.ground_m, 6), "design_year": t, "demand_mld": round(mld, 9),
+            "day_m3": round(day, 6), "fire_kld": round(fire, 6),
             "inflow_hours": h_in, "outflow_hours": h_out, "pattern_mean": round(mean, 9), "pattern_peak": round(peak, 9),
             "mass_curve": [{k: round(v, 6) for k, v in p.items()} for p in points], "mass_curve_storage": round(mass, 6),
             "balancing": round(balancing, 6), "fire_reserve": round(v_fire, 6), "breakdown_reserve": round(v_break, 6),
