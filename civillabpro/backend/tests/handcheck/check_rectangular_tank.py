@@ -835,6 +835,7 @@ def take_off(name: str, inp: RectangularTankInput, res: dict, t: Tally) -> None:
     t.near(f"{name}: floor's concrete", q["floor_concrete_m3"], floor, 1e-3)
     t.near(f"{name}: concrete", q["concrete_m3"], walls + floor, 2e-3)
     t.near(f"{name}: formwork", q["formwork_m2"], n * 2 * (B + L) * H + 2 * (x_out + y_out) * H + 2 * (x_f + y_f) * tf, 2e-3)
+    t.near(f"{name}: the member's length, outside across the compartments", q["length_m"], x_out, 5e-4)
     views = [v["id"] for v in res["drawing"]["views"]]
     t.equal(f"{name}: the drawing's views", views, ["plan", "section_aa", "side_foot", "end_foot"] + (["dividing_foot"] if n > 1 else []))
 

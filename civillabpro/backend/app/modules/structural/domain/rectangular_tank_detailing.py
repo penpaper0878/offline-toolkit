@@ -228,6 +228,7 @@ def quantities(inp: RectangularTankInput, r: dict[str, Any], bbs: dict[str, Any]
     dig = dig_of(inp)
     ew = earthwork([box(0, r["x_f"], 0, r["y_f"])], [], floor, [(r["x_out"], r["y_out"], tf)], founding, dig)
     return {
+        "length_m": round(r["x_out"] / 1000.0, 3),  # the member's length: the tank's outside, across its compartments
         "concrete_m3": round(total, 3),
         "formwork_m2": round(formwork, 3),
         "steel_kg": round(steel, 1),

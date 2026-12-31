@@ -193,7 +193,7 @@ def test_outputs():
     assert [i["mark"] for i in items] == list("abcdefghijklmn")[: len(items)] and len(items) >= 12
     assert r["bbs"]["total_weight_kg"] == pytest.approx(sum(i["weight_kg"] for i in items), abs=0.05)
     q = r["quantities"]
-    assert q["steel_kg"] == pytest.approx(r["bbs"]["total_weight_kg"], abs=0.05)
+    assert q["steel_kg"] == pytest.approx(r["bbs"]["total_weight_kg"], abs=0.05) and q["length_m"] == 6.6  # outside, across the compartments
     assert q["walls_concrete_m3"] == pytest.approx((6.6 * 8.6 - 6 * 8) * 4.0, abs=1e-3)  # from the floor to the walls' top
     assert q["floor_concrete_m3"] == pytest.approx(7.2 * 9.2 * 0.35, abs=1e-3)
     assert q["concrete_m3"] == pytest.approx(q["walls_concrete_m3"] + q["floor_concrete_m3"], abs=2e-3)
