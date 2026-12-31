@@ -41,9 +41,21 @@ _FILES = {"beam": "beam", "continuous_": "continuous_beam", "column": "column", 
           "open_well_stair": "open_well_stair", "stair_across": "stair_across", "population": "population_forecast", "demand": "water_demand", "transmission": "transmission_main", "reservoir": "service_reservoir", "intake": "intake_well", "pumps": "pump_selection", "distribution": "distribution_network"}
 
 
+# a module several elements share, filed under each of them
+_SHARED = {"tank_sections": ("rectangular_tank",)}
+
+
 def element_of(path: pathlib.Path) -> str | None:
     best = max((p for p in _FILES if path.stem.startswith(p)), key=len, default=None)
     return _FILES[best] if best else None
+
+
+def elements_of(path: pathlib.Path) -> tuple[str, ...]:
+    """The elements a file's citations are filed under: a shared module's every user, otherwise the element whose file it is."""
+    if path.stem in _SHARED:
+        return _SHARED[path.stem]
+    element = element_of(path)
+    return (element,) if element else ()
 
 
 def file_code(tree: ast.Module) -> str:
@@ -106,20 +118,20 @@ def scan_source(bare_files: set[str] | None = None) -> dict[tuple[str, str], tup
     "IS 875 (Part 1)") is not a citation. The files with bare clauses are added to ``bare_files``."""
     found: dict[tuple[str, str], tuple[set[str], set[str]]] = {}
 
-    def add(ref: str, element: str, title: str | None) -> bool:
+    def add(ref: str, elements: tuple[str, ...], title: str | None) -> bool:
         cits = parse_ref(ref)
         if not cits or cits[0].year is None:
             return False
         for c in cits:
             els, titles = found.setdefault((c.standard, c.clause), (set(), set()))
-            els.add(element)
+            els.update(elements)
             if title:
                 titles.add(title)
         return True
 
     for path in sorted(p for d in DOMAINS for p in d.glob("*.py")):
-        element = element_of(path)
-        if element is None:
+        element = elements_of(path)
+        if not element:
             continue
         tree = ast.parse(path.read_text())
         code = file_code(tree)
