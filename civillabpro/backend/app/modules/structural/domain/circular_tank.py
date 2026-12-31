@@ -758,10 +758,12 @@ def design_circular_tank(inp: CircularTankInput) -> dict[str, Any]:
     cyl = sh.Cylinder(g.r_mid, g.t, g.H, ts.NU, inp.base, top)
     sheet.step(is3370.PART4, f"The wall {'fixed at' if inp.base == 'fixed' else 'hinged on' if inp.base == 'hinged' else 'free to slide on'} "
                f"the floor, its top {'held by the roof' if top == 'hinged' else 'free'}: the shell's parameter of IS 3370 (Part 4)'s "
-               "tables (interpretation 306)", "H^2 / (D t)", f"D = {_n(2.0 * g.r_mid, 3)} m to the mid-surface", g.H ** 2 / (2.0 * g.r_mid * g.t), "", 2)
+               "tables, D to the mid-surface (interpretation 306)", "H^2 / (D t)", f"{_n(g.H, 3)}^2 / ({_n(2.0 * g.r_mid, 3)} x {_n(g.t, 3)})",
+               g.H ** 2 / (2.0 * g.r_mid * g.t), "", 2)
     sheet.step("Interpretation 306", "The shell's wave number, the foot's disturbance decaying as e^(-beta x)",
-               "beta = [3 (1 - nu^2)]^(1/4) / sqrt(R t)", f"nu = {ts.NU}", cyl.beta, "1/m", 4)
-    sheet.step("Interpretation 306", "The wall's height in waves", "beta H", "", cyl.beta * g.H, "", 2)
+               "beta = [3 (1 - nu^2)]^(1/4) / sqrt(R t)", f"[3 x (1 - {ts.NU}^2)]^(1/4) / sqrt({_n(g.r_mid, 3)} x {_n(g.t, 3)})", cyl.beta,
+               "1/m", 4)
+    sheet.step("Interpretation 306", "The wall's height in waves", "beta H", f"{cyl.beta:.4f} x {_n(g.H, 3)}", cyl.beta * g.H, "", 2)
     env = envelope(inp, g, cyl, cases)
     rows = []
     for k, f in enumerate(env.forces):
