@@ -46,7 +46,7 @@ The remaining modules are designed and scheduled; see the roadmap.
 | Structural design: RCC dog-legged stair (both flights and the mid landing as one design, Cl. 33) | built (engine 1.0.0) |
 | Structural design: RCC quarter-turn and open-well stair (two flights at right angles, or three or four round a well, the quarter landings at half load each way, Cl. 33) | built (engine 1.1.0) |
 | Structural design: RCC stair spanning across (each step between walls or stringer beams, or cantilevered from one side) | built (engine 1.0.0) |
-| Structural design: RCC rectangular water tank to IS 3370 (a GSR or sump of one to four compartments; the walls as plates together, flexure with direct tension, crack widths, the least steel, the floor, flotation), its plan and levels taken from a saved service reservoir | built (engine 1.0.0); IS 3370's clause numbers as commonly published, not compared with a printed copy (D53) |
+| Structural design: RCC rectangular water tank to IS 3370 (a GSR or sump of one to four compartments; the walls as plates together, flexure with direct tension, crack widths, the least steel, the floor, flotation), its plan and levels taken from a saved service reservoir | built (engine 1.0.1); IS 3370's clause numbers as commonly published, not compared with a printed copy (D53) |
 | Structural design: buttressed retaining wall and others | phase 2 |
 | Quantity estimation: schedules of rates, rate analysis, estimates with quantities from the designs, measurement book, running account and final bills | built |
 | Standards library: register, clause index, the designs citing a clause, notes and bookmarks, Ctrl K search | built (no code text shipped) |

@@ -58,6 +58,7 @@ ES = 2e5  # N/mm2
 GAMMA_F = 1.5
 STRESS = 0.8  # the bars' stress in service, times f_y
 FLOAT = 1.2  # against flotation and the floor's uplift
+M_S_PLACES = 3e-6  # kN m: M_s by hand from the points as the data gives them, to six places, times 1.5, and the sheet's own six
 DIAS = (10, 12, 16, 20, 25)
 STOCK = 12000.0
 WIDTHS = {"normal": 0.2, "tight": 0.1}
@@ -258,10 +259,10 @@ class Tally:
         self.n = 0
         self.bad: list[str] = []
 
-    def rel(self, label: str, got: float | None, want: float, tol: float, floor: float = 1e-9) -> None:
-        """Within tol of the value by hand, and 1e-6 for the sheet's six places."""
+    def rel(self, label: str, got: float | None, want: float, tol: float, floor: float = 1e-9, least: float = 1e-6) -> None:
+        """Within tol of the value by hand, and 1e-6 for the sheet's six places (``least``)."""
         self.n += 1
-        if got is None or not math.isfinite(got) or abs(got - want) > max(tol * max(abs(want), floor), 1e-6):
+        if got is None or not math.isfinite(got) or abs(got - want) > max(tol * max(abs(want), floor), least):
             self.bad.append(f"{label}: engine {got}, hand {want:.6g}")
 
     def near(self, label: str, got: float | None, want: float, tol: float) -> None:
@@ -572,7 +573,7 @@ def walls_by_hand(name: str, inp: RectangularTankInput, res: dict, c: Ctx, t: Ta
                     if ch is None:
                         t.bad.append(f"{label}: no check {suffix}")
                         continue
-                    t.rel(f"{label} {suffix}: value", ch["lhs"], lhs, tol, 1e-6)
+                    t.rel(f"{label} {suffix}: value", ch["lhs"], lhs, tol, 1e-6, M_S_PLACES if suffix == "mlim" else 1e-6)
                     t.rel(f"{label} {suffix}: limit", ch["rhs"], rhs, tol, 1e-6)
                 if h.tau is not None:
                     want.add(f"{key}_shear")
@@ -685,7 +686,7 @@ def floor_by_hand(name: str, inp: RectangularTankInput, res: dict, c: Ctx, t: Ta
             if ch is None:
                 t.bad.append(f"{name}: no check floor_{key}_{suffix}")
                 continue
-            t.rel(f"{name}: floor_{key}_{suffix} value", ch["lhs"], lhs, tol, 1e-6)
+            t.rel(f"{name}: floor_{key}_{suffix} value", ch["lhs"], lhs, tol, 1e-6, M_S_PLACES if suffix == "mlim" else 1e-6)
             t.rel(f"{name}: floor_{key}_{suffix} limit", ch["rhs"], rhs, tol, 1e-6)
         widest = max(widest, f.width)
         if add is not None:

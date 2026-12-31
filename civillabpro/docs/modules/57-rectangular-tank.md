@@ -1,6 +1,6 @@
 # Module note: rectangular water tank (STR-024)
 
-Built 31 December 2026. The **RCC rectangular water tank** (`rectangular_tank`, engine 1.0.0) is a structural member that rests on the ground: a ground service reservoir or a clear water sump of one to four compartments side by side. It designs the walls and the floor, to IS 3370 (Parts 1 and 2):2009 with the plate theory of IS 3370 (Part 4):1967 and IS 456:2000 for the sections. It works out:
+Built 31 December 2026. The **RCC rectangular water tank** (`rectangular_tank`, engine 1.0.1) is a structural member that rests on the ground: a ground service reservoir or a clear water sump of one to four compartments side by side. It designs the walls and the floor, to IS 3370 (Parts 1 and 2):2009 with the plate theory of IS 3370 (Part 4):1967 and IS 456:2000 for the sections. It works out:
 * the walls' moments and forces, the walls analysed together as plates joined at the corners and where the dividing walls meet the side walls, fixed or hinged at the floor, their tops free or held by a roof tied to them;
 * the cases: every compartment full; each full alone; each emptied with three or more; and the tank empty with the earth at rest, a surcharge and the groundwater outside;
 * each face's bars in each direction, uniform over the side walls, the end walls and the dividing walls. They are checked for:
@@ -137,6 +137,10 @@ The walkthrough takes the figures from the service reservoir saved and checks th
 * **The standards library** has IS 3370 Parts 1, 2 and 4 as built-in entries, and the clause index includes the tank.
 * **The design groups' hand check** allows for the unit weight's four places over a size's whole length. The tank's 17.6 km of T10 bars was the first schedule long enough to show the gap.
 * **The PDF report** gives a view with the id `section` a narrow box, meant for a member's cross-section. The tank's section across the compartments is `section_aa`, so it takes the page's width.
+* **Engine 1.0.1** (with STR-073). The points kept for each face now include those that no other point exceeds in moment with no more tension (`tank_sections.governing`), for the moment about the bars, M_s, which falls as the tension rises (interpretation 297).
+  * Engine 1.0.0 kept only the points that no other exceeds in both. Its bars and verdicts stand.
+  * Where a point of less tension had the larger M_s, it printed M_s too low. In the worked example, the side walls' horizontal outer bars show 3.79 kN m/m for 2.86, and the end walls' 4.08 for 3.02.
+  * The circular tank's hand check, which checks every point, found it. This one checks the points as the engine lists them, so `test_rectangular_tank.py` tests the cut itself.
 
 ## Limits
 
@@ -192,7 +196,7 @@ The walkthrough takes the figures from the service reservoir saved and checks th
   * the worked example;
   * the cases and their loads;
   * the earth at rest with the groundwater and a surcharge;
-  * the points cut to those that can govern;
+  * the points cut to those that can govern, and of 200 random sets, the cut keeping the greatest M_s for any lever;
   * a square tank's symmetry;
   * a long open wall's middle as a cantilever;
   * the uplift and flotation;

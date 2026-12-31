@@ -4,6 +4,7 @@ walls, the outputs, the hint for taking the plan from a service reservoir, the d
 
 import json
 import math
+import random
 from unittest import mock
 
 import pytest
@@ -94,8 +95,18 @@ def test_earth_at_rest_with_the_groundwater_and_a_surcharge():
 
 def test_the_points_cut_to_those_that_can_govern():
     pts = [rt.Point(m, n, 0, 0, 0.0, 0.0) for m, n in ((5, 0), (4, 2), (3, 1), (2, 3), (5, 1), (1, 3))]
-    assert [(p.m, p.n) for p in rt.pareto(pts)] == [(5, 1), (4, 2), (2, 3)]
-    assert rt.pareto([]) == []
+    assert [(p.m, p.n) for p in ts.pareto(pts)] == [(5, 1), (4, 2), (2, 3)]
+    assert ts.pareto([]) == [] and ts.governing([]) == []
+    # with the points of most moment for no more tension, which govern the moment about the bars, M - N e
+    assert [(p.m, p.n) for p in ts.governing(pts)] == [(5, 1), (4, 2), (2, 3), (5, 0)]
+    rng = random.Random(3370)
+    for _ in range(200):
+        cloud = [rt.Point(rng.uniform(-50, 50), rng.choice([0.0, rng.uniform(0, 300)]), 0, 0, 0.0, 0.0) for _ in range(rng.randint(1, 40))]
+        kept = ts.governing(cloud)
+        assert all(p in cloud for p in kept) and len(kept) == len({(p.m, p.n) for p in kept})
+        assert ts.pareto(kept) == ts.pareto(cloud)
+        for e in (0.0, 0.05, 0.15, 0.3, 1.0):
+            assert max(p.m - p.n * e for p in kept) == pytest.approx(max(p.m - p.n * e for p in cloud), abs=1e-6)
 
 
 def test_a_square_tank_is_symmetric():

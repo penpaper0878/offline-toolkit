@@ -65,6 +65,20 @@ def pareto(points: list[Point]) -> list[Point]:
     return out
 
 
+def governing(points: list[Point]) -> list[Point]:
+    """The points that can govern a face: the Pareto front (``pareto``), for the steel, the width of the cracks and the stress, which
+    rise with both the moment and the tension; and the points not exceeded in the moment by another with no more tension, for the
+    moment about the bars, M - N (d - h/2), which falls as the tension rises."""
+    out = pareto(points)
+    lowest = math.inf
+    for p in sorted(points, key=lambda q: (-q.m, q.n)):
+        if p.n < lowest - 1e-9:
+            if p not in out:
+                out.append(p)
+            lowest = p.n
+    return out
+
+
 def water_pressure(gamma: float, hw: float) -> Pressure:
     """The liquid's pressure on a wall, from gamma h_w at the floor to nought at the full supply level."""
     return ((0.0, gamma * hw), (hw, 0.0))

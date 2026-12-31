@@ -49,12 +49,12 @@ from app.modules.structural.domain.tank_sections import (
     FaceDesign,
     Point,
     design_face,
-    pareto,
+    governing,
     verify,
 )
 
 ELEMENT_TYPE = "rectangular_tank"
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.0.1"
 REF = is456.CODE
 CODE_BASIS = (is3370.PART1, is3370.PART2, is3370.PART4, is456.CODE, "IS 875 (Part 1):1987", "IS 2502:1963")
 
@@ -455,9 +455,9 @@ def envelope(g: Geometry, analysis: pl.Analysis, cases: list[Case]) -> Envelope:
             env.profile_x["dividing"] = r.xs[i]
     env.floor_tension = {"x": fx, "y": fy}
     for key, pts in list(env.points.items()):
-        env.points[key] = pareto(pts)
+        env.points[key] = governing(pts)
     for face, pts in list(env.floor_edge.items()):
-        env.floor_edge[face] = pareto(pts)
+        env.floor_edge[face] = governing(pts)
     return env
 
 

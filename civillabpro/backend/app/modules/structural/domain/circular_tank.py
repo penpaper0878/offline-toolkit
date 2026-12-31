@@ -297,8 +297,8 @@ def envelope(inp: CircularTankInput, g: Geometry, cyl: sh.Cylinder, cases: list[
         tension = max(tension, v0)
     if cyl.top == "hinged":
         tie = max(f.top_force for f in forces)
-    return Envelope(ys, forces, vertical, {key: pareto(pts) for key, pts in hoop.items()}, shear,
-                    {face: pareto(pts) for face, pts in edge.items()}, max(tension, 0.0), max(tie, 0.0), compression)
+    return Envelope(ys, forces, vertical, {key: ts.governing(pts) for key, pts in hoop.items()}, shear,
+                    {face: ts.governing(pts) for face, pts in edge.items()}, max(tension, 0.0), max(tie, 0.0), compression)
 
 
 # ---------------------------------------------------------------------------------------------------------------- the wall

@@ -1614,11 +1614,11 @@ Cited as a whole, as commonly published, by the retaining wall (STR-061): the ps
 |---|---|
 | Publisher | Bureau of Indian Standards, CED 2 |
 | Status | Parts 1 (general requirements) and 2 (reinforced concrete structures), second revision, 2009; Part 4 (design tables), 1967. Not checked with the Bureau's catalogue. |
-| Used by | rectangular water tank engine 1.0.0 (`app/modules/structural/domain/rectangular_tank.py`), with the kernels `app/engineering/is3370.py` and `app/engineering/plates.py` |
+| Used by | rectangular water tank engine 1.0.1 (`app/modules/structural/domain/rectangular_tank.py`), with the kernels `app/engineering/is3370.py` and `app/engineering/plates.py` |
 
 The code text was not read (D53). Parts 1 and 2 are cited as a whole, as commonly published, because their clause numbers are not confirmed. IS 456's clauses are cited by number where the engine applies them.
 
-### Rectangular water tank, engine 1.0.0: clauses taken
+### Rectangular water tank, engine 1.0.1: clauses taken
 
 A tank resting on the ground (`rectangular_tank`): a ground service reservoir or a sump of one to four compartments side by side. It designs the walls and the floor. The roof slab is designed with the slab elements; here it only holds the walls' tops or rests on them.
 
@@ -1661,7 +1661,10 @@ A tank resting on the ground (`rectangular_tank`): a ground service reservoir or
     * The walls meeting a wall pull on it (interpretation 301). At collapse (IS 456 Cl. 38.1's assumptions), the tension N_u acts at mid-depth together with the moment M_u. M_s = M_u - N_u (d - h/2) is the moment about the near bars.
     * Where M_s > 0, the resultant lies outside the bars. The section is designed for M_s by Annex G-1.1(b), in SP 16's form with 4.6 for 4/0.87 (interpretation 2), and N_u / (0.87 f_y) is added. M_s is checked within M_u,lim (Annex G-1.1(c)); no compression steel is designed.
     * Where M_s <= 0, the resultant lies between the bars, and both faces are in tension. They share N_u by statics about the far bars: the near face's T = [M_u + N_u (h/2 - d')] / (d - d') at 0.87 f_y.
-    * Each point of the walls (each case, height and place along a wall) is checked with its own moment and tension, not with the greatest of each taken apart. Only the points that can govern are kept: those that no other point exceeds in both moment and tension.
+    * Each point of the walls (each case, height and place along a wall) is checked with its own moment and tension, not with the greatest of each taken apart. Only the points that can govern are kept (`tank_sections.governing`):
+      - those that no other point exceeds in both moment and tension, for the steel, the width of the cracks and the stress, which rise with both;
+      - and those that no other point exceeds in moment with no more tension, for M_s, which falls as the tension rises.
+    * Engine 1.0.0 kept the first set alone. Its bars and verdicts stand, but where a point of less tension had the larger M_s, it printed M_s too low: on the horizontal faces of 8 of the hand check's 10 tanks (in the worked example 3.79 kN m/m printed as 2.86 on the side walls, 4.08 as 3.02 on the end walls), all far within M_u,lim.
 298. **The widths of the cracks and the stress in service.**
     * In service, the loads are unfactored. The section is elastic and cracked, and the concrete's tension is neglected.
     * The modular ratio is m = E_s / (E_c / 2), with E_c = 5000 sqrt(f_ck) halved for the creep under the liquid's lasting load, as commonly taken for structures retaining a liquid.
