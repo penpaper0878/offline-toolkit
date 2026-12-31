@@ -120,7 +120,7 @@ class CircularTankInput(BaseModel):
                                   description="The waterproofing and the screed, over the roof's surface")
     roof_imposed_kn_m2: float = _f(0.75, "Roof imposed load", "Roof", "kN/m2", show_if=_ROOFED, ge=0, le=10,
                                    description="On plan. IS 875 (Part 2), as commonly published: 0.75 for a flat roof without access; "
-                                               "for a dome 0.75 - 52 (h/l)^2, not less than 0.4")
+                                               "for a dome 0.75 - 0.52 (h/l)^2, not less than 0.4")
     wall_mm: float = _f(400, "Wall", "Sections", "mm", ge=150, le=1000, description="Its thickness, uniform over the height")
     floor_mm: float = _f(400, "Floor", "Sections", "mm", ge=150, le=1500, description="Its thickness, uniform")
     projection_mm: float = _f(300, "Floor beyond the wall", "Sections", "mm", ge=0, le=3000, description="Beyond the wall's outer face")
@@ -496,7 +496,7 @@ def design_dome(ctx: Context, inp: CircularTankInput, g: Geometry) -> DomeDesign
     t = inp.dome_mm
     gs = t / 1000.0 * inp.concrete_kn_m3 + inp.roof_finish_kn_m2
     q = inp.roof_imposed_kn_m2
-    q_min = max(0.75 - 52.0 * (dome.rise / dome.span) ** 2, 0.4)  # IS 875 (Part 2), as commonly published
+    q_min = max(0.75 - 0.52 * (dome.rise / dome.span) ** 2, 0.4)  # IS 875 (Part 2), as commonly published (interpretation 308)
     n_phi, n_theta_foot = sh.dome_forces(dome, gs, q, dome.angle)
     _, n_theta_crown = sh.dome_forces(dome, gs, q, 0.0)
     stress = ts.GAMMA_F * max(abs(n_phi), abs(n_theta_foot), abs(n_theta_crown)) / t  # kN/m over mm: N/mm2
@@ -816,7 +816,7 @@ def design_circular_tank(inp: CircularTankInput) -> dict[str, Any]:
                    f"{_n(inp.concrete_kn_m3)} x {_n(dome.t / 1000.0, 3)} + {_n(inp.roof_finish_kn_m2)}", dome.g, "kN/m2", 3)
         sheet.step("Input", "Imposed load on its plan", "q", "", dome.q, "kN/m2", 2)
         sheet.check("dome_imposed", "IS 875 (Part 2):1987", "The dome's imposed load, not less than the code's for a curved roof without "
-                    "access, as commonly published", "q", dome.q, ">=", "0.75 - 52 (h/l)^2, not less than 0.4", dome.q_min, "kN/m2", 2,
+                    "access, as commonly published", "q", dome.q, ">=", "0.75 - 0.52 (h/l)^2, not less than 0.4", dome.q_min, "kN/m2", 2,
                     ratio=False)
         sheet.step("Interpretation 308", "Meridional force at the foot, in service", "N_phi = -g a / (1 + cos phi_0) - q a / 2", "",
                    dome.n_phi, "kN/m", 2)

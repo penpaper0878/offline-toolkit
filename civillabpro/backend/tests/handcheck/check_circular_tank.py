@@ -740,7 +740,7 @@ def dome_by_hand(name: str, inp: CircularTankInput, res: dict, h: Hand, c: Ctx, 
             best = (dia, s)
     assert best is not None
     t.equal(f"{name}: the dome's bars", (dm["dia"], dm["spacing"]), best)
-    expect(t, checks, want, name, "dome_imposed", q, max(0.75 - 52.0 * (rise / span) ** 2, 0.4), 1e-6)
+    expect(t, checks, want, name, "dome_imposed", q, max(0.75 - 0.52 * (rise / span) ** 2, 0.4), 1e-6)
     expect(t, checks, want, name, "dome_stress", stress, 0.4 * c.fck, 1e-6)
     expect(t, checks, want, name, "dome_buckling", p_u, p_cr, 1e-6)
     expect(t, checks, want, name, "dome_least", bar_area(*best), least, 1e-6)
@@ -1125,7 +1125,7 @@ STOPS = [
 ]
 
 _ORIG = {"solve": shells.solve, "thrust": shells.dome_thrust, "earth": ct.earth_pressure, "weights": ct.weights, "envelope": ct.envelope,
-         "layout": ct.ring_layout, "rings": det.rings_in, "ld": is456.development_length}
+         "layout": ct.ring_layout, "rings": det.rings_in, "ld": is456.development_length, "dome": ct.design_dome}
 
 
 def _moments_low(cyl, pressures, xs):
@@ -1141,6 +1141,12 @@ def _thrust_low(dome, g, q):
 def _earth_heavy(inp, g):
     p, k0 = _ORIG["earth"](inp, g)
     return tuple((y, 1.2 * v) for y, v in p), k0
+
+
+def _roof_52(ctx, inp, g):
+    """The curved roof's least imposed load as 0.75 - 52 (h/l)^2, not less than 0.4: the figure the engine first took."""
+    d = _ORIG["dome"](ctx, inp, g)
+    return dataclasses.replace(d, q_min=max(0.75 - 52.0 * (d.dome.rise / d.dome.span) ** 2, 0.4))
 
 
 def _layout_closest(b, h, inset, dia, n):
@@ -1166,6 +1172,7 @@ FAULTS = [
     ("the points cut to the Pareto front alone", "app.modules.structural.domain.tank_sections.governing", ts.pareto, "base"),
     ("the dome against half the classical pressure", "app.modules.structural.domain.circular_tank.DOME_BUCKLING", 0.5, "base"),
     ("the dome's thrust a tenth low", "app.engineering.shells.dome_thrust", _thrust_low, "base"),
+    ("the curved roof's least load with 52 for 0.52", "app.modules.structural.domain.circular_tank.design_dome", _roof_52, "base"),
     ("the ring beam's cracks at its closest bars", "app.modules.structural.domain.circular_tank.ring_layout", _layout_closest, "base"),
     ("the earth a fifth heavier", "app.modules.structural.domain.circular_tank.earth_pressure", _earth_heavy, "sump buried in groundwater"),
     ("the groundwater at 10 kN/m3", "app.modules.structural.domain.tank_sections.GAMMA_GW", 10.0, "sump buried in groundwater"),

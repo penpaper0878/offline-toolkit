@@ -174,8 +174,8 @@ def test_the_dome_and_its_ring_beam():
     assert dm["n_theta_foot"] == pytest.approx(gk * a * (1 / (1 + math.cos(phi)) - math.cos(phi)) - q * a / 2 * math.cos(2 * phi), rel=1e-6)
     assert dm["thrust"] == pytest.approx(-n_phi * math.cos(phi), rel=1e-6) and dm["load"] == pytest.approx(-n_phi * math.sin(phi), rel=1e-6)
     assert dm["thrust"] == pytest.approx(shells.dome_thrust(shells.Dome(span, rise), gk, q)[0], abs=1e-6)
-    # IS 875 (Part 2) for a curved roof: 0.75 - 52 (h / l)^2, not less than 0.4
-    assert _check(r, "dome_imposed")["rhs"] == pytest.approx(max(0.75 - 52 / 64, 0.4))
+    # IS 875 (Part 2) for a curved roof: 0.75 - 0.52 (h / l)^2, not less than 0.4
+    assert _check(r, "dome_imposed")["rhs"] == pytest.approx(max(0.75 - 0.52 / 64, 0.4))
     assert dm["p_cr"] == pytest.approx(0.25 * 2 * 2500 * math.sqrt(30) * 1000 * (0.125 / a) ** 2 / math.sqrt(3 * 0.96), rel=1e-6)
     assert rg["tension"] == pytest.approx(dm["thrust"] * 15.3, rel=1e-6) and rg["count"] % 2 == 0 and rg["close"] >= rg["s_min"]
     assert rg["req"] == pytest.approx(1.5 * rg["tension"] * 1e3 / (0.87 * 500), rel=1e-6) and rg["req"] <= rg["area"]
