@@ -975,7 +975,7 @@ def design_circular_tank(inp: CircularTankInput) -> dict[str, Any]:
     ok = sheet.all_ok() and not any(f.level == "error" for f in sheet.flags)
     widest = max([fd.v.width for fd in wall.hoops.values()]
                  + [x.v.width for vd in wall.vertical.values() for x in (vd.main, vd.foot) if x is not None]
-                 + [fd.v.width for fd in fl.edge.values()] + ([ring.width] if ring is not None else []))
+                 + [fd.v.width for fd in fl.edge.values()] + [fl.tension_width] + ([ring.width] if ring is not None else []))
 
     def vertical_label(vd: Vertical) -> str:
         return vd.main.bars.label + (f" + {vd.extra.label} at the foot" if vd.extra is not None else "")
