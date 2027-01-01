@@ -81,6 +81,12 @@ def vapour_head(t: float) -> float:
     return 10.0 ** (8.07131 - 1730.63 / (233.426 + t)) * 133.322 / (RHO * G)
 
 
+def dynamic_viscosity(t: float) -> float:
+    """The dynamic viscosity of water at t degrees C, Pa s: by Vogel's equation, mu = 2.414 x 10^-5 x 10^(247.8 / (T - 140)), T in
+    kelvin, within 0.6 per cent of the tabulated values from 10 to 40 degrees C."""
+    return 2.414e-5 * 10.0 ** (247.8 / (t + 273.15 - 140.0))
+
+
 def lea_diameter(q: float) -> tuple[float, float]:
     """The economical diameter of a pumping main as first estimated by Lea's formula, D = 0.97 to 1.22 sqrt(Q), D in m, Q in m3/s."""
     root = math.sqrt(q)
