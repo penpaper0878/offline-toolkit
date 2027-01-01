@@ -110,7 +110,7 @@ Changes that fail checks:
   * No endpoint, table or screen of its own: the same dialog, the grid's buttons and the workspace's take. The figures go into the editor; the user checks and saves them as a revision.
 * **Data offered without a new engine version.** The transmission main's data gains the adopted bore and its own figures, and the intake well's the river's levels. Only figures in the data were added, as in WAT-020, so neither engine's version changed.
 * **Labels of points close together.** A point series may give each label's side, `label_sides` ("left", "right" or "none"), honoured on screen, in the PDF and in the Word picture. The labels are kept for the table and the tooltip where they are not drawn. A label that would run off the chart reads to the other side where it fits (the last point of a curve on a narrow panel), for every chart. `chart_layout.label_places` replaces the two helpers the PDF and the Word picture shared.
-* **The water screen.** "Pump selection" joins the list ("New pump selection"); the next calculations are the treatment plant's units and the extended period simulation.
+* **The water screen.** "Pump selection" joins the list ("New pump selection"); the next calculations are the treatment plant's units (WAT-060, note 59, since built) and the extended period simulation.
 
 ## Limits
 
