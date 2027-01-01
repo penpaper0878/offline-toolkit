@@ -87,8 +87,9 @@ jobs:
         timeout-minutes: 10
         run: |
           version="$(node -p "require('./package.json').version")"
-          # silent: for this user alone, the installer's default; waited for until its uninstaller is written
-          "./dist/CivilLabPro-OS-$version-win-x64.exe" /S
+          # silent: for this user alone, the installer's default; waited for until its uninstaller is written. Git Bash
+          # would hand the installer "/S" as a path (C:/Program Files/Git/S), and it would wait for clicks instead.
+          MSYS_NO_PATHCONV=1 timeout 300 "./dist/CivilLabPro-OS-$version-win-x64.exe" /S
           programs="$(cygpath -u "$LOCALAPPDATA")/Programs"
           for i in $(seq 1 60); do find "$programs" -maxdepth 2 -name 'Uninstall CivilLabPro OS.exe' | grep -q . && break; sleep 2; done
           app="$(find "$programs" -maxdepth 2 -name 'CivilLabPro OS.exe' | head -n 1)"
