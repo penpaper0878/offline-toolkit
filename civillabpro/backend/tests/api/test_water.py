@@ -60,7 +60,7 @@ def test_a_saved_forecast_is_revised_reported_and_filed_under_its_clauses(client
     manual = ids["CPHEEO Water Supply Manual:1999"]
     c = client.get(f"{API}/standards/{manual}/clause", headers=team["viewer"], params={"key": "Table 2.1"}).json()
     assert c["clause"] == "Table 2.1" and [e["element_type"] for e in c["cited_by"]] == ["population_forecast", "service_reservoir", "intake_well", "distribution_network",
-                                                                                                   "pump_selection"]
+                                                                                                   "pump_selection", "treatment_plant"]
     assert [d["name"] for d in c["designs"]] == ["Sahyadri Nagar"]
     c = client.get(f"{API}/standards/{manual}/clause", headers=team["viewer"], params={"key": "cl 2.2.7.8"}).json()
     assert c["clause"] == "Cl. 2.2.7.8" and c["designs_total"] == 1
