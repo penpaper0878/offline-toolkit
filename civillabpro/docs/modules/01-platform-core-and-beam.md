@@ -171,7 +171,7 @@ Open the client, create an organisation, create a project, choose New RCC beam.
 ## 12. Deployment notes
 
 * **Single process**: `npm run build`, then run the API with `CLP_STATIC_DIR=../frontend/dist`. Verified in a browser.
-* **Containers**: `docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build` starts PostgreSQL with PostGIS and the application on port 8000. The compose file validates; the image itself was not built in the session that wrote it because no Docker daemon was available there. Build it once and run the walkthrough against it before relying on it.
+* **Containers**: `docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build` starts PostgreSQL with PostGIS and the application on port 8000. The compose file validates. The image was first built and run for 0.13.0 (1 January 2027, PLAT-025), against the compose file's PostGIS database (`postgis/postgis:16-3.4`), which it migrated on start, with the browser walkthrough through it in production mode: every step but two that production refuses by design, the in-app backup (SQLite only; PostgreSQL is backed up with `pg_dump`, OPERATIONS.md) and single sign-on's test provider at a plain http address; behind a TLS proxy (its `X-Forwarded-Proto`) the session cookie is Secure and a reload keeps the session. `.dockerignore` keeps a working tree's `node_modules`, `.venv` and `deploy/.env` out of the build.
 * **Required in production**: `CLP_JWT_SECRET` (32 or more random characters) and a PostgreSQL `CLP_DATABASE_URL`. The server refuses to start without them. Terminate TLS in a proxy in front.
 * **After the first organisation exists**, set `CLP_ALLOW_SELF_REGISTRATION=false`.
 * Migrations run on container start.

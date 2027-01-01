@@ -302,6 +302,8 @@ The desktop app runs the whole platform on one computer, offline. Download the l
 
 Each release's notes say how to start, back up and upgrade; see also [desktop/README.md](desktop/README.md).
 
+**An office server** for several people runs the application and PostgreSQL in containers: copy `deploy/.env.example` to `deploy/.env` and set its two secrets, then `docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build` (port 8000, with a TLS proxy in front). [docs/OPERATIONS.md](docs/OPERATIONS.md) says how to back it up, restore it and read its logs.
+
 ## Run it
 
 Needs Python 3.11 or later and Node 22.
