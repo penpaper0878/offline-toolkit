@@ -1,8 +1,9 @@
-"""Water engineering through the element registry (WAT-001 to WAT-050, D93, D94, D96, D97): the water calculations are calculated,
-saved, revised, reported and filed in the standards library as any design is, with no member fields, schedule or drawing; a
-calculation takes its figures from another saved in the project (the demand its populations from a forecast; the main, the reservoir
-and the intake their flows from a demand; the pumps their main and their levels from a main and a sump) through the same endpoints; a
-distribution network is read from an EPANET file and written as one; another organisation cannot reach any of them."""
+"""Water engineering through the element registry (WAT-001 to WAT-060, D93, D94, D96, D97, D100): the water calculations are
+calculated, saved, revised, reported and filed in the standards library as any design is, with no member fields, schedule or drawing;
+a calculation takes its figures from another saved in the project (the demand its populations from a forecast; the main, the reservoir,
+the intake and the treatment plant their flows from a demand; the pumps their main and their levels from a main and a sump) through
+the same endpoints; a distribution network is read from an EPANET file and written as one; another organisation cannot reach any of
+them."""
 
 import pathlib
 import re
@@ -383,4 +384,42 @@ def test_pumps_take_their_main_and_levels_from_saved_designs_and_are_kept_to_the
     assert r.status_code == 409 and r.json()["error"]["message"] == "A pump selection has no bar schedule: it is a calculation, not a member."
 
     stranger = register(client, "owner@narmada.example", "Narmada Consultants", "Asha Owner")
+    assert client.get(f"{API}/designs/{res['id']}", headers=stranger).status_code == 404
+
+
+def test_a_treatment_plant_takes_its_demand_from_a_saved_demand_and_is_kept_to_its_organisation(client, team, project):
+    eng = team["engineer"]
+    elements = {e["type"]: e for e in client.get(f"{API}/structural/elements", headers=eng).json()}
+    tp = elements["treatment_plant"]
+    assert (tp["discipline"], tp["member"], tp["title"]) == ("water", False, "Water treatment plant")
+    props = tp["input_schema"]["properties"]
+    assert props["stages"]["import_from"]["columns"] == {"year": "years", "demand_mld": "average_mld"}
+    assert props["aerator_area"]["show_if"] == {"aerator": True} and props["filters"]["blank"] == "sized"
+
+    demand = client.post(f"{API}/projects/{project['id']}/designs", headers=eng,
+                         json={"element_type": "water_demand", "name": "Sahyadri Nagar", "inputs": {}}).json()
+    data = client.get(f"{API}/designs/{demand['id']}", headers=eng).json()["result"]["data"]
+    stages = [{"year": y, "demand_mld": q} for y, q in zip(data["years"], data["average_mld"], strict=True)]
+    r = client.post(f"{API}/projects/{project['id']}/designs", headers=eng,
+                    json={"element_type": "treatment_plant", "name": "Treatment plant",
+                          "inputs": {"stages": stages, "demand_source": "Water demand Sahyadri Nagar R0"}})
+    assert r.status_code == 201, r.text
+    res = r.json()
+    keys = {k["label"]: k["value"] for k in res["result"]["key_results"]}
+    assert res["status"] == "ok" and keys["Design flow"] == 361.7 and keys["Filters"] == "8 of 7.0 x 5.6 m"
+    assert [c["id"] for c in res["result"]["charts"]] == ["capacity"]
+
+    r = client.put(f"{API}/designs/{res['id']}", headers=eng, json={"inputs": {**res["inputs"], "clar_diameter_m": 24.0}})
+    assert r.status_code == 200 and r.json()["status"] == "not_ok" and r.json()["revision"] == 1
+    bad = client.post(f"{API}/structural/treatment_plant/calculate", headers=eng, json={"alum_max_mgl": 10.0})
+    assert bad.status_code == 422 and "greatest alum dose must be at least the average" in bad.json()["error"]["message"]
+    stop = client.post(f"{API}/structural/treatment_plant/calculate", headers=eng, json={"clar_diameter_m": 11.0})
+    assert stop.status_code == 200 and stop.json()["status"] == "stopped"
+
+    assert client.get(f"{API}/designs/{res['id']}/report.pdf", headers=team["viewer"]).content.startswith(b"%PDF")
+    assert client.get(f"{API}/designs/{res['id']}/report.docx", headers=team["viewer"]).status_code == 200
+    r = client.get(f"{API}/designs/{res['id']}/bbs.xlsx", headers=team["viewer"])
+    assert r.status_code == 409 and r.json()["error"]["message"] == "A water treatment plant has no bar schedule: it is a calculation, not a member."
+
+    stranger = register(client, "owner@krishna.example", "Krishna Consultants", "Meera Owner")
     assert client.get(f"{API}/designs/{res['id']}", headers=stranger).status_code == 404
