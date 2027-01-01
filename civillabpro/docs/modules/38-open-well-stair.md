@@ -1,6 +1,6 @@
 # Module note: RCC quarter-turn and open-well stairs (STR-058, STR-059)
 
-Built 22 December 2026. A new structural element, the **RCC open-well stair** (`open_well_stair`, engine 1.0.0), extended the same day to two and four flights (STR-059, engine 1.1.0; the registry's "RCC quarter-turn or open-well stair"; see [Two and four flights](#two-and-four-flights-str-059)). It designs a whole open-well stair from floor to floor as one design:
+Built 22 December 2026; released in 0.13.0 on 1 January 2027. A new structural element, the **RCC open-well stair** (`open_well_stair`, engine 1.0.0), extended the same day to two and four flights (STR-059, engine 1.1.0; the registry's "RCC quarter-turn or open-well stair"; see [Two and four flights](#two-and-four-flights-str-059)). It designs a whole open-well stair from floor to floor as one design:
 
 * the riser from the floor-to-floor height and the number of risers, and the three flights' risers;
 * three flights round a well, turning a right angle at each of two quarter landings W square;

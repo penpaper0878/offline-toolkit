@@ -1,6 +1,6 @@
 # Module note: custom roles (IDN-011)
 
-Built 24 December 2026. Before this, everyone in an organisation held one of five system roles fixed in code: owner, administrator, design engineer, reviewer / checker and viewer. An office whose people do not fit them (a draughtsman who designs but does not delete, a site checker who passes bills and keeps the document register but approves no designs, a project manager who chooses who opens each project) had to give a wider role than the work needed. Now an organisation defines its own roles, as named sets of the same permissions, and gives them to people beside the system roles.
+Built 24 December 2026; released in 0.13.0 on 1 January 2027. Before this, everyone in an organisation held one of five system roles fixed in code: owner, administrator, design engineer, reviewer / checker and viewer. An office whose people do not fit them (a draughtsman who designs but does not delete, a site checker who passes bills and keeps the document register but approves no designs, a project manager who chooses who opens each project) had to give a wider role than the work needed. Now an organisation defines its own roles, as named sets of the same permissions, and gives them to people beside the system roles.
 
 | Item | State |
 |---|---|

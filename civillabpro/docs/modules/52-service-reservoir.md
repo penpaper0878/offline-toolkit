@@ -1,6 +1,6 @@
 # Module note: service reservoir (WAT-020)
 
-Built 30 December 2026. The fourth element of water engineering (phase 3), the **Service reservoir** (`service_reservoir`, engine 1.0.0). It works out the capacity and levels of three kinds of storage:
+Built 30 December 2026; released in 0.13.0 on 1 January 2027. The fourth element of water engineering (phase 3), the **Service reservoir** (`service_reservoir`, engine 1.0.0). It works out the capacity and levels of three kinds of storage:
 * a ground service reservoir (GSR);
 * an elevated service reservoir (ESR);
 * a clear water sump at the head works.

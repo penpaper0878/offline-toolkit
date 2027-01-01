@@ -1,6 +1,6 @@
 # Module note: transmission main (WAT-010)
 
-Built 26 December 2026. The third element of water engineering (phase 3), the **Transmission main** (`transmission_main`, engine 1.0.0). It carries the day's demand from its source (a clear water sump, or a reservoir high enough to feed by gravity) to a service or balancing reservoir. For a main pumped or by gravity it works out:
+Built 26 December 2026; released in 0.13.0 on 1 January 2027. The third element of water engineering (phase 3), the **Transmission main** (`transmission_main`, engine 1.0.0). It carries the day's demand from its source (a clear water sump, or a reservoir high enough to feed by gravity) to a service or balancing reservoir. For a main pumped or by gravity it works out:
 * the design flow, from the demand of each stage and the hours of pumping;
 * the friction loss of each diameter offered, by Hazen-Williams or by Darcy-Weisbach with Colebrook-White;
 * the diameter adopted: the one of least present worth for a pumped main (the pipe, the pumping plant and the energy of the period, discounted), the least whose losses the head covers for a gravity main;

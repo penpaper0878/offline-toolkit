@@ -1,6 +1,6 @@
 # Module note: water demand (WAT-002)
 
-Built 26 December 2026. The second element of water engineering (phase 3), the **Water demand** (`water_demand`, engine 1.0.0). For each stage of the design period it works out:
+Built 26 December 2026; released in 0.13.0 on 1 January 2027. The second element of water engineering (phase 3), the **Water demand** (`water_demand`, engine 1.0.0). For each stage of the design period it works out:
 * the average daily demand of a scheme, from the per capita supply for the kind of town, the floating population, institutions and bulk consumers, and losses;
 * the fire demand, beside it;
 * the peak flow of the distribution system, with the peak factor for the population served, or the factor of the hours of an intermittent supply.

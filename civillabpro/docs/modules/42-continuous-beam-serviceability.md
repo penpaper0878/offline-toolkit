@@ -1,6 +1,6 @@
 # Module note: the continuous beam's deflection and crack width by calculation (STR-068)
 
-Built 23 December 2026: continuous beam engine 2.1.0, interpretations 222 to 227, decision D83 (as for the beam). The continuous beam, by either method, checked deflection only by the span/depth rule of Cl. 23.2.1. It can now calculate the deflection of every span and cantilever by Annex C, weighting the support and middle sections by Annex C-2 and Table 25, and the crack width over the spans and the supports by Annex F.
+Built 23 December 2026, released in 0.13.0 on 1 January 2027: continuous beam engine 2.1.0, interpretations 222 to 227, decision D83 (as for the beam). The continuous beam, by either method, checked deflection only by the span/depth rule of Cl. 23.2.1. It can now calculate the deflection of every span and cantilever by Annex C, weighting the support and middle sections by Annex C-2 and Table 25, and the crack width over the spans and the supports by Annex F.
 
 | Item | State |
 |---|---|

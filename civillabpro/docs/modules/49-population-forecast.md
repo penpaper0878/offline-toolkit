@@ -1,6 +1,6 @@
 # Module note: population forecast (WAT-001)
 
-Built 26 December 2026. The first element of water engineering (phase 3), the **Population forecast** (`population_forecast`, engine 1.0.0). It forecasts a town's population at the base year, at an intermediate stage and at the end of the design period from its census figures:
+Built 26 December 2026; released in 0.13.0 on 1 January 2027. The first element of water engineering (phase 3), the **Population forecast** (`population_forecast`, engine 1.0.0). It forecasts a town's population at the base year, at an intermediate stage and at the end of the design period from its census figures:
 * by the five methods of the CPHEEO manual that work from a census series, side by side;
 * with the design period checked against Table 2.1 for the component the forecast is for;
 * with one method, or the mean of those that apply, adopted.

@@ -1,6 +1,6 @@
 # Module note: extended period simulation (WAT-041)
 
-Built 1 January 2027. The tenth element of water engineering (phase 3), the **Extended period simulation** (`network_simulation`, engine 1.0.0). It runs a water supply network through a day, or up to a week, and works out:
+Built 1 January 2027; released in 0.13.0 on 1 January 2027. The tenth element of water engineering (phase 3), the **Extended period simulation** (`network_simulation`, engine 1.0.0). It runs a water supply network through a day, or up to a week, and works out:
 * the flows and heads at each time as the demand follows its patterns;
 * the service reservoirs filling and emptying;
 * pumps and valves changing with their controls.

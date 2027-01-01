@@ -1,6 +1,6 @@
 # Module note: rectangular water tank (STR-024)
 
-Built 31 December 2026. The **RCC rectangular water tank** (`rectangular_tank`, engine 1.0.1) is a structural member that rests on the ground: a ground service reservoir or a clear water sump of one to four compartments side by side. It designs the walls and the floor, to IS 3370 (Parts 1 and 2):2009 with the plate theory of IS 3370 (Part 4):1967 and IS 456:2000 for the sections. It works out:
+Built 31 December 2026; released in 0.13.0 on 1 January 2027. The **RCC rectangular water tank** (`rectangular_tank`, engine 1.0.1) is a structural member that rests on the ground: a ground service reservoir or a clear water sump of one to four compartments side by side. It designs the walls and the floor, to IS 3370 (Parts 1 and 2):2009 with the plate theory of IS 3370 (Part 4):1967 and IS 456:2000 for the sections. It works out:
 * the walls' moments and forces, the walls analysed together as plates joined at the corners and where the dividing walls meet the side walls, fixed or hinged at the floor, their tops free or held by a roof tied to them;
 * the cases: every compartment full; each full alone; each emptied with three or more; and the tank empty with the earth at rest, a surcharge and the groundwater outside;
 * each face's bars in each direction, uniform over the side walls, the end walls and the dividing walls. They are checked for:

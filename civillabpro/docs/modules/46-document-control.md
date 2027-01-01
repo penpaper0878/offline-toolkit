@@ -1,6 +1,6 @@
 # Module note: document control (PLAT-013)
 
-Built 24 December 2026. A design office sends drawings, calculations and reports out of the office many times over a job, each time at a revision, and must be able to say afterwards what went to whom, at which revision, for what, and who signed for it. Until now a project kept its files (PLAT-012) but no numbers, revisions or record of what went out. Now each project keeps a **document register**: its documents under their numbers, each revision kept as a file with its status, and the **transmittals** that sent them, as they went out.
+Built 24 December 2026; released in 0.13.0 on 1 January 2027. A design office sends drawings, calculations and reports out of the office many times over a job, each time at a revision, and must be able to say afterwards what went to whom, at which revision, for what, and who signed for it. Until now a project kept its files (PLAT-012) but no numbers, revisions or record of what went out. Now each project keeps a **document register**: its documents under their numbers, each revision kept as a file with its status, and the **transmittals** that sent them, as they went out.
 
 | Item | State |
 |---|---|

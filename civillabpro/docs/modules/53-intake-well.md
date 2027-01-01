@@ -1,6 +1,6 @@
 # Module note: intake well (WAT-021)
 
-Built 30 December 2026. The fifth element of water engineering (phase 3), the **Intake well** (`intake_well`, engine 1.0.0). It is the jack well at a river or reservoir from which the raw water pumps draw. It works out:
+Built 30 December 2026; released in 0.13.0 on 1 January 2027. The fifth element of water engineering (phase 3), the **Intake well** (`intake_well`, engine 1.0.0). It is the jack well at a river or reservoir from which the raw water pumps draw. It works out:
 * the design flow: the raw water for the design year's demand with the water used in treatment, over the hours of pumping, the design year checked against Table 2.1's 30 years for the pump house;
 * the ports in tiers between the lowest water level and the highest flood level, the lowest clear of the bed;
 * the bar screens on the ports and the entrance velocity through them, the ports' width sized or entered and checked;

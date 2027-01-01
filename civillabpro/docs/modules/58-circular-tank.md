@@ -1,6 +1,6 @@
 # Module note: circular water tank (STR-073)
 
-Built 31 December 2026. The **RCC circular water tank** (`circular_tank`, engine 1.0.0) is a structural member that rests on the ground: a ground service reservoir or a clear water sump of a circular plan. It designs the wall, the floor, and a domed roof with its ring beam, to IS 3370 (Parts 1 and 2):2009 with the shell theory of IS 3370 (Part 4):1967 and IS 456:2000 for the sections. It works out:
+Built 31 December 2026; released in 0.13.0 on 1 January 2027. The **RCC circular water tank** (`circular_tank`, engine 1.0.0) is a structural member that rests on the ground: a ground service reservoir or a clear water sump of a circular plan. It designs the wall, the floor, and a domed roof with its ring beam, to IS 3370 (Parts 1 and 2):2009 with the shell theory of IS 3370 (Part 4):1967 and IS 456:2000 for the sections. It works out:
 * the wall's ring tension, vertical moment and shear. The wall is analysed as a thin cylindrical shell, fixed at the floor, hinged on it or free to slide on it, and its top is free or held by a roof tied to it;
 * two cases: the tank full with no earth outside, and empty with the earth at rest, a surcharge and the groundwater outside;
 * the wall's bars:

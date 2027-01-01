@@ -1,6 +1,6 @@
 # Module note: single sign-on with an OpenID Connect provider (IDN-013)
 
-Built 24 December 2026. Before this, everyone signed in with a password kept by CivilLabPro, and an office that already keeps its people in Microsoft Entra ID (Microsoft 365), Google Workspace, Keycloak, Okta or a government directory had to keep a second set of passwords, and remember to deactivate here whoever left there. Now an organisation names its provider, and its people sign in there.
+Built 24 December 2026; released in 0.13.0 on 1 January 2027. Before this, everyone signed in with a password kept by CivilLabPro, and an office that already keeps its people in Microsoft Entra ID (Microsoft 365), Google Workspace, Keycloak, Okta or a government directory had to keep a second set of passwords, and remember to deactivate here whoever left there. Now an organisation names its provider, and its people sign in there.
 
 | Item | State |
 |---|---|

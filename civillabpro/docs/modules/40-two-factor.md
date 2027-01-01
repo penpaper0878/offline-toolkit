@@ -1,6 +1,6 @@
 # Module note: two-factor sign-in (IDN-015)
 
-Built 23 December 2026. Before this, a password alone signed in. Now each person may turn on two-factor sign-in: signing in then asks for the password and a six-digit code from an authenticator app on their phone (Google Authenticator, Microsoft Authenticator, FreeOTP, Authy or any other that takes standard time-based codes). A password that leaks, or is guessed, is no longer enough to sign in as them. The same change adds **Your account**, the first page where a person changes their own password.
+Built 23 December 2026; released in 0.13.0 on 1 January 2027. Before this, a password alone signed in. Now each person may turn on two-factor sign-in: signing in then asks for the password and a six-digit code from an authenticator app on their phone (Google Authenticator, Microsoft Authenticator, FreeOTP, Authy or any other that takes standard time-based codes). A password that leaks, or is guessed, is no longer enough to sign in as them. The same change adds **Your account**, the first page where a person changes their own password.
 
 | Item | State |
 |---|---|

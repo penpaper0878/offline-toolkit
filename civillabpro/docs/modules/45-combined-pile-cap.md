@@ -1,6 +1,6 @@
 # Module note: RCC pile cap for columns in a line (STR-065, STR-072)
 
-Built 23 December 2026. A new structural element, the **RCC pile cap for two columns** (`combined_pile_cap`, engine 1.0.0), and on the same day extended to three or four columns in a line as the **RCC pile cap for columns in a line** (STR-072, engine 1.1.0; see [Three and four columns](#three-and-four-columns-str-072)). It designs a rectangular cap on 2 to 24 piles in rows under two to four columns on its long axis:
+Built 23 December 2026; released in 0.13.0 on 1 January 2027. A new structural element, the **RCC pile cap for two columns** (`combined_pile_cap`, engine 1.0.0), and on the same day extended to three or four columns in a line as the **RCC pile cap for columns in a line** (STR-072, engine 1.1.0; see [Three and four columns](#three-and-four-columns-str-072)). It designs a rectangular cap on 2 to 24 piles in rows under two to four columns on its long axis:
 * the piles' group on the loads' resultant, the layout, the plan and the depth;
 * the piles' reactions under a rigid cap;
 * the cap along as a beam on the lines of piles, with bottom and top bars, and bands across under each column;

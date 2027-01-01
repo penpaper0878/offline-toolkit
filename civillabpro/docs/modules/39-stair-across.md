@@ -1,6 +1,6 @@
 # Module note: RCC stair spanning across (STR-055)
 
-Built 22 December 2026. A new structural element, the **RCC stair spanning across** (`stair_across`, engine 1.0.0). It designs one flight whose steps each span across it, the other way from the staircase (STR-022), whose flight spans along its length:
+Built 22 December 2026; released in 0.13.0 on 1 January 2027. A new structural element, the **RCC stair spanning across** (`stair_across`, engine 1.0.0). It designs one flight whose steps each span across it, the other way from the staircase (STR-022), whose flight spans along its length:
 
 * between walls or stringer beams at both sides, each step simply supported;
 * or cantilevered from a wall or beam at one side, each step a cantilever, the other side free.

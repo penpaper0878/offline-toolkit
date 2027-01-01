@@ -1,6 +1,6 @@
 # Module note: water treatment plant (WAT-060)
 
-Built 1 January 2027. The ninth element of water engineering (phase 3), the **Water treatment plant** (`treatment_plant`, engine 1.0.0), the last of the roadmap's water supply items. It designs the conventional plant for a river's water, its units in series for one design flow, and works out:
+Built 1 January 2027; released in 0.13.0 on 1 January 2027. The ninth element of water engineering (phase 3), the **Water treatment plant** (`treatment_plant`, engine 1.0.0), the last of the roadmap's water supply items. It designs the conventional plant for a river's water, its units in series for one design flow, and works out:
 * the design flow, the day's demand of the design year with the water used in the plant, treated in the hours it runs, checked against Table 2.1's 15 years for treatment units;
 * a cascade aerator at the inlet (optional), its area for the flow and its fall;
 * the alum: the day's use, the store, the solution tanks and the dosing;

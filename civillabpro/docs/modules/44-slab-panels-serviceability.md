@@ -1,6 +1,6 @@
 # Module note: the slab panels' deflection and crack width by calculation (STR-070)
 
-Built 23 December 2026: slab panels engine 1.2.0, interpretations 234 and 235, decisions D83 (as for the beam) and D84 (a panel's middle strip). A floor of slab panels checked deflection only by the span/depth rule (Cl. 23.2.1, or Cl. 24.1 note 2), panel by panel. It can now calculate each panel's deflection by Annex C, on the moments the floor was designed for, and the crack width of every reinforced face of the floor by Annex F.
+Built 23 December 2026, released in 0.13.0 on 1 January 2027: slab panels engine 1.2.0, interpretations 234 and 235, decisions D83 (as for the beam) and D84 (a panel's middle strip). A floor of slab panels checked deflection only by the span/depth rule (Cl. 23.2.1, or Cl. 24.1 note 2), panel by panel. It can now calculate each panel's deflection by Annex C, on the moments the floor was designed for, and the crack width of every reinforced face of the floor by Annex F.
 
 | Item | State |
 |---|---|

@@ -1,6 +1,6 @@
 # Module note: EPANET import and export (WAT-040)
 
-Built 31 December 2026. The distribution network (WAT-030, note 54) can now be read from an EPANET file and written as one. EPANET, the open program of the United States Environmental Protection Agency for water distribution networks, keeps a network as a text file in sections, the INP. With WAT-040:
+Built 31 December 2026; released in 0.13.0 on 1 January 2027. The distribution network (WAT-030, note 54) can now be read from an EPANET file and written as one. EPANET, the open program of the United States Environmental Protection Agency for water distribution networks, keeps a network as a text file in sections, the INP. With WAT-040:
 * a network modelled in EPANET is read into a distribution network design, checked against the manual and saved as a revision;
 * a design is written as an INP file that EPANET opens, to run what the design does not: a day's simulation, pumps and valves, water quality;
 * a design holds up to 20 reservoirs, 3,000 junctions and 4,000 pipes (engine 1.1.0), a town's zone as an EPANET model holds it.

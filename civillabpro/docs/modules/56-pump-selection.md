@@ -1,6 +1,6 @@
 # Module note: pump selection (WAT-050)
 
-Built 31 December 2026. The eighth element of water engineering (phase 3), the **Pump selection** (`pump_selection`, engine 1.0.0). It selects the pumps that lift the design flow from a clear water sump or an intake well into a rising main, and works out:
+Built 31 December 2026; released in 0.13.0 on 1 January 2027. The eighth element of water engineering (phase 3), the **Pump selection** (`pump_selection`, engine 1.0.0). It selects the pumps that lift the design flow from a clear water sump or an intake well into a rising main, and works out:
 * the design flow, the day's demand of the design year with any water used in treatment, pumped in the hours entered, checked against Table 2.1's 15 years for pumps and their motors;
 * the system's curve, the static head at the water's lowest and highest levels plus the main's friction and minor losses;
 * the operating points of pumps alike, in parallel (all the working pumps and fewer, down to one) or in series, where their head, net of their own pipework's losses, meets the system's;

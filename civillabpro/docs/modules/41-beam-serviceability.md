@@ -1,6 +1,6 @@
 # Module note: the beam's deflection and crack width by calculation (STR-018)
 
-Built 23 December 2026: beam engine 1.5.0, interpretations 216 to 221, decision D83. Until now the beam checked deflection only by the span/depth rule of Cl. 23.2.1, which the code offers as a way of meeting Cl. 23.2 without calculation. A beam that fails the rule, or one that must be shown to meet the limits, can now be checked by calculating its deflection (Annex C) and its crack width (Annex F).
+Built 23 December 2026, released in 0.13.0 on 1 January 2027: beam engine 1.5.0, interpretations 216 to 221, decision D83. Until now the beam checked deflection only by the span/depth rule of Cl. 23.2.1, which the code offers as a way of meeting Cl. 23.2 without calculation. A beam that fails the rule, or one that must be shown to meet the limits, can now be checked by calculating its deflection (Annex C) and its crack width (Annex F).
 
 | Item | State |
 |---|---|

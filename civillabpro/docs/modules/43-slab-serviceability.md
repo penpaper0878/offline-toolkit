@@ -1,6 +1,6 @@
 # Module note: the slab's deflection and crack width by calculation (STR-069)
 
-Built 23 December 2026: slab engine 1.1.0, interpretations 228 to 232, decisions D83 (as for the beam) and D84 (the two-way panel's middle strip). The slab checked deflection only by the span/depth rule (Cl. 23.2.1, or Cl. 24.1 note 2). It can now calculate the deflection of a metre strip across the short span by Annex C, and the crack width of each reinforced face by Annex F.
+Built 23 December 2026, released in 0.13.0 on 1 January 2027: slab engine 1.1.0, interpretations 228 to 232, decisions D83 (as for the beam) and D84 (the two-way panel's middle strip). The slab checked deflection only by the span/depth rule (Cl. 23.2.1, or Cl. 24.1 note 2). It can now calculate the deflection of a metre strip across the short span by Annex C, and the crack width of each reinforced face by Annex F.
 
 | Item | State |
 |---|---|

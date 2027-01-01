@@ -1,6 +1,6 @@
 # Module note: RCC dog-legged stair (STR-057)
 
-Built 22 December 2026. A new structural element, the **RCC dog-legged stair** (`dog_legged_stair`, engine 1.0.0). It designs a whole dog-legged stair from floor to floor as one design:
+Built 22 December 2026; released in 0.13.0 on 1 January 2027. A new structural element, the **RCC dog-legged stair** (`dog_legged_stair`, engine 1.0.0). It designs a whole dog-legged stair from floor to floor as one design:
 
 * the riser from the floor-to-floor height and the number of risers, and the two flights' risers;
 * each flight with its part of the mid landing as one slab spanning with it (Cl. 33.1(c)), designed by the staircase engine (STR-022);
