@@ -3,7 +3,8 @@ name: CivilLabPro OS desktop
 # Builds the desktop installer on each platform it is for (PyInstaller does not cross-compile), tests the shell's
 # launcher, and starts the packaged app with --smoke-test: it signs up, designs every element and fetches every export
 # through its own window. A tag civillabpro-v<version> (the version in desktop/package.json) also publishes both
-# installers as a GitHub release, once both have passed the smoke test.
+# installers as a GitHub release, once both have passed the smoke test: a tag pushed with git gets a new release; a
+# release made on GitHub's release page, which makes the tag, gets the installers attached.
 on:
   push:
     branches: ["**"]
@@ -113,5 +114,16 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#civillabpro-v}"
           sed "s/{version}/$version/g" civillabpro/desktop/release-notes.md > notes.md
-          gh release create "$GITHUB_REF_NAME" installers/* --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "CivilLabPro OS $version" --notes-file notes.md
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            # made on the release page: attach the installers; its title and notes, where left empty, from ours
+            gh release upload "$GITHUB_REF_NAME" installers/* --repo "$GITHUB_REPOSITORY" --clobber
+            if [ -z "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json name --jq '.name // ""')" ]; then
+              gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "CivilLabPro OS $version"
+            fi
+            if [ -z "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json body --jq '.body // ""')" ]; then
+              gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+            fi
+          else
+            gh release create "$GITHUB_REF_NAME" installers/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "CivilLabPro OS $version" --notes-file notes.md
+          fi

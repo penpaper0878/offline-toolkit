@@ -61,15 +61,22 @@ packaged app and keeps the installers as build artifacts for 14 days.
 ## Release
 
 Set the version in `package.json` (and `package-lock.json`), `backend/pyproject.toml` and `backend/app/__init__.py`,
-commit, then push a tag `civillabpro-v<version>` on that commit:
+commit, then make a tag `civillabpro-v<version>` on that commit, in either of two ways:
 
-```bash
-git tag civillabpro-v0.13.0 && git push origin civillabpro-v0.13.0
-```
+* with git:
 
-The workflow builds and smoke-tests both installers, checks the tag against `package.json`, and publishes a GitHub
-release named for the version with the two installers, `SHA256SUMS.txt`, and `release-notes.md` as its text
-(`{version}` filled in). A release stays until it is deleted; the build artifacts expire.
+  ```bash
+  git tag civillabpro-v0.13.0 && git push origin civillabpro-v0.13.0
+  ```
+
+* or on GitHub: the repository's **Releases**, **Draft a new release**; under **Choose a tag** type
+  `civillabpro-v0.13.0` and pick **Create new tag on publish**; the **Target** is the branch holding the release
+  commit; then **Publish release**. Title and notes may be left empty.
+
+The tag starts the workflow: it builds and smoke-tests both installers, checks the tag against `package.json`, and
+publishes them with `SHA256SUMS.txt`, about 20 minutes later. A tag pushed with git gets a new release, named for the
+version, with `release-notes.md` as its text (`{version}` filled in); a release made on GitHub gets the three files
+attached, and that title and text where it has none. A release stays until it is deleted; the build artifacts expire.
 
 ## Limits
 
