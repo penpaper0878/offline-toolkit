@@ -102,6 +102,21 @@ describe("property grid", () => {
     expect(onChange).toHaveBeenLastCalledWith("self", false);
   });
 
+  it("widens the unit column of every row to the widest unit, measured as drawn, and keeps 46 px for short ones", () => {
+    const row = (label: string) => screen.getByLabelText(label).closest("div[style]") as HTMLElement;
+    const { unmount } = render(<PropertyGrid properties={PROPS} values={{ mode: "loads", width_mm: 230, cover: null, dead: 12, self: true }} errors={{}} onChange={() => {}} />);
+    expect(row("Width b").style.gridTemplateColumns).toMatch(/ 136px 46px$/); // nothing measured in the test's page
+    unmount();
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return { width: this.textContent === "m3/m2/day" ? 56.3 : 20 } as DOMRect;
+    });
+    const loading = { ...PROPS, loading: { title: "Surface loading", type: "number", group: "Loads", unit: "m3/m2/day" } };
+    render(<PropertyGrid properties={loading} values={{ mode: "loads", width_mm: 230, cover: null, dead: 12, self: true, loading: 30 }} errors={{}} onChange={() => {}} />);
+    expect(row("Width b").style.gridTemplateColumns).toMatch(/ 136px 71px$/); // 57 px and the padding
+    expect(row("Surface loading").style.gridTemplateColumns).toMatch(/ 136px 71px$/);
+    rect.mockRestore();
+  });
+
   const SPANS: SchemaProp = {
     title: "Spans", type: "array", group: "Geometry", minItems: 2, maxItems: 3,
     items: { properties: {

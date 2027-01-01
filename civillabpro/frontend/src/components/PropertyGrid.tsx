@@ -5,7 +5,7 @@ import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
 import Switch from "@mui/material/Switch";
 import Tooltip from "@mui/material/Tooltip";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ImportFrom, SchemaProp } from "../api/types";
 import { withArticle } from "../lib/format";
 import { Unit } from "./Fx";
@@ -235,8 +235,40 @@ interface Props {
   onImport?: (key: string, from: ImportFrom) => void;
 }
 
+const UNIT_COLUMN = 46; // px: room for "kN/m2"; a schema with longer units (m3/m2/day) gets a wider column
+
+/** The width of the unit column: the widest unit of the schema as the page draws it (its markup and font), measured on a hidden
+ * probe, so that every row keeps the same columns and none is cut; the rows shown or hidden by others do not move it. The probe is
+ * measured again when its units change size: a grid drawn while hidden measures nothing until it is shown. */
+function useUnitColumn(units: string[]) {
+  const probe = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(UNIT_COLUMN);
+  const key = units.join("\n");
+  useLayoutEffect(() => {
+    const el = probe.current;
+    if (!el) return;
+    const measure = () => {
+      const widths = [...el.children].map((c) => c.getBoundingClientRect().width);
+      setWidth(Math.max(UNIT_COLUMN, Math.ceil(Math.max(0, ...widths)) + 14)); // its padding, 6 px a side, and 2 px to spare
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    for (const c of el.children) watch.observe(c);
+    return () => watch.disconnect();
+  }, [key]);
+  const element = (
+    <div ref={probe} aria-hidden className="absolute left-0 top-0 h-0 overflow-hidden invisible pointer-events-none text-[11px]">
+      {units.map((u) => <span key={u} className="block w-max whitespace-nowrap"><Unit>{u}</Unit></span>)}
+    </div>
+  );
+  return [width, element] as const;
+}
+
 /** Two-column property grid generated from an element's input schema: grouped, with units, limits and conditional rows. */
 export function PropertyGrid({ properties, values, errors, onChange, onImport, disabled }: Props) {
+  const units = [...new Set(Object.values(properties).filter((p) => !tableColumns(p)).map((p) => p.unit ?? "").filter(Boolean))];
+  const [unitColumn, unitProbe] = useUnitColumn(units);
   const groups = new Map<string, [string, SchemaProp][]>();
   for (const [key, p] of Object.entries(properties)) {
     if (!isVisible(p, values)) continue;
@@ -244,7 +276,8 @@ export function PropertyGrid({ properties, values, errors, onChange, onImport, d
     groups.set(g, [...(groups.get(g) ?? []), [key, p]]);
   }
   return (
-    <div className="text-[12.5px]" role="form" aria-label="Design inputs">
+    <div className="relative text-[12.5px]" role="form" aria-label="Design inputs">
+      {unitProbe}
       {[...groups].map(([group, fields]) => (
         <fieldset key={group} className="m-0 p-0 border-0" disabled={disabled}>
           <legend className="w-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--clp-ink-2)] bg-[var(--clp-panel-2)] border-y border-[var(--clp-border)]">{group}</legend>
@@ -288,7 +321,8 @@ export function PropertyGrid({ properties, values, errors, onChange, onImport, d
                 placeholder={isOptional(p) ? p.blank : undefined} className={cell} />;
             }
             return (
-              <div key={key} className={`grid grid-cols-[minmax(0,1fr)_136px_46px] items-center border-b border-[var(--clp-border)] ${error ? "bg-[color-mix(in_srgb,var(--clp-bad)_8%,transparent)]" : ""}`}>
+              <div key={key} style={{ gridTemplateColumns: `minmax(0,1fr) 136px ${unitColumn}px` }}
+                className={`grid items-center border-b border-[var(--clp-border)] ${error ? "bg-[color-mix(in_srgb,var(--clp-bad)_8%,transparent)]" : ""}`}>
                 <Tooltip title={p.description ?? ""} placement="left">
                   <label htmlFor={id} className="px-2.5 py-1 truncate">{p.title ?? key}</label>
                 </Tooltip>
