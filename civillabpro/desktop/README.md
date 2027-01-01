@@ -58,6 +58,19 @@ npm run dist:win                                          # dist/CivilLabPro-OS-
 `.github/workflows/civillabpro-desktop.yml` does all of this on Ubuntu and Windows. It runs the smoke test on each
 packaged app and keeps the installers as build artifacts for 14 days.
 
+## Release
+
+Set the version in `package.json` (and `package-lock.json`), `backend/pyproject.toml` and `backend/app/__init__.py`,
+commit, then push a tag `civillabpro-v<version>` on that commit:
+
+```bash
+git tag civillabpro-v0.13.0 && git push origin civillabpro-v0.13.0
+```
+
+The workflow builds and smoke-tests both installers, checks the tag against `package.json`, and publishes a GitHub
+release named for the version with the two installers, `SHA256SUMS.txt`, and `release-notes.md` as its text
+(`{version}` filled in). A release stays until it is deleted; the build artifacts expire.
+
 ## Limits
 
 * The installers are not code-signed (not required), so Windows SmartScreen warns on the first run: choose
