@@ -1,0 +1,20 @@
+# The image's build context is civillabpro/; the Dockerfile copies only frontend/ and backend's pyproject.toml, app,
+# alembic and alembic.ini. A working tree's node_modules must not reach it: `COPY frontend/ ./` would lay them over the
+# image's own, with native binaries (esbuild, rollup) built for the host, which on macOS or Windows fail in Linux.
+# deploy/.env holds the deployment's secrets.
+**/node_modules
+**/.venv
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+**/*.db
+frontend/dist
+frontend/coverage
+backend/tests
+backend/files
+desktop
+docs
+e2e
+deploy/.env

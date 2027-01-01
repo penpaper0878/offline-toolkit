@@ -1,7 +1,8 @@
 # CivilLabPro OS: one image that serves the API and the built web client.
 #   docker build -t civillabpro -f civillabpro/Dockerfile civillabpro
-# Not built in the session that wrote it (no Docker daemon there); the same steps were run by hand
-# and verified: npm ci && npm run build, pip install ., alembic upgrade head, uvicorn with CLP_STATIC_DIR.
+# Built and run for 0.13.0 (1 January 2027; PLAT-025, docs/BACKLOG.md): against the compose file's PostGIS database,
+# migrated on start, with the browser walkthrough through it. .dockerignore keeps a working tree's node_modules, .venv
+# and secrets out of the context.
 
 FROM node:22-slim AS web
 WORKDIR /web
@@ -26,7 +27,8 @@ ENV CLP_STORAGE_DIR=/data/files
 # overwrites the header and nothing reaches port 8000 but the proxy. Set it to the proxy's address otherwise
 # (OPERATIONS.md, "Sign-in limits"): the per-address sign-in limits count the address it yields.
 ENV FORWARDED_ALLOW_IPS=*
-RUN useradd --system --uid 10001 clp && mkdir -p /data/files && chown -R clp /app /data
+# A home for the user, where ezdxf keeps its font cache.
+RUN useradd --system --uid 10001 --create-home clp && mkdir -p /data/files && chown -R clp /app /data
 USER clp
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4).status == 200 else 1)"
