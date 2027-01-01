@@ -91,7 +91,7 @@ Changes that fail checks:
 * **A kernel of unit processes.** `app/engineering/unit_processes.py` holds the physics a later unit can reuse: the power for a velocity gradient, the paddles' area for a power, a trough's depth for its flow, the number of filters for a flow, and the next nominal bore of a pipe. `hydraulics.dynamic_viscosity` is Vogel's equation.
 * **A root as a power.** `(V / k)^(1/3)` in a formula line was printed as written. The sheet's markup raises a bracketed fraction as a power, on screen, in the PDF and in the Word report, and leaves any other bracket after a caret alone.
 * **The form's unit column.** The grid's unit column was 46 px wide, which cut m³/m²/day (and N/mm² in some fonts). It now fits the widest unit of the element, measured on a hidden probe as the page draws it (its markup and font), and keeps 46 px at the least. Rows shown or hidden by other inputs do not move it, and a grid drawn while hidden is measured again when it is shown.
-* **The water screen.** "Water treatment plant" joins the list ("New water treatment plant"); the next calculation is the extended period simulation of a network.
+* **The water screen.** "Water treatment plant" joins the list ("New water treatment plant"); the next calculation is the extended period simulation of a network (WAT-041, note 60, since built).
 
 ## Limits
 
