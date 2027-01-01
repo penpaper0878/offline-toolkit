@@ -56,7 +56,10 @@ npm run dist:win                                          # dist/CivilLabPro-OS-
 ```
 
 `.github/workflows/civillabpro-desktop.yml` does all of this on Ubuntu and Windows. It runs the smoke test on each
-packaged app and keeps the installers as build artifacts for 14 days.
+packaged app, then on what a user runs: the Windows installer installed silently for the user (it goes to
+`%LOCALAPPDATA%\Programs\CivilLabPro OS`) and the installed app; the AppImage itself, with
+`--appimage-extract-and-run` as on a system without FUSE 2. Only installers that pass are kept, as build artifacts
+for 14 days, and released.
 
 ## Release
 
