@@ -2,7 +2,8 @@ name: CivilLabPro OS desktop
 
 # Builds the desktop installer on each platform it is for (PyInstaller does not cross-compile), tests the shell's
 # launcher, and starts the packaged app with --smoke-test: it signs up, designs every element and fetches every export
-# through its own window. A tag civillabpro-v<version> (the version in desktop/package.json) also publishes both
+# through its own window. It does so again with what a user runs: the Windows installer installed silently for the
+# user, then the installed app; the AppImage itself, without FUSE. A tag civillabpro-v<version> (the version in desktop/package.json) also publishes both
 # installers as a GitHub release, once both have passed the smoke test: a tag pushed with git gets a new release; a
 # release made on GitHub's release page, which makes the tag, gets the installers attached.
 on:
@@ -80,6 +81,33 @@ jobs:
           export CLP_DESKTOP_DATA="$RUNNER_TEMP/clp-smoke"
           ${{ matrix.smoke }} "${{ matrix.app }}" --smoke-test --no-sandbox 2>&1 | tee smoke.log
           grep -q "SMOKE OK" smoke.log
+      - name: Smoke test of the installer as a user runs it (Windows)
+        if: runner.os == 'Windows'
+        working-directory: civillabpro/desktop
+        timeout-minutes: 10
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          # silent: for this user alone, the installer's default; waited for until its uninstaller is written
+          "./dist/CivilLabPro-OS-$version-win-x64.exe" /S
+          programs="$(cygpath -u "$LOCALAPPDATA")/Programs"
+          for i in $(seq 1 60); do find "$programs" -maxdepth 2 -name 'Uninstall CivilLabPro OS.exe' | grep -q . && break; sleep 2; done
+          app="$(find "$programs" -maxdepth 2 -name 'CivilLabPro OS.exe' | head -n 1)"
+          test -n "$app" && echo "installed: $app"
+          export CLP_DESKTOP_DATA="$RUNNER_TEMP/clp-installed"
+          "$app" --smoke-test 2>&1 | tee installed.log
+          grep -q "SMOKE OK" installed.log
+      - name: Smoke test of the AppImage as a user runs it (Linux)
+        if: runner.os == 'Linux'
+        working-directory: civillabpro/desktop
+        timeout-minutes: 10
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          appimage="dist/CivilLabPro-OS-$version-linux-x86_64.AppImage"
+          chmod +x "$appimage"
+          # without FUSE 2, as the release notes tell a user whose system lacks it
+          export CLP_DESKTOP_DATA="$RUNNER_TEMP/clp-installed"
+          xvfb-run -a "./$appimage" --appimage-extract-and-run --smoke-test --no-sandbox 2>&1 | tee installed.log
+          grep -q "SMOKE OK" installed.log
       - uses: actions/upload-artifact@v4
         with:
           name: civillabpro-desktop-${{ runner.os }}
