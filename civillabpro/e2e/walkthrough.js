@@ -2,7 +2,8 @@
 // crack width by calculation, revise it and compare the revisions with the screen and with each other, print it from the browser), a column, a circular column with a helix, a slab (its deflection calculated), a floor of slab panels (its deflection calculated),
 // isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a pile cap, a pile cap for columns in a line, a continuous beam (by coefficients and by elastic analysis, its deflection calculated), save, forecast a town's population
 // (water engineering) and save it, work out the water demand from it and save that, then the transmission main, the service reservoir and the intake well from that, design a distribution network (write it as an EPANET file, read a zone from one and widen its pipes),
-// select the pumps for the main (its figures taken into the form), design the treatment plant for the demand, design a rectangular water tank
+// select the pumps for the main (its figures taken into the form), design the treatment plant for the demand, simulate the network through
+// the day (its pump started and stopped by the reservoir's level; write it as an EPANET file and read a zone into it), design a rectangular water tank
 // with the service reservoir's plan and levels
 // and a circular one (the rectangular reservoir refused as its plan), import a schedule of rates,
 // write a rate analysis, reprice it and see an estimate priced from it offered the new rate, write an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
@@ -1017,6 +1018,70 @@ const ZONE_2 = [
     const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('[data-ribbon="pdf"]').click()]);
     await dl.saveAs(`${out}/export-treatment-plant.pdf`);
     console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-treatment-plant.pdf`).size);
+  }
+
+  step("water engineering: the network simulated through the day, its pump started and stopped by the reservoir's level (WAT-041)");
+  await page.getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: /Water engineering/ }).click();
+  await page.getByRole('link', { name: 'New extended period simulation' }).click();
+  await page.getByLabel('Network', { exact: true }).waitFor({ timeout: 15000 });
+  if (await page.locator('[data-ribbon="xlsx"]').count()) throw new Error('a simulation offers a bar schedule');
+  await page.getByText('8 of 8 checks OK').first().waitFor({ timeout: 15000 });
+  await page.getByText('Least residual head, junction 11 at 8:37 h', { exact: true }).first().waitFor({ timeout: 15000 });
+  {
+    // the pump's controls: P1 started with the reservoir down to 1.5 m, stopped at 4.5 m
+    const controls = page.getByRole('table', { name: 'Controls', exact: true });
+    const rows = [1, 2].map((r) => Promise.all([controls.getByLabel(`Link, row ${r}`).inputValue(), controls.getByLabel(`Value, row ${r}`).inputValue()]));
+    const got = (await Promise.all(rows)).map((r) => r.join(' ')).join(', ');
+    if (got !== 'P1 1.5, P1 4.5') throw new Error(`the pump's controls read ${got}`);
+  }
+  await page.getByLabel('Storeys served').fill('3'); // 17 m of residual head asked: junction 11 has 15.92 m at the morning's peak
+  await page.getByLabel('Storeys served').press('Tab');
+  await page.getByText('7 of 8 checks OK').first().waitFor({ timeout: 15000 });
+  await page.getByLabel('Storeys served').fill('2');
+  await page.getByLabel('Storeys served').press('Tab');
+  await page.getByText('8 of 8 checks OK').first().waitFor({ timeout: 15000 });
+  await page.getByText('Charts', { exact: true }).first().click();
+  await page.getByRole('img', { name: /Tanks' levels, Sahyadri Nagar zone 1/ }).first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  await shot('31-network-simulation');
+  await page.getByText('Calculation', { exact: true }).first().click();
+  {
+    const table = page.getByRole('table', { name: /^What changed and when/ });
+    await table.waitFor({ timeout: 15000 });
+    const rows = (await table.getByRole('row').allTextContents()).join(' | ');
+    if (!rows.includes('Pump P1 open: control 1, tank 1 at or below 1.5 m')) throw new Error(`the events read ${rows}`);
+  }
+  await page.keyboard.press('Control+s');
+  await page.waitForURL('**/designs/*', { timeout: 10000 });
+  await page.getByText(/saved/i).first().waitFor();
+  {
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('[data-ribbon="pdf"]').click()]);
+    await dl.saveAs(`${out}/export-network-simulation.pdf`);
+    console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-network-simulation.pdf`).size);
+  }
+  {
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('[data-ribbon="export-epanet"]').click()]);
+    await dl.saveAs(`${out}/export-network-simulation.inp`);
+    const inp = require('fs').readFileSync(`${out}/export-network-simulation.inp`, 'utf8');
+    if (!inp.includes('\n[PUMPS]\n') || !inp.includes(' LINK P1 OPEN IF NODE 1 BELOW 1.5\n') || !inp.includes('\n[END]\n')) {
+      throw new Error(`the EPANET file reads ${inp.slice(0, 300)}`);
+    }
+    console.log('download', dl.suggestedFilename(), inp.length);
+  }
+  {
+    // zone 2 from the town's EPANET model, simulated through its day: its tank filled by gravity stands full through the night
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 10000 }), page.locator('[data-ribbon="import-epanet"]').click()]);
+    await chooser.setFiles(`${out}/zone-2.inp`);
+    const dialog = page.getByRole('dialog', { name: 'EPANET network (INP) read' });
+    await dialog.waitFor({ timeout: 15000 });
+    await dialog.getByText('9 junctions, 1 reservoir, 1 tank and 13 pipes; no pumps or valves', { exact: true }).waitFor();
+    await dialog.getByText('Left out: the minor losses of pipe P-13.', { exact: true }).waitFor();
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await page.getByText('Least residual head, junction J-7 at 0:00 h', { exact: true }).first().waitFor({ timeout: 15000 });
+    await page.getByText(/^Tank ESR-2 stands full for 14\.80 h, the water sent to it shut off as a float valve would shut it\./).first().waitFor({ timeout: 15000 });
+    await page.getByText('Pipes P-10, P-11 and P-12 are smaller than the least size of 150 mm for the town.').first().waitFor({ timeout: 15000 });
+    await page.keyboard.press('Control+s');
+    await page.getByText('Saved as revision R1').first().waitFor({ timeout: 15000 });
   }
 
   step('structural: the rectangular water tank, its plan and levels taken from the service reservoir saved (STR-024)');
