@@ -35,6 +35,7 @@ from typing import Any
 from pydantic import BaseModel, ValidationError
 
 from app.modules.water.domain import distribution as dn
+from app.modules.water.domain import simulation as sm
 
 # L/s in one unit of each of EPANET's flow units
 FLOW_UNITS: dict[str, float] = {
@@ -142,6 +143,32 @@ def seconds(fields: list[str]) -> float | None:
     return x * 3600.0
 
 
+def hours(fields: list[str]) -> float | None:
+    """A time in hours as EPANET reads one after AT TIME, AT CLOCKTIME and START CLOCKTIME: hours, or h:mm or h:mm:ss, with SEC, MIN,
+    HOURS or DAYS after a number, or AM or PM after a time of day (12 AM midnight, 12 PM noon); None if it is none of these."""
+    if not fields:
+        return None
+    parts = fields[0].split(":")
+    if len(parts) > 3 or any(_number(x) is None for x in parts):
+        return None
+    y = [float(x) for x in parts] + [0.0] * (3 - len(parts))
+    unit = fields[1].upper() if len(fields) > 1 else ""
+    if len(parts) == 1 and unit:
+        for prefix, scale in (("SEC", 1 / 3600.0), ("MIN", 1 / 60.0), ("HOU", 1.0), ("DAY", 24.0)):
+            if unit.startswith(prefix):
+                return y[0] * scale
+    h = y[0] + y[1] / 60.0 + y[2] / 3600.0
+    if not unit:
+        return h
+    if unit.startswith(("AM", "PM")):
+        if h >= 13.0:
+            return None
+        if unit.startswith("AM"):
+            return h - 12.0 if h >= 12.0 else h
+        return h if h >= 12.0 else h + 12.0
+    return None
+
+
 def clock(t: float) -> str:
     """Seconds as h:mm."""
     m = int(round(t / 60.0))
@@ -160,6 +187,11 @@ def _names(word: str, ids: list[str], plural: str | None = None) -> str:
 
 def _count(n: int, word: str, plural: str | None = None) -> str:
     return f"{n:,} {word if n == 1 else plural or word + 's'}"
+
+
+def _some(n: int, word: str) -> str:
+    """A count in words, none as 'no'."""
+    return f"no {word}s" if n == 0 else _count(n, word)
 
 
 def _fmt(x: float, dp: int) -> str:
@@ -196,6 +228,42 @@ class _Pipe:
 
 
 @dataclass
+class _Tank:
+    id: str
+    elevation: float
+    start: float  # the levels above the elevation
+    least: float
+    most: float
+    diameter: float
+    curve: str | None  # a volume curve
+    overflow: bool
+
+
+@dataclass
+class _Pump:
+    id: str
+    a: str
+    b: str
+    curve: str | None = None
+    power: float | None = None
+    speed: float = 1.0
+    pattern: str | None = None
+    line: int = 0
+
+
+@dataclass
+class _Valve:
+    id: str
+    a: str
+    b: str
+    diameter: float
+    kind: str  # PRV, PSV, FCV, TCV, GPV, PBV or PCV
+    setting: str  # as written: a number, or a GPV's curve
+    minor: float
+    line: int = 0
+
+
+@dataclass
 class _Network:
     """The file as read, in its own units."""
 
@@ -221,6 +289,20 @@ class _Network:
     rules: int = 0
     vertices: set[str] = field(default_factory=set)
     coordinates: dict[str, tuple[float, float]] = field(default_factory=dict)
+    # for the extended period simulation (WAT-041)
+    hstep: float = 3600.0
+    rstep: float | None = None
+    clock: float = 0.0  # s after midnight the simulation starts
+    pressure: str | None = None  # the PRESSURE option: PSI, KPA, METERS, BAR or FEET
+    gravity: float = 1.0  # the SPECIFIC GRAVITY option
+    tank_list: list[_Tank] = field(default_factory=list)
+    pump_list: list[_Pump] = field(default_factory=list)
+    valve_list: list[_Valve] = field(default_factory=list)
+    curves: dict[str, list[tuple[float, float]]] = field(default_factory=dict)
+    link_status: dict[str, str] = field(default_factory=dict)  # [STATUS] of the pumps and valves, as written
+    control_lines: list[_Line] = field(default_factory=list)
+    efficiency: float | None = None  # [ENERGY] GLOBAL EFFIC, %
+    pump_effic: list[str] = field(default_factory=list)  # pumps with an efficiency curve of their own
 
 
 class _Reader:
@@ -273,6 +355,16 @@ class _Reader:
             self._pipe(line)
         net.pumps = [line.fields[0] for line in self.sec.get("PUMPS", [])]
         net.valves = [line.fields[0] for line in self.sec.get("VALVES", [])]
+        for line in self.sec.get("PUMPS", []):
+            self._pump(line)
+        for line in self.sec.get("VALVES", []):
+            self._valve(line)
+        for line in self.sec.get("CURVES", []):
+            x, y = self.num(line, 1, f"curve {line.fields[0]}'s X"), self.num(line, 2, f"curve {line.fields[0]}'s Y")
+            if x is not None and y is not None:
+                net.curves.setdefault(line.fields[0], []).append((x, y))
+        net.control_lines = list(self.sec.get("CONTROLS", []))
+        self._energy()
         self._status()
         self._demands()
         for line in self.sec.get("EMITTERS", []):
@@ -303,11 +395,16 @@ class _Reader:
                 net.multiplier = net.multiplier if x is None else x
             elif f[0].startswith("DEMA") and len(f) > 2 and f[1].startswith("MODEL"):
                 net.model = f[2]
+            elif f[0].startswith("PRES") and len(f) > 1 and not f[1].startswith("EXPO"):
+                net.pressure = f[1]
+            elif f[0].startswith("SPEC") and len(f) > 2:
+                x = self.num(line, 2, "the specific gravity")
+                net.gravity = net.gravity if x is None or x <= 0 else x
         if net.units not in FLOW_UNITS:
             self.refused.append(f"The file's flow units, {net.units}, are none of EPANET's ({', '.join(FLOW_UNITS)}).")
         if net.headloss not in ("H-W", "HW"):
             how = HEADLOSS.get(net.headloss, net.headloss)
-            self.refused.append(f"The file works the loss of head by {how}: the network design works it by Hazen-Williams only, with "
+            self.refused.append(f"The file works the loss of head by {how}: the design works it by Hazen-Williams only, with "
                                 "each pipe's C. Change the file's headloss formula to H-W in EPANET, entering each pipe's C, and import "
                                 "it again.")
 
@@ -321,17 +418,30 @@ class _Reader:
                 t, what = seconds(line.fields[2:]), "pattern timestep"
             elif f[0].startswith("PATT") and len(f) > 1 and f[1].startswith("STAR"):
                 t, what = seconds(line.fields[2:]), "pattern start"
+            elif f[0].startswith("HYDR") and len(f) > 1:
+                t, what = seconds(line.fields[2:]), "hydraulic timestep"
+            elif f[0].startswith("REPO") and len(f) > 1 and f[1].startswith("TIME"):
+                t, what = seconds(line.fields[2:]), "report timestep"
+            elif f[0].startswith("STAR") and len(f) > 1 and f[1].startswith("CLOCK"):
+                h = hours(line.fields[2:])
+                t, what = (None if h is None else h * 3600.0), "start clocktime"
             else:
                 continue
             if t is None or t < 0:
                 self.bad(line, f"the {what}, {' '.join(line.fields[1:])!r}, is not a time.")
             elif what == "duration":
                 net.duration = t
-            elif what == "pattern timestep":
+            elif what in ("pattern timestep", "hydraulic timestep", "report timestep"):
                 if t <= 0:
-                    self.bad(line, "the pattern timestep must be more than nought.")
-                else:
+                    self.bad(line, f"the {what} must be more than nought.")
+                elif what == "pattern timestep":
                     net.step = t
+                elif what == "hydraulic timestep":
+                    net.hstep = t
+                else:
+                    net.rstep = t
+            elif what == "start clocktime":
+                net.clock = t % 86_400.0
             else:
                 net.start = t
 
@@ -360,6 +470,14 @@ class _Reader:
         least = self.num(line, 3, f"tank {nid}'s least level")
         if least is not None:
             self.net.tanks.append((nid, level, least))
+        start = self.num(line, 2, f"tank {nid}'s initial level")
+        most = self.num(line, 4, f"tank {nid}'s greatest level")
+        diameter = self.num(line, 5, f"tank {nid}'s diameter")
+        f = line.fields
+        curve = f[7] if n > 7 and f[7] and not f[7].startswith("*") else None
+        overflow = n > 8 and f[8].upper().startswith("YES")
+        if None not in (start, least, most, diameter):
+            self.net.tank_list.append(_Tank(nid, level, start, least, most, diameter, curve, overflow))  # type: ignore[arg-type]
 
     def _pipe(self, line: _Line) -> None:
         f = line.fields
@@ -394,12 +512,67 @@ class _Reader:
         self.pipe_ids.add(pid)
         self.net.pipes.append(_Pipe(pid, f[1], f[2], length, diameter, c, minor, status))
 
+    def _pump(self, line: _Line) -> None:
+        f = line.fields
+        if len(f) < 4:
+            self.bad(line, f"pump {f[0]} needs its two nodes and its curve.")
+            return
+        pump = _Pump(f[0], f[1], f[2], line=line.no)
+        if _number(f[3]) is not None:
+            self.bad(line, f"pump {f[0]} is written in an old form, with numbers after its nodes: give it a head curve, HEAD and the curve's ID.")
+            return
+        k = 3
+        while k < len(f):
+            word = f[k].upper()
+            value = f[k + 1] if k + 1 < len(f) else None
+            if value is None:
+                self.bad(line, f"pump {f[0]}'s {word} has no value.")
+                return
+            if word.startswith("HEAD"):
+                pump.curve = value
+            elif word.startswith("POWER"):
+                pump.power = _number(value)
+            elif word.startswith("SPEED"):
+                x = _number(value)
+                if x is None or x < 0:
+                    self.bad(line, f"pump {f[0]}'s speed, {value!r}, is not a number of nought or more.")
+                    return
+                pump.speed = x
+            elif word.startswith("PATT"):
+                pump.pattern = value
+            else:
+                self.bad(line, f"pump {f[0]}'s {f[k]!r} is none of HEAD, POWER, SPEED and PATTERN.")
+                return
+            k += 2
+        self.net.pump_list.append(pump)
+
+    def _valve(self, line: _Line) -> None:
+        f = line.fields
+        if len(f) < 6:
+            self.bad(line, f"valve {f[0]} needs its two nodes, diameter, type and setting.")
+            return
+        diameter = self.num(line, 3, f"valve {f[0]}'s diameter")
+        minor = self.num(line, 6, f"valve {f[0]}'s minor loss", 0.0)
+        if diameter is None or minor is None:
+            return
+        self.net.valve_list.append(_Valve(f[0], f[1], f[2], diameter, f[4].upper(), f[5], minor, line.no))
+
+    def _energy(self) -> None:
+        for line in self.sec.get("ENERGY", []):
+            f = [w.upper() for w in line.fields]
+            if f[0].startswith("GLOB") and len(f) > 2 and f[1].startswith("EFFI"):
+                self.net.efficiency = self.num(line, 2, "the pumps' global efficiency")
+            elif f[0].startswith("PUMP") and len(f) > 3 and f[2].startswith("EFFI"):
+                self.net.pump_effic.append(line.fields[1])
+
     def _status(self) -> None:
         pipes = {p.id: p for p in self.net.pipes}
         for line in self.sec.get("STATUS", []):
             p = pipes.get(line.fields[0])
+            if p is None and len(line.fields) >= 2:
+                self.net.link_status[line.fields[0]] = line.fields[1]
             if p is None or len(line.fields) < 2:
-                continue  # a pump's or a valve's, refused with it
+                continue  # a pump's or a valve's
             word = line.fields[1].upper()
             if word.startswith("CLOSED"):
                 p.status = "CLOSED" if p.status != "CV" else p.status
@@ -505,7 +678,8 @@ def _field_message(model: type[BaseModel], kind: str, ident: str, err: dict[str,
     kind_err = err.get("type", "")
     ctx = err.get("ctx") or {}
     if kind_err == "string_pattern_mismatch":
-        return f"The {'pipe' if name == 'pipe_id' else 'node'} ID {value!r} is not one the design takes: {dn.ID_RULE}."
+        word = {"pipe_id": "pipe", "pump_id": "pump", "valve_id": "valve", "curve": "curve", "pattern": "pattern", "link": "link"}.get(name, "node")
+        return f"The {word} ID {value!r} is not one the design takes: {dn.ID_RULE}."
     limits = {"greater_than_equal": "at least", "greater_than": "more than", "less_than_equal": "at most", "less_than": "less than"}
     if kind_err in limits:
         bound = next(iter(ctx.values()), "")
@@ -541,7 +715,7 @@ def read_inp(text: str, name: str = "") -> dict[str, Any]:
                             if s)
         refused.append(f"The file has {what}: the network design takes a network fed by gravity from its reservoirs, without pumps or "
                        "valves. Remove them in EPANET, putting a reservoir at a pump's outlet at the head it delivers, and import the "
-                       "file again.")
+                       "file again; or import it into an extended period simulation, which takes pumps, valves and tanks.")
     cv = [p.id for p in net.pipes if p.status == "CV"]
     if cv:
         refused.append(f"The file has check valves in {_names('pipe', cv)}: the network design lets water flow either way in a pipe. "
@@ -685,18 +859,349 @@ def _left_out(net: _Network, closed: list[str], pipes: list[_Pipe]) -> list[str]
     return left
 
 
+# --- From the file to the simulation's inputs (WAT-041, interpretation 330) -----------------------------------------------------------
+
+# m of head in one unit of each of EPANET's pressure units, water's specific gravity 1: EPANET's 0.4333 psi a foot, 6.895 kPa and
+# 0.068948 bar a psi
+PRESSURE_M: dict[str, float] = {"PSI": FOOT / 0.4333, "KPA": FOOT / (6.895 * 0.4333), "METERS": 1.0, "BAR": FOOT / (0.068948 * 0.4333),
+                                "FEET": FOOT}
+VALVE_KINDS = ("PRV", "PSV", "FCV", "TCV")
+WEEK = 168 * 3600.0
+
+
+def _rotate(values: list[float], k: int) -> list[float]:
+    """A pattern started k periods on: its period p the file's period p + k."""
+    n = len(values)
+    return [values[(p + k) % n] for p in range(n)]
+
+
+def read_eps_inp(text: str, name: str = "") -> dict[str, Any]:
+    """The network an EPANET file holds, as inputs for the extended period simulation (engine 1.0.0), as read_inp gives them for the
+    distribution network: {"values", "summary", "notes"}. Raises ImportRefused, naming the items, if the file cannot be taken
+    (interpretation 330)."""
+    if len(text) > MOST_TEXT:
+        raise ImportRefused([f"The file runs to {len(text):,} characters: more than any network the simulation takes."])
+    reader = _Reader(text)
+    net = reader.read()
+    refused = reader.refused
+    file = (name.replace("\\", "/").rsplit("/", 1)[-1] or "The file")[:120]
+    if not reader.sec:
+        raise ImportRefused([f"{file} has no sections such as [JUNCTIONS] or [PIPES]: it is not an EPANET network file."])
+    us = net.units in US_UNITS
+    length = FOOT if us else 1.0  # m in the file's unit of length
+    bore = INCH if us else 1.0  # mm in the file's unit of diameter
+    to_lps = FLOW_UNITS.get(net.units, 1.0)
+    pressure = net.pressure or ("PSI" if us else "METERS")
+    if pressure not in PRESSURE_M:
+        refused.append(f"The file's pressure units, {pressure}, are none of EPANET's ({', '.join(PRESSURE_M)}).")
+    head_m = PRESSURE_M.get(pressure, 1.0) / (net.gravity if pressure in ("PSI", "KPA", "BAR") else 1.0)  # m of head in a unit of pressure
+
+    # What the simulation cannot take
+    if net.rules:
+        refused.append("The file has rule-based controls ([RULES]): the simulation takes simple controls only ([CONTROLS]). Write them "
+                       "as simple controls in EPANET, or remove them, and import the file again.")
+    power = [pu.id for pu in net.pump_list if pu.curve is None and pu.power is not None]
+    if power:
+        refused.append(f"{_names('Pump', power)} {'works' if len(power) == 1 else 'work'} at a constant power: the simulation takes a pump "
+                       "on its head curve. Give it a curve in EPANET, HEAD and the curve's ID, and import the file again.")
+    no_curve = [pu.id for pu in net.pump_list if pu.curve is None and pu.power is None]
+    if no_curve:
+        refused.append(f"{_names('Pump', no_curve)} {'has' if len(no_curve) == 1 else 'have'} no head curve.")
+    undefined = [f"{pu.id} ({pu.curve})" for pu in net.pump_list if pu.curve is not None and pu.curve not in net.curves]
+    if undefined:
+        refused.append(f"{_names('Pump', undefined)} {'follows a curve' if len(undefined) == 1 else 'follow curves'} the file does not "
+                       "define.")
+    patterned = [pu.id for pu in net.pump_list if pu.pattern]
+    if patterned:
+        refused.append(f"The speed of {_names('pump', patterned)} follows a pattern: the simulation takes a pump at one speed, changed by "
+                       "controls. Replace the pattern with controls at the times the speed changes, and import the file again.")
+    other = [f"{v.id} ({v.kind})" for v in net.valve_list if v.kind not in VALVE_KINDS]
+    if other:
+        refused.append(f"The file has {_names('valve', other)} of a kind the simulation does not take: it takes pressure reducing, "
+                       "pressure sustaining, flow control and throttle control valves (PRV, PSV, FCV and TCV). Replace "
+                       f"{'it' if len(other) == 1 else 'them'} in EPANET and import the file again.")
+    for v in net.valve_list:
+        if v.kind in VALVE_KINDS and _number(v.setting) is None:
+            refused.append(f"Line {v.line}: valve {v.id}'s setting, {v.setting!r}, is not a number.")
+    curved = [t.id for t in net.tank_list if t.curve]
+    if curved:
+        refused.append(f"{_names('Tank', curved)} {'has a volume curve' if len(curved) == 1 else 'have volume curves'}: the simulation "
+                       "takes each tank as a cylinder. Give the diameter of a cylinder of the same volume in EPANET, without the curve, "
+                       "and import the file again.")
+    default = net.default_pattern if net.default_pattern in net.patterns else None
+    missing = [f"{j.id} ({d.pattern})" for j in net.junctions for d in j.demands if d.pattern is not None and d.pattern not in net.patterns]
+    if missing:
+        refused.append(f"The demands of {_names('junction', missing)} follow patterns the file does not define.")
+    k_start = 0
+    if net.start:
+        k = net.start / net.step
+        if abs(k - round(k)) > 1e-9:
+            refused.append(f"The file's pattern start, {clock(net.start)}, is not a whole number of its pattern timesteps of "
+                           f"{clock(net.step)}: the simulation starts its patterns with it. Make it a whole number of timesteps in EPANET "
+                           "and import the file again.")
+        k_start = int(round(k))
+    if net.duration > WEEK:
+        refused.append(f"The file's duration, {clock(net.duration)}, is beyond the week, 168 h, the simulation takes: shorten it in EPANET "
+                       "and import the file again.")
+    rstep = net.rstep if net.rstep is not None else 3600.0
+    step = min(net.hstep, net.step, rstep)  # as EPANET takes its hydraulic timestep
+
+    # The controls
+    link_kind = {p.id: ("cv" if p.status == "CV" else "pipe") for p in net.pipes}
+    link_kind.update({pu.id: "pump" for pu in net.pump_list})
+    link_kind.update({v.id: v.kind.lower() for v in net.valve_list})
+    node_kind = {**{r[0]: "reservoir" for r in net.reservoirs}, **{t.id: "tank" for t in net.tank_list},
+                 **{j.id: "junction" for j in net.junctions}}
+    speed: dict[str, float] = {}
+    pump_open: dict[str, bool] = {}
+    for pu in net.pump_list:
+        word = net.link_status.get(pu.id, "")
+        x = _number(word)
+        speed[pu.id] = x if x is not None and x > 0 else pu.speed
+        pump_open[pu.id] = not (word.upper().startswith("CLOSED") or (x is not None and x <= 0) or pu.speed == 0)
+        if pu.speed == 0 and x is None:
+            speed[pu.id] = 1.0
+
+    def valve_setting(kind: str, x: float) -> float:
+        return x * head_m if kind in ("prv", "psv") else x * to_lps if kind == "fcv" else x
+
+    controls: list[tuple[str, dict[str, Any]]] = []
+    disabled = 0
+    for line in net.control_lines:
+        f = line.fields
+        if f[-1].upper().startswith("DISABLED"):
+            disabled += 1
+            continue
+        if len(f) < 6 or not f[0].upper().startswith("LINK"):
+            reader.bad(line, "is not a simple control: LINK, its ID, its setting, then IF NODE, AT TIME or AT CLOCKTIME.")
+            continue
+        lid, kind = f[1], link_kind.get(f[1])
+        if kind is None:
+            reader.bad(line, f"a control works link {lid}, which the file does not have.")
+            continue
+        if kind == "cv":
+            reader.bad(line, f"a control works pipe {lid}, a check valve, which EPANET does not control.")
+            continue
+        word = f[2].upper()
+        setting: float | None = None
+        if word.startswith("OPEN"):
+            action = "open"
+        elif word.startswith("CLOSED"):
+            action = "closed"
+        else:
+            x = _number(f[2])
+            if x is None or x < 0:
+                reader.bad(line, f"a control's setting, {f[2]!r}, is none of OPEN, CLOSED and a number of nought or more.")
+                continue
+            if kind in ("pipe", "pump"):
+                action = "closed" if x == 0 else "open" if kind == "pipe" else "set"
+                setting = x if kind == "pump" and x > 0 else None
+            else:
+                action, setting = "set", round(valve_setting(kind, x), 6)
+        if kind == "pump" and action == "open" and speed[lid] != 1.0:
+            action, setting = "set", 1.0  # EPANET opens a pump at its rated speed
+        elif kind == "pump" and action == "set" and setting == speed[lid]:
+            action, setting = "open", None  # a pump set to its own speed: opened, as the simulation opens one
+        when = f[4].upper()
+        if when.startswith(("TIME", "CLOCK")):
+            h = hours(f[5:7])
+            if h is None or h < 0:
+                reader.bad(line, f"a control's time, {' '.join(f[5:7])!r}, is not a time.")
+                continue
+            clock_time = when.startswith("CLOCK")
+            row = {"link": lid, "action": action, "setting": setting, "when": "clock" if clock_time else "time", "node": None,
+                   "value": round(h % 24.0 if clock_time else h, 6)}
+        else:
+            nid = f[5]
+            nk = node_kind.get(nid)
+            if len(f) < 8 or nk is None or not f[6].upper().startswith(("BELOW", "ABOVE")):
+                reader.bad(line, "a control on a level needs IF NODE, the node in the file, BELOW or ABOVE, and the level.")
+                continue
+            if nk == "reservoir":
+                reader.bad(line, f"a control on reservoir {nid}'s head: the simulation holds a reservoir at its head.")
+                continue
+            x = _number(f[7])
+            if x is None:
+                reader.bad(line, f"a control's level, {f[7]!r}, is not a number.")
+                continue
+            row = {"link": lid, "action": action, "setting": setting, "when": "below" if f[6].upper().startswith("BELOW") else "above",
+                   "node": nid, "value": round(x * (length if nk == "tank" else head_m), 6)}
+        controls.append((f"{len(controls) + 1} (line {line.no})", row))
+
+    n_src = len(net.reservoirs) + len(net.tank_list)
+    demands_count = sum(max(len(j.demands) - 1, 0) for j in net.junctions)
+    for count, most, word in ((n_src, sm.MOST_SOURCES, "reservoirs and tanks"), (len(net.junctions), sm.MOST_JUNCTIONS, "junctions"),
+                              (len(net.pipes), sm.MOST_PIPES, "pipes"), (len(net.pump_list), sm.MOST_PUMPS, "pumps"),
+                              (len(net.valve_list), sm.MOST_VALVES, "valves"), (len(controls), sm.MOST_CONTROLS, "controls"),
+                              (demands_count, sm.MOST_DEMANDS, "further demands")):
+        if count > most:
+            refused.append(f"The file has {count:,} {word}: the simulation takes at most {most:,}.")
+    if not n_src:
+        refused.append("The file has no reservoir or tank to feed the network.")
+    if not net.junctions:
+        refused.append("The file has no junctions.")
+    if refused:
+        raise ImportRefused(refused)
+
+    # The rows
+    sources = [(r[0], {"node": r[0], "level_m": round(r[1] * length, 4)}) for r in net.reservoirs]
+    tanks = [(t.id, {"node": t.id, "floor_m": round(t.elevation * length, 4), "least_m": round(t.least * length, 4),
+                     "most_m": round(t.most * length, 4), "start_m": round(t.start * length, 4), "diameter_m": round(t.diameter * length, 4)})
+             for t in net.tank_list]
+    junctions, further = [], []
+    for j in net.junctions:
+        first = j.demands[0] if j.demands else None
+        junctions.append((j.id, {"node": j.id, "ground_m": round(j.elevation * length, 4), "population": 0,
+                                 "base_lps": round(first.base * net.multiplier * to_lps, 6) if first else 0.0,
+                                 "pattern": first.pattern if first else None}))
+        further += [(j.id, {"node": j.id, "base_lps": round(d.base * net.multiplier * to_lps, 6), "pattern": d.pattern})
+                    for d in j.demands[1:]]
+    used = ({d.pattern or default for j in net.junctions for d in j.demands} | {default}) - {None}
+    patterns = [(pid, {"pattern": pid, "multiplier": x}) for pid in net.patterns if pid in used
+                for x in _rotate(net.patterns[pid] or [1.0], k_start)]
+    cs = {p.c for p in net.pipes}
+    common = next(iter(cs)) if len(cs) == 1 else None
+    c_value = common if common is not None and 40 <= common <= 160 else None
+    lo, hi = dn.PipeRow.model_fields["internal_mm"].metadata[0].ge, dn.PipeRow.model_fields["internal_mm"].metadata[1].le
+    pipes = []
+    for p in net.pipes:
+        d = p.diameter * bore
+        if not lo <= d <= hi:
+            refused.append(f"Pipe {p.id}: its diameter, {_fmt(d, 1)} mm, is beyond the {lo:g} to {hi:,g} mm the simulation takes.")
+            continue
+        whole = abs(d - round(d)) < 0.005
+        pipes.append((p.id, {"pipe_id": p.id, "from_node": p.a, "to_node": p.b, "length_m": round(p.length * length, 4),
+                             "nominal_mm": int(round(d)), "internal_mm": None if whole else round(d, 2), "c": None if c_value is not None else p.c,
+                             "status": p.status.lower()}))
+    pumps = [(pu.id, {"pump_id": pu.id, "from_node": pu.a, "to_node": pu.b, "curve": pu.curve, "speed": speed[pu.id],
+                      "status": "open" if pump_open[pu.id] else "closed", "efficiency_pct": None}) for pu in net.pump_list]
+    curve_ids = list(dict.fromkeys(pu.curve for pu in net.pump_list if pu.curve))
+    curves = [(cid, {"curve": cid, "flow_lps": round(x * to_lps, 6), "head_m": round(y * length, 4)}) for cid in curve_ids
+              for x, y in net.curves[cid]]
+    valves = []
+    for v in net.valve_list:
+        kind = v.kind.lower()
+        word = net.link_status.get(v.id, "")
+        x = _number(word)
+        status = "closed" if word.upper().startswith("CLOSED") else "open" if word.upper().startswith("OPEN") else "active"
+        value = x if x is not None else float(v.setting)
+        valves.append((v.id, {"valve_id": v.id, "from_node": v.a, "to_node": v.b, "kind": kind, "diameter_mm": round(v.diameter * bore, 2),
+                              "setting": round(valve_setting(kind, value), 6), "minor_k": v.minor, "status": status}))
+    order = {nid: k for k, nid in enumerate([r[0] for r in net.reservoirs] + [t.id for t in net.tank_list] + [j.id for j in net.junctions])}
+    coords = sorted(((nid, {"node": nid, "x": xy[0], "y": xy[1]}) for nid, xy in net.coordinates.items() if nid in order),
+                    key=lambda r: order[r[0]])
+    values: dict[str, Any] = {
+        "sources": _rows(dn.SourceRow, "reservoir", sources, refused), "tanks": _rows(sm.TankRow, "tank", tanks, refused),
+        "junctions": _rows(sm.JunctionRow, "junction", junctions, refused), "demands": _rows(sm.DemandRow, "demand at", further, refused),
+        "pipes": _rows(sm.SimPipeRow, "pipe", pipes, refused), "pumps": _rows(sm.PumpRow, "pump", pumps, refused),
+        "curves": _rows(sm.CurveRow, "curve", curves, refused), "valves": _rows(sm.ValveRow, "valve", valves, refused),
+        "patterns": _rows(sm.PatternRow, "pattern", patterns, refused), "controls": _rows(sm.ControlRow, "control", controls, refused),
+        "coordinates": _rows(dn.CoordRow, "node", coords, refused),
+    }
+    if refused:
+        raise ImportRefused(refused)
+    duration = net.duration if net.duration > 0 else 86_400.0
+    title = net.title[0][:120] if net.title else ""
+    left = _eps_left_out(net, default)
+    note = f"{file}{', ' + title if title else ''}, flows in {net.units}"
+    if net.multiplier != 1:
+        note += f", the demands by the demand multiplier {net.multiplier:g}"
+    if k_start:
+        note += f", the patterns started {k_start} period{'s' if k_start != 1 else ''} on"
+    if left:
+        note += "; left out: " + ", ".join(left)
+    if len(note) > NOTE_LENGTH:
+        note = note[:NOTE_LENGTH - 1].rstrip() + "\u2026"
+    values.update({"default_pattern": default, "duration_h": round(duration / 3600.0, 6), "step_min": round(step / 60.0, 6),
+                   "pattern_step_min": round(net.step / 60.0, 6), "start_clock_h": round(net.clock / 3600.0, 6),
+                   "efficiency_pct": net.efficiency if net.efficiency is not None else 75.0, "c_value": c_value, "imported": note})
+    try:
+        sm.SimulationInput.model_validate({**sm.SimulationInput().model_dump(mode="json"), **values})
+    except ValidationError as exc:
+        raise ImportRefused([str(e.get("msg", "")).removeprefix("Value error, ") for e in exc.errors(include_url=False)]) from exc
+
+    n_j, n_t = len(values["junctions"]), len(values["tanks"])
+    summary = [f"{file}: {title}" if title else file,
+               f"{_count(n_j, 'junction')}, {_count(len(values['sources']), 'reservoir')}, {_count(n_t, 'tank')} and "
+               f"{_count(len(values['pipes']), 'pipe')}; " + (f"{_some(len(values['pumps']), 'pump')} and {_some(len(values['valves']), 'valve')}"
+                                                              if values["pumps"] or values["valves"] else "no pumps or valves"),
+               f"Flows in {net.units}, " + ("lengths and levels in feet, diameters in inches" if us else
+                                            "lengths and levels in metres, diameters in millimetres")
+               + f", pressures in {pressure}: taken in L/s, m and mm",
+               f"{clock(duration)} h at steps of {_fmt(step / 60.0, 2)} min, the patterns' {_fmt(net.step / 60.0, 2)} min, from "
+               f"{clock(net.clock)} of the day",
+               f"{_some(len({r[0] for r in patterns}), 'pattern')}, {_some(len(curve_ids), 'pump curve')} and "
+               f"{_some(len(controls), 'control')}",
+               f"Coordinates for {len(values['coordinates']):,} of the {len(order):,} nodes"]
+    notes = ["Each demand is its base demand by its pattern's multiplier in each period" + (f", and by the demand multiplier "
+             f"{net.multiplier:g}" if net.multiplier != 1 else "") + (f"; a demand without a pattern follows the default, {default}" if default
+                                                                      else "; a demand without a pattern is steady") + " (interpretation 330)."]
+    if net.duration <= 0:
+        notes.append("The file's duration is nought, a single period: the simulation runs a day, 24 h.")
+    if step < net.hstep:
+        notes.append(f"The hydraulic step is {_fmt(step / 60.0, 2)} min, the least of the file's hydraulic, pattern and report timesteps, "
+                     "as EPANET takes it.")
+    if k_start:
+        notes.append(f"The patterns start {clock(net.start)} on, {k_start} period{'s' if k_start != 1 else ''}: each is taken from that "
+                     "period round to it again.")
+    if pressure != "METERS" and any(v.kind in ("PRV", "PSV") for v in net.valve_list):
+        notes.append(f"The pressure valves' settings and the junctions' levels in controls are taken from {pressure} to metres of head, "
+                     f"{_fmt(head_m, 5)} m each.")
+    if disabled:
+        notes.append(f"{_count(disabled, 'control')} marked DISABLED {'is' if disabled == 1 else 'are'} left out.")
+    if c_value is None:
+        notes.append("Each pipe keeps its own C, the file's roughness" + (f": its C, {common:g}, is beyond the network's 40 to 160" if
+                                                                          common is not None else "") + ".")
+    else:
+        notes.append(f"Every pipe has C = {c_value:g}: taken as the network's C.")
+    notes.extend(f"Left out: {item}." for item in left)
+    return {"values": values, "summary": summary, "notes": notes}
+
+
+def _eps_left_out(net: _Network, default: str | None) -> list[str]:
+    """What the simulation does without, said briefly (interpretation 330)."""
+    left = []
+    minor = [p.id for p in net.pipes if p.minor]
+    if minor:
+        left.append(f"the minor losses of {_names('pipe', minor)}")
+    if net.emitters:
+        left.append(f"the emitters at {_names('junction', net.emitters)}")
+    patterned = [r[0] for r in net.reservoirs if r[2]]
+    if patterned:
+        left.append(f"the head pattern of {_names('reservoir', patterned)}, held at {'its head' if len(patterned) == 1 else 'their heads'}")
+    overflow = [t.id for t in net.tank_list if t.overflow]
+    if overflow:
+        left.append(f"the overflow of {_names('tank', overflow)}, shut when full instead")
+    if net.pump_effic:
+        left.append(f"the efficiency curves of {_names('pump', net.pump_effic)}, at the pumps' efficiency instead")
+    if net.vertices:
+        left.append(f"the bends drawn in {_count(len(net.vertices), 'pipe')}")
+    if net.model.startswith("PDA"):
+        left.append("the pressure-driven demand model, the demands drawn as entered whatever the pressure")
+    if net.gravity != 1:
+        left.append(f"the specific gravity {net.gravity:g}, the heads taken in water")
+    if net.pattern_given and default is None and net.default_pattern.upper() not in ("1", "NONE"):
+        left.append(f"the default pattern {net.default_pattern}, which the file does not define")
+    return left
+
+
 # --- Writing a file ---------------------------------------------------------------------------------------------------------------------
 
-def layout(inp: dn.NetworkInput) -> dict[str, tuple[float, float]]:
+def layout(inp: dn.NetworkInput | sm.SimulationInput) -> dict[str, tuple[float, float]]:
     """Each node's place on the map: its coordinates where entered; a node without, placed by its neighbours already placed, around
-    their middle; a part of the network with none placed, in rows by the pipes from its reservoirs, beside the rest."""
-    ids = [s.node for s in inp.sources] + [j.node for j in inp.junctions]
+    their middle; a part of the network with none placed, in rows by the links from its reservoirs and tanks, beside the rest."""
+    tanks = inp.tanks if isinstance(inp, sm.SimulationInput) else []
+    roots = [s.node for s in inp.sources] + [t.node for t in tanks]
+    ids = roots + [j.node for j in inp.junctions]
     known = set(ids)
     placed = {c.node: (c.x, c.y) for c in inp.coordinates if c.node in known}
     nbrs: dict[str, list[str]] = {n: [] for n in ids}
-    for p in inp.pipes:
-        nbrs[p.from_node].append(p.to_node)
-        nbrs[p.to_node].append(p.from_node)
+    links: list[tuple[str, str]] = [(p.from_node, p.to_node) for p in inp.pipes]
+    if isinstance(inp, sm.SimulationInput):
+        links += [(x.from_node, x.to_node) for x in [*inp.pumps, *inp.valves]]
+    for a, b in links:
+        nbrs[a].append(b)
+        nbrs[b].append(a)
     if placed:
         xs, ys = [v[0] for v in placed.values()], [v[1] for v in placed.values()]
         span = max(max(xs) - min(xs), max(ys) - min(ys))
@@ -718,9 +1223,9 @@ def layout(inp: dn.NetworkInput) -> dict[str, tuple[float, float]]:
     if rest:
         x0 = max((v[0] for v in placed.values()), default=-step) + step
         y0 = max((v[1] for v in placed.values()), default=0.0)
-        layer = {n: 0 for n in [s.node for s in inp.sources] if n in rest}
+        layer = {n: 0 for n in roots if n in rest}
         queue = list(layer)
-        while queue:  # rows by the number of pipes from a reservoir
+        while queue:  # rows by the number of links from a reservoir or tank
             n = queue.pop(0)
             for m in nbrs[n]:
                 if m not in layer and m in rest:
@@ -765,6 +1270,131 @@ def write_inp(inp: dn.NetworkInput, title: str = "") -> str:
               " Trials             200", " Accuracy           0.0001", " Unbalanced         Stop", " Demand Multiplier  1.0",
               " Quality            None", "", "[COORDINATES]", f";{'Node':<16} {'X-Coord':>16} {'Y-Coord':>16}"]
     for n in [s.node for s in inp.sources] + [j.node for j in inp.junctions]:
+        x, y = places[n]
+        lines.append(f" {n:<16} {_fmt(x, 3):>16} {_fmt(y, 3):>16}")
+    lines += ["", "[END]", ""]
+    return "\n".join(lines)
+
+
+def _hms(t: float) -> str:
+    """Seconds as EPANET reads a time: h:mm, or h:mm:ss where not a whole minute."""
+    t = int(round(t))
+    h, m, sec = t // 3600, t % 3600 // 60, t % 60
+    return f"{h}:{m:02d}" + (f":{sec:02d}" if sec else "")
+
+
+def _ampm(hours_of_day: float) -> str:
+    """A time of day as EPANET reads one with AM or PM: 12:00 AM midnight, 12:00 PM noon."""
+    m = int(round(hours_of_day * 60.0)) % (24 * 60)
+    h = m // 60
+    return f"{(h % 12) or 12}:{m % 60:02d} {'AM' if h < 12 else 'PM'}"
+
+
+def _unused(base: str, taken: set[str]) -> str:
+    """An ID like base that none of taken is, at most 31 characters."""
+    ident, k = base[:31], 1
+    while ident in taken:
+        k += 1
+        ident = f"{base[:31 - len(str(k)) - 1]}-{k}"
+    return ident
+
+
+def write_eps_inp(inp: sm.SimulationInput, title: str = "") -> str:
+    """The simulation as an EPANET file (interpretation 331): the junctions with their base demands in L/s and their patterns, the
+    further demands, the reservoirs, the tanks as cylinders, the pipes with their bores, C and status, the pumps on their curves, the
+    valves, the patterns, the controls, the pumps' efficiency, the times, Hazen-Williams, and the nodes' places on the map."""
+    _, _, bases = sm.base_demands(inp)
+    c_net = sm.network_c(inp)
+    labels = sm.pipe_labels(inp.pipes)
+    places = layout(inp)
+    pats = sm.pattern_values(inp)
+    curves = sm.curve_points(inp)
+    speed = {pu.pump_id: pu.speed for pu in inp.pumps}
+    kind = {**{i: "pipe" for i in labels}, **{pu.pump_id: "pump" for pu in inp.pumps}, **{v.valve_id: v.kind for v in inp.valves}}
+
+    def clean(text: str) -> str:
+        line = " ".join(text.replace(";", ",").split()).lstrip("[ ")
+        return line if len(line) <= 79 else line[:79].rsplit(" ", 1)[0]
+
+    lines = ["[TITLE]", clean(title or f"Extended period simulation {inp.mark}"),
+             clean("Each junction's base demand by its pattern; the tanks as cylinders; the pumps on their curves"),
+             clean(f"From CivilLabPro OS, extended period simulation engine {sm.ENGINE_VERSION}"), ""]
+    lines += ["[JUNCTIONS]", f";{'ID':<16} {'Elev':>12} {'Demand':>14} Pattern"]
+    lines += [f" {j.node:<16} {_fmt(j.ground_m, 4):>12} {_fmt(q, 6):>14} {j.pattern or ''}".rstrip()
+              for j, q in zip(inp.junctions, bases, strict=True)]
+    if inp.demands:  # as EPANET takes them, a junction's [DEMANDS] replace its demand, so its own comes first
+        own = {j.node: (q, j.pattern) for j, q in zip(inp.junctions, bases, strict=True)}
+        lines += ["", "[DEMANDS]", f";{'Junction':<16} {'Demand':>14} Pattern"]
+        done: set[str] = set()
+        for d in inp.demands:
+            if d.node not in done:
+                done.add(d.node)
+                q, pid = own[d.node]
+                lines.append(f" {d.node:<16} {_fmt(q, 6):>14} {pid or ''}".rstrip())
+            lines.append(f" {d.node:<16} {_fmt(d.base_lps, 6):>14} {d.pattern or ''}".rstrip())
+    lines += ["", "[RESERVOIRS]", f";{'ID':<16} {'Head':>12} Pattern"]
+    lines += [f" {r.node:<16} {_fmt(r.level_m, 4):>12}" for r in inp.sources]
+    lines += ["", "[TANKS]", f";{'ID':<16} {'Elevation':>12} {'InitLevel':>10} {'MinLevel':>10} {'MaxLevel':>10} {'Diameter':>10} MinVol"]
+    lines += [f" {t.node:<16} {_fmt(t.floor_m, 4):>12} {_fmt(t.start_m, 4):>10} {_fmt(t.least_m, 4):>10} {_fmt(t.most_m, 4):>10} "
+              f"{_fmt(t.diameter_m, 4):>10} 0" for t in inp.tanks]
+    lines += ["", "[PIPES]", f";{'ID':<16} {'Node1':<16} {'Node2':<16} {'Length':>12} {'Diameter':>10} {'Roughness':>10} MinorLoss Status"]
+    for lab, p in zip(labels, inp.pipes, strict=True):
+        bore = p.internal_mm if p.internal_mm is not None else float(p.nominal_mm)
+        status = {"open": "Open", "closed": "Closed", "cv": "CV"}[p.status]
+        lines.append(f" {lab:<16} {p.from_node:<16} {p.to_node:<16} {_fmt(p.length_m, 4):>12} {_fmt(bore, 3):>10} "
+                     f"{_fmt(c_net if p.c is None else p.c, 3):>10} 0         {status}")
+    if inp.pumps:
+        lines += ["", "[PUMPS]", f";{'ID':<16} {'Node1':<16} {'Node2':<16} Parameters"]
+        lines += [f" {pu.pump_id:<16} {pu.from_node:<16} {pu.to_node:<16} HEAD {pu.curve}" + (f" SPEED {_fmt(pu.speed, 6)}" if pu.speed != 1 else "")
+                  for pu in inp.pumps]
+    if inp.valves:
+        lines += ["", "[VALVES]", f";{'ID':<16} {'Node1':<16} {'Node2':<16} {'Diameter':>10} Type {'Setting':>12} MinorLoss"]
+        lines += [f" {v.valve_id:<16} {v.from_node:<16} {v.to_node:<16} {_fmt(v.diameter_mm, 3):>10} {v.kind.upper():<4} "
+                  f"{_fmt(v.setting, 6):>12} {_fmt(v.minor_k, 6)}" for v in inp.valves]
+    status_lines = [f" {pu.pump_id:<16} Closed" for pu in inp.pumps if pu.status == "closed"]
+    status_lines += [f" {v.valve_id:<16} {v.status.capitalize()}" for v in inp.valves if v.status != "active"]
+    if status_lines:
+        lines += ["", "[STATUS]", f";{'ID':<16} Status/Setting", *status_lines]
+    if pats:
+        lines += ["", "[PATTERNS]", f";{'ID':<16} Multipliers"]
+        for pid, vals in pats.items():
+            lines += [f" {pid:<16} " + " ".join(f"{_fmt(x, 6):>10}" for x in vals[k:k + 6]) for k in range(0, len(vals), 6)]
+    own_eff = {pu.pump_id: _unused(f"{pu.pump_id}-EFF", set(curves)) for pu in inp.pumps if pu.efficiency_pct is not None}
+    if curves or own_eff:
+        lines += ["", "[CURVES]", f";{'ID':<16} {'X-Value':>12} {'Y-Value':>12}"]
+        lines += [f" {cid:<16} {_fmt(x, 6):>12} {_fmt(y, 6):>12}" for cid, pts in curves.items() for x, y in pts]
+        lines += [f" {own_eff[pu.pump_id]:<16} {1:>12} {_fmt(pu.efficiency_pct or 0.0, 3):>12}" for pu in inp.pumps if pu.pump_id in own_eff]
+    if inp.controls:
+        lines += ["", "[CONTROLS]"]
+        for c in inp.controls:
+            k = kind[c.link]
+            if c.action == "closed":
+                word = "CLOSED"
+            elif c.action == "open":
+                word = "OPEN" if k != "pump" or speed[c.link] == 1 else _fmt(speed[c.link], 6)  # EPANET opens a pump at its rated speed
+            else:
+                word = _fmt(float(c.setting or 0.0), 6)
+            if c.when in ("below", "above"):
+                lines.append(f" LINK {c.link} {word} IF NODE {c.node} {c.when.upper()} {_fmt(c.value, 6)}")
+            elif c.when == "time":
+                lines.append(f" LINK {c.link} {word} AT TIME {_fmt(c.value, 6)}")
+            else:
+                lines.append(f" LINK {c.link} {word} AT CLOCKTIME {_ampm(c.value)}")
+    lines += ["", "[ENERGY]", f" Global Efficiency  {_fmt(inp.efficiency_pct, 3)}"]
+    lines += [f" Pump {pid} Efficiency {cid}" for pid, cid in own_eff.items()]
+    step = inp.step_min * 60.0
+    lines += ["", "[TIMES]", f" Duration           {_hms(inp.duration_h * 3600.0)}", f" Hydraulic Timestep {_hms(step)}",
+              f" Pattern Timestep   {_hms(inp.pattern_step_min * 60.0)}", f" Report Timestep    {_hms(step)}",
+              f" Start ClockTime    {_ampm(inp.start_clock_h)}", "", "[REPORT]", " Status             No", " Summary            No",
+              " Page               0", "", "[OPTIONS]", " Units              LPS", " Headloss           H-W"]
+    if inp.default_pattern:
+        lines.append(f" Pattern            {inp.default_pattern}")
+    elif "1" in pats:  # EPANET's default pattern is 1: name one the file lacks, so a demand without a pattern stays steady
+        lines.append(f" Pattern            {_unused('NONE', set(pats))}")
+    lines += [" Specific Gravity   1.0", " Viscosity          1.0", " Trials             200", " Accuracy           0.0001",
+              " Unbalanced         Stop", " Demand Multiplier  1.0", " Quality            None", "", "[COORDINATES]",
+              f";{'Node':<16} {'X-Coord':>16} {'Y-Coord':>16}"]
+    for n in [r.node for r in inp.sources] + [t.node for t in inp.tanks] + [j.node for j in inp.junctions]:
         x, y = places[n]
         lines.append(f" {n:<16} {_fmt(x, 3):>16} {_fmt(y, 3):>16}")
     lines += ["", "[END]", ""]

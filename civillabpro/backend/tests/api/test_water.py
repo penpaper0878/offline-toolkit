@@ -1,9 +1,9 @@
-"""Water engineering through the element registry (WAT-001 to WAT-060, D93, D94, D96, D97, D100): the water calculations are
+"""Water engineering through the element registry (WAT-001 to WAT-060, D93, D94, D96, D97, D100, D101): the water calculations are
 calculated, saved, revised, reported and filed in the standards library as any design is, with no member fields, schedule or drawing;
 a calculation takes its figures from another saved in the project (the demand its populations from a forecast; the main, the reservoir,
 the intake and the treatment plant their flows from a demand; the pumps their main and their levels from a main and a sump) through
-the same endpoints; a distribution network is read from an EPANET file and written as one; another organisation cannot reach any of
-them."""
+the same endpoints; a distribution network, and a network simulated through the day, is read from an EPANET file and written as
+one; another organisation cannot reach any of them."""
 
 import pathlib
 import re
@@ -60,7 +60,7 @@ def test_a_saved_forecast_is_revised_reported_and_filed_under_its_clauses(client
     manual = ids["CPHEEO Water Supply Manual:1999"]
     c = client.get(f"{API}/standards/{manual}/clause", headers=team["viewer"], params={"key": "Table 2.1"}).json()
     assert c["clause"] == "Table 2.1" and [e["element_type"] for e in c["cited_by"]] == ["population_forecast", "service_reservoir", "intake_well", "distribution_network",
-                                                                                                   "pump_selection", "treatment_plant"]
+                                                                                                   "network_simulation", "pump_selection", "treatment_plant"]
     assert [d["name"] for d in c["designs"]] == ["Sahyadri Nagar"]
     c = client.get(f"{API}/standards/{manual}/clause", headers=team["viewer"], params={"key": "cl 2.2.7.8"}).json()
     assert c["clause"] == "Cl. 2.2.7.8" and c["designs_total"] == 1
@@ -336,6 +336,70 @@ def test_a_network_is_read_from_an_epanet_file_and_written_as_one(client, team, 
     stranger = register(client, "owner@krishna.example", "Krishna Consultants", "Ravi Owner")
     assert client.get(f"{API}/designs/{design['id']}/export/epanet", headers=stranger).status_code == 404
     assert client.get(f"{API}/designs/{design['id']}/revisions/0/export/epanet", headers=stranger).status_code == 404
+
+
+PUMPED_FILE = (pathlib.Path(__file__).resolve().parents[1] / "fixtures" / "epanet_eps" / "pumped.inp").read_text()
+
+
+def test_a_network_is_simulated_through_the_day_read_from_an_epanet_file_and_kept_to_its_organisation(client, team, project):
+    eng, viewer = team["engineer"], team["viewer"]
+    elements = {e["type"]: e for e in client.get(f"{API}/structural/elements", headers=viewer).json()}
+    sim = elements["network_simulation"]
+    assert (sim["discipline"], sim["member"], sim["title"]) == ("water", False, "Extended period simulation")
+    assert sim["imports"] == [{"format": "epanet", "title": "EPANET network (INP)", "extensions": [".inp"], "suffix": ""}]
+    assert sim["exports"] == [{"format": "epanet", "title": "EPANET network (INP)", "extensions": [], "suffix": ".inp"}]
+    props = sim["input_schema"]["properties"]
+    assert props["pumps"]["maxItems"] == 20 and props["controls"]["maxItems"] == 100 and props["tanks"]["maxItems"] == 20
+    assert props["controls"]["items"]["properties"]["when"]["enum"] == ["below", "above", "time", "clock"]
+    assert len(sim["defaults"]["pipes"]) == 15 and len(sim["defaults"]["patterns"]) == 24
+
+    r = client.post(f"{API}/projects/{project['id']}/designs", headers=eng,
+                    json={"element_type": "network_simulation", "name": "Zone 1 through the day", "inputs": {}})
+    assert r.status_code == 201, r.text
+    res = r.json()
+    keys = {k["label"]: k["value"] for k in res["result"]["key_results"]}
+    assert res["status"] == "ok" and keys["Least residual head, junction 11 at 8:37 h"] == 15.92 and keys["Energy of the pumps"] == 249.2
+    tables = [i for s in res["result"]["sheet"]["sections"] for i in s["items"] if i["kind"] == "table"]
+    assert [len(t["rows"]) for t in tables] == [11, 15, 1, 2, 28, 3]
+    assert [c["id"] for c in res["result"]["charts"]] == ["tanks", "flows", "residual"]
+
+    r = client.put(f"{API}/designs/{res['id']}", headers=eng, json={"inputs": {**res["inputs"], "storeys": 3}})
+    assert r.status_code == 200 and r.json()["status"] == "not_ok" and r.json()["revision"] == 1
+    bad = client.post(f"{API}/structural/network_simulation/calculate", headers=eng,
+                      json={"controls": [{"link": "P9", "action": "open", "when": "time", "value": 3}]})
+    assert bad.status_code == 422 and "Control 1 works link P9, which is none of the pipes, pumps and valves." in bad.json()["error"]["message"]
+
+    pdf = client.get(f"{API}/designs/{res['id']}/report.pdf", headers=viewer)
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    assert client.get(f"{API}/designs/{res['id']}/report.docx", headers=viewer).status_code == 200
+    r = client.get(f"{API}/designs/{res['id']}/bbs.xlsx", headers=viewer)
+    assert r.status_code == 409 and r.json()["error"]["message"] == "An extended period simulation has no bar schedule: it is a calculation, not a member."
+
+    # a network read from EPANET's file, saved as any design, and written back as a file EPANET opens
+    r = client.post(f"{API}/structural/network_simulation/import/epanet", headers=viewer, json={"name": "zone/pumped.inp", "text": PUMPED_FILE})
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert got["summary"][0] == "pumped.inp: Zone 1: elevated service reservoir filled from a sump"
+    assert [p["pump_id"] for p in got["values"]["pumps"]] == ["P1", "P2"] and got["values"]["tanks"][0]["node"] == "1"
+    bad = client.post(f"{API}/structural/network_simulation/import/epanet", headers=eng,
+                      json={"name": "x.inp", "text": PUMPED_FILE.replace("[CONTROLS]", "[RULES]\n RULE 1\n[CONTROLS]")})
+    assert bad.status_code == 422 and bad.json()["error"]["message"].startswith("The file has rule-based controls ([RULES])")
+    r = client.post(f"{API}/projects/{project['id']}/designs", headers=eng,
+                    json={"element_type": "network_simulation", "name": "Imported zone", "inputs": {**sim["defaults"], **got["values"]}})
+    assert r.status_code == 201, r.text
+    design = r.json()
+    flags = [f["message"] for f in design["result"]["sheet"]["flags"]]
+    assert flags[0].startswith("The network was imported: pumped.inp, Zone 1") and design["status"] == "ok"
+    r = client.get(f"{API}/designs/{design['id']}/export/epanet", headers=viewer)
+    assert r.status_code == 200 and r.headers["content-disposition"] == 'attachment; filename="network_simulation_Imported_zone_R0.inp"'
+    assert r.text.startswith("[TITLE]\nImported zone, revision R0\n") and " LINK P1 OPEN IF NODE 1 BELOW 1.5" in r.text
+    again = client.post(f"{API}/structural/network_simulation/import/epanet", headers=viewer, json={"name": "back.inp", "text": r.text}).json()
+    assert again["values"]["controls"] == got["values"]["controls"] and again["values"]["curves"] == got["values"]["curves"]
+
+    stranger = register(client, "owner@godavari.example", "Godavari Consultants", "Meera Owner")
+    assert client.get(f"{API}/designs/{res['id']}", headers=stranger).status_code == 404
+    assert client.get(f"{API}/designs/{design['id']}/export/epanet", headers=stranger).status_code == 404
+    assert client.get(f"{API}/designs/{res['id']}/report.pdf", headers=stranger).status_code == 404
 
 
 def test_pumps_take_their_main_and_levels_from_saved_designs_and_are_kept_to_their_organisation(client, team, project):

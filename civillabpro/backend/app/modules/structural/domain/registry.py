@@ -45,7 +45,7 @@ from app.modules.structural.domain import (
     strap_footing,
     trapezoidal_footing,
 )
-from app.modules.water.domain import demand, distribution, epanet, intake, population, pumps, reservoir, transmission, treatment
+from app.modules.water.domain import demand, distribution, epanet, intake, population, pumps, reservoir, simulation, transmission, treatment
 
 DISCIPLINES = ("structural", "water")
 
@@ -741,6 +741,39 @@ ELEMENTS: dict[str, ElementSpec] = {
         imports=(FileImport("epanet", "EPANET network (INP)", (".inp",), epanet.read_inp),),
         exports=(FileExport("epanet", "EPANET network (INP)", ".inp", "text/plain; charset=utf-8",
                             lambda model, _result, title: epanet.write_inp(model, title)),),
+    ),
+    simulation.ELEMENT_TYPE: ElementSpec(
+        type=simulation.ELEMENT_TYPE,
+        title="Extended period simulation",
+        description="A network's flows and heads through a day, or up to a week, by EPANET's method: the demands following their "
+                    "patterns, service reservoirs filling and emptying, pumps on their curves and valves holding their settings, opened, "
+                    "closed and set by controls on levels and times; checked at every time against the residual head for the storeys "
+                    "served, the velocity and the least size of a pipe, junctions cut off, tanks standing empty and pumps beyond their "
+                    "curves, with each pump's hours, starts and energy; read from an EPANET file and written as one.",
+        engine_version=simulation.ENGINE_VERSION,
+        code_basis=simulation.CODE_BASIS,
+        input_model=simulation.SimulationInput,
+        design=simulation.design_network_simulation,
+        limitations=(
+            f"Up to {simulation.MOST_SOURCES} reservoirs and tanks, {simulation.MOST_JUNCTIONS:,} junctions, {simulation.MOST_PIPES:,} "
+            f"pipes, {simulation.MOST_PUMPS} pumps and {simulation.MOST_VALVES} valves, and {simulation.MOST_PERIODS:,} steps, solved in "
+            "the request; a simulation whose work would take too long is refused, to be run for a shorter time, at longer steps or by "
+            "zones (D101).",
+            "Demand-driven: each junction draws its demand whatever its pressure, and a junction cut off from every reservoir and tank "
+            "draws nothing; emitters, leakage by pressure and a fire flow are not modelled (interpretations 325, 329).",
+            "Tanks as cylinders, a link into a full tank or out of an empty one shut for the while; pumps on head curves at one speed set "
+            "by controls (no constant power, speed pattern or variable speed drive), their efficiency one figure each; PRV, PSV, FCV and "
+            "TCV valves; simple controls on levels and times, not rule-based controls (interpretations 326 to 328).",
+            "Each pipe's loss by Hazen-Williams with its C; the minor losses of pipes and the velocity heads are neglected, a valve's "
+            "minor loss counted (interpretation 324). Water quality is not simulated.",
+            "The values commonly taken (the residual heads by storeys, the least size of a pipe, the velocity) are cited to the manual as "
+            "a whole, its clause numbers not confirmed (see the code register).",
+        ),
+        discipline="water",
+        member=False,
+        imports=(FileImport("epanet", "EPANET network (INP)", (".inp",), epanet.read_eps_inp),),
+        exports=(FileExport("epanet", "EPANET network (INP)", ".inp", "text/plain; charset=utf-8",
+                            lambda model, _result, title: epanet.write_eps_inp(model, title)),),
     ),
     pumps.ELEMENT_TYPE: ElementSpec(
         type=pumps.ELEMENT_TYPE,
