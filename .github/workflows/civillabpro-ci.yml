@@ -2,6 +2,9 @@ name: CivilLabPro OS
 
 on:
   push:
+    # Branches only: path filters are not evaluated for tags, and a release tag
+    # (civillabpro-v*) names a commit already tested on its branch.
+    branches: ["**"]
     paths: ["civillabpro/**", ".github/workflows/civillabpro-ci.yml"]
   pull_request:
     paths: ["civillabpro/**", ".github/workflows/civillabpro-ci.yml"]
