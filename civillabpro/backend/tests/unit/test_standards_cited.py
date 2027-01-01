@@ -38,7 +38,7 @@ MAX_USES = 8
 _FILES = {"beam": "beam", "continuous_": "continuous_beam", "column": "column", "circular_column": "circular_column", "slab": "slab", "footing": "footing",
           "combined_footing": "combined_footing", "strap_footing": "strap_footing", "pile_cap": "pile_cap", "combined_pile_cap": "combined_pile_cap",
           "retaining_wall": "retaining_wall", "rectangular_tank": "rectangular_tank", "circular_tank": "circular_tank", "staircase": "staircase", "dog_legged_stair": "dog_legged_stair",
-          "open_well_stair": "open_well_stair", "stair_across": "stair_across", "population": "population_forecast", "demand": "water_demand", "transmission": "transmission_main", "reservoir": "service_reservoir", "intake": "intake_well", "pumps": "pump_selection", "distribution": "distribution_network"}
+          "open_well_stair": "open_well_stair", "stair_across": "stair_across", "population": "population_forecast", "demand": "water_demand", "transmission": "transmission_main", "reservoir": "service_reservoir", "intake": "intake_well", "pumps": "pump_selection", "distribution": "distribution_network", "treatment": "treatment_plant"}
 
 
 # a module several elements share, filed under each of them

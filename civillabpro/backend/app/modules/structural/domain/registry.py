@@ -45,7 +45,7 @@ from app.modules.structural.domain import (
     strap_footing,
     trapezoidal_footing,
 )
-from app.modules.water.domain import demand, distribution, epanet, intake, population, pumps, reservoir, transmission
+from app.modules.water.domain import demand, distribution, epanet, intake, population, pumps, reservoir, transmission, treatment
 
 DISCIPLINES = ("structural", "water")
 
@@ -764,6 +764,35 @@ ELEMENTS: dict[str, ElementSpec] = {
             "submergence against vortices, the pump house's layout and the switchgear are not designed.",
             "The values commonly taken (the preferred region, the NPSH margin, the velocities, the standby, the motors' ratings) are inputs "
             "or as commonly published, and the manual is cited as a whole, its clause numbers not confirmed (see the code register).",
+        ),
+        discipline="water",
+        member=False,
+    ),
+    treatment.ELEMENT_TYPE: ElementSpec(
+        type=treatment.ELEMENT_TYPE,
+        title="Water treatment plant",
+        description="The conventional plant for a river's water, its units in series for the design flow of the year Table 2.1 gives "
+                    "treatment: a cascade aerator, the alum and its dosing, flash mixers, clariflocculators (paddle flocculation in the "
+                    "middle, clarification round it), rapid gravity filters with their underdrains, backwash and troughs, and "
+                    "chlorination, each checked against the criteria commonly published from the CPHEEO manual; the plant's capacity "
+                    "against the demand through the stages. The demand may be taken from a water demand saved in the project.",
+        engine_version=treatment.ENGINE_VERSION,
+        code_basis=treatment.CODE_BASIS,
+        input_model=treatment.TreatmentInput,
+        design=treatment.design_treatment_plant,
+        limitations=(
+            "One line of units for one flow: the units' hydraulic sizes, the chemicals and the powers. The hydraulic profile through the "
+            "plant, the channels and pipes between the units, the sludge and its disposal, the chemical house and the structures of the "
+            "units are not designed (D100).",
+            "A cascade aerator only; clarification in clariflocculators only: plain sedimentation, separate flocculators and rectangular "
+            "clarifiers, tube settlers, slow sand and pressure filters are not designed (interpretations 314, 317, 318, 319).",
+            "The doses are entered from jar tests and tests of the filtered water; the units' quality of water (turbidity removed, "
+            "bacteria killed) is not predicted (interpretations 315, 322).",
+            "The clear water sump that gives the contact time is the service reservoir's design (WAT-020), and the clear water pumps the "
+            "pump selection's (WAT-050).",
+            "The criteria commonly published from the manual (detention, velocity gradients, rates, media, underdrains, the residual) "
+            "are checked, and the limits of the clarifier and filters are inputs; the manual is cited as a whole, its clause numbers not "
+            "confirmed (see the code register).",
         ),
         discipline="water",
         member=False,

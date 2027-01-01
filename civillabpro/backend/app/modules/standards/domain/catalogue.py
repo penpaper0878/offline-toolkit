@@ -150,8 +150,10 @@ BUILT_IN: tuple[BuiltIn, ...] = (
         notes="A manual of the Government of India, not a Bureau standard. Its clause numbers and Table 2.1 are as commonly published, "
               "not compared with a printed copy (see the code register). Secondary sources report a revised manual: confirm which edition "
               "the scheme's sanctioning authority follows.",
-        used_for="The population forecast: the design periods of Table 2.1 and the arithmetical, incremental and geometrical increase, "
-                 "decreasing rate of growth and logistic curve methods (Cl. 2.2.7).",
+        used_for="The water supply designs: the design periods of Table 2.1; the population forecast by the arithmetical, incremental and "
+                 "geometrical increase, decreasing rate of growth and logistic curve methods (Cl. 2.2.7); the water demand (Tables 2.2 and "
+                 "2.3); the transmission main, service reservoir, intake well, distribution network and pump selection; and the treatment "
+                 "plant's units, their criteria as commonly published.",
     ),
     BuiltIn(
         "IS 1200 (Part 1)", None, "Method of measurement of building and civil engineering works, Part 1: Earthwork",
