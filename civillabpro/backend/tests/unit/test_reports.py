@@ -56,6 +56,9 @@ def test_calculation_markup_becomes_subscripts_powers_and_signs():
     text = "".join(r.text for r in runs)
     assert "τ" in text and "≤" in text and "×" in text  # tau, <=, x as a product
     assert "f_ck" not in text and "<=" not in text and "tau_" not in text
+    doc, _ = _report("treatment_plant")
+    runs = [r for t in doc.tables for row in t.rows for c in row.cells for p in c.paragraphs for r in p.runs]
+    assert any(r.font.superscript and r.text == "1/3" for r in runs) and "^(1/3)" not in "".join(r.text for r in runs)  # a root as a power
 
 
 def test_a_stopped_calculation_still_reports_its_stop_and_the_checks_it_reached():

@@ -22,6 +22,12 @@ describe("Fx markup", () => {
     expect([...container.querySelectorAll("sup")].map((s) => s.textContent)).toEqual(["αn", "1.660"]);
   });
 
+  it("renders a root as a power in brackets, and leaves other brackets alone", () => {
+    const { container } = render(<Fx>{"b_r = (V_r / k)^(1/3) = (16.28 / 1.5)^(1/3), p = 10^(8.07 - 1730 / T)"}</Fx>);
+    expect(container.textContent).toBe("br = (Vr / k)1/3 = (16.28 / 1.5)1/3, p = 10^(8.07 - 1730 / T)");
+    expect([...container.querySelectorAll("sup")].map((s) => s.textContent)).toEqual(["1/3", "1/3"]);
+  });
+
   it("renders a negative power: a strain in units of 10^-6", () => {
     const { container } = render(<Fx>{"psi_cs = 0.3626 x 300 x 10^-6 / 450"}</Fx>);
     expect(container.textContent).toBe("psics = 0.3626 × 300 × 10-6 / 450");
