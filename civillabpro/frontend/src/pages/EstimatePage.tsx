@@ -21,8 +21,8 @@ import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, type ApiError, download } from "../api/client";
 import { useDesignQuantities, useEstimate, useEstimatePreview, useInvalidatingMutation, useProject, useRateAnalyses } from "../api/hooks";
-import type { DesignQuantities, DesignQuantityKey, Estimate, EstimateDoc, EstimateItem, EstimateItemResult, EstimateResult, Measurement, RateAnalysis, SorBook, SorItem } from "../api/types";
-import { reasonsMissing, sourceCaption, takeNewRates, withReason } from "../lib/estimate";
+import type { Estimate, EstimateDoc, EstimateItem, EstimateItemResult, EstimateResult, Measurement, RateAnalysis, SorBook, SorItem } from "../api/types";
+import { type DesignOption, designOptions, linkUnit, lowerFirst, membersNote, reasonsMissing, sourceCaption, takeNewRates, withReason } from "../lib/estimate";
 import { Card, PageHeader } from "../components/Card";
 import { EstimateStatus, input, Num } from "../components/EstimateCommon";
 import { SorPicker } from "../components/Estimation";
@@ -31,15 +31,6 @@ import { useOnChange, useTab } from "../shell/hooks";
 import { useAuth } from "../stores/auth";
 import { useUi } from "../stores/ui";
 
-/** What each design quantity is and the unit the design reports it in (as the server's DESIGN_QUANTITIES). */
-export const DESIGN_QUANTITY: Record<DesignQuantityKey, { label: string; unit: string }> = {
-  concrete_m3: { label: "Concrete", unit: "m3" },
-  formwork_m2: { label: "Formwork", unit: "m2" },
-  steel_kg: { label: "Reinforcement steel", unit: "kg" },
-  pcc_m3: { label: "Levelling course", unit: "m3" },
-  excavation_m3: { label: "Excavation", unit: "m3" },
-  backfill_m3: { label: "Backfill", unit: "m3" },
-};
 const MODES: { value: EstimateItem["quantity_mode"]; label: string }[] = [
   { value: "measured", label: "Measured" }, { value: "design", label: "From a design" }, { value: "direct", label: "Entered" },
 ];
@@ -87,15 +78,6 @@ function PickDialog({ open, onClose, title, empty, rows }: {
     </Dialog>
   );
 }
-
-/** ", 4 Nos" for a design of several members (STR-028), whose quantities are for all of them; nothing for one. */
-const membersNote = (d: DesignQuantities) => ((d.members ?? 1) > 1 ? `, ${d.members} Nos` : "");
-
-const designOptions = (designs: DesignQuantities[] | undefined) =>
-  (designs ?? []).flatMap((d) => (Object.keys(d.quantities) as DesignQuantityKey[]).map((key) => ({
-    value: `${d.design_id}|${key}`, design: d, key, qty: d.quantities[key] as number,
-    label: `${d.name} (${d.title}, R${d.revision}${membersNote(d)}): ${DESIGN_QUANTITY[key].label.toLowerCase()} ${fmt(d.quantities[key])} ${DESIGN_QUANTITY[key].unit}`,
-  })));
 
 const DEVIATION_TONE = { added: "text-[var(--clp-ok)]", omitted: "text-[var(--clp-bad)]", changed: "text-[var(--clp-warn)]" } as const;
 
@@ -219,10 +201,11 @@ export function EstimatePage() {
       rate_source: { kind: "analysis", sor_item_id: null, book_title: "", item_code: "", analysis_id: a.id } }));
     notify(`${a.title} added`, "success");
   };
-  const fromDesign = (d: DesignQuantities, key: DesignQuantityKey) => {
-    addItem(blankItem({ description: `${DESIGN_QUANTITY[key].label}: ${d.title} ${d.name}${(d.members ?? 1) > 1 ? ` (${d.members} Nos)` : ""}`, unit: DESIGN_QUANTITY[key].unit, quantity_mode: "design",
-      design: { design_id: d.design_id, key, revision: null, value: null, label: "" } }));
-    notify(`${DESIGN_QUANTITY[key].label} of ${d.name} added: enter its rate`, "success");
+  const fromDesign = (o: DesignOption) => {
+    const d = o.design;
+    addItem(blankItem({ description: `${o.what}: ${d.title} ${d.name}${(d.members ?? 1) > 1 ? ` (${d.members} Nos)` : ""}`, unit: o.unit, quantity_mode: "design",
+      design: { design_id: d.design_id, key: o.key, revision: null, value: null, label: "" } }));
+    notify(`${o.what} of ${d.name} added: enter its rate`, "success");
   };
   const options = designOptions(designs.data);
   const ab = result?.abstract;
@@ -383,7 +366,7 @@ export function EstimatePage() {
                                   onChange={(ev) => {
                                     const o = options.find((x) => x.value === ev.target.value);
                                     if (!o) return;
-                                    setItem(it.id, { design: { design_id: o.design.design_id, key: o.key, revision: null, value: null, label: "" }, unit: it.unit || DESIGN_QUANTITY[o.key].unit });
+                                    setItem(it.id, { design: { design_id: o.design.design_id, key: o.key, revision: null, value: null, label: "" }, unit: it.unit || o.unit });
                                   }}>
                                   <option value="" disabled>Choose the design and the quantity</option>
                                   {it.design && !options.some((o) => o.value === `${it.design!.design_id}|${it.design!.key}`) && (
@@ -391,11 +374,11 @@ export function EstimatePage() {
                                   {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                                 </select>)}
                               {it.design?.revision != null && (
-                                <span className="text-[var(--clp-ink-3)]">taken at R{it.design.revision}: {fmt(it.design.value ?? 0)} {DESIGN_QUANTITY[it.design.key].unit}</span>)}
+                                <span className="text-[var(--clp-ink-3)]">taken at R{it.design.revision}: {fmt(it.design.value ?? 0)} {linkUnit(it.design)}</span>)}
                               {it.design && it.design.revision == null && (
                                 <span className="text-[var(--clp-ink-3)]">the design's current quantity, recorded with its revision when the estimate is saved</span>)}
                               {r?.stale && (
-                                <span className="font-semibold text-[var(--clp-warn)]">{r.design_now ? `the design is now R${r.design_now.revision}, giving ${fmt(r.design_now.value)} ${DESIGN_QUANTITY[it.design!.key].unit}` : "the design is no longer in the project, or no longer reports this quantity"}</span>)}
+                                <span className="font-semibold text-[var(--clp-warn)]">{r.design_now ? `the design is now R${r.design_now.revision}, giving ${fmt(r.design_now.value)} ${linkUnit(it.design!)}` : "the design is no longer in the project, or no longer reports this quantity"}</span>)}
                             </div>
                           </td>
                         </tr>
@@ -496,8 +479,8 @@ export function EstimatePage() {
         rows={(analyses.data ?? []).map((a) => ({ key: a.id, main: a.title, sub: `per ${a.unit}`, right: `Rs ${fmt(a.rate)}`, label: `Add ${a.title}`, onAdd: () => fromAnalysis(a) }))} />
       <PickDialog open={picker === "design"} onClose={() => setPicker("")} title="Add a quantity from a design"
         empty="No design in this project reports quantities yet."
-        rows={options.map((o) => ({ key: o.value, main: `${o.design.name}: ${DESIGN_QUANTITY[o.key].label.toLowerCase()}`, sub: `${o.design.title}, R${o.design.revision}${membersNote(o.design)}`,
-          right: `${fmt(o.qty)} ${DESIGN_QUANTITY[o.key].unit}`, label: `Add ${DESIGN_QUANTITY[o.key].label.toLowerCase()} of ${o.design.name}`, onAdd: () => fromDesign(o.design, o.key) }))} />
+        rows={options.map((o) => ({ key: o.value, main: `${o.design.name}: ${lowerFirst(o.what)}`, sub: `${o.design.title}, R${o.design.revision}${membersNote(o.design)}`,
+          right: `${fmt(o.qty)} ${o.unit}`, label: `Add ${lowerFirst(o.what)} of ${o.design.name}`, onAdd: () => fromDesign(o) }))} />
     </div>
   );
 }

@@ -35,6 +35,7 @@ from docx.shared import Mm, Pt, RGBColor
 from docx.table import Table, _Cell
 from docx.text.paragraph import Paragraph
 
+from app.modules.structural.domain.compare import LINE_DP, line_unit
 from app.modules.structural.exports.letterhead import LOGO_PAD_MM, LOGO_PANEL_MM, address_line, logo_fit
 from app.modules.structural.exports.pdf_report import fmt, fx, input_groups, schedule_table
 from app.modules.structural.exports.raster import chart_png, view_png
@@ -434,18 +435,21 @@ def build_docx(meta: dict[str, Any], inputs: dict[str, Any], input_schema: dict[
     q = result.get("quantities")
     if q:
         _heading(doc, "Quantities")
-        rows = [("Concrete", f"{q['concrete_m3']:.3f}", "m3"), ("Formwork", f"{q['formwork_m2']:.2f}", "m2"), ("Reinforcement", f"{q['steel_kg']:.1f}", "kg"),
-                ("Steel per volume of concrete", fmt(q["steel_kg_per_m3"], 1), "kg/m3")]
+        rows: list[tuple[str, str, str]] = []
+        if q.get("concrete_m3") is not None:  # a member's
+            rows += [("Concrete", f"{q['concrete_m3']:.3f}", "m3"), ("Formwork", f"{q['formwork_m2']:.2f}", "m2"), ("Reinforcement", f"{q['steel_kg']:.1f}", "kg"),
+                     ("Steel per volume of concrete", fmt(q["steel_kg_per_m3"], 1), "kg/m3")]
         rows += [(label, f"{q[key]:.3f}", "m3") for key, label in (("pcc_m3", "Levelling course"), ("excavation_m3", "Excavation"), ("backfill_m3", "Backfill"))
                  if q.get(key) is not None]
-        t = _table(doc, 1 + len(rows), [0.45, 0.35, 0.20])
+        rows += [(html.escape(ln["label"]), fmt(ln["value"], LINE_DP.get(ln["unit"], 3)), line_unit(ln["unit"])) for ln in q.get("lines") or []]  # D104
+        t = _table(doc, 1 + len(rows), [0.55, 0.27, 0.18])
         for c, h in enumerate(("Item", "Quantity", "Unit")):
             _cell(t.cell(0, c), h, bold=True, size=8, colour=MUTED)
         for r, (label, value, unit) in enumerate(rows, 1):
             _cell(t.cell(r, 0), label)
             _cell(t.cell(r, 1), value)
             _cell(t.cell(r, 2), _md(unit, prose=False))
-        for b in q["basis"]:
+        for b in q.get("basis", []):
             _para(doc, html.escape(b), size=7.5, colour=MUTED)
 
     for i, chart in enumerate(result.get("charts") or []):

@@ -153,7 +153,7 @@ const PANELS: Record<string, React.FunctionComponent<IDockviewPanelProps>> = {
 
 const LAYOUT_KEY = (type: string) => `clp.layout.${type}.v4`;
 
-function defaultLayout(dock: DockviewApi, member = true) {
+function defaultLayout(dock: DockviewApi, member = true, takeoff = false) {
   dock.clear();
   // Inputs on the left; drawings above the results so wide views and tables both get the full width.
   dock.addPanel({ id: "properties", component: "properties", title: "Properties", initialWidth: 340 });
@@ -163,6 +163,8 @@ function defaultLayout(dock: DockviewApi, member = true) {
     dock.addPanel({ id: "charts", component: "charts", title: "Charts", position: { referencePanel: "properties", direction: "right" } });
     dock.addPanel({ id: "calculation", component: "calculation", title: "Calculation", position: { referencePanel: "charts", direction: "below" } });
     dock.addPanel({ id: "checks", component: "checks", title: "Checks", position: { referencePanel: "calculation", direction: "within" }, inactive: true });
+    // one that reports quantities for an estimate (a sewer network's manholes, D104) has its take-off beside them
+    if (takeoff) dock.addPanel({ id: "quantities", component: "quantities", title: "Quantities", position: { referencePanel: "calculation", direction: "within" }, inactive: true });
     // wider than a member's: its tables have more columns (a network's pipes: their IDs, ends, sizes and C)
     dock.getPanel("properties")?.group.api.setSize({ width: 400 });
     dock.getPanel("charts")?.group.api.setSize({ height: Math.max(340, Math.round(dock.height * 0.56)) });
@@ -320,11 +322,12 @@ export function DesignWorkspacePage() {
   const dockRef = useRef<DockviewApi | null>(null);
   const titlesRef = useRef("");
   const member = spec?.member ?? true;
+  const takeoff = spec?.takeoff ?? false;
   const resetLayout = useCallback(() => {
     if (!dockRef.current) return;
-    defaultLayout(dockRef.current, member);
+    defaultLayout(dockRef.current, member, takeoff);
     applyViewTitles(dockRef.current, titlesRef.current);
-  }, [member]);
+  }, [member, takeoff]);
 
   const canApprove = issued && can("design:approve") && saved.data?.status === "ok" && saved.data?.review_status === "draft";
   const exportHint = issued ? undefined : "Save the design first: reports are issued from a saved revision";
@@ -382,7 +385,7 @@ export function DesignWorkspacePage() {
       const raw = localStorage.getItem(key);
       if (raw) { e.api.fromJSON(JSON.parse(raw)); restored = true; }
     } catch { restored = false; }
-    if (!restored) defaultLayout(e.api, member);
+    if (!restored) defaultLayout(e.api, member, takeoff);
     // A layout saved before a panel existed gains it beside the property grid (the Revisions panel came in 0.9.0).
     if (!e.api.getPanel("revisions")) {
       const beside = e.api.getPanel("properties");
@@ -390,7 +393,7 @@ export function DesignWorkspacePage() {
     }
     applyViewTitles(e.api, titlesRef.current);
     e.api.onDidLayoutChange(() => { try { localStorage.setItem(key, JSON.stringify(e.api.toJSON())); } catch { /* layout not remembered */ } });
-  }, [elementType, member]);
+  }, [elementType, member, takeoff]);
 
   const [picks, setPicks] = useState<Record<string, string>>({});
   useOnChange(elementType, () => setPicks({}));

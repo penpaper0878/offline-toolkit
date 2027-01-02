@@ -281,11 +281,31 @@ def _amount(label: str, unit: str, x: float | None, y: float | None, dp: int) ->
     return AmountRow(label, unit, x, y, change, dp)
 
 
+LINE_DP = {"m3": 3, "m2": 2, "kg": 1, "m": 2, "no": 0}  # the decimals a design's own line is shown to, by its unit
+LINE_UNIT_SHOWN = {"no": "Nos"}  # a count is kept as "no", the estimate's name for it, and shown as schedules write it
+
+
+def line_unit(unit: str) -> str:
+    """A design's line's unit as the reports show it."""
+    return LINE_UNIT_SHOWN.get(unit, unit)
+
+
+def _lines(q: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {ln["key"]: ln for ln in q.get("lines") or [] if isinstance(ln, dict) and isinstance(ln.get("key"), str)}
+
+
 def compare_quantities(a: dict[str, Any], b: dict[str, Any]) -> list[AmountRow]:
-    """The quantities either revision has, with the change; none where neither stopped short of them."""
+    """The quantities either revision has, with the change; none where neither stopped short of them. A design's own lines (D104)
+    follow, matched by their keys: the later revision's in its order, then any only the earlier had."""
     qa, qb = a.get("quantities") or {}, b.get("quantities") or {}
-    return [_amount(label, unit, qa.get(key), qb.get(key), dp) for key, label, unit, dp in QUANTITIES
+    rows = [_amount(label, unit, qa.get(key), qb.get(key), dp) for key, label, unit, dp in QUANTITIES
             if qa.get(key) is not None or qb.get(key) is not None]
+    la, lb = _lines(qa), _lines(qb)
+    for key in list(lb) + [k for k in la if k not in lb]:
+        ln = lb.get(key) or la[key]
+        x, y = la.get(key, {}).get("value"), lb.get(key, {}).get("value")
+        rows.append(_amount(ln.get("label", key), line_unit(ln.get("unit", "")), x, y, LINE_DP.get(ln.get("unit", ""), 3)))
+    return rows
 
 
 def steel_by_diameter(result: dict[str, Any]) -> dict[int, float]:

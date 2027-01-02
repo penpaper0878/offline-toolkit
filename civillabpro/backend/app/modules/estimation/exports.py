@@ -21,9 +21,13 @@ _THIN = Side(style="thin", color="C9D0D9")
 
 
 def _from_design(dl: dict[str, Any]) -> str:
-    """Where a design-linked quantity came from: "From RCC beam B1, revision 2: reinforcement steel 527.9 kg"."""
-    what, unit = DESIGN_QUANTITIES[dl["key"]]
-    return f"From {dl['label']}, revision {dl['revision']}: {what.lower()} {dl['value']:g} {unit}"
+    """Where a design-linked quantity came from: "From RCC beam B1, revision 2: reinforcement steel 527.9 kg"; a line of the design's
+    own by the description and unit recorded with it (D104)."""
+    what, unit = DESIGN_QUANTITIES.get(dl["key"], ("", ""))
+    what, unit = dl.get("what") or what, dl.get("unit") or unit
+    if what[1:2].islower():  # "Pipes of 200 mm" reads on as "pipes of 200 mm"; a name in capitals ("RCC") is kept
+        what = what[:1].lower() + what[1:]
+    return f"From {dl['label']}, revision {dl['revision']}: {what} {dl['value']:g} {unit}"
 
 _BORDER = Border(left=_THIN, right=_THIN, top=_THIN, bottom=_THIN)
 _HEAD = PatternFill("solid", fgColor="EEF1F5")

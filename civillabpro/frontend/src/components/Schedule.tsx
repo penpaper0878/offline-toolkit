@@ -1,4 +1,4 @@
-import type { Bbs, Quantities } from "../api/types";
+import type { Bbs, Quantities, QuantityLine } from "../api/types";
 import { fmt } from "../lib/format";
 import { Unit } from "./Fx";
 
@@ -62,18 +62,23 @@ export function BbsTable({ bbs }: { bbs: Bbs }) {
 }
 
 type QuantityRow = [string, number | null, number, string, number | undefined];
+const LINE_DP: Record<QuantityLine["unit"], number> = { m3: 3, m2: 2, kg: 1, m: 2, no: 0 };  // as the server's LINE_DP
 
 export function QuantitiesPanel({ q }: { q: Quantities }) {
   const n = memberCount(q.members);
   const one = n > 1 ? q.per_member ?? {} : {};  // one member's, under the group's
   const rows: QuantityRow[] = [
-    ["Concrete", q.concrete_m3, 3, "m3", one.concrete_m3],
-    ["Formwork", q.formwork_m2, 2, "m2", one.formwork_m2],
-    ["Reinforcement", q.steel_kg, 1, "kg", one.steel_kg],
-    ["Steel per volume of concrete", q.steel_kg_per_m3, 1, "kg/m3", undefined],
+    ...(q.concrete_m3 !== undefined ? [  // a member's
+      ["Concrete", q.concrete_m3, 3, "m3", one.concrete_m3],
+      ["Formwork", q.formwork_m2 ?? null, 2, "m2", one.formwork_m2],
+      ["Reinforcement", q.steel_kg ?? null, 1, "kg", one.steel_kg],
+      ["Steel per volume of concrete", q.steel_kg_per_m3 ?? null, 1, "kg/m3", undefined],
+    ] as QuantityRow[] : []),
     ...(q.pcc_m3 !== undefined ? [["Levelling course", q.pcc_m3, 3, "m3", one.pcc_m3] as QuantityRow] : []),
     ...(q.excavation_m3 !== undefined ? [["Excavation", q.excavation_m3, 3, "m3", one.excavation_m3] as QuantityRow] : []),
     ...(q.backfill_m3 !== undefined ? [["Backfill", q.backfill_m3, 3, "m3", one.backfill_m3] as QuantityRow] : []),
+    // a design's own lines (D104): a count kept as "no" is shown as Nos
+    ...(q.lines ?? []).map((ln) => [ln.label, ln.value, LINE_DP[ln.unit], ln.unit === "no" ? "Nos" : ln.unit, undefined] as QuantityRow),
   ];
   return (
     <div className="p-3">

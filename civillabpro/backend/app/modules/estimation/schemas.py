@@ -149,15 +149,19 @@ class RateSource(BaseModel):
 
 
 class DesignLink(BaseModel):
-    """A quantity taken from a design's result; the revision and value it was taken at are recorded."""
+    """A quantity taken from a design's result, a member's fixed quantity or a line of the design's own (D104); the revision and
+    value it was taken at, the design's name and the quantity's description and unit are recorded."""
 
     model_config = ConfigDict(extra="forbid")
 
     design_id: uuid.UUID
-    key: Literal["concrete_m3", "formwork_m2", "steel_kg", "pcc_m3", "excavation_m3", "backfill_m3"]
+    key: str = Field(min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_]*$",
+                     description="concrete_m3, formwork_m2, steel_kg, pcc_m3, excavation_m3, backfill_m3, or a key of the design's lines")
     revision: int | None = None
     value: float | None = None
     label: str = Field("", max_length=200)
+    what: str = Field("", max_length=200, description="The quantity's description as the design reported it when taken")
+    unit: str = Field("", max_length=16, description="The design's unit for it when taken")
 
 
 class EstimateItem(BaseModel):
@@ -300,6 +304,15 @@ class EstimateComparison(BaseModel):
     counts: dict[str, int]
 
 
+class DesignLine(BaseModel):
+    """A line of a design's own quantities (D104): a sewer network's pipes of one bore, its excavation in one stage of depth."""
+
+    key: str
+    label: str
+    unit: str
+    value: float
+
+
 class DesignQuantities(BaseModel):
     design_id: uuid.UUID
     name: str
@@ -309,6 +322,7 @@ class DesignQuantities(BaseModel):
     status: str
     members: int = Field(1, description="The members the design is for (STR-028); its quantities are for all of them")
     quantities: dict[str, float]
+    lines: list[DesignLine] = Field(default_factory=list, description="The design's own lines, each with its description and unit")
 
 
 # ----------------------------------------------------------------------------- measurement book

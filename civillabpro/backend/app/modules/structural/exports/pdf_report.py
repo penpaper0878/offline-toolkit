@@ -35,7 +35,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from app.modules.structural.domain.compare import fmt, input_rows
+from app.modules.structural.domain.compare import LINE_DP, fmt, input_rows, line_unit
 from app.modules.structural.exports import chart_layout as cl
 from app.modules.structural.exports.letterhead import LOGO_PAD_MM, LOGO_PANEL_MM, address_line
 
@@ -478,12 +478,16 @@ def build_pdf(meta: dict[str, Any], inputs: dict[str, Any], input_schema: dict[s
 
     q = result.get("quantities")
     if q:
-        rows = [["Item", "Quantity", "Unit"], ["Concrete", f"{q['concrete_m3']:.3f}", Paragraph(fx("m3"), BODY)], ["Formwork", f"{q['formwork_m2']:.2f}", Paragraph(fx("m2"), BODY)],
-                ["Reinforcement", f"{q['steel_kg']:.1f}", "kg"], ["Steel per volume of concrete", fmt(q["steel_kg_per_m3"], 1), Paragraph(fx("kg/m3"), BODY)]]
+        rows: list[list[Any]] = [["Item", "Quantity", "Unit"]]
+        if q.get("concrete_m3") is not None:  # a member's
+            rows += [["Concrete", f"{q['concrete_m3']:.3f}", Paragraph(fx("m3"), BODY)], ["Formwork", f"{q['formwork_m2']:.2f}", Paragraph(fx("m2"), BODY)],
+                     ["Reinforcement", f"{q['steel_kg']:.1f}", "kg"], ["Steel per volume of concrete", fmt(q["steel_kg_per_m3"], 1), Paragraph(fx("kg/m3"), BODY)]]
         rows += [[label, f"{q[key]:.3f}", Paragraph(fx("m3"), BODY)] for key, label in
                  (("pcc_m3", "Levelling course"), ("excavation_m3", "Excavation"), ("backfill_m3", "Backfill")) if q.get(key) is not None]
-        s.append(KeepTogether([Paragraph("Quantities", H2), _table(rows, [width * 0.45, width * 0.35, width * 0.20])]  # heading kept with its table
-                              + [Paragraph(html.escape(b), SMALL) for b in q["basis"]]))
+        rows += [[Paragraph(html.escape(ln["label"]), BODY), fmt(ln["value"], LINE_DP.get(ln["unit"], 3)), Paragraph(fx(line_unit(ln["unit"])), BODY)]
+                 for ln in q.get("lines") or []]  # a design's own lines (D104)
+        s.append(KeepTogether([Paragraph("Quantities", H2), _table(rows, [width * 0.55, width * 0.27, width * 0.18])]  # heading kept with its table
+                              + [Paragraph(html.escape(b), SMALL) for b in q.get("basis", [])]))
 
     charts = result.get("charts") or []
     for i, chart in enumerate(charts):

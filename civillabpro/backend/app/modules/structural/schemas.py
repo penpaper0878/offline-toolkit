@@ -54,6 +54,7 @@ class ElementOut(BaseModel):
     input_schema: dict[str, Any]
     discipline: str = Field("structural", description="structural, water or sewerage (D93)")
     member: bool = Field(True, description="A structural member: the number of members and their marks, a schedule, quantities and a drawing")
+    takeoff: bool = Field(False, description="A calculation that reports quantities for an estimate (D104); a member always does")
     imports: list[FileFormatOut] = Field(default_factory=list, description="Files of other programs the inputs are read from (D96)")
     exports: list[FileFormatOut] = Field(default_factory=list, description="Files of other programs a design is written as (D96)")
 

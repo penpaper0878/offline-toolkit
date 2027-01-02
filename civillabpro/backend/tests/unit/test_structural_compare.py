@@ -92,6 +92,15 @@ def test_results_by_label_and_amounts_with_their_change():
     assert compare_steel(result(), result()) == [] and compare_quantities(result(), result()) == []
 
 
+def test_a_designs_own_lines_compared_by_their_keys():
+    pipes = {"key": "pipe_200", "label": "RCC pipes of 200 mm bore", "unit": "m"}
+    a = result(quantities={"lines": [{**pipes, "value": 180.0}, {"key": "manholes_900", "label": "Manholes of 900 mm", "unit": "no", "value": 4}]})
+    b = result(quantities={"lines": [{**pipes, "value": 211.2}, {"key": "manholes_1200", "label": "Manholes of 1200 mm", "unit": "no", "value": 3}]})
+    rows = [(x.label, x.unit, x.a, x.b, x.change, x.dp) for x in compare_quantities(a, b)]
+    assert rows == [("RCC pipes of 200 mm bore", "m", 180.0, 211.2, 31.2, 2), ("Manholes of 1200 mm", "Nos", None, 3, None, 0),
+                    ("Manholes of 900 mm", "Nos", 4, None, None, 0)]  # the later revision's in its order, then the earlier's alone
+
+
 @pytest.mark.parametrize("element_type, change", [("beam", {"depth_mm": 600}), ("footing", {"p_service_kn": 1200}), ("column", {"pu_kn": 1800})])
 def test_two_designs_of_an_engine(element_type, change):
     spec = ELEMENTS[element_type]

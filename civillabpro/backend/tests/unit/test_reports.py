@@ -44,6 +44,7 @@ def test_every_element_reports_in_word_what_the_pdf_has(element_type):
     assert sum(1 for c in cells if c.startswith(codes)) >= sum(1 for it in items if it["ref"].startswith(codes))  # every clause reference
     if result.get("bbs"):
         assert f"{result['bbs']['total_weight_kg']:.2f}" in cells and all(it["mark"] in cells for it in result["bbs"]["items"])
+    assert all(ln["label"] in cells for ln in (result.get("quantities") or {}).get("lines") or [])  # a design's own lines (D104)
     pictures = len((result.get("drawing") or {}).get("views", [])) + len(result.get("charts") or [])  # a calculation has no drawing
     assert len(doc.inline_shapes) == pictures > 0
 

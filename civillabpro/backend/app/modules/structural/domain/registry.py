@@ -86,6 +86,7 @@ class ElementSpec:
     limitations: tuple[str, ...] = ()
     discipline: str = "structural"
     member: bool = True  # a structural member: the number of members and their marks (STR-028), a schedule, quantities and a drawing
+    takeoff: bool = False  # a calculation that reports quantities for an estimate, its own lines (D104); a member always does
     imports: tuple[FileImport, ...] = ()
     exports: tuple[FileExport, ...] = ()
 

@@ -35,4 +35,19 @@ describe("bar bending schedule of a design for several members (STR-028)", () =>
     expect(screen.getByText("Concrete, 4 members").parentElement?.textContent).toContain("2.030 m3 each");
     expect(screen.getByText("Steel per volume of concrete")).toBeInTheDocument();
   });
+
+  it("gives a calculation's own lines and no member's quantities (D104)", () => {
+    const q: Quantities = { basis: ["Pipes measured between the manholes' inner faces."], lines: [
+      { key: "pipe_200", label: "RCC pipes of 200 mm bore", unit: "m", value: 211.2 },
+      { key: "excavation_0_15", label: "Excavation of trenches, 0 to 1.5 m deep", unit: "m3", value: 96.4371 },
+      { key: "manholes_1200", label: "Manholes of 1200 mm", unit: "no", value: 3 },
+    ] };
+    render(<QuantitiesPanel q={q} />);
+    expect(screen.queryByText("Concrete")).toBeNull();
+    expect(screen.queryByText("Steel per volume of concrete")).toBeNull();
+    expect(screen.getByText("RCC pipes of 200 mm bore").nextSibling?.textContent).toBe("211.20 m");
+    expect(screen.getByText("Excavation of trenches, 0 to 1.5 m deep").nextSibling?.textContent).toBe("96.437 m3");
+    expect(screen.getByText("Manholes of 1200 mm").nextSibling?.textContent).toBe("3 Nos");
+    expect(screen.getByText("Pipes measured between the manholes' inner faces.")).toBeInTheDocument();
+  });
 });

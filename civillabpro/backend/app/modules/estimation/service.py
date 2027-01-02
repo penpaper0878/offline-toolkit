@@ -16,7 +16,16 @@ from app.core.config import get_settings
 from app.core.database import utcnow
 from app.core.errors import Conflict, Invalid, NotFound
 from app.core.tabular import read_rows
-from app.modules.estimation.domain.abstract import DESIGN_QUANTITIES, Addition, abstract, amount, canonical_unit, unit_factor
+from app.modules.estimation.domain.abstract import (
+    DESIGN_QUANTITIES,
+    Addition,
+    abstract,
+    amount,
+    canonical_unit,
+    design_lines,
+    design_quantity,
+    unit_factor,
+)
 from app.modules.estimation.domain.billing import BillItem, make_bill
 from app.modules.estimation.domain.compare import Comparison, RevFigures, RevItem, compare, reasons_for
 from app.modules.estimation.domain.measure import MeasureLine, item_quantity, line_quantity
@@ -26,6 +35,7 @@ from app.modules.estimation.domain.rates import AnalysisLine, analyse
 from app.modules.estimation.models import Bill, Estimate, EstimateRevision, MbEntry, RateAnalysis, SorBook, SorItem
 from app.modules.estimation.schemas import (
     BillIn,
+    DesignLink,
     EstimateDoc,
     EstimateItem,
     EstimateSave,
@@ -317,14 +327,16 @@ def create_estimate(db: Session, actor: User, project_id: uuid.UUID, title: str)
 
 
 def design_quantities(db: Session, viewer: User, project_id: uuid.UUID) -> list[dict[str, Any]]:
-    """The quantities each design of the project reports, through the structural service."""
+    """The quantities each design of the project reports, through the structural service: a member's fixed quantities and the
+    design's own lines (D104)."""
     out = []
     for d in structural.list_designs(db, viewer, project_id):
         q = (d.result or {}).get("quantities") or {}
-        vals = {k: float(q[k]) for k in DESIGN_QUANTITIES if isinstance(q.get(k), int | float)}
-        if vals:
+        vals = {k: float(q[k]) for k in DESIGN_QUANTITIES if isinstance(q.get(k), int | float) and not isinstance(q.get(k), bool)}
+        lines = [{"key": ln["key"], "label": ln["label"], "unit": ln["unit"], "value": float(ln["value"])} for ln in design_lines(q)]
+        if vals or lines:
             out.append({"design_id": d.id, "name": d.name, "element_type": d.element_type, "title": element_title(d.element_type),
-                        "revision": d.revision, "status": d.status, "members": _members(q), "quantities": vals})
+                        "revision": d.revision, "status": d.status, "members": _members(q), "quantities": vals, "lines": lines})
     return out
 
 
@@ -334,15 +346,25 @@ def _members(q: dict[str, Any]) -> int:
     return n if isinstance(n, int) and not isinstance(n, bool) and n >= 1 else 1
 
 
-def _design_now(db: Session, org_id: uuid.UUID, project_id: uuid.UUID, design_id: uuid.UUID, key: str) -> tuple[int, float, str] | None:
+def _design_now(db: Session, org_id: uuid.UUID, project_id: uuid.UUID, design_id: uuid.UUID,
+                key: str) -> tuple[int, float, str, str, str] | None:
+    """The design's current revision and its quantity under the key, with the design's name and the quantity's description and
+    unit; None where the design is gone from the project or reports no such quantity."""
     d = structural.design_in_project(db, org_id, project_id, design_id)
     if d is None:
         return None
     q = (d.result or {}).get("quantities") or {}
-    if not isinstance(q.get(key), int | float):
+    got = design_quantity(q, key)
+    if got is None:
         return None
+    what, unit, value = got
     n = _members(q)
-    return d.revision, float(q[key]), f"{element_title(d.element_type)} {d.name}" + (f" ({n} Nos)" if n > 1 else "")
+    return d.revision, value, f"{element_title(d.element_type)} {d.name}" + (f" ({n} Nos)" if n > 1 else ""), what, unit
+
+
+def _link_unit(link: DesignLink) -> str:
+    """The design's unit for a linked quantity as recorded, or a member's fixed unit for a link recorded before lines were."""
+    return link.unit or (DESIGN_QUANTITIES[link.key][1] if link.key in DESIGN_QUANTITIES else "")
 
 
 def _check_links(db: Session, e: Estimate, doc: EstimateDoc, refresh: bool, old: dict[str, Any] | None) -> EstimateDoc:
@@ -354,19 +376,21 @@ def _check_links(db: Session, e: Estimate, doc: EstimateDoc, refresh: bool, old:
             continue
         if it.design is None:
             raise Invalid(f"Item {it.item_no or it.description[:40]}: choose the design its quantity comes from.")
-        unit = DESIGN_QUANTITIES[it.design.key][1]
-        if unit_factor(unit, it.unit) is None:
-            raise Invalid(f"Item {it.item_no or it.description[:40]}: the design's {DESIGN_QUANTITIES[it.design.key][0].lower()} is in {unit}; "
-                          f"the item's unit {it.unit} does not convert from it.")
         prev = before.get(it.id)
         same = prev is not None and str(prev.get("design_id")) == str(it.design.design_id) and prev.get("key") == it.design.key
         if refresh or not same or it.design.revision is None:
             now = _design_now(db, e.org_id, e.project_id, it.design.design_id, it.design.key)
             if now is None:
                 raise Invalid(f"Item {it.item_no or it.description[:40]}: the design is not in this project, or reports no such quantity.")
-            it.design.revision, it.design.value, it.design.label = now
+            it.design.revision, it.design.value, it.design.label, it.design.what, it.design.unit = now
         elif prev is not None:  # unchanged link: keep what was taken, whatever the client sent
             it.design.revision, it.design.value, it.design.label = prev.get("revision"), prev.get("value"), prev.get("label", "")
+            it.design.what, it.design.unit = prev.get("what", ""), prev.get("unit", "")
+        unit = _link_unit(it.design)
+        if unit_factor(unit, it.unit) is None:
+            what = (it.design.what or DESIGN_QUANTITIES.get(it.design.key, ("quantity", ""))[0]).lower()
+            raise Invalid(f"Item {it.item_no or it.description[:40]}: the design's {what} is in {unit}; "
+                          f"the item's unit {it.unit} does not convert from it.")
     return doc
 
 
@@ -408,7 +432,7 @@ def compute(db: Session, e: Estimate) -> dict[str, Any]:
             entry["lines"] = [float(line_quantity(ln)) for ln in lines]
             q = item_quantity(lines)
         elif it.quantity_mode == "design" and it.design is not None and it.design.value is not None:
-            factor = unit_factor(DESIGN_QUANTITIES[it.design.key][1], it.unit) or Decimal(1)
+            factor = unit_factor(_link_unit(it.design), it.unit) or Decimal(1)
             q = (dec(it.design.value) * factor).quantize(THREE, rounding=ROUND_HALF_UP)
             now = _design_now(db, e.org_id, e.project_id, it.design.design_id, it.design.key)
             if now is None or now[0] != it.design.revision or abs(now[1] - it.design.value) > 1e-9:

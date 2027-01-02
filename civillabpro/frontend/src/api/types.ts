@@ -95,10 +95,15 @@ export interface Bbs {
   /** The marks of the members a design is for, where given, and one member's mass (STR-028). */
   member_marks?: string[]; member_weight_kg?: number;
 }
+/** A line of a design's own quantities (D104): a sewer network's pipes of one bore, its excavation in one stage of depth. A count is
+ * in "no", shown as Nos. */
+export interface QuantityLine { key: string; label: string; unit: "m3" | "m2" | "kg" | "m" | "no"; value: number }
 export interface Quantities {
-  length_m: number; concrete_m3: number; formwork_m2: number; steel_kg: number; steel_kg_per_m3: number | null;
+  /** A member's; a calculation that is not a member (a sewer network's manholes) reports only its own lines. */
+  length_m?: number; concrete_m3?: number; formwork_m2?: number; steel_kg?: number; steel_kg_per_m3?: number | null;
   /** A footing's levelling course, and its excavation and backfill when the founding depth is given. */
   pcc_m3?: number; excavation_m3?: number; backfill_m3?: number;
+  lines?: QuantityLine[];
   basis: string[];
   /** A design for several members (STR-028): the quantities are for all of them, one member's in `per_member`. */
   members?: number; per_member?: Partial<Record<"concrete_m3" | "formwork_m2" | "steel_kg" | "pcc_m3" | "excavation_m3" | "backfill_m3", number>>;
@@ -180,6 +185,8 @@ export interface ElementSpec {
   /** A structural member: the number of members and their marks, a bar schedule, quantities and a drawing. A calculation (a population
    * forecast) has none of these. */
   member: boolean;
+  /** A calculation that reports quantities for an estimate, its own lines (a sewer network's manholes and quantities, D104). */
+  takeoff?: boolean;
   /** The files its inputs can be read from, and a saved revision written as (an EPANET network, D96). */
   imports?: FileFormat[]; exports?: FileFormat[];
 }
@@ -282,8 +289,10 @@ export interface RateAnalysis extends RateAnalysisInput { id: string; rate: numb
 
 export interface Measurement { description: string; nos: number; length: number | null; breadth: number | null; depth: number | null; deduct: boolean }
 export interface RateSource { kind: "sor" | "analysis" | "manual"; sor_item_id?: string | null; book_title?: string; item_code?: string; analysis_id?: string | null }
-export type DesignQuantityKey = "concrete_m3" | "formwork_m2" | "steel_kg" | "pcc_m3" | "excavation_m3" | "backfill_m3";
-export interface DesignLink { design_id: string; key: DesignQuantityKey; revision?: number | null; value?: number | null; label?: string }
+/** A member's fixed quantities; a design's own lines go by their own keys (D104). */
+export type MemberQuantityKey = "concrete_m3" | "formwork_m2" | "steel_kg" | "pcc_m3" | "excavation_m3" | "backfill_m3";
+/** The link records the design's name (label) and the quantity's description (what) and unit as taken. */
+export interface DesignLink { design_id: string; key: string; revision?: number | null; value?: number | null; label?: string; what?: string; unit?: string }
 export interface EstimateItem {
   id: string; item_no: string; description: string; unit: string; rate: number; rate_source: RateSource;
   quantity_mode: "measured" | "design" | "direct"; quantity: number; measurements: Measurement[]; design: DesignLink | null;
@@ -312,7 +321,9 @@ export interface Estimate extends EstimateSummary { notes: string; doc: Estimate
 export interface DesignQuantities {
   design_id: string; name: string; element_type: string; title: string; revision: number; status: string;
   /** The members the design is for (STR-028): its quantities are for all of them. */
-  members?: number; quantities: Partial<Record<DesignQuantityKey, number>>;
+  members?: number; quantities: Partial<Record<MemberQuantityKey, number>>;
+  /** The design's own lines, each with its description and unit (D104). */
+  lines?: QuantityLine[];
 }
 
 export interface MbEntry {

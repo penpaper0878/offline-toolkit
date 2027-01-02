@@ -5,7 +5,7 @@ from decimal import Decimal
 import pytest
 
 from app.core.errors import Invalid
-from app.modules.estimation.domain.abstract import Addition, abstract, canonical_unit, unit_factor
+from app.modules.estimation.domain.abstract import Addition, abstract, canonical_unit, design_lines, design_quantity, unit_factor
 from app.modules.estimation.domain.measure import MeasureLine, item_quantity, line_quantity
 from app.modules.estimation.domain.rates import AnalysisLine, analyse
 from app.modules.estimation.service import parse_sor
@@ -38,7 +38,25 @@ def test_units_as_schedules_write_them():
     assert unit_factor("m3", "sqm") is None and unit_factor("kg", "cum") is None
     # units of basic rates are compared, never converted
     assert [canonical_unit(u) for u in ("Day", "days", "Nos", "No.", "each", "RMT", "R.M.", "Hrs", "Ltr")] == ["day", "day", "no", "no", "no", "m", "m", "hour", "l"]
-    assert unit_factor("m", "rm") is None and unit_factor("no", "nos") is None
+    # a design's own lines by length or by number (D104) are taken in the same unit by any of its names, and converted no further
+    assert unit_factor("m", "rm") == 1 and unit_factor("no", "nos") == 1 and unit_factor("no", "each") == 1
+    assert unit_factor("m", "no") is None and unit_factor("m", "m3") is None and unit_factor("day", "day") is None
+
+
+def test_a_designs_own_lines():
+    q = {"concrete_m3": 1.25, "steel_kg": True, "lines": [
+        {"key": "pipe_200", "label": "RCC pipes of 200 mm bore", "unit": "m", "value": 211.2},
+        {"key": "manholes_1200", "label": "Manholes of 1200 mm", "unit": "no", "value": 3},
+        {"key": "odd", "label": "Bends", "unit": "day", "value": 2},  # a unit no item can take it in: passed over
+        {"key": "flag", "label": "Flag", "unit": "no", "value": True},  # not a number
+        "stray",
+    ]}
+    assert [ln["key"] for ln in design_lines(q)] == ["pipe_200", "manholes_1200"]
+    assert design_quantity(q, "concrete_m3") == ("Concrete", "m3", 1.25)
+    assert design_quantity(q, "steel_kg") is None and design_quantity(q, "formwork_m2") is None  # a member's key without a number
+    assert design_quantity(q, "pipe_200") == ("RCC pipes of 200 mm bore", "m", 211.2)
+    assert design_quantity(q, "manholes_1200") == ("Manholes of 1200 mm", "no", 3.0)
+    assert design_quantity(q, "odd") is None and design_quantity({}, "pipe_200") is None
 
 
 def test_schedule_parser():

@@ -44,6 +44,7 @@ def elements(_: User = Depends(require(P.DESIGN_READ))) -> list[ElementOut]:
     return [
         ElementOut(type=e.type, title=e.title, description=e.description, engine_version=e.engine_version, code_basis=list(e.code_basis),
                    limitations=list(e.limitations), defaults=e.defaults(), input_schema=e.input_schema(), discipline=e.discipline, member=e.member,
+                   takeoff=e.takeoff,
                    imports=[FileFormatOut(format=f.format, title=f.title, extensions=list(f.extensions)) for f in e.imports],
                    exports=[FileFormatOut(format=f.format, title=f.title, suffix=f.suffix) for f in e.exports])
         for e in ELEMENTS.values()
