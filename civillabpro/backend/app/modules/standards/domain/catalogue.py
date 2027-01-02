@@ -162,8 +162,20 @@ BUILT_IN: tuple[BuiltIn, ...] = (
               "published: its clause and table numbers were not compared with a printed copy (see the code register).",
         used_for="The sewerage designs: the sewer network's design period, the sewage as a share of the water supplied, the peak factors "
                  "for the population served, the self-cleansing and greatest velocities, the depth of flow at the peak, Manning's n, the "
-                 "spacing of manholes and the drop connections, in the network and the manhole schedule; and the sewage pumping "
-                 "station's design periods for its pumps and its wet well, and the sewage's detention in the wet well.",
+                 "spacing of manholes and the drop connections, in the network and the manhole schedule; the sewage pumping "
+                 "station's design periods for its pumps and its wet well, and the sewage's detention in the wet well; and the sewage "
+                 "treatment plant's design period, the velocities through its screens and along its grit channels, the loadings and "
+                 "detention of its primary and secondary settling tanks, and the ranges of the activated sludge processes.",
+    ),
+    BuiltIn(
+        "MoEFCC STP Standards", 2017, "Environment (Protection) Amendment Rules, 2017: the standards for the discharge of effluents "
+        "from sewage treatment plants (G.S.R. 1265(E), 13 October 2017)", "other", "not_checked",
+        body="Ministry of Environment, Forest and Climate Change, Government of India",
+        notes="A notification under the Environment (Protection) Act, 1986, not a Bureau standard: the limits by the area a plant "
+              "serves, as commonly published; its text was not read (see the code register). A state's pollution control board "
+              "applies them through its consent to a plant and may set stricter limits, which a design then takes.",
+        used_for="The sewage treatment plant's effluent: its BOD and suspended solids against the limits for the metro cities and the "
+                 "state capitals named, or for other areas; the faecal coliforms' limit, calling for disinfection, and the pH noted.",
     ),
     BuiltIn(
         "IS 4111 (Part 1)", 1986, "Code of practice for ancillary structures in sewerage system, Part 1: Manholes", "code_of_practice",

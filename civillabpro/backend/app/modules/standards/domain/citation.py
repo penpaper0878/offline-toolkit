@@ -8,7 +8,8 @@ kept as the citation's detail and the clause is filed under its number. A label 
 "Interpretation 96") is not a citation.
 
 Of other publishers' documents the parser reads the CPHEEO manuals (STD-005, WAT-001): "CPHEEO Water Supply Manual:1999, Cl. 2.2.7.1",
-"CPHEEO Water Supply Manual:1999, Table 2.1"; a table's number may have a chapter before it ("Table 2.1"). Pure: no framework imports.
+"CPHEEO Water Supply Manual:1999, Table 2.1"; a table's number may have a chapter before it ("Table 2.1"); and the standards notified
+for the discharge of sewage treatment plants (SEW-010): "MoEFCC STP Standards:2017". Pure: no framework imports.
 """
 
 from __future__ import annotations
@@ -16,13 +17,17 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-PREFIXES = ("IS", "SP", "CPHEEO")  # BIS codes, special publications and the CPHEEO manuals; the register takes any designation
+# BIS codes, special publications, the CPHEEO manuals and the ministry's notified standards; the register takes any designation
+PREFIXES = ("IS", "SP", "CPHEEO", "MoEFCC")
 
 _STD = re.compile(r"^\s*(IS|SP)\s*[: ]?\s*(\d+)\s*(?:\(\s*part\s*-?\s*(\d+)\s*(?:/\s*sec(?:tion)?\s*-?\s*(\d+)\s*)?\)|part\s*-?\s*(\d+))?"
                   r"\s*(?::\s*(\d{4}))?\s*", re.I)
 # The CPHEEO manuals, by the service they cover: "CPHEEO Water Supply Manual", "CPHEEO Sewerage Manual"
 _MANUAL = re.compile(r"^\s*CPHEEO\s+(water\s+supply|sewerage)\s+manual\s*(?::\s*(\d{4}))?\s*", re.I)
 _MANUALS = {"water supply": "CPHEEO Water Supply Manual", "sewerage": "CPHEEO Sewerage Manual"}
+# The standards the Ministry of Environment, Forest and Climate Change notified for sewage treatment plants' effluent
+_NOTIFIED = re.compile(r"^\s*MoEFCC\s+STP\s+standards\s*(?::\s*(\d{4}))?\s*", re.I)
+NOTIFIED_STP = "MoEFCC STP Standards"
 _SUB = r"((?:\s*\([a-z0-9]{1,4}\))*)"  # (b), (c)(1)
 _NUM = r"(\d+(?:\.\d+)*)"
 _ANNEX_CL = r"([A-H])(?:\s*-\s*(\d+(?:\.\d+)*))?"
@@ -57,6 +62,9 @@ def _standard(text: str) -> tuple[str, int | None, int] | None:
     m = _MANUAL.match(text)
     if m:
         return _MANUALS[" ".join(m.group(1).lower().split())], int(m.group(2)) if m.group(2) else None, m.end()
+    m = _NOTIFIED.match(text)
+    if m:
+        return NOTIFIED_STP, int(m.group(1)) if m.group(1) else None, m.end()
     return None
 
 

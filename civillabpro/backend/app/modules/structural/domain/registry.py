@@ -26,6 +26,7 @@ from pydantic import BaseModel
 from app.modules.sewerage.domain import manholes as sewer_manholes
 from app.modules.sewerage.domain import network as sewer_network
 from app.modules.sewerage.domain import pumping_station as sewage_pumping
+from app.modules.sewerage.domain import sewage_treatment
 from app.modules.structural.domain import (
     beam,
     circular_column,
@@ -928,6 +929,42 @@ ELEMENTS: dict[str, ElementSpec] = {
             "The curve of the worked example is illustrative, not a maker's. The values commonly published from the manual (the design "
             "periods, the detention) and those commonly taken (the velocities, the starts an hour, the standby, the preferred region) "
             "are inputs or cited to the manual as a whole, its clause numbers not confirmed (see the code register).",
+        ),
+        discipline="sewerage",
+        member=False,
+    ),
+    sewage_treatment.ELEMENT_TYPE: ElementSpec(
+        type=sewage_treatment.ELEMENT_TYPE,
+        title="Sewage treatment plant",
+        description="The activated sludge plant at a sewer network's outfall, for the flows of the year 15 years on as the manual "
+                    "designs a treatment plant: the sewage's strength from the loads a head a day or as measured; bar screens in their "
+                    "channels, their velocities and head loss; grit channels held at their velocity by proportional weirs, with the "
+                    "grit's settling and the weir's profile; primary settling for the conventional process; the aeration tanks by the "
+                    "sludge age and the MLSS, the F/M and the detention against the manual's ranges, the return and waste sludge; the "
+                    "oxygen, the air and the blowers; the secondary settling tanks by their surface, solids and weir loadings; the "
+                    "effluent's BOD and suspended solids against the standards notified for sewage treatment plants; the plant's "
+                    "capacity and the year the inflow reaches it. The inflow, the years, the populations and the site's level may be "
+                    "taken from a sewer network saved in the project.",
+        engine_version=sewage_treatment.ENGINE_VERSION,
+        code_basis=sewage_treatment.CODE_BASIS,
+        input_model=sewage_treatment.TreatmentInput,
+        design=sewage_treatment.design_sewage_treatment_plant,
+        limitations=(
+            "The units in series for one design flow, the average and the peak of the plant's year straight between the first year's "
+            "and the design year's; the modules for the later years are a design of their own (interpretations 354, 365).",
+            "The activated sludge process only, conventional or extended aeration, with diffused air: trickling filters, sequencing "
+            "batch reactors, moving bed reactors, ponds and other processes are not designed, nor surface aerators. The kinetic "
+            "coefficients, the loads a head a day and the diffusers' transfer efficiency of the worked example are illustrative "
+            "(interpretations 355, 360, 362).",
+            "The effluent's BOD and suspended solids are checked against the standards; its faecal coliforms call for disinfection, "
+            "and its nitrogen and phosphorus for nutrient removal, neither designed. The sludge's thickening, digestion and drying are "
+            "not designed: the sheet gives the sludge to be handled (interpretations 361, 364).",
+            "The channels, tanks and weirs are sized in plan and depth: their levels through the plant (the hydraulic profile), the "
+            "inlet and outlet arrangements, the scrapers and the tanks' structure (IS 3370) are not designed (interpretations 356 to "
+            "359, 363).",
+            "The values commonly published from the manual (the design period, the velocities, the loadings, the ranges of the "
+            "processes) are cited to it as a whole, its clause numbers not confirmed, and the standards to their notification as a "
+            "whole (see the code register).",
         ),
         discipline="sewerage",
         member=False,
