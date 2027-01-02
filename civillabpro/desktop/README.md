@@ -64,17 +64,20 @@ for 14 days, and released.
 ## Release
 
 Set the version in `package.json` (and `package-lock.json`), `backend/pyproject.toml` and `backend/app/__init__.py`,
-commit, then make a tag `civillabpro-v<version>` on that commit, in either of two ways:
+commit, then make a tag `civillabpro-v<version>` on the release's last commit, in either of two ways. Name that commit
+where work has been committed after it (0.13.0's is `12ada89`): a tag on the branch's tip would build that work into
+the release.
 
 * with git:
 
   ```bash
-  git tag civillabpro-v0.13.0 && git push origin civillabpro-v0.13.0
+  git tag civillabpro-v0.13.0 12ada89 && git push origin civillabpro-v0.13.0
   ```
 
 * or on GitHub: the repository's **Releases**, **Draft a new release**; under **Choose a tag** type
-  `civillabpro-v0.13.0` and pick **Create new tag on publish**; the **Target** is the branch holding the release
-  commit; then **Publish release**. Title and notes may be left empty.
+  `civillabpro-v0.13.0` and pick **Create new tag on publish**; the **Target** is the release's last commit (under
+  **Recent commits**), or the branch while nothing follows it; then **Publish release**. Title and notes may be left
+  empty.
 
 The tag starts the workflow: it builds and smoke-tests both installers, checks the tag against `package.json`, and
 publishes them with `SHA256SUMS.txt`, about 20 minutes later. A tag pushed with git gets a new release, named for the
