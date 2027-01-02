@@ -54,7 +54,9 @@ Population forecast (**done at 0.13.0**, WAT-001, 26 December 2026: five methods
 
 ## Phase 4: sewerage engineering
 
-Sewer network design (CPHEEO sewerage manual), manholes, pumping stations, STP process design (ASP, SBR, MBBR, UASB), reuse planning. Box and pipe culverts.
+Opened 2 January 2027 with its scope note and code set (module note 61; the backlog's epic SEW).
+
+Sewer network design (CPHEEO sewerage manual) (**done**, SEW-001, 2 January 2027: a branched network of gravity sewers, up to 600 manholes and 500 reaches, designed reach by reach from the heads down; the flows with the peak factor for the population served and the infiltration, the bores and slopes by Manning's formula part full, the self-cleansing velocities and flushing at the heads, the levels, drops and drop connections, the cover, depth and spacing of manholes, the main sewer's section; the supply per head and the years taken from a saved water demand; an element of the design registry in the new sewerage discipline, D103), manholes (SEW-002), pumping stations (SEW-020), STP process design (ASP, SBR, MBBR, UASB: SEW-010 to SEW-013, the sludge SEW-014), reuse planning (SEW-030). Box and pipe culverts (SEW-040, SEW-041).
 
 ## Phase 5: highway engineering
 

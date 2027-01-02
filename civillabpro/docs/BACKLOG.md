@@ -221,11 +221,32 @@ Each item is an element of the design registry (D93) unless it says otherwise: a
 | WAT-047 | Extended period simulation: pressure-driven demand, emitters and leakage | later | WAT-041's junctions draw their demand whatever their head, except one cut off |
 | WAT-048 | Water quality in a network: the water's age, chlorine's decay and a source traced | later | after WAT-041, whose flows it carries |
 
+## Epic SEW: sewerage engineering (phase 4, opened 2 January 2027)
+
+Each item is an element of the design registry (D93) unless it says otherwise: an engine in `app/modules/sewerage/domain/`, a hand check, tests, a registry entry with `discipline="sewerage"`, the shared workspace and reports. The phase's scope and code set are in module note 61.
+
+| ID | Item | State | Notes |
+|---|---|---|---|
+| SEW-001 | Sewer network: the gravity sewers of a branched network, reach by reach from the heads to the outfalls; the flows with the peak factor for the population served and the infiltration; the bores and slopes by Manning's formula part full; the self-cleansing velocities, flushing; the levels, the cover, the drops and drop connections; the spacing of manholes; the main sewer's longitudinal section | done | 0.14.0, 2 January 2027; engine 1.0.0 `sewer_network`, a calculation that is not a member; up to 600 manholes and 500 reaches named by text IDs, designed in the request (500 reaches in about 0.1 s); the supply per head, the years and the first year's share of the population taken from a saved water demand (D97); the kernels `engineering/sewers.py` (a circular sewer part full) and `engineering/cpheeo_sewerage.py`; the CPHEEO sewerage manual in the standards library; interpretations 332 to 339; notes 61 and 62 |
+| SEW-002 | Manholes and drop connections: each manhole's size by its depth and the sewers' bores (IS 4111 (Part 1)), its shaft, cover and steps; the drop connections' details; the schedule of manholes; the network's quantities (excavation by depth, bedding, pipes, manholes) taken into an estimate | later | the levels and drops from SEW-001 |
+| SEW-003 | Sewer network: read from and written as an EPA SWMM file (INP) | later | as WAT-040 did for EPANET (D96) |
+| SEW-004 | Sewer network: a buried pipe's strength, the fill's load by Marston's theory and the traffic's against the pipe's class and its bedding (IS 783, IS 458) | later | the depths and bores from SEW-001 |
+| SEW-005 | Sewer network: a variable n with the depth, and the depth of flow allowed by the bore | later | SEW-001 takes n constant and one depth ratio (interpretation 334) |
+| SEW-010 | Sewage treatment plant: preliminary treatment (screens, grit chambers), primary settling and the activated sludge process (aeration tanks, secondary clarifiers, return and wasted sludge, the air) | later | the flows from a saved sewer network's outfall (its data offers them, D97) |
+| SEW-011 | Sewage treatment by sequencing batch reactors | later | after SEW-010 |
+| SEW-012 | Sewage treatment by moving bed biofilm reactors | later | after SEW-010 |
+| SEW-013 | Sewage treatment by upflow anaerobic sludge blanket reactors, with their post-treatment | later | after SEW-010 |
+| SEW-014 | Sewage treatment: the sludge, its thickening, digestion, dewatering or drying beds, and disposal | later | the sludge from SEW-010 to SEW-013 |
+| SEW-020 | Sewage pumping station: the wet well by the pumps' cycle, the pumps against the rising main's curve, the rising main | later | the inflow and the invert from a saved sewer network's outfall; the pump kernel of WAT-050 |
+| SEW-030 | Reuse of the treated sewage: the quality each use needs, the tertiary treatment, storage and distribution | later | after SEW-010 |
+| SEW-040 | Box culvert: an RCC box of one or more cells under a road, its loads to IRC 6 and design to IRC 112 | later | a structural member, the roadmap's phase 4 |
+| SEW-041 | Pipe culvert under a road (IRC SP 13) | later | the roadmap's phase 4 |
+| SEW-050 | Storm water drains: the rational method, the drains' sections | later | not in the roadmap; the sewers of SEW-001 are of a separate system |
+
 ## Epics for later phases (broken down when the phase opens)
 
 | Epic | First items |
 |---|---|
-| SEW: sewerage | SEW-001 sewer reach design; SEW-010 STP processes; SEW-020 pumping station |
 | HWY: highway | HWY-001 flexible pavement IRC 37; HWY-002 rigid pavement IRC 58; HWY-010 curves and superelevation |
 | LAB: laboratory | LAB-001 sample register; LAB-002 concrete cube test; LAB-010 NABL report and QR verification |
 | GIS | GIS-001 map and layers; GIS-002 imports; GIS-010 network link to WAT and SEW |

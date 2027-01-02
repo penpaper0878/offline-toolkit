@@ -513,7 +513,7 @@ These are the designs the modules will be built against. Each becomes real, and 
 ### Sewerage engineering (phase 4)
 | Table | Key columns | Purpose |
 |---|---|---|
-| sewer_networks, sewer_manholes, sewer_reaches | as water, with invert levels, slope, velocity checks | |
+| ~~sewer_networks, sewer_manholes, sewer_reaches~~ | | **not built** (D93, D95): a sewer network is an element of the design registry, a row of `structural_designs` (element type `sewer_network`), its manholes and reaches two tables of its `inputs` (at most 600 and 500), their inverts, slopes and velocities the design's `result`; the supply per head and the years copied into its fields from a saved water demand, its name and revision recorded (D97); revisit with GIS (phase 7) for the geometry |
 | stp_designs | project_id, process (asp, sbr, mbbr, uasb), inputs json, result json | |
 | reuse_plans | project_id, demand json, supply json | |
 

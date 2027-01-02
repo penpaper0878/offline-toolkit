@@ -25,6 +25,10 @@ Release 0.13.0 opens phase 3, water engineering, with every calculation of a wat
 * **RCC rectangular water tanks** to IS 3370, a ground service reservoir or a sump of one to four compartments: the walls analysed together as plates joined at the corners and the dividing walls, fixed or hinged at the floor, their tops free or held by a roof; every compartment full, each alone, each emptied, and the tank empty with the earth at rest and the groundwater outside; each face's bars for the moment with the direct tension the walls meeting it put on it, the width of the cracks, the stress in service, the least steel of the surface zones and the shear; the floor's meshes, and extra bars at the walls' feet as far as the moment spreading into the ground needs them; flotation and the net pressure on the ground; the plan, depth and levels taken from a saved service reservoir; the bar schedule, quantities and a drawing of the plan, the section and the walls' feet
 * **RCC circular water tanks** to IS 3370, a ground service reservoir or a sump of a circular plan: the wall analysed as a cylindrical shell solved exactly, fixed, hinged or free to slide at the floor, its top free or held by a roof; the tank full, and empty with the earth at rest and the groundwater outside; the hoop bars in bands for the ring tension, the vertical bars for the moment with extra bars at the foot, the width of the cracks, the stress in service, the least steel and the shear; a domed roof by the membrane theory, with its buckling and its ring beam in direct tension; the floor's meshes for the wall's thrust, and its edge for the wall's moment; flotation and the net pressure on the ground; the diameter, levels and number of tanks taken from a saved circular service reservoir; the bar schedule, quantities and a drawing of the plan, the section, the wall's foot and the ring beam
 
+Since 0.13.0, phase 4, sewerage engineering, has begun:
+
+* **Sewer network** of a sewerage scheme (the first element of phase 4), the gravity sewers of a branched network designed reach by reach from its heads down to its outfalls, to the CPHEEO sewerage manual: up to 600 manholes and 500 reaches named by text IDs; each reach's flow from the population it serves, the sewage a share of the water supplied, at the peak factor for that population, with the infiltration and any other flow, in the design year and the first year; the least bore offered that carries the peak within 0.8 of its depth at the slope the ground and the self-cleansing velocities give (0.6 m/s at the present peak, 0.8 m/s at the design peak), by Manning's formula running part full, within 3 m/s; the slopes as 1 in a whole number, the reaches too small for the self-cleansing velocities flushed; the inverts down the network with crowns or inverts matched at the manholes, the drop connections, the cover, the depth and the spacing of manholes checked; the main sewer's longitudinal section. The supply per head and the years can be taken from a saved water demand. Sahyadri Nagar's zone 1, twenty reaches serving 8,850 persons, reaches its outfall at 33.22 L/s in a 250 mm sewer, 1.87 m deep at its deepest manhole, with one drop connection.
+
 The remaining modules are designed and scheduled; see the roadmap.
 
 | Module | State |
@@ -63,7 +67,8 @@ The remaining modules are designed and scheduled; see the roadmap.
 | Water engineering: pump selection (pumps alike in parallel or series against the system's curve at the water's lowest and highest levels, the preferred region, NPSH, the motor, the standby, the energy), the main's figures and the sump's or intake's levels taken from saved designs | built (engine 1.0.0); the manual's values for pumping, the preferred region and the motor ratings as commonly published |
 | Water engineering: water treatment plant (a cascade aerator, the alum, flash mixers, clariflocculators, rapid gravity filters with their underdrains, backwash and troughs, chlorination; the capacity and the year the demand reaches it), its demand taken from a saved water demand | built (engine 1.0.0); the manual's criteria for treatment as commonly published |
 | Water engineering: extended period simulation (tanks filled and drawn through the day, demand patterns, pumps and valves with their controls, the residual heads, velocities, tanks and pumps checked at every time, the energy), read from an EPANET file and written as one | built (engine 1.0.0); the manual's values for distribution as commonly published; the method tested against EPANET 2.3 |
-| Sewerage, highway, laboratory, GIS, project management, AI assistant | designed, not started |
+| Sewerage engineering: sewer network (a branched network of gravity sewers, up to 600 manholes and 500 reaches; the flows with the peak factor and infiltration, the bores and slopes by Manning's formula part full, the self-cleansing velocities and flushing, the levels, drops and drop connections, the cover, depth and spacing of manholes, the main sewer's section), the supply per head taken from a saved water demand | built (engine 1.0.0); the manual's values cited to the manual as a whole, its clause numbers not confirmed |
+| Sewerage (manholes, pumping stations, treatment, reuse), highway, laboratory, GIS, project management, AI assistant | designed, not started |
 
 ## What works today
 
@@ -151,6 +156,10 @@ The water treatment plant, its demand taken from the water demand saved: the for
 The extended period simulation of zone 1: the reservoir's level through the day, the pump stopped at 4.5 m and started at 1.5 m, with the checks and the events:
 
 ![Extended period simulation](docs/screenshots/network-simulation.png)
+
+The sewer network of zone 1, its supply per head and years taken from the water demand saved: the main sewer's longitudinal section from MH1 to the outfall at MH12, the ground, the crown, the water at the design peak and the invert, deepening across the flat ground to MH8, where it grows to 250 mm; the flows, the largest bore and the deepest manhole in the header:
+
+![Sewer network](docs/screenshots/sewer-network.png)
 
 The rectangular water tank, its plan and levels taken from the service reservoir saved: the vertical moment up the walls and the horizontal moment along the south wall, the side, end and dividing walls' bars in the header, and the calculation's notes on the roof's tie:
 
@@ -405,6 +414,8 @@ node e2e/walkthrough.js <folder for screenshots>      # both servers running; CI
 | [docs/modules/58-circular-tank.md](docs/modules/58-circular-tank.md) | 0.13.0: the circular water tank to IS 3370: the wall as a cylindrical shell solved exactly, the hoops in bands, a dome and its ring beam, the floor's thrust, a reservoir's compartments as the members of one design (STR-073, D99) |
 | [docs/modules/59-treatment-plant.md](docs/modules/59-treatment-plant.md) | 0.13.0: the water treatment plant: a cascade aerator, the alum, flash mixers, clariflocculators, rapid gravity filters, the backwash and chlorination for one design flow, the capacity and the extension, one element for the whole plant (WAT-060, D100) |
 | [docs/modules/60-network-simulation.md](docs/modules/60-network-simulation.md) | 0.13.0: the extended period simulation: tanks, pumps, valves and controls through the day by EPANET's method, the checks at every time, the energy, its own EPANET file format (WAT-041, D101) |
+| [docs/modules/61-sewerage-scope.md](docs/modules/61-sewerage-scope.md) | phase 4, sewerage engineering: its scope, the items in their order, the code set, how the elements pass a scheme's figures on |
+| [docs/modules/62-sewer-network.md](docs/modules/62-sewer-network.md) | the sewer network: flows, bores and slopes part full, self-cleansing and flushing, levels, drops, manholes and the main sewer's section (SEW-001, D103) |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Backup, restore and moving projects between installations; logs, metrics, mail, sign-in limits, two-factor sign-in and single sign-on |
 
 ## A note on engineering use
