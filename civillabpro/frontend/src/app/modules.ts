@@ -17,7 +17,7 @@ export const MODULES: ModuleEntry[] = [
   { id: "projects", title: "Projects", path: "/projects", phase: 1, status: "available", summary: "Project register and design files" },
   { id: "structural", title: "Structural design", path: "/structural", phase: 1, status: "available", summary: "IS 456 members: beams, columns, slabs, footings, pile caps, retaining walls and stairs" },
   { id: "water", title: "Water engineering", path: "/water", phase: 3, status: "available", summary: "Water supply schemes to the CPHEEO manual: population, demand, mains, reservoirs, intakes, networks, pumps and treatment" },
-  { id: "sewerage", title: "Sewerage engineering", path: "/sewerage", phase: 4, status: "available", summary: "Sewer networks, their manholes and pumping stations to the CPHEEO sewerage manual; treatment to follow" },
+  { id: "sewerage", title: "Sewerage engineering", path: "/sewerage", phase: 4, status: "available", summary: "Sewer networks, their manholes, pumping stations and activated sludge treatment plants to the CPHEEO sewerage manual" },
   { id: "highway", title: "Highway engineering", phase: 5, status: "planned", summary: "Pavement and geometric design (IRC, MoRTH)" },
   { id: "estimation", title: "Quantity estimation", path: "/estimation", phase: 2, status: "available", summary: "Estimates priced from schedules of rates and rate analyses, quantities measured or taken from designs" },
   { id: "lims", title: "Laboratory (LIMS)", phase: 6, status: "planned", summary: "Material tests and NABL reports" },

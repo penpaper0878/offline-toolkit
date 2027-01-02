@@ -20,7 +20,9 @@ const spec = (type: string, title: string, discipline: ElementSpec["discipline"]
 const ELEMENTS = [spec("beam", "RCC beam", "structural", true), spec("population_forecast", "Population forecast", "water", false),
   spec("sewer_network", "Sewer network", "sewerage", false),
   { ...spec("sewer_manholes", "Manhole schedule", "sewerage", false), code_basis: SCHEDULE_BASIS, takeoff: true },
-  spec("sewage_pumping_station", "Sewage pumping station", "sewerage", false)];
+  spec("sewage_pumping_station", "Sewage pumping station", "sewerage", false),
+  { ...spec("sewage_treatment_plant", "Sewage treatment plant", "sewerage", false),
+    code_basis: ["CPHEEO Sewerage Manual:2013", "MoEFCC STP Standards:2017"] }];
 const PROJECTS = { items: [{ id: "p1", code: "SC-1301", name: "Sahyadri Nagar water supply" }], total: 1 };
 
 function renderPage(page: React.ReactElement) {
@@ -45,7 +47,7 @@ describe("a discipline's page lists its own elements (D93)", () => {
     expect(screen.getByText("Later calculations")).toBeInTheDocument(); // the roadmap's water supply calculations are all built
   });
 
-  it("sewerage engineering offers the sewer network, its manhole schedule and pumping station, and lists what joins them next", async () => {
+  it("sewerage engineering offers the sewer network, its manhole schedule, pumping station and treatment plant, and lists what joins them next", async () => {
     renderPage(<SeweragePage />);
     const start = await screen.findByRole("link", { name: "New sewer network" });
     expect(start).toHaveAttribute("href", "/projects/p1/designs/new/sewer_network");
@@ -55,8 +57,11 @@ describe("a discipline's page lists its own elements (D93)", () => {
     expect(screen.getByText("Next calculations")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "New sewage pumping station" }))
       .toHaveAttribute("href", "/projects/p1/designs/new/sewage_pumping_station");
-    expect(screen.getByText(/^Sewage treatment: screens/)).toBeInTheDocument();
-    expect(screen.queryByText(/^Sewage pumping station:/)).toBeNull(); // built: no longer listed as next
+    expect(screen.getByRole("link", { name: "New sewage treatment plant" }))
+      .toHaveAttribute("href", "/projects/p1/designs/new/sewage_treatment_plant");
+    expect(screen.getByText("MoEFCC STP Standards:2017")).toBeInTheDocument();
+    expect(screen.getByText(/^Sewage treatment by sequencing batch reactors/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Sewage treatment: screens/)).toBeNull(); // built: no longer listed as next
   });
 
   it("structural design offers its members and not the water calculations", async () => {

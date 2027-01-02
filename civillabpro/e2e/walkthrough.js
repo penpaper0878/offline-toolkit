@@ -1201,6 +1201,44 @@ const ZONE_2 = [
     console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-sewage-pumping-station.pdf`).size);
   }
 
+  step("sewerage engineering: the sewage treatment plant, its inflow, years, populations and level taken from the sewer network's outfall (SEW-010)");
+  await page.getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: /Sewerage engineering/ }).click();
+  await page.getByRole('link', { name: 'New sewage treatment plant' }).click();
+  await page.getByLabel('Treatment plant', { exact: true }).waitFor({ timeout: 15000 });
+  if (await page.locator('[data-ribbon="xlsx"]').count()) throw new Error('a sewage treatment plant offers a bar schedule');
+  if (await page.locator('[data-ribbon="dxf"]').count()) throw new Error('a sewage treatment plant offers a drawing');
+  await page.getByText('30 of 30 checks OK').first().waitFor({ timeout: 15000 });
+  // a first year's average of 2 L/s: too little over the proportional weirs' base; replaced by the network's when it is taken
+  await page.getByLabel('Average flow, first year', { exact: true }).fill('2');
+  await page.getByLabel('Average flow, first year', { exact: true }).press('Tab');
+  await page.getByText('29 of 30 checks OK').first().waitFor({ timeout: 15000 });
+  await page.getByRole('button', { name: 'Take from a sewer network' }).click();
+  await page.getByRole('radio', { name: /Sahyadri Nagar sewer zone 1, R0/ }).check();
+  await page.getByRole('button', { name: 'Take the figures' }).click();
+  await page.getByRole('alert').filter({ hasText: 'The figures of Sewer network Sahyadri Nagar sewer zone 1 R0 taken' }).waitFor({ timeout: 15000 });
+  {
+    const fields = ['Source of the inflow', 'Average flow, first year', 'Population, first year', 'Population, design year', 'Level of the site'];
+    const taken = await Promise.all(fields.map((f) => page.getByLabel(f, { exact: true }).inputValue()));
+    if (taken.join('|') !== 'Sewer network Sahyadri Nagar sewer zone 1 R0|7.163|5703|8850|584.35') throw new Error(`the outfall was not taken: ${taken}`);
+  }
+  await page.getByText('30 of 30 checks OK').first().waitFor({ timeout: 15000 });
+  await page.getByText('2 of 10.8 x 5.4 x 4 m', { exact: true }).first().waitFor({ timeout: 15000 });
+  await page.getByText(/calls for the effluent to be disinfected after the secondary tanks/).first().waitFor({ timeout: 15000 });
+  await page.getByText('Charts', { exact: true }).first().click();
+  await page.getByRole('img', { name: /Inflow and the plant's capacity, Sahyadri Nagar zone 1 treatment plant/ }).first().waitFor({ timeout: 15000 });
+  await page.getByRole('img', { name: /Opening of the proportional weir, Sahyadri Nagar zone 1 treatment plant/ }).first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  await shot('35-sewage-treatment-plant');
+  await page.getByText('Calculation', { exact: true }).first().click();
+  await page.keyboard.press('Control+s');
+  await page.waitForURL('**/designs/*', { timeout: 10000 });
+  await page.getByText(/saved/i).first().waitFor();
+  {
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('[data-ribbon="pdf"]').click()]);
+    await dl.saveAs(`${out}/export-sewage-treatment-plant.pdf`);
+    console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-sewage-treatment-plant.pdf`).size);
+  }
+
   step('structural: the rectangular water tank, its plan and levels taken from the service reservoir saved (STR-024)');
   await page.locator('[data-ribbon="project"]').click();
   await page.getByRole('link', { name: /New RCC rectangular water tank/ }).click();
