@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import math
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -265,20 +266,26 @@ class Tree:
     labels: list[str]
 
 
-def reach_labels(reaches: list[ReachRow]) -> list[str]:
+def reach_labels(reaches: Sequence[Any]) -> list[str]:
     """Each reach's name: its ID, or its row's number where it has none."""
     return [r.reach_id or str(k) for k, r in enumerate(reaches, 1)]
 
 
 def network_tree(inp: SewerNetworkInput) -> Tree:
     """The network as a tree draining to its outfalls; ValueError where it is not one."""
-    ids = [m.manhole for m in inp.manholes]
+    return tree_of(inp.manholes, inp.reaches)
+
+
+def tree_of(manholes: Sequence[ManholeRow], reaches: Sequence[Any]) -> Tree:
+    """Manholes and the reaches between them (rows with a reach_id, from_mh and to_mh, a network's or the manholes' element's) as a
+    tree draining to its outfalls; ValueError where they are not one."""
+    ids = [m.manhole for m in manholes]
     seen: set[str] = set()
     twice = sorted({i for i in ids if i in seen or seen.add(i)}, key=_id_key)  # type: ignore[func-returns-value]
     if twice:
         raise ValueError(f"{_cap(_things('manhole', twice))} {'is' if len(twice) == 1 else 'are'} entered more than once: name each "
                          "manhole apart.")
-    labels = reach_labels(inp.reaches)
+    labels = reach_labels(reaches)
     named: set[str] = set()
     again = sorted({lab for lab in labels if lab in named or named.add(lab)}, key=_id_key)  # type: ignore[func-returns-value]
     if again:
@@ -287,7 +294,7 @@ def network_tree(inp: SewerNetworkInput) -> Tree:
     known = set(ids)
     arriving: dict[str, list[int]] = {m: [] for m in ids}
     leaving: dict[str, int] = {}
-    for k, (lab, r) in enumerate(zip(labels, inp.reaches, strict=True)):
+    for k, (lab, r) in enumerate(zip(labels, reaches, strict=True)):
         if r.from_mh == r.to_mh:
             raise ValueError(f"Reach {lab} runs from manhole {r.from_mh} to itself.")
         for end in (r.from_mh, r.to_mh):
@@ -301,27 +308,27 @@ def network_tree(inp: SewerNetworkInput) -> Tree:
     if idle:
         raise ValueError(f"{_cap(_things('manhole', idle))} {'joins' if len(idle) == 1 else 'join'} no reach: join "
                          f"{'it' if len(idle) == 1 else 'them'} to the network or take {'it' if len(idle) == 1 else 'them'} out.")
-    pending = {k: len(arriving[r.from_mh]) for k, r in enumerate(inp.reaches)}
-    ready = deque(k for k in range(len(inp.reaches)) if pending[k] == 0)
+    pending = {k: len(arriving[r.from_mh]) for k, r in enumerate(reaches)}
+    ready = deque(k for k in range(len(reaches)) if pending[k] == 0)
     order: list[int] = []
     while ready:
         k = ready.popleft()
         order.append(k)
-        nxt = leaving.get(inp.reaches[k].to_mh)
+        nxt = leaving.get(reaches[k].to_mh)
         if nxt is not None:
             pending[nxt] -= 1
             if pending[nxt] == 0:
                 ready.append(nxt)
-    if len(order) < len(inp.reaches):
+    if len(order) < len(reaches):
         done = set(order)
-        k = next(k for k in range(len(inp.reaches)) if k not in done)
+        k = next(k for k in range(len(reaches)) if k not in done)
         loop: list[int] = []
         while k not in loop:  # follow the sewers down from a reach never reached: they come round to a reach already passed
             loop.append(k)
-            k = leaving[inp.reaches[k].to_mh]
+            k = leaving[reaches[k].to_mh]
         ring = [labels[j] for j in loop[loop.index(k):]]
         raise ValueError(f"{_cap(_things('reach', ring))} form a loop: sewage must flow down to an outfall, a manhole no sewer leaves.")
-    return Tree(order, arriving, leaving, {m.manhole: m.ground_m for m in inp.manholes}, labels)
+    return Tree(order, arriving, leaving, {m.manhole: m.ground_m for m in manholes}, labels)
 
 
 def manning_n(inp: SewerNetworkInput) -> float:
@@ -873,6 +880,12 @@ def design_sewer_network(inp: SewerNetworkInput) -> dict[str, Any]:
             "manholes": [{"manhole": m, "invert": round(mh[m].invert, 9), "depth": round(mh[m].depth, 9), "kind": mh[m].kind} for m in order_mh],
             "main": [lab[k] for k in route], "flushed": flushed, "drops": [[m, lab[j], round(dr, 9)] for m, j, dr in connections],
             "deepest": deep, "greatest_depth": round(mh[deep].depth, 9),
+            # the network as laid, in the rows of the manholes' element's tables, the inverts to the millimetre (D97)
+            "material": inp.material,
+            "manhole_rows": [{"manhole": m.manhole, "ground_m": m.ground_m} for m in inp.manholes],
+            "reach_rows": [{"reach_id": r.reach_id, "from_mh": r.from_mh, "to_mh": r.to_mh, "length_m": r.length_m, "bore_mm": laid[k].bore,
+                            "invert_up_m": round(laid[k].invert_up, 3), "invert_down_m": round(laid[k].invert_down, 3)}
+                           for k, r in enumerate(rs)],
         },
         "reinforcement": None, "sheet": sheet.to_dict(), "bbs": None, "quantities": None, "drawing": None, "charts": charts,
     }

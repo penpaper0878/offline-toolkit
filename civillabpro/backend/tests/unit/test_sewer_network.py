@@ -57,6 +57,11 @@ def test_the_worked_example():
     assert [x[:2] for x in d["drops"]] == [["MH8", "18"]] and d["drops"][0][2] == pytest.approx(0.6599, abs=1e-4)
     assert (d["deepest"], round(d["greatest_depth"], 3)) == ("MH8", 1.867) and d["outfall_ground"] == 584.35
     assert [o["manhole"] for o in d["outfalls"]] == ["MH12"] and d["outfalls"][0]["population"] == 8850
+    # the network as laid, rows the manhole schedule takes (SEW-002): the manholes' grounds, each reach's bore and inverts to 1 mm
+    assert d["material"] == "rcc" and d["manhole_rows"][7] == {"manhole": "MH8", "ground_m": 585.42}
+    assert d["reach_rows"][17] == {"reach_id": None, "from_mh": "MH19", "to_mh": "MH8", "length_m": 30.0, "bore_mm": 200.0,
+                                   "invert_up_m": 584.748, "invert_down_m": 584.213}
+    assert [row["bore_mm"] for row in d["reach_rows"]] == [a["bore"] for a in d["reaches"]]
     assert [c["id"] for c in r["charts"]] == ["section"] and r["bbs"] is None and r["drawing"] is None and r["quantities"] is None
     chart = r["charts"][0]
     assert chart["x"]["ticks"] == [0, 50, 100, 150, 200, 250, 300, 350]  # 330 m of main sewer
