@@ -5,6 +5,9 @@ The titles are the engines' own step and check titles, not the code's text. The 
 """
 
 CITED: dict[str, dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
+    "CPHEEO Sewerage Manual:2013": {
+        "": (("sewer_network",), ()),
+    },
     "CPHEEO Water Supply Manual:1999": {
         "": (("population_forecast", "water_demand", "transmission_main", "service_reservoir", "intake_well", "distribution_network", "network_simulation", "pump_selection", "treatment_plant"), ()),
         "Cl. 2.2.7.1": (("population_forecast",), (

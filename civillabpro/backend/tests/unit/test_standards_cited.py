@@ -1,4 +1,5 @@
-"""The built-in clause index (``app/modules/standards/domain/cited.py``) is every clause the engines cite (structural and water).
+"""The built-in clause index (``app/modules/standards/domain/cited.py``) is every clause the engines cite (structural, water and
+sewerage).
 
 It is generated from two sources, so a clause cannot be cited without being filed:
 
@@ -20,17 +21,18 @@ import re
 import sys
 from typing import Any
 
-from app.engineering import cpheeo, is456
+from app.engineering import cpheeo, cpheeo_sewerage, is456
 from app.modules.standards.domain import cited
 from app.modules.standards.domain.citation import clause_sort_key, normalise_clause, parse_ref
 from app.modules.structural.domain.registry import ELEMENTS
 
 MODULES = pathlib.Path(__file__).resolve().parents[2] / "app" / "modules"
 DOMAIN = MODULES / "structural" / "domain"
-DOMAINS = (DOMAIN, MODULES / "water" / "domain")
+DOMAINS = (DOMAIN, MODULES / "water" / "domain", MODULES / "sewerage" / "domain")
 TARGET = pathlib.Path(cited.__file__)
 CODE_NAMES = {"REF", "CODE"}  # module constants that hold a kernel's CODE
-KERNEL_CODES = {"is456": is456.CODE, "cpheeo": cpheeo.CODE}  # REF = <kernel>.CODE: the code a file's references name
+KERNEL_CODES = {"is456": is456.CODE, "cpheeo": cpheeo.CODE, "cps": cpheeo_sewerage.CODE}  # REF = <kernel>.CODE: the code a file's
+# references name, the kernel by the name the engines import it as
 PREFIXES = ("IS ", "SP ", "CPHEEO ")
 MAX_USES = 8
 
@@ -38,7 +40,7 @@ MAX_USES = 8
 _FILES = {"beam": "beam", "continuous_": "continuous_beam", "column": "column", "circular_column": "circular_column", "slab": "slab", "footing": "footing",
           "combined_footing": "combined_footing", "strap_footing": "strap_footing", "pile_cap": "pile_cap", "combined_pile_cap": "combined_pile_cap",
           "retaining_wall": "retaining_wall", "rectangular_tank": "rectangular_tank", "circular_tank": "circular_tank", "staircase": "staircase", "dog_legged_stair": "dog_legged_stair",
-          "open_well_stair": "open_well_stair", "stair_across": "stair_across", "population": "population_forecast", "demand": "water_demand", "transmission": "transmission_main", "reservoir": "service_reservoir", "intake": "intake_well", "pumps": "pump_selection", "distribution": "distribution_network", "treatment": "treatment_plant", "simulation": "network_simulation"}
+          "open_well_stair": "open_well_stair", "stair_across": "stair_across", "population": "population_forecast", "demand": "water_demand", "transmission": "transmission_main", "reservoir": "service_reservoir", "intake": "intake_well", "pumps": "pump_selection", "distribution": "distribution_network", "treatment": "treatment_plant", "simulation": "network_simulation", "network": "sewer_network"}
 
 
 # a module several elements share, filed under each of them

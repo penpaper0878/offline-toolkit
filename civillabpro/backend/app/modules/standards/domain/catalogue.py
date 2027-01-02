@@ -156,6 +156,15 @@ BUILT_IN: tuple[BuiltIn, ...] = (
                  "plant's units, their criteria as commonly published.",
     ),
     BuiltIn(
+        "CPHEEO Sewerage Manual", 2013, "Manual on sewerage and sewage treatment systems, Part A: Engineering", "handbook",
+        "not_checked", body="Central Public Health and Environmental Engineering Organisation, Ministry of Urban Development",
+        notes="A manual of the Government of India, not a Bureau standard. Its values are cited to the manual as a whole, as commonly "
+              "published: its clause and table numbers were not compared with a printed copy (see the code register).",
+        used_for="The sewerage designs: the sewer network's design period, the sewage as a share of the water supplied, the peak factors "
+                 "for the population served, the self-cleansing and greatest velocities, the depth of flow at the peak, Manning's n, the "
+                 "spacing of manholes and the drop connections.",
+    ),
+    BuiltIn(
         "IS 1200 (Part 1)", None, "Method of measurement of building and civil engineering works, Part 1: Earthwork",
         "method_of_measurement", "not_checked",
         notes="The edition was not checked: enter the year when you confirm it.",

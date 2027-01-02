@@ -52,7 +52,7 @@ class ElementOut(BaseModel):
     limitations: list[str]
     defaults: dict[str, Any]
     input_schema: dict[str, Any]
-    discipline: str = Field("structural", description="structural or water (D93)")
+    discipline: str = Field("structural", description="structural, water or sewerage (D93)")
     member: bool = Field(True, description="A structural member: the number of members and their marks, a schedule, quantities and a drawing")
     imports: list[FileFormatOut] = Field(default_factory=list, description="Files of other programs the inputs are read from (D96)")
     exports: list[FileFormatOut] = Field(default_factory=list, description="Files of other programs a design is written as (D96)")

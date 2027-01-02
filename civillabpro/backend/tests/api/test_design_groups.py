@@ -24,7 +24,8 @@ def test_every_member_offers_the_members_with_its_defaults(client, owner):
             continue
         assert (e["defaults"]["members"], e["defaults"]["member_marks"]) == (1, None) and list(props)[1:3] == ["members", "member_marks"]
         assert props["members"]["unit"] == "Nos" and props["members"]["maximum"] == 500 and props["member_marks"]["quiet_default"] is True
-    assert sum(e["member"] for e in elements) == 19 and [e["type"] for e in elements if not e["member"]] == ["population_forecast", "water_demand", "transmission_main", "service_reservoir", "intake_well", "distribution_network", "network_simulation", "pump_selection", "treatment_plant"]
+    assert sum(e["member"] for e in elements) == 19 and [e["type"] for e in elements if not e["member"]] == ["population_forecast", "water_demand", "transmission_main", "service_reservoir", "intake_well", "distribution_network", "network_simulation", "pump_selection", "treatment_plant",
+                                                                                            "sewer_network"]
 
 
 def test_a_group_is_saved_with_its_schedule_and_quantities_for_all_members(client, team, project, group):

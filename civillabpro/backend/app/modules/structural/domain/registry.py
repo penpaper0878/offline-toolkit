@@ -6,7 +6,7 @@ this registry, so adding a column, slab or footing is a new domain module plus
 one entry here: no new endpoints, tables or screens for the shared parts.
 
 The registry is every discipline's (D93): a water engineering calculation such as the population forecast is an element too, its
-engine in its own module's domain. An element that is not a structural member takes no number of members or marks and has no
+engine in its own module's domain, and so is a sewerage calculation such as the sewer network. An element that is not a structural member takes no number of members or marks and has no
 schedule, quantities or drawing. The imports of other modules' domains here are the one sanctioned exception to the rule that a
 domain reaches only the kernel and itself.
 
@@ -23,6 +23,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from app.modules.sewerage.domain import network as sewer_network
 from app.modules.structural.domain import (
     beam,
     circular_column,
@@ -47,7 +48,7 @@ from app.modules.structural.domain import (
 )
 from app.modules.water.domain import demand, distribution, epanet, intake, population, pumps, reservoir, simulation, transmission, treatment
 
-DISCIPLINES = ("structural", "water")
+DISCIPLINES = ("structural", "water", "sewerage")
 
 
 @dataclass(frozen=True)
@@ -828,6 +829,38 @@ ELEMENTS: dict[str, ElementSpec] = {
             "confirmed (see the code register).",
         ),
         discipline="water",
+        member=False,
+    ),
+    sewer_network.ELEMENT_TYPE: ElementSpec(
+        type=sewer_network.ELEMENT_TYPE,
+        title="Sewer network",
+        description="The gravity sewers of a branched network, designed reach by reach from its heads to its outfalls: the sewage of the "
+                    "population each reach serves at its peak factor with the infiltration and other flows, in the design year and the "
+                    "first; the least bore that carries the peak within 0.8 of the bore, the slope for the self-cleansing velocities, "
+                    "following the ground with the least cover, the inverts and drops at the manholes and the drop connections, and the "
+                    "main sewer's longitudinal section; checked against the velocities, the cover, the depth and the spacing of manholes. "
+                    "The supply per head may be taken from a water demand saved in the project.",
+        engine_version=sewer_network.ENGINE_VERSION,
+        code_basis=sewer_network.CODE_BASIS,
+        input_model=sewer_network.SewerNetworkInput,
+        design=sewer_network.design_sewer_network,
+        limitations=(
+            f"A branched network of gravity sewers, up to {sewer_network.MOST_MANHOLES} manholes and {sewer_network.MOST_REACHES} "
+            "reaches, each manhole drained by one sewer: no loops, no sewers running full under pressure, no rising mains; a pumping "
+            "station where the sewers would be too deep is the sewage pumping station's design (SEW-020, to follow).",
+            "The sewage per head is a share of the water supplied, with one peak factor for the population each reach serves, the "
+            "infiltration per length of sewer or a share of the flow, and other flows entered at their peaks and added "
+            "(interpretations 332, 333). The storm water is excluded: the sewers are of a separate system.",
+            "Manning's formula with n the same at every depth; circular bores only. A bore entered for a reach is checked, not designed "
+            "(interpretations 334, 336).",
+            "The slopes are rounded to 1 in a whole number; a reach whose flow is too small for the self-cleansing velocities within the "
+            "steepest slope sought for them is flushed (interpretation 335). The manholes' sizes, the drop connections' details and the "
+            "quantities are not designed (SEW-002, to follow).",
+            "The ground levels and the populations of the worked example are illustrative. The values commonly published from the manual "
+            "(the design period, the peak factors, the velocities, the depth of flow, the spacing of manholes, Manning's n) are cited "
+            "to the manual as a whole, its clause numbers not confirmed (see the code register).",
+        ),
+        discipline="sewerage",
         member=False,
     ),
 }
