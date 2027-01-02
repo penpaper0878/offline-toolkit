@@ -1125,6 +1125,43 @@ const ZONE_2 = [
     console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-sewer-network.pdf`).size);
   }
 
+  step('sewerage engineering: the manhole schedule, the network taken as laid from the sewer network saved (SEW-002, D104)');
+  await page.getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: /Sewerage engineering/ }).click();
+  await page.getByRole('link', { name: 'New manhole schedule' }).click();
+  await page.getByLabel('Network', { exact: true }).waitFor({ timeout: 15000 });
+  if (await page.locator('[data-ribbon="xlsx"]').count()) throw new Error('a manhole schedule offers a bar schedule');
+  if (await page.locator('[data-ribbon="dxf"]').count()) throw new Error('a manhole schedule offers a drawing');
+  await page.getByText('9 of 9 checks OK').first().waitFor({ timeout: 15000 });
+  await page.getByLabel('Source of the network', { exact: true }).fill('Entered'); // replaced by the network's name when it is taken
+  await page.getByLabel('Ground, row 8').fill('590'); // MH8 4.6 m deeper: replaced by the network's level when it is taken
+  await page.getByLabel('Ground, row 8').press('Tab');
+  await page.getByText('1500 mm dia', { exact: true }).first().waitFor({ timeout: 15000 });
+  await page.getByRole('button', { name: 'Take from a sewer network' }).click();
+  await page.getByRole('radio', { name: /Sahyadri Nagar sewer zone 1, R0/ }).check();
+  await page.getByRole('button', { name: 'Take the figures' }).click();
+  await page.getByRole('alert').filter({ hasText: 'The figures of Sewer network Sahyadri Nagar sewer zone 1 R0 taken' }).waitFor({ timeout: 15000 });
+  {
+    const taken = [await page.getByLabel('Source of the network', { exact: true }).inputValue(), await page.getByLabel('Ground, row 8').inputValue()];
+    if (taken.join('|') !== 'Sewer network Sahyadri Nagar sewer zone 1 R0|585.42') throw new Error(`the network was not taken: ${taken}`);
+  }
+  await page.getByText('9 of 9 checks OK').first().waitFor({ timeout: 15000 });
+  await page.getByText('19 circular 900 mm dia, 2 circular 1200 mm dia', { exact: true }).first().waitFor({ timeout: 15000 });
+  await page.getByText('Drop connection: reach 18 into MH8 (0.66 m).', { exact: true }).first().waitFor({ timeout: 15000 });
+  await page.getByText('Quantities', { exact: true }).first().click(); // a calculation that reports quantities has the panel (D104)
+  await page.getByText('RCC pipes of 200 mm bore', { exact: true }).first().waitFor({ timeout: 15000 });
+  await page.getByText('Excavation in trenches, 0 to 1.5 m deep', { exact: true }).first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  await shot('33-manhole-schedule');
+  await page.getByText('Calculation', { exact: true }).first().click();
+  await page.keyboard.press('Control+s');
+  await page.waitForURL('**/designs/*', { timeout: 10000 });
+  await page.getByText(/saved/i).first().waitFor();
+  {
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('[data-ribbon="pdf"]').click()]);
+    await dl.saveAs(`${out}/export-manhole-schedule.pdf`);
+    console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-manhole-schedule.pdf`).size);
+  }
+
   step('structural: the rectangular water tank, its plan and levels taken from the service reservoir saved (STR-024)');
   await page.locator('[data-ribbon="project"]').click();
   await page.getByRole('link', { name: /New RCC rectangular water tank/ }).click();
@@ -1352,7 +1389,11 @@ const ZONE_2 = [
   const steel = await designQty.locator('option', { hasText: /^CB2 \(.*: reinforcement steel/ }).first().getAttribute('value');
   if (!steel) throw new Error('the continuous beam CB2 offers no steel to the estimate');
   await designQty.selectOption(steel);
-  if (!(await designQty.locator('option', { hasText: 'excavation' }).count())) throw new Error('the footing offers no excavation to the estimate');
+  if (!(await designQty.locator('option', { hasText: /\(RCC isolated footing, R\d+.*\): excavation/ }).count())) throw new Error('the footing offers no excavation to the estimate');
+  // the manhole schedule's own lines (D104): the pipes by the metre, the manholes by number
+  for (const line of [/\(Manhole schedule, R0\): RCC pipes of 200 mm bore 465\.30 m$/, /\(Manhole schedule, R0\): manholes, circular 900 mm dia 19 Nos$/]) {
+    if (!(await designQty.locator('option', { hasText: line }).count())) throw new Error(`the manhole schedule does not offer ${line}`);
+  }
   await page.getByText(/recorded with its revision when the estimate is saved/).waitFor({ timeout: 10000 });
   await page.getByRole('button', { name: 'Add a percentage addition' }).click();
   await page.getByLabel('Label, addition 1').fill('Contingencies');
