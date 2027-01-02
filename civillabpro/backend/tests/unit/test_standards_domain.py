@@ -73,6 +73,13 @@ def test_the_cpheeo_manuals_are_cited_as_standards():
     assert parse_ref("CPHEEO") is None  # the body alone names no manual
 
 
+def test_the_standards_notified_for_sewage_treatment_plants_are_cited_as_a_standard():
+    assert parse_ref("MoEFCC STP Standards:2017") == [Citation("MoEFCC STP Standards", 2017)]
+    assert split_standard("MoEFCC STP Standards:2017") == ("MoEFCC STP Standards", 2017)
+    assert normalise_designation("moefcc  stp standards") == "MoEFCC STP Standards"
+    assert parse_ref("MoEFCC") is None and parse_ref("MoEFCC notification") is None  # the ministry alone names no standard
+
+
 def test_clauses_and_designations_as_typed():
     assert [normalise_clause(x) for x in ["cl 26.5.1.1", "26.5.1.1(a)", "Clause 5", "table 19", "Fig 4", "figure 4", "annex g-1.1", "Annex D",
                                           "Section 34", "xyz", "Cl.", ""]] == [

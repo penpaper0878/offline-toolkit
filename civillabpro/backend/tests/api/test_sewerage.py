@@ -75,8 +75,10 @@ def test_a_sewer_network_takes_its_supply_from_a_saved_demand_and_is_kept_to_its
     client.post(f"{API}/standards/load-built-in", headers=eng)
     ids = {s["key"]: s["id"] for s in client.get(f"{API}/standards", headers=eng).json()}
     c = client.get(f"{API}/standards/{ids['CPHEEO Sewerage Manual:2013']}/clause", headers=team["viewer"], params={"key": ""}).json()
-    # the manholes cite its drop connections; the pumping station its design periods and the detention in its wet well
-    assert [e["element_type"] for e in c["cited_by"]] == ["sewer_network", "sewer_manholes", "sewage_pumping_station"]
+    # the manholes cite its drop connections; the pumping station its design periods and the detention in its wet well; the treatment
+    # plant its design period, velocities, loadings and the ranges of the activated sludge processes
+    assert [e["element_type"] for e in c["cited_by"]] == ["sewer_network", "sewer_manholes", "sewage_pumping_station",
+                                                          "sewage_treatment_plant"]
     assert [d["name"] for d in c["designs"]] == ["Zone 1 sewers"]
 
     stranger = register(client, "owner@godavari.example", "Godavari Consultants", "Kiran Owner")
@@ -254,3 +256,78 @@ def test_a_sewage_pumping_station_takes_a_saved_networks_outfall_and_is_kept_to_
     stranger = register(client, "owner@krishna.example", "Krishna Consultants", "Ravi Owner")
     assert client.get(f"{API}/designs/{ps['id']}", headers=stranger).status_code == 404
     assert client.get(f"{API}/designs/{ps['id']}/report.pdf", headers=stranger).status_code == 404
+
+
+def test_the_registry_lists_the_sewage_treatment_plant_as_a_sewerage_calculation(client, owner):
+    elements = {e["type"]: e for e in client.get(f"{API}/structural/elements", headers=owner).json()}
+    tp = elements["sewage_treatment_plant"]
+    assert (tp["discipline"], tp["member"], tp["takeoff"], tp["title"]) == ("sewerage", False, False, "Sewage treatment plant")
+    assert tp["code_basis"] == ["CPHEEO Sewerage Manual:2013", "MoEFCC STP Standards:2017"] and len(tp["limitations"]) == 5
+    props = tp["input_schema"]["properties"]
+    assert props["inflow_source"]["import_from"]["fields"] == {
+        "first_year": "first_year", "design_year": "design_year", "present_average_lps": "inflow_present_average_lps",
+        "present_peak_lps": "inflow_present_peak_lps", "design_average_lps": "inflow_design_average_lps",
+        "design_peak_lps": "inflow_design_peak_lps", "population_first": "first_population", "population_design": "population",
+        "site_level_m": "outfall_ground"}
+    assert props["plant_year"]["blank"] == "15 years on" and props["primary_tanks"]["show_if"] == {"process": "conventional"}
+    assert props["process"]["labels"]["extended"] == "Extended aeration, without primary settling" and tp["defaults"]["process"] == "extended"
+    assert props["tss_limit_mgl"]["show_if"] == {"standard": "consent"} and tp["defaults"]["aeration_width_m"] is None
+
+
+def test_a_sewage_treatment_plant_takes_a_saved_networks_outfall_and_is_kept_to_its_organisation(client, team, project):
+    eng = team["engineer"]
+    r = client.post(f"{API}/projects/{project['id']}/designs", headers=eng,
+                    json={"element_type": "sewer_network", "name": "Zone 1 sewers", "inputs": {}})
+    assert r.status_code == 201, r.text
+    network = client.get(f"{API}/designs/{r.json()['id']}", headers=eng).json()
+    # the client's "Take from" (D97): each field the network's figure of its name, the text field recording the design and revision
+    hint = next(e for e in client.get(f"{API}/structural/elements", headers=eng).json()
+                if e["type"] == "sewage_treatment_plant")["input_schema"]["properties"]["inflow_source"]["import_from"]
+    inputs = {field: network["result"]["data"][key] for field, key in hint["fields"].items()}
+    assert inputs == {"first_year": 2028, "design_year": 2058, "present_average_lps": 7.163, "present_peak_lps": 21.421,
+                      "design_average_lps": 11.097, "design_peak_lps": 33.222, "population_first": 5703, "population_design": 8850,
+                      "site_level_m": 584.35}
+    inputs["inflow_source"] = f"Sewer network {network['name']} R{network['revision']}"
+    r = client.post(f"{API}/projects/{project['id']}/designs", headers=eng,
+                    json={"element_type": "sewage_treatment_plant", "name": "Zone 1 treatment plant", "inputs": inputs})
+    assert r.status_code == 201, r.text
+    tp = r.json()
+    assert tp["status"] == "ok" and tp["max_utilisation"] is None and "members" not in tp["inputs"] and tp["inputs"]["plant_year"] is None
+    keys = {k["label"]: k["value"] for k in tp["result"]["key_results"]}
+    assert keys["Design flow, 2043"] == 0.789 and keys["Aeration tanks"] == "2 of 10.8 x 5.4 x 4 m" and keys["Capacity"] == 0.793
+    source = next(i for s in tp["result"]["sheet"]["sections"] for i in s["items"] if i["title"] == "Source of the inflow")
+    assert source["value"] == "Sewer network Zone 1 sewers R0" and [c["id"] for c in tp["result"]["charts"]] == ["capacity", "weir"]
+    # the notification's register entry finds the plant while its last calculation checks the effluent against it
+    client.post(f"{API}/standards/load-built-in", headers=eng)
+    ids = {s["key"]: s["id"] for s in client.get(f"{API}/standards", headers=eng).json()}
+    c = client.get(f"{API}/standards/{ids['MoEFCC STP Standards:2017']}/clause", headers=team["viewer"], params={"key": ""}).json()
+    assert [e["element_type"] for e in c["cited_by"]] == ["sewage_treatment_plant"]
+    assert [d["name"] for d in c["designs"]] == ["Zone 1 treatment plant"]
+
+    # the conventional process in a metro city: primary tanks, and the stricter standard
+    r = client.put(f"{API}/designs/{tp['id']}", headers=eng, json={"inputs": {**tp["inputs"], "process": "conventional", "mlss_mgl": 2800,
+                                                                             "srt_d": 6, "nitrified_mgl": 0, "standard": "metro"}})
+    assert r.status_code == 200 and r.json()["status"] == "ok" and r.json()["revision"] == 1
+    assert {k["label"]: k["value"] for k in r.json()["result"]["key_results"]}["Primary tanks"] == "2 of 3.6 m dia"
+    r = client.put(f"{API}/designs/{tp['id']}", headers=eng, json={"inputs": {**tp["inputs"], "standard": "consent", "bod_limit_mgl": 10}})
+    assert r.status_code == 200 and r.json()["status"] == "not_ok"
+    bod = next(i for s in r.json()["result"]["sheet"]["sections"] for i in s["items"] if i.get("id") == "effluent_bod")
+    assert bod["ok"] is False and bod["rhs"] == 10.0 and bod["ref"] == "Input"  # the board's consent, not the notification
+    c = client.get(f"{API}/standards/{ids['MoEFCC STP Standards:2017']}/clause", headers=team["viewer"], params={"key": ""}).json()
+    assert c["designs"] == []
+    bad = client.post(f"{API}/structural/sewage_treatment_plant/calculate", headers=eng, json={"plant_year": 2070})
+    assert bad.status_code == 422 and "must lie within the first and design years, 2028 to 2058" in bad.json()["error"]["message"]
+    stopped = client.post(f"{API}/structural/sewage_treatment_plant/calculate", headers=eng, json={"effluent_tss_mgl": 100})
+    assert stopped.status_code == 200 and stopped.json()["status"] == "stopped" and "no sludge is left" in stopped.json()["stop_message"]
+
+    pdf = client.get(f"{API}/designs/{tp['id']}/report.pdf", headers=team["viewer"])
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    assert client.get(f"{API}/designs/{tp['id']}/report.docx", headers=team["viewer"]).status_code == 200
+    for export, what in (("bbs.xlsx", "bar schedule"), ("drawing.dxf", "drawing")):
+        r = client.get(f"{API}/designs/{tp['id']}/{export}", headers=team["viewer"])
+        assert r.status_code == 409 and r.json()["error"]["message"] == (
+            f"A sewage treatment plant has no {what}: it is a calculation, not a member.")
+
+    stranger = register(client, "owner@kaveri.example", "Kaveri Consultants", "Meena Owner")
+    assert client.get(f"{API}/designs/{tp['id']}", headers=stranger).status_code == 404
+    assert client.get(f"{API}/designs/{tp['id']}/report.pdf", headers=stranger).status_code == 404
