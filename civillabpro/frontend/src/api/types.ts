@@ -185,7 +185,7 @@ export interface ElementSpec {
   /** A structural member: the number of members and their marks, a bar schedule, quantities and a drawing. A calculation (a population
    * forecast) has none of these. */
   member: boolean;
-  /** A calculation that reports quantities for an estimate, its own lines (a sewer network's manholes and quantities, D104). */
+  /** A calculation that reports quantities for an estimate, its own lines (a sewer network's manhole schedule, D104). */
   takeoff?: boolean;
   /** The files its inputs can be read from, and a saved revision written as (an EPANET network, D96). */
   imports?: FileFormat[]; exports?: FileFormat[];

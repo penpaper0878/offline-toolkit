@@ -22,7 +22,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, type ApiError, download } from "../api/client";
 import { useDesignQuantities, useEstimate, useEstimatePreview, useInvalidatingMutation, useProject, useRateAnalyses } from "../api/hooks";
 import type { Estimate, EstimateDoc, EstimateItem, EstimateItemResult, EstimateResult, Measurement, RateAnalysis, SorBook, SorItem } from "../api/types";
-import { type DesignOption, designOptions, linkUnit, lowerFirst, membersNote, reasonsMissing, sourceCaption, takeNewRates, withReason } from "../lib/estimate";
+import { type DesignOption, designOptions, linkUnit, lowerFirst, membersNote, quantityText, reasonsMissing, sourceCaption, takeNewRates, withReason } from "../lib/estimate";
 import { Card, PageHeader } from "../components/Card";
 import { EstimateStatus, input, Num } from "../components/EstimateCommon";
 import { SorPicker } from "../components/Estimation";
@@ -374,11 +374,11 @@ export function EstimatePage() {
                                   {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                                 </select>)}
                               {it.design?.revision != null && (
-                                <span className="text-[var(--clp-ink-3)]">taken at R{it.design.revision}: {fmt(it.design.value ?? 0)} {linkUnit(it.design)}</span>)}
+                                <span className="text-[var(--clp-ink-3)]">taken at R{it.design.revision}: {quantityText(it.design.value ?? 0, linkUnit(it.design))}</span>)}
                               {it.design && it.design.revision == null && (
                                 <span className="text-[var(--clp-ink-3)]">the design's current quantity, recorded with its revision when the estimate is saved</span>)}
                               {r?.stale && (
-                                <span className="font-semibold text-[var(--clp-warn)]">{r.design_now ? `the design is now R${r.design_now.revision}, giving ${fmt(r.design_now.value)} ${linkUnit(it.design!)}` : "the design is no longer in the project, or no longer reports this quantity"}</span>)}
+                                <span className="font-semibold text-[var(--clp-warn)]">{r.design_now ? `the design is now R${r.design_now.revision}, giving ${quantityText(r.design_now.value, linkUnit(it.design!))}` : "the design is no longer in the project, or no longer reports this quantity"}</span>)}
                             </div>
                           </td>
                         </tr>
@@ -480,7 +480,7 @@ export function EstimatePage() {
       <PickDialog open={picker === "design"} onClose={() => setPicker("")} title="Add a quantity from a design"
         empty="No design in this project reports quantities yet."
         rows={options.map((o) => ({ key: o.value, main: `${o.design.name}: ${lowerFirst(o.what)}`, sub: `${o.design.title}, R${o.design.revision}${membersNote(o.design)}`,
-          right: `${fmt(o.qty)} ${o.unit}`, label: `Add ${lowerFirst(o.what)} of ${o.design.name}`, onAdd: () => fromDesign(o) }))} />
+          right: quantityText(o.qty, o.unit), label: `Add ${lowerFirst(o.what)} of ${o.design.name}`, onAdd: () => fromDesign(o) }))} />
     </div>
   );
 }

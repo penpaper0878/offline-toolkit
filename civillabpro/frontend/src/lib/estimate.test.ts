@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DesignQuantities, Deviation, EstimateItem, EstimateItemResult } from "../api/types";
-import { designOptions, linkUnit, lowerFirst, reasonsMissing, sourceCaption, takeNewRates, withReason } from "./estimate";
+import { designOptions, linkUnit, lowerFirst, quantityText, reasonsMissing, sourceCaption, takeNewRates, withReason } from "./estimate";
 
 const item = (id: string, kind: "sor" | "analysis" | "manual", rate: number): EstimateItem => ({
   id, item_no: "", description: "Plain cement concrete 1:4:8", unit: "cum", rate, quantity_mode: "direct", quantity: 2, measurements: [], design: null,
@@ -56,7 +56,7 @@ describe("a reason against each deviation (EST-012)", () => {
 describe("quantities taken from designs: a member's and a calculation's own lines (D104)", () => {
   const footing: DesignQuantities = { design_id: "f", name: "F2", element_type: "footing", title: "RCC isolated footing", revision: 3, status: "ok",
     members: 4, quantities: { concrete_m3: 8.12, excavation_m3: 23.21 } };
-  const sewers: DesignQuantities = { design_id: "s", name: "Zone 1", element_type: "sewer_manholes", title: "Manholes and quantities", revision: 1,
+  const sewers: DesignQuantities = { design_id: "s", name: "Zone 1", element_type: "sewer_manholes", title: "Manhole schedule", revision: 1,
     status: "ok", quantities: {}, lines: [{ key: "pipe_200", label: "RCC pipes of 200 mm bore", unit: "m", value: 211.2 },
       { key: "manholes_1200", label: "Manholes of 1200 mm", unit: "no", value: 3 }] };
 
@@ -65,9 +65,10 @@ describe("quantities taken from designs: a member's and a calculation's own line
     expect(o.map((x) => x.value)).toEqual(["f|concrete_m3", "f|excavation_m3", "s|pipe_200", "s|manholes_1200"]);
     expect(o[0].label).toBe("F2 (RCC isolated footing, R3, 4 Nos): concrete 8.12 m3");
     expect(o[2]).toMatchObject({ what: "RCC pipes of 200 mm bore", unit: "m", qty: 211.2 });
-    expect(o[2].label).toBe("Zone 1 (Manholes and quantities, R1): RCC pipes of 200 mm bore 211.20 m");
+    expect(o[2].label).toBe("Zone 1 (Manhole schedule, R1): RCC pipes of 200 mm bore 211.20 m");
     expect(o[3]).toMatchObject({ unit: "Nos", qty: 3 });  // a count kept as "no", shown as Nos
-    expect(o[3].label).toContain("manholes of 1200 mm 3.00 Nos");
+    expect(o[3].label).toContain("manholes of 1200 mm 3 Nos"); // a count in whole numbers
+    expect(quantityText(211.2, "m")).toBe("211.20 m");
   });
 
   it("reads a link's unit as recorded, or a member's fixed unit for a link saved before designs had lines", () => {

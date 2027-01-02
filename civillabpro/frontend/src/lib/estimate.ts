@@ -57,6 +57,9 @@ export const shownUnit = (unit: string) => (unit === "no" ? "Nos" : unit);
 /** A description read on after a colon: "Pipes of 200 mm" as "pipes of 200 mm"; a name in capitals ("RCC") kept. */
 export const lowerFirst = (text: string) => (/^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text);
 
+/** A design's quantity with its unit as an item shows them: a count in whole numbers ("19 Nos"), the rest to two places. */
+export const quantityText = (qty: number, unit: string) => `${fmt(qty, unit === "Nos" ? 0 : 2)} ${unit}`;
+
 /** The unit of a linked quantity: as the link recorded it, else a member's fixed unit (a link saved before designs had lines). */
 export const linkUnit = (link: DesignLink) => shownUnit(link.unit || (DESIGN_QUANTITY as Record<string, { unit: string } | undefined>)[link.key]?.unit || "");
 
@@ -68,4 +71,4 @@ export const designOptions = (designs: DesignQuantities[] | undefined): DesignOp
     ...(Object.keys(d.quantities) as MemberQuantityKey[]).map((key) => ({ key, what: DESIGN_QUANTITY[key].label, unit: DESIGN_QUANTITY[key].unit, qty: d.quantities[key] as number })),
     ...(d.lines ?? []).map((ln) => ({ key: ln.key, what: ln.label, unit: shownUnit(ln.unit), qty: ln.value })),
   ].map((o) => ({ ...o, value: `${d.design_id}|${o.key}`, design: d,
-    label: `${d.name} (${d.title}, R${d.revision}${membersNote(d)}): ${lowerFirst(o.what)} ${fmt(o.qty)} ${o.unit}` })));
+    label: `${d.name} (${d.title}, R${d.revision}${membersNote(d)}): ${lowerFirst(o.what)} ${quantityText(o.qty, o.unit)}` })));
