@@ -3,7 +3,8 @@
 // isolated footings (flat, sloped and stepped), combined, trapezoidal and strap footings (the strap footing for two members), a pile cap, a pile cap for columns in a line, a continuous beam (by coefficients and by elastic analysis, its deflection calculated), save, forecast a town's population
 // (water engineering) and save it, work out the water demand from it and save that, then the transmission main, the service reservoir and the intake well from that, design a distribution network (write it as an EPANET file, read a zone from one and widen its pipes),
 // select the pumps for the main (its figures taken into the form), design the treatment plant for the demand, simulate the network through
-// the day (its pump started and stopped by the reservoir's level; write it as an EPANET file and read a zone into it), design a rectangular water tank
+// the day (its pump started and stopped by the reservoir's level; write it as an EPANET file and read a zone into it), design the sewer
+// network (sewerage engineering, its supply per head and years taken from the water demand), design a rectangular water tank
 // with the service reservoir's plan and levels
 // and a circular one (the rectangular reservoir refused as its plan), import a schedule of rates,
 // write a rate analysis, reprice it and see an estimate priced from it offered the new rate, write an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
@@ -1082,6 +1083,46 @@ const ZONE_2 = [
     await page.getByText('Pipes P-10, P-11 and P-12 are smaller than the least size of 150 mm for the town.').first().waitFor({ timeout: 15000 });
     await page.keyboard.press('Control+s');
     await page.getByText('Saved as revision R1').first().waitFor({ timeout: 15000 });
+  }
+
+  step('sewerage engineering: the sewer network, its supply per head and years taken from the water demand saved (SEW-001)');
+  await page.getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: /Sewerage engineering/ }).click();
+  await page.getByRole('link', { name: 'New sewer network' }).click();
+  await page.getByLabel('Network', { exact: true }).waitFor({ timeout: 15000 });
+  if (await page.locator('[data-ribbon="xlsx"]').count()) throw new Error('a sewer network offers a bar schedule');
+  if (await page.locator('[data-ribbon="dxf"]').count()) throw new Error('a sewer network offers a drawing');
+  await page.getByText('10 of 10 checks OK').first().waitFor({ timeout: 15000 });
+  await page.getByLabel('Water supplied per head', { exact: true }).fill('1'); // replaced by the water demand's figure when it is taken
+  await page.getByRole('button', { name: 'Take from a water demand' }).click();
+  await page.getByRole('radio', { name: /Sahyadri Nagar, R0/ }).check();
+  await page.getByRole('button', { name: 'Take the figures' }).click();
+  await page.getByRole('alert').filter({ hasText: 'The figures of Water demand Sahyadri Nagar R0 taken' }).waitFor({ timeout: 15000 });
+  {
+    const fields = ['Water supplied per head', 'First year of the scheme', 'Design year', 'Population in the first year', 'Source of the supply'];
+    const taken = await Promise.all(fields.map((f) => page.getByLabel(f, { exact: true }).inputValue()));
+    if (taken.join('|') !== '135|2028|2058|64.44|Water demand Sahyadri Nagar R0') throw new Error(`the demand's figures were not taken: ${taken}`);
+  }
+  await page.getByText('10 of 10 checks OK').first().waitFor({ timeout: 15000 });
+  await page.getByText('Design peak flow at the outfall MH12, 2058', { exact: true }).first().waitFor({ timeout: 15000 });
+  await page.getByLabel('Greatest depth to the invert', { exact: true }).fill('1.5'); // MH8 is 1.87 m deep, where branch B drops in
+  await page.getByLabel('Greatest depth to the invert', { exact: true }).press('Tab');
+  await page.getByText('9 of 10 checks OK').first().waitFor({ timeout: 15000 });
+  await page.getByLabel('Greatest depth to the invert', { exact: true }).fill('6');
+  await page.getByLabel('Greatest depth to the invert', { exact: true }).press('Tab');
+  await page.getByText('10 of 10 checks OK').first().waitFor({ timeout: 15000 });
+  await page.getByText('Charts', { exact: true }).first().click();
+  await page.getByRole('img', { name: /Longitudinal section of the main sewer, Sahyadri Nagar sewer zone 1/ }).first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  await shot('32-sewer-network');
+  await page.getByText('Calculation', { exact: true }).first().click();
+  await page.getByText('Drop connection: reach 18 into MH8 (0.66 m).', { exact: true }).first().waitFor({ timeout: 15000 });
+  await page.keyboard.press('Control+s');
+  await page.waitForURL('**/designs/*', { timeout: 10000 });
+  await page.getByText(/saved/i).first().waitFor();
+  {
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('[data-ribbon="pdf"]').click()]);
+    await dl.saveAs(`${out}/export-sewer-network.pdf`);
+    console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-sewer-network.pdf`).size);
   }
 
   step('structural: the rectangular water tank, its plan and levels taken from the service reservoir saved (STR-024)');
