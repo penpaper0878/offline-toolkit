@@ -1,8 +1,9 @@
-"""Sewerage engineering through the element registry (SEW-001, SEW-002, D93, D97, D104): the sewer network is calculated, saved, revised,
-reported and filed in the standards library as any design is, with no member fields, schedule or drawing; it takes the supply per head,
-the years and the first year's share of the population from a water demand saved in the project through the same endpoints; the
-manhole schedule takes a saved network as laid and reports its quantities as lines of its own, which price an estimate's items and
-mark them when the design is revised; another organisation cannot reach either."""
+"""Sewerage engineering through the element registry (SEW-001, SEW-002, SEW-020, D93, D97, D104): the sewer network is calculated, saved,
+revised, reported and filed in the standards library as any design is, with no member fields, schedule or drawing; it takes the supply
+per head, the years and the first year's share of the population from a water demand saved in the project through the same endpoints;
+the manhole schedule takes a saved network as laid and reports its quantities as lines of its own, which price an estimate's items and
+mark them when the design is revised; the sewage pumping station takes a saved network's outfall, its flows, years and levels; another
+organisation cannot reach any of them."""
 
 import io
 
@@ -74,7 +75,8 @@ def test_a_sewer_network_takes_its_supply_from_a_saved_demand_and_is_kept_to_its
     client.post(f"{API}/standards/load-built-in", headers=eng)
     ids = {s["key"]: s["id"] for s in client.get(f"{API}/standards", headers=eng).json()}
     c = client.get(f"{API}/standards/{ids['CPHEEO Sewerage Manual:2013']}/clause", headers=team["viewer"], params={"key": ""}).json()
-    assert [e["element_type"] for e in c["cited_by"]] == ["sewer_network", "sewer_manholes"]  # the manholes cite its drop connections
+    # the manholes cite its drop connections; the pumping station its design periods and the detention in its wet well
+    assert [e["element_type"] for e in c["cited_by"]] == ["sewer_network", "sewer_manholes", "sewage_pumping_station"]
     assert [d["name"] for d in c["designs"]] == ["Zone 1 sewers"]
 
     stranger = register(client, "owner@godavari.example", "Godavari Consultants", "Kiran Owner")
@@ -185,3 +187,70 @@ def test_a_manhole_schedule_takes_a_saved_network_and_prices_an_estimate(client,
     assert client.get(f"{API}/designs/{ms['id']}", headers=stranger).status_code == 404
     assert client.get(f"{API}/projects/{project['id']}/design-quantities", headers=stranger).status_code == 404
     assert client.get(f"{API}/estimates/{est['id']}", headers=stranger).status_code == 404
+
+
+def test_the_registry_lists_the_sewage_pumping_station_as_a_sewerage_calculation(client, owner):
+    elements = {e["type"]: e for e in client.get(f"{API}/structural/elements", headers=owner).json()}
+    ps = elements["sewage_pumping_station"]
+    assert (ps["discipline"], ps["member"], ps["takeoff"], ps["title"]) == ("sewerage", False, False, "Sewage pumping station")
+    assert ps["code_basis"] == ["CPHEEO Sewerage Manual:2013"] and len(ps["limitations"]) == 5 and "members" not in ps["defaults"]
+    props = ps["input_schema"]["properties"]
+    assert props["inflow_source"]["import_from"] == {
+        "element_type": "sewer_network", "title": "Sewer network",
+        "fields": {"first_year": "first_year", "design_year": "design_year", "present_average_lps": "inflow_present_average_lps",
+                   "present_peak_lps": "inflow_present_peak_lps", "design_average_lps": "inflow_design_average_lps",
+                   "design_peak_lps": "inflow_design_peak_lps", "ground_m": "outfall_ground", "invert_m": "outfall_invert_m"}}
+    assert props["pumps_year"]["blank"] == "15 years on" and props["pumps_year"]["year"] is True
+    assert props["breadth_m"]["show_if"] == {"shape": "rectangular"} and props["c_value"]["show_if"] == {"formula": "hazen_williams"}
+    assert props["curve"]["maxItems"] == 20 and len(ps["defaults"]["curve"]) == 8 and ps["defaults"]["pumps_year"] is None
+
+
+def test_a_sewage_pumping_station_takes_a_saved_networks_outfall_and_is_kept_to_its_organisation(client, team, project):
+    eng = team["engineer"]
+    r = client.post(f"{API}/projects/{project['id']}/designs", headers=eng,
+                    json={"element_type": "sewer_network", "name": "Zone 1 sewers", "inputs": {}})
+    assert r.status_code == 201, r.text
+    network = client.get(f"{API}/designs/{r.json()['id']}", headers=eng).json()
+    # the client's "Take from" (D97): each field the network's figure of its name, the text field recording the design and revision
+    hint = next(e for e in client.get(f"{API}/structural/elements", headers=eng).json()
+                if e["type"] == "sewage_pumping_station")["input_schema"]["properties"]["inflow_source"]["import_from"]
+    inputs = {field: network["result"]["data"][key] for field, key in hint["fields"].items()}
+    assert inputs == {"first_year": 2028, "design_year": 2058, "present_average_lps": 7.163, "present_peak_lps": 21.421,
+                      "design_average_lps": 11.097, "design_peak_lps": 33.222, "ground_m": 584.35, "invert_m": 583.1}
+    inputs["inflow_source"] = f"Sewer network {network['name']} R{network['revision']}"
+    r = client.post(f"{API}/projects/{project['id']}/designs", headers=eng,
+                    json={"element_type": "sewage_pumping_station", "name": "Zone 1 pumping station", "inputs": inputs})
+    assert r.status_code == 201, r.text
+    ps = r.json()
+    assert ps["status"] == "ok" and ps["max_utilisation"] is None and "members" not in ps["inputs"] and ps["inputs"]["pumps_year"] is None
+    keys = {k["label"]: k["value"] for k in ps["result"]["key_results"]}
+    assert keys["Design flow of the pumps, 2043"] == 27.32 and keys["Motor"] == 15.0 and keys["Wet well"] == "3 m dia, 2.85 m deep"
+    source = next(i for s in ps["result"]["sheet"]["sections"] for i in s["items"] if i["title"] == "Source of the inflow")
+    assert source["value"] == "Sewer network Zone 1 sewers R0" and [c["id"] for c in ps["result"]["charts"]] == ["head", "cycle"]
+
+    # two working pumps of half the flow: one alone runs too slow in the main to clean it
+    half = [{**p, "flow_lps": p["flow_lps"] / 2} for p in ps["inputs"]["curve"]]
+    r = client.put(f"{API}/designs/{ps['id']}", headers=eng,
+                   json={"inputs": {**ps["inputs"], "working": 2, "curve": half, "delivery_mm": 100}})
+    assert r.status_code == 200 and r.json()["status"] == "not_ok" and r.json()["revision"] == 1
+    least = next(i for s in r.json()["result"]["sheet"]["sections"] for i in s["items"] if i.get("id") == "main_least")
+    assert least["ok"] is False and least["lhs"] < 0.6
+    bad = client.post(f"{API}/structural/sewage_pumping_station/calculate", headers=eng, json={"pumps_year": 2070})
+    assert bad.status_code == 422 and "must lie within the first and design years, 2028 to 2058" in bad.json()["error"]["message"]
+
+    pdf = client.get(f"{API}/designs/{ps['id']}/report.pdf", headers=team["viewer"])
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+    assert client.get(f"{API}/designs/{ps['id']}/report.docx", headers=team["viewer"]).status_code == 200
+    for export, what in (("bbs.xlsx", "bar schedule"), ("drawing.dxf", "drawing")):
+        r = client.get(f"{API}/designs/{ps['id']}/{export}", headers=team["viewer"])
+        assert r.status_code == 409 and r.json()["error"]["message"] == (
+            f"A sewage pumping station has no {what}: it is a calculation, not a member.")
+
+    client.post(f"{API}/standards/load-built-in", headers=eng)
+    ids = {s["key"]: s["id"] for s in client.get(f"{API}/standards", headers=eng).json()}
+    c = client.get(f"{API}/standards/{ids['CPHEEO Sewerage Manual:2013']}/clause", headers=team["viewer"], params={"key": ""}).json()
+    assert sorted(d["name"] for d in c["designs"]) == ["Zone 1 pumping station", "Zone 1 sewers"]
+
+    stranger = register(client, "owner@krishna.example", "Krishna Consultants", "Ravi Owner")
+    assert client.get(f"{API}/designs/{ps['id']}", headers=stranger).status_code == 404
+    assert client.get(f"{API}/designs/{ps['id']}/report.pdf", headers=stranger).status_code == 404

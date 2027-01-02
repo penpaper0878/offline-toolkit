@@ -162,7 +162,8 @@ BUILT_IN: tuple[BuiltIn, ...] = (
               "published: its clause and table numbers were not compared with a printed copy (see the code register).",
         used_for="The sewerage designs: the sewer network's design period, the sewage as a share of the water supplied, the peak factors "
                  "for the population served, the self-cleansing and greatest velocities, the depth of flow at the peak, Manning's n, the "
-                 "spacing of manholes and the drop connections, and the manholes' drop connections.",
+                 "spacing of manholes and the drop connections, in the network and the manhole schedule; and the sewage pumping "
+                 "station's design periods for its pumps and its wet well, and the sewage's detention in the wet well.",
     ),
     BuiltIn(
         "IS 4111 (Part 1)", 1986, "Code of practice for ancillary structures in sewerage system, Part 1: Manholes", "code_of_practice",

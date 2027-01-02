@@ -25,6 +25,7 @@ from pydantic import BaseModel
 
 from app.modules.sewerage.domain import manholes as sewer_manholes
 from app.modules.sewerage.domain import network as sewer_network
+from app.modules.sewerage.domain import pumping_station as sewage_pumping
 from app.modules.structural.domain import (
     beam,
     circular_column,
@@ -897,6 +898,39 @@ ELEMENTS: dict[str, ElementSpec] = {
         discipline="sewerage",
         member=False,
         takeoff=True,
+    ),
+    sewage_pumping.ELEMENT_TYPE: ElementSpec(
+        type=sewage_pumping.ELEMENT_TYPE,
+        title="Sewage pumping station",
+        description="The pumping station at a sewer network's outfall: its pumps for the peak of the year 15 years on and its wet well "
+                    "for 30, as the manual designs pumping machinery and civil works; the wet well's levels from the incoming sewer's "
+                    "invert, the start and stop levels, its plan by the lead pump's cycle and the starts an hour allowed, and the "
+                    "sewage's detention; the pumps in parallel on their curve against the rising main's, with every number of them "
+                    "running at the wet well's lowest and top water levels, the preferred region and the motor; the rising main's "
+                    "velocities and the surge of a power failure; the energy. The inflow, the years and the levels may be taken from a "
+                    "sewer network saved in the project.",
+        engine_version=sewage_pumping.ENGINE_VERSION,
+        code_basis=sewage_pumping.CODE_BASIS,
+        input_model=sewage_pumping.StationInput,
+        design=sewage_pumping.design_sewage_pumping_station,
+        limitations=(
+            "Submersible pumps alike, in parallel, standing in the wet well on a flooded suction: the net positive suction head is not "
+            "checked; a dry well with its suction pipes, pumps in series and variable speed drives are not designed (interpretation "
+            "349).",
+            "The pumps' design flow is the peak of their year, straight between the first year's and the design year's; the pumps for "
+            "the later years are a selection of their own in the same wet well. The peaks are the network's, the storm water excluded "
+            "(interpretation 346).",
+            "The wet well's plan holds the lead pump's cycle and the pumps' layout, a least size entered; the screens, the grit "
+            "removal, the overflow, the ventilation and the well's structure (IS 3370) are not designed (interpretations 347, 350).",
+            "The rising main is one pipe of one bore from the station to the delivery: its profile, air valves and scour valves are "
+            "not designed, and the surge of a power failure is Joukowsky's at the station, the protection's limit entered and to be "
+            "confirmed by a surge analysis (interpretation 352).",
+            "The curve of the worked example is illustrative, not a maker's. The values commonly published from the manual (the design "
+            "periods, the detention) and those commonly taken (the velocities, the starts an hour, the standby, the preferred region) "
+            "are inputs or cited to the manual as a whole, its clause numbers not confirmed (see the code register).",
+        ),
+        discipline="sewerage",
+        member=False,
     ),
 }
 
