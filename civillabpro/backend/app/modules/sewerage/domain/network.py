@@ -880,6 +880,13 @@ def design_sewer_network(inp: SewerNetworkInput) -> dict[str, Any]:
             "manholes": [{"manhole": m, "invert": round(mh[m].invert, 9), "depth": round(mh[m].depth, 9), "kind": mh[m].kind} for m in order_mh],
             "main": [lab[k] for k in route], "flushed": flushed, "drops": [[m, lab[j], round(dr, 9)] for m, j, dr in connections],
             "deepest": deep, "greatest_depth": round(mh[deep].depth, 9),
+            # the main outfall's inflow, the infiltration and other flows with the sewage, and its invert, rounded as the sewage pumping
+            # station's fields take them (D97)
+            "first_year": t0, "design_year": t, "outfall_invert_m": round(mh[o].invert, 3),
+            "inflow_present_average_lps": round(sum(fl.present_average[j] + fl.infiltration[j] + fl.other[j] for j in into), 3),
+            "inflow_present_peak_lps": round(q_out0, 3),
+            "inflow_design_average_lps": round(sum(fl.average[j] + fl.infiltration[j] + fl.other[j] for j in into), 3),
+            "inflow_design_peak_lps": round(q_out, 3),
             # the network as laid, in the rows of the manholes' element's tables, the inverts to the millimetre (D97)
             "material": inp.material,
             "manhole_rows": [{"manhole": m.manhole, "ground_m": m.ground_m} for m in inp.manholes],

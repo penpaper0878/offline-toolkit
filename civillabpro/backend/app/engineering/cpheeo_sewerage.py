@@ -4,7 +4,8 @@ The Central Public Health and Environmental Engineering Organisation's manual is
 water supply manual is for water (``app.engineering.cpheeo``). This module holds what the sewerage engines take from it: the design
 period of the sewers, the sewage as a share of the water supplied, the peak factor for the population a sewer serves, the
 self-cleansing and the greatest velocities, the depth a sewer runs at its peak, the spacing of manholes and the drop that calls for a
-drop manhole, and Manning's n for design. The manual's clause and table numbers have not been confirmed against a printed copy, so
+drop manhole, Manning's n for design, and for a pumping station the design periods of its civil works and its machinery and the
+longest the sewage may stand in its wet well. The manual's clause and table numbers have not been confirmed against a printed copy, so
 its values are cited to the manual as a whole (D53); docs/CODE_REGISTER.md lists them to be cross-checked.
 
 Pure Python: no framework imports are allowed in ``app.engineering``.
@@ -15,6 +16,9 @@ from __future__ import annotations
 CODE = "CPHEEO Sewerage Manual:2013"
 
 DESIGN_PERIOD_SEWERS = 30  # years: the collection system, the sewers laid once for the town they will serve
+DESIGN_PERIOD_PUMPING_CIVIL = 30  # years: a pumping station's civil works, its wet well among them
+DESIGN_PERIOD_PUMPING_MACHINERY = 15  # years: its pumps and their motors, replaced or added to for the later flows
+WET_WELL_DETENTION_MIN = 30.0  # minutes: the most the sewage may stand in a wet well at the average flow, before it turns septic
 RETURN_PCT = 80.0  # per cent of the water supplied that reaches the sewers as sewage
 
 # The peak factor for the population a sewer serves (its contributory population): 3.0 up to 20,000; 2.5 above that up to 50,000;
