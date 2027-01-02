@@ -24,6 +24,8 @@ from app.modules.estimation.domain.abstract import (
     canonical_unit,
     design_lines,
     design_quantity,
+    lower_first,
+    shown_unit,
     unit_factor,
 )
 from app.modules.estimation.domain.billing import BillItem, make_bill
@@ -388,8 +390,8 @@ def _check_links(db: Session, e: Estimate, doc: EstimateDoc, refresh: bool, old:
             it.design.what, it.design.unit = prev.get("what", ""), prev.get("unit", "")
         unit = _link_unit(it.design)
         if unit_factor(unit, it.unit) is None:
-            what = (it.design.what or DESIGN_QUANTITIES.get(it.design.key, ("quantity", ""))[0]).lower()
-            raise Invalid(f"Item {it.item_no or it.description[:40]}: the design's {what} is in {unit}; "
+            what = lower_first(it.design.what or DESIGN_QUANTITIES.get(it.design.key, ("quantity", ""))[0])
+            raise Invalid(f"Item {it.item_no or it.description[:40]}: the design's {what} is in {shown_unit(unit)}; "
                           f"the item's unit {it.unit} does not convert from it.")
     return doc
 

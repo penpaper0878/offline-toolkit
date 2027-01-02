@@ -13,7 +13,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import BaseDocTemplate, Frame, KeepTogether, PageTemplate, Paragraph, Spacer
 
-from app.modules.estimation.domain.abstract import DESIGN_QUANTITIES
+from app.modules.estimation.domain.abstract import DESIGN_QUANTITIES, lower_first, shown_unit
 from app.modules.structural.exports.letterhead import xlsx_letterhead
 from app.modules.structural.exports.pdf_report import BODY, BOLD, H2, SMALL, _NumberedCanvas, _table  # the shared report style
 
@@ -25,9 +25,8 @@ def _from_design(dl: dict[str, Any]) -> str:
     own by the description and unit recorded with it (D104)."""
     what, unit = DESIGN_QUANTITIES.get(dl["key"], ("", ""))
     what, unit = dl.get("what") or what, dl.get("unit") or unit
-    if what[1:2].islower():  # "Pipes of 200 mm" reads on as "pipes of 200 mm"; a name in capitals ("RCC") is kept
-        what = what[:1].lower() + what[1:]
-    return f"From {dl['label']}, revision {dl['revision']}: {what} {dl['value']:g} {unit}"
+    return f"From {dl['label']}, revision {dl['revision']}: {lower_first(what)} {dl['value']:g} {shown_unit(unit)}"
+
 
 _BORDER = Border(left=_THIN, right=_THIN, top=_THIN, bottom=_THIN)
 _HEAD = PatternFill("solid", fgColor="EEF1F5")

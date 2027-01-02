@@ -73,6 +73,19 @@ UNIT_NAMES: dict[str, str] = {
 }
 
 
+# a unit as an estimate shows it: a count as schedules of rates write it
+SHOWN_UNITS = {"no": "Nos"}
+
+
+def shown_unit(unit: str) -> str:
+    return SHOWN_UNITS.get(unit, unit)
+
+
+def lower_first(text: str) -> str:
+    """A description read on within a sentence: "Pipes of 200 mm" as "pipes of 200 mm"; a name in capitals ("RCC pipes") is kept."""
+    return text[:1].lower() + text[1:] if text[1:2].islower() else text
+
+
 def canonical_unit(unit: str) -> str:
     """A unit as the factors know it: lower case, without spaces, dots or hyphens ('cu. m', 'Cum', 'm3' all to m3)."""
     key = "".join(ch for ch in unit.strip().lower() if ch not in " .-_")

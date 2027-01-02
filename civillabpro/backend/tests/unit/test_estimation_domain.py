@@ -5,7 +5,16 @@ from decimal import Decimal
 import pytest
 
 from app.core.errors import Invalid
-from app.modules.estimation.domain.abstract import Addition, abstract, canonical_unit, design_lines, design_quantity, unit_factor
+from app.modules.estimation.domain.abstract import (
+    Addition,
+    abstract,
+    canonical_unit,
+    design_lines,
+    design_quantity,
+    lower_first,
+    shown_unit,
+    unit_factor,
+)
 from app.modules.estimation.domain.measure import MeasureLine, item_quantity, line_quantity
 from app.modules.estimation.domain.rates import AnalysisLine, analyse
 from app.modules.estimation.service import parse_sor
@@ -57,6 +66,10 @@ def test_a_designs_own_lines():
     assert design_quantity(q, "pipe_200") == ("RCC pipes of 200 mm bore", "m", 211.2)
     assert design_quantity(q, "manholes_1200") == ("Manholes of 1200 mm", "no", 3.0)
     assert design_quantity(q, "odd") is None and design_quantity({}, "pipe_200") is None
+    # read on within a sentence: a description's first letter lowered, a name in capitals kept; a count shown as Nos
+    assert [lower_first(t) for t in ("Manholes of 1200 mm", "RCC pipes of 200 mm bore", "", "A")] == [
+        "manholes of 1200 mm", "RCC pipes of 200 mm bore", "", "A"]
+    assert (shown_unit("no"), shown_unit("m3"), shown_unit("m")) == ("Nos", "m3", "m")
 
 
 def test_schedule_parser():
