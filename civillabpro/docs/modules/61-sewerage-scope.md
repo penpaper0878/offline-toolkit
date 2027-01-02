@@ -53,7 +53,7 @@ No code text is read (D53): each code's values are taken as commonly published a
 | IS 783, laying of concrete pipes | the bedding and the loads on a buried pipe, SEW-004 | entered with SEW-004 |
 | IS 3370 | the water-retaining structures of a pumping station's wet well and a treatment plant's tanks | in both registers since STR-024 |
 | IRC 6, loads on road bridges; IRC 112, concrete road bridges; IRC SP 13, small bridges and culverts | SEW-040, SEW-041 | entered with SEW-040 |
-| The standards for the discharge of treated sewage notified for sewage treatment plants, as the state's pollution control board applies them | SEW-010 to SEW-014, SEW-030 | entered with SEW-010 |
+| The standards for the discharge of treated sewage notified for sewage treatment plants (`MoEFCC STP Standards:2017`), as the state's pollution control board applies them | SEW-010 to SEW-014, SEW-030 | in the code register and the built-in register with SEW-010, not checked; cited to the notification as a whole, a board's stricter consent entered |
 | EPA SWMM's input file (INP) | SEW-003 | a file format, not a code; as EPANET's for WAT-040 |
 
 ## What the phase does not do
