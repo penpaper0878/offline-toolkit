@@ -338,6 +338,9 @@ def design_water_demand(inp: DemandInput) -> dict[str, Any]:
             "peak_lps": [round(p, 6) for p in peaks],
             "fire_kld": [round(f, 3) for f in fires],  # to a litre: what a reservoir takes from it (D94)
             "per_head": round(per_head, 6),
+            # offered to the sewer network (D97): the years of the first and last stages, and the first's population as a share of the last's
+            "first_year": inp.stages[0].year, "last_year": inp.stages[-1].year,
+            "first_share_pct": round(100.0 * inp.stages[0].population / inp.stages[-1].population, 2),
         },
         "reinforcement": None, "sheet": sheet.to_dict(), "bbs": None, "quantities": None, "drawing": None, "charts": charts,
     }
