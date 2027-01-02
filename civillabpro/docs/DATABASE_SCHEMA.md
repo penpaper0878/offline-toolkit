@@ -356,7 +356,7 @@ One row per designed member, whatever its type.
 | title | varchar(200) | |
 | status | varchar(12) | draft, issued |
 | revision | integer | R number |
-| doc | json | items (number, description, unit, rate and its source, quantity mode, measurement lines, design link with the revision and value taken) and percentage additions |
+| doc | json | items (number, description, unit, rate and its source, quantity mode, measurement lines, design link with the key, the revision and value taken and, for a line of the design's own, its description and unit, D104) and percentage additions |
 | total_paise | bigint | the abstract's rounded total, kept for lists |
 | created_by | uuid FK null | the preparer, for the four-eyes rule; set null |
 | prepared_by_name, issued_by_name | varchar(200) | |

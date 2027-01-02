@@ -28,6 +28,7 @@ Release 0.13.0 opens phase 3, water engineering, with every calculation of a wat
 Since 0.13.0, phase 4, sewerage engineering, has begun:
 
 * **Sewer network** of a sewerage scheme (the first element of phase 4), the gravity sewers of a branched network designed reach by reach from its heads down to its outfalls, to the CPHEEO sewerage manual: up to 600 manholes and 500 reaches named by text IDs; each reach's flow from the population it serves, the sewage a share of the water supplied, at the peak factor for that population, with the infiltration and any other flow, in the design year and the first year; the least bore offered that carries the peak within 0.8 of its depth at the slope the ground and the self-cleansing velocities give (0.6 m/s at the present peak, 0.8 m/s at the design peak), by Manning's formula running part full, within 3 m/s; the slopes as 1 in a whole number, the reaches too small for the self-cleansing velocities flushed; the inverts down the network with crowns or inverts matched at the manholes, the drop connections, the cover, the depth and the spacing of manholes checked; the main sewer's longitudinal section. The supply per head and the years can be taken from a saved water demand. Sahyadri Nagar's zone 1, twenty reaches serving 8,850 persons, reaches its outfall at 33.22 L/s in a 250 mm sewer, 1.87 m deep at its deepest manhole, with one drop connection.
+* **Manhole schedule** of a sewer network, taken as laid from a saved sewer network, to IS 4111 (Part 1) and the CPHEEO sewerage manual: each manhole's chamber, the smallest of the code's sizes for its depth, circular or rectangular to 2.5 m, that leaves the benching beside its largest sewer, or, where none does, a larger chamber named beyond them; the benching at the crown of the sewer leaving, the steps, the working chamber and the access shaft of a deep manhole; the drop connections and their concrete; the schedule of manholes; and the network's quantities for its estimate, the pipes by bore between the manholes' inner faces, the trenches' excavation in stages of depth, the bedding, the backfill, the manholes by chamber with their depths, the covers, steps and shafts. Each quantity is a line an estimate item takes, marked when the schedule is revised. Zone 1's 21 manholes are 19 of 900 mm and 2 of 1200 mm, with 465.3 m of 200 mm pipes, 116.0 m of 250 mm and 763.4 m3 of excavation, 725.6 m3 of it within 1.5 m of the ground.
 
 The remaining modules are designed and scheduled; see the roadmap.
 
@@ -68,7 +69,8 @@ The remaining modules are designed and scheduled; see the roadmap.
 | Water engineering: water treatment plant (a cascade aerator, the alum, flash mixers, clariflocculators, rapid gravity filters with their underdrains, backwash and troughs, chlorination; the capacity and the year the demand reaches it), its demand taken from a saved water demand | built (engine 1.0.0); the manual's criteria for treatment as commonly published |
 | Water engineering: extended period simulation (tanks filled and drawn through the day, demand patterns, pumps and valves with their controls, the residual heads, velocities, tanks and pumps checked at every time, the energy), read from an EPANET file and written as one | built (engine 1.0.0); the manual's values for distribution as commonly published; the method tested against EPANET 2.3 |
 | Sewerage engineering: sewer network (a branched network of gravity sewers, up to 600 manholes and 500 reaches; the flows with the peak factor and infiltration, the bores and slopes by Manning's formula part full, the self-cleansing velocities and flushing, the levels, drops and drop connections, the cover, depth and spacing of manholes, the main sewer's section), the supply per head taken from a saved water demand | built (engine 1.0.0); the manual's values cited to the manual as a whole, its clause numbers not confirmed |
-| Sewerage (manholes, pumping stations, treatment, reuse), highway, laboratory, GIS, project management, AI assistant | designed, not started |
+| Sewerage engineering: manhole schedule (each chamber by its depth and the benching beside its largest sewer, the benching, steps, working chamber and shaft, the drop connections, the schedule of manholes; the pipes, trenches by stages of depth, bedding, backfill, manholes, covers and steps as quantities an estimate takes), the network taken as laid from a saved sewer network | built (engine 1.0.0); IS 4111 (Part 1)'s values cited to the code as a whole, its clause numbers not confirmed |
+| Sewerage (pumping stations, treatment, reuse), highway, laboratory, GIS, project management, AI assistant | designed, not started |
 
 ## What works today
 
@@ -160,6 +162,10 @@ The extended period simulation of zone 1: the reservoir's level through the day,
 The sewer network of zone 1, its supply per head and years taken from the water demand saved: the main sewer's longitudinal section from MH1 to the outfall at MH12, the ground, the crown, the water at the design peak and the invert, deepening across the flat ground to MH8, where it grows to 250 mm; the flows, the largest bore and the deepest manhole in the header:
 
 ![Sewer network](docs/screenshots/sewer-network.png)
+
+The manhole schedule of zone 1, its network taken as laid from the sewer network saved: the chambers against the manholes' depths beside the code's sizes, MH8 and MH9 in 1200 mm chambers, the quantities an estimate takes, and the manholes, pipes, excavation and steps in the header:
+
+![Manhole schedule](docs/screenshots/manhole-schedule.png)
 
 The rectangular water tank, its plan and levels taken from the service reservoir saved: the vertical moment up the walls and the horizontal moment along the south wall, the side, end and dividing walls' bars in the header, and the calculation's notes on the roof's tie:
 
@@ -416,6 +422,7 @@ node e2e/walkthrough.js <folder for screenshots>      # both servers running; CI
 | [docs/modules/60-network-simulation.md](docs/modules/60-network-simulation.md) | 0.13.0: the extended period simulation: tanks, pumps, valves and controls through the day by EPANET's method, the checks at every time, the energy, its own EPANET file format (WAT-041, D101) |
 | [docs/modules/61-sewerage-scope.md](docs/modules/61-sewerage-scope.md) | phase 4, sewerage engineering: its scope, the items in their order, the code set, how the elements pass a scheme's figures on |
 | [docs/modules/62-sewer-network.md](docs/modules/62-sewer-network.md) | the sewer network: flows, bores and slopes part full, self-cleansing and flushing, levels, drops, manholes and the main sewer's section (SEW-001, D103) |
+| [docs/modules/63-sewer-manholes.md](docs/modules/63-sewer-manholes.md) | the manhole schedule: chambers by depth and benching, steps and shafts, drop connections, trenches by stages of depth, and a design's own quantity lines priced in an estimate (SEW-002, D104) |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Backup, restore and moving projects between installations; logs, metrics, mail, sign-in limits, two-factor sign-in and single sign-on |
 
 ## A note on engineering use

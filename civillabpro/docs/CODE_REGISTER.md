@@ -2198,7 +2198,7 @@ The manual's other methods (graphical extension, the ratio and correlation metho
 | Publisher | Central Public Health and Environmental Engineering Organisation, Ministry of Urban Development (now Housing and Urban Affairs), Government of India |
 | Status | Not checked. The 2013 manual (Part A, Engineering; Part B, Operation and Maintenance; Part C, Management) is the edition commonly cited for sewerage schemes; secondary sources report it revised the manual of 1993. The built-in register enters it "not checked" until the organisation confirms its values against a printed copy. |
 | Designation | `CPHEEO Sewerage Manual:2013` |
-| Used by | sewer network engine 1.0.0 (SEW-001), with the kernels `app/engineering/cpheeo_sewerage.py` (the manual's values) and `app/engineering/sewers.py` (a circular sewer running part full) |
+| Used by | sewer network engine 1.0.0 (SEW-001), with the kernels `app/engineering/cpheeo_sewerage.py` (the manual's values) and `app/engineering/sewers.py` (a circular sewer running part full); manhole schedule engine 1.0.0 (SEW-002), for the drop connections |
 
 The code text was not read (D53): the values below are as commonly published in textbooks and course notes of public health engineering, and are cited to the manual as a whole, its clause and table numbers not confirmed. They are listed to be cross-checked.
 
@@ -2214,7 +2214,7 @@ The code text was not read (D53): the values below are as commonly published in 
 | (the manual) | the greatest depth of flow at the design peak: 0.8 of the bore | `cps.DEPTH_RATIO`, network check `depth_of_flow` |
 | (the manual) | Manning's formula for gravity sewers, V = R^(2/3) S^(1/2) / n, with n for design: reinforced concrete 0.013; vitrified clay (salt glazed stoneware) 0.013; plastic pipes 0.011 | `sewers.full_bore`, `cps.MATERIALS` |
 | (the manual) | the greatest spacing of manholes on a straight sewer, by its bore: up to 300 mm, 30 m; to 600 mm, 75 m; to 900 mm, 90 m; to 1,200 mm, 120 m; to 1,500 mm, 250 m; larger, 300 m | `cps.MANHOLE_SPACING`, `cps.manhole_spacing`, network check `spacing` |
-| (the manual) | a drop connection where an arriving sewer's invert is more than 0.6 m above the outgoing sewer's | `cps.DROP_M`, network step "Drop connections" |
+| (the manual) | a drop connection where an arriving sewer's invert is more than 0.6 m above the outgoing sewer's | `cps.DROP_M`, network step "Drop connections", manhole schedule check `drop_without` |
 
 The bores offered by default are the internal diameters of reinforced concrete pipes commonly made to IS 458 (150 to 1,800 mm); the least bore of a public sewer (200 mm by default) and the least cover over a crown (1.0 m) are inputs, as the authority takes them for the town.
 
@@ -2239,6 +2239,47 @@ The bores offered by default are the internal diameters of reinforced concrete p
 * The least bore of a public sewer for the size of the town (150 or 200 mm).
 * The greatest spacing of manholes by the bore, and the drop of 0.6 m beyond which a drop connection is provided (interpretations 337, 338).
 * The design period of 30 years for the sewers.
+
+## IS 4111 (Part 1):1986, Code of practice for ancillary structures in sewerage system, Part 1: Manholes
+
+| | |
+|---|---|
+| Publisher | Bureau of Indian Standards |
+| Status | Not checked. The 1986 edition, reaffirmed, is the edition commonly cited for manholes on sewers. The built-in register enters it "not checked" until the organisation confirms its values against a printed copy. |
+| Designation | `IS 4111 (Part 1):1986` |
+| Used by | manhole schedule engine 1.0.0 (SEW-002), with the kernel `app/engineering/is4111.py` (the code's values) |
+
+The code text was not read (D53): the values below are as commonly published in textbooks and course notes of public health engineering, and are cited to the code as a whole, its clause numbers not confirmed. They are listed to be cross-checked.
+
+### Clauses taken
+
+| Clause | Subject | Where |
+|---|---|---|
+| (the code) | circular manholes, the internal diameter by the depth: 900 mm above 0.9 m and up to 1.65 m deep; 1200 mm above 1.65 m up to 2.30 m; 1500 mm above 2.30 m up to 9.0 m; 1800 mm above 9.0 m up to 14.0 m | `is4111.CIRCULAR`, `is4111.chamber_for_depth`, manhole schedule check `chamber_size` |
+| (the code) | rectangular manholes, the internal length along the sewer by the width across it: 900 x 800 mm for depths less than 0.9 m; 1200 x 900 mm from 0.9 m to 2.5 m | `is4111.RECTANGULAR`, manhole schedule check `chamber_size` |
+| (the code) | the deepest manhole the sizes serve: 14 m | `is4111.GREATEST_DEPTH_M`, manhole schedule check `depth_listed` |
+| (the code) | the least clear opening of a manhole's access, under its cover: 560 mm | `is4111.OPENING_MM`, manhole schedule check `opening` |
+| (the code) | the steps' vertical spacing: at most 300 mm | `is4111.STEP_SPACING_MM`, manhole schedule check `step_spacing` |
+| (the code) | a deep manhole's working chamber: at least 2.0 m high above the benching, an access shaft above it | `is4111.WORKING_HEIGHT_M`, manhole schedule check `working_height` |
+
+The covers and frames are named by their grades in IS 1726 (LD-2.5, MD-10, HD-20, EHD-35), as a description of the estimate's item only: their loads are not checked.
+
+### Manhole schedule: interpretations
+
+340. **Levels as laid.** The manholes and reaches are a saved sewer network's as laid, each reach's bore and inverts to the millimetre (D97), or entered. A manhole's invert is that of the sewer leaving it (at an outfall, the lowest arriving) and its depth the ground less that invert. The drop from each sewer arriving is its invert less the invert leaving; where it is more than 0.6 m the sewer enters by a drop connection. A reach is expected to fall (check `falls`) and a sewer to arrive no lower than the one leaving (check `no_rise`): the schedule checks the levels, it does not lay them. A manhole is a head, a through manhole, a junction, a drop manhole or an outfall, as the sewer network names them.
+341. **The chambers.** Each manhole has the smallest chamber of its shape that the code gives for its depth and that leaves the least benching entered (300 mm by default) each side of the largest sewer at it, arriving or leaving: w >= D_max + 2b across the sewer. A circular manhole shallower than 0.9 m has the 900 mm chamber. A rectangular manhole takes 900 x 800 mm below 0.9 m and 1200 x 900 mm to 2.5 m, and where neither is wide enough, or it is deeper than 2.5 m, the circular chamber for its depth that is wider. Beyond the sizes given (a large sewer, or deeper than 14 m), a circular chamber as wide as needed in whole 100 mm and no smaller than 1800 mm is named, marked and warned of: it is to be designed for the sewer, with the arch-type and special manholes the schedule does not design. Check `chamber_size` holds each chamber to at least the code's size for its depth.
+342. **Benching, steps, working chamber and shaft.** The benching is at the crown of the sewer leaving (at an outfall, of the lowest arriving), h_b = depth - D/1000, and must be below the ground (check `benching_below`). The steps start at the top step, f below the top of the cover (450 mm by default), and are spaced s apart (300 mm) down to the benching: n = floor((h_b - f) / s) + 1 where h_b >= f, none where the benching is higher. A manhole whose benching is deeper than the working chamber's height H_w (2.0 m) has a working chamber H_w high above the benching and an access shaft from the chamber's roof to the cover, its height h_b - H_w including the roof; a shallower manhole's chamber rises to the cover. The shaft is at least as wide as the cover's opening (check `shaft`). The roof slab, the walls and the covers' loads are not designed.
+343. **Drop connections.** A drop connection is a pipe of the arriving sewer's bore taken down the outside of the manhole from the arriving invert to the benching's, encased in concrete of the thickness entered (150 mm) all round: per metre of drop, (D_o + 2e)^2 - pi D_o^2 / 4, D_o the pipe's outside diameter, the encasement square. They are counted by the bore arriving, with the total drop; the bend at the foot, the pipe's length along the arriving sewer and any backdrop inside the manhole are left to the estimate's item. The greatest drop without one is checked against 0.6 m (check `drop_without`).
+344. **Pipes and trenches.** The pipes are measured along each reach between the inner faces of the manholes at its ends, L - a_u - a_d, a the half-length of a chamber along the sewer. The trench is dug to the bedding's underside, the ground to the invert plus the pipe's wall and the bedding, over the same length, with the ground and the invert straight between the manholes. Its bottom is B = max(B_min, D_o + 2w) wide, w the working space (300 mm) and B_min the least width (600 mm); its sides vertical or at the side slope entered, the cross-section (B + m h) h at a depth h. The excavation is measured in stages of depth below the ground (1.5 m by default), each stage the band's cross-section integrated along the reach, exactly (the depth is linear along the reach, so the cross-section is quadratic, integrated piece by piece between the points where the depth crosses a stage by Simpson's rule). The walls of the pipes are entered by bore; the defaults, one-tenth of the bore and 10 mm, are illustrative and flagged. No shoring, dewatering or reinstatement of roads.
+345. **Bedding, backfill and the manholes' items.** The bedding is across the trench's bottom, of the thickness entered (150 mm); the backfill is the excavation less the bedding and the pipe's outside volume, pi D_o^2 / 4 over its length. A manhole's own construction (its excavation, concrete, masonry, plaster, benching and roof) is left to the estimate's manhole items, as schedules of rates price a manhole of a size by its depth: the schedule reports the manholes by chamber with their depths in all, a cover and frame for each (of the grade and opening entered), the steps and the shafts' height in all. Each quantity is a line of the design's own, with a key, a description and a unit (m, m3 or a number), that an estimate item may take (D104).
+
+### Manhole schedule: to cross-check against a printed copy
+
+* The chambers' internal sizes by the depth, circular and rectangular, and whether the rectangular sizes are given for the depth with the sewer along the longer side (interpretation 341).
+* Whether the code gives the width for the benching beside the sewer, or a least width by the sewer's bore; the 300 mm entered is not confirmed (interpretation 341).
+* The clear opening of 560 mm, the steps' spacing of 300 mm and their first step below the cover, and the working chamber's height of 2.0 m with the shaft above it (interpretation 342).
+* The drop connection's details: the pipe outside the manhole, its encasement and its bend (interpretation 343).
+* The trench's working space and least width, the bedding's thickness and whether the code or the manual measures the pipes between the manholes' faces (interpretations 344, 345).
 
 ## Sources consulted for status
 
