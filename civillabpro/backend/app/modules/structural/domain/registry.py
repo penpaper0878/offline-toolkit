@@ -7,8 +7,8 @@ one entry here: no new endpoints, tables or screens for the shared parts.
 
 The registry is every discipline's (D93): a water engineering calculation such as the population forecast is an element too, its
 engine in its own module's domain, and so is a sewerage calculation such as the sewer network. An element that is not a structural member takes no number of members or marks and has no
-schedule, quantities or drawing. The imports of other modules' domains here are the one sanctioned exception to the rule that a
-domain reaches only the kernel and itself.
+schedule or drawing; one may report quantities of its own for an estimate (``takeoff``, D104: a sewer network's manhole schedule). The imports of other modules' domains here are the one sanctioned exception to the rule that a domain reaches only the
+kernel and itself.
 
 An element may also read its inputs from a file of another program and write its design as one (D96): its imports and exports,
 each a format with a reader or a writer, served by the same two endpoints for every element (the distribution network's EPANET
@@ -23,6 +23,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from app.modules.sewerage.domain import manholes as sewer_manholes
 from app.modules.sewerage.domain import network as sewer_network
 from app.modules.structural.domain import (
     beam,
@@ -855,14 +856,47 @@ ELEMENTS: dict[str, ElementSpec] = {
             "Manning's formula with n the same at every depth; circular bores only. A bore entered for a reach is checked, not designed "
             "(interpretations 334, 336).",
             "The slopes are rounded to 1 in a whole number; a reach whose flow is too small for the self-cleansing velocities within the "
-            "steepest slope sought for them is flushed (interpretation 335). The manholes' sizes, the drop connections' details and the "
-            "quantities are not designed (SEW-002, to follow).",
+            "steepest slope sought for them is flushed (interpretation 335). The manholes' chambers, the drop connections' details and "
+            "the quantities are the manhole schedule's (SEW-002), which takes the network as laid.",
             "The ground levels and the populations of the worked example are illustrative. The values commonly published from the manual "
             "(the design period, the peak factors, the velocities, the depth of flow, the spacing of manholes, Manning's n) are cited "
             "to the manual as a whole, its clause numbers not confirmed (see the code register).",
         ),
         discipline="sewerage",
         member=False,
+    ),
+    sewer_manholes.ELEMENT_TYPE: ElementSpec(
+        type=sewer_manholes.ELEMENT_TYPE,
+        title="Manhole schedule",
+        description="The manholes of a sewer network as laid and its quantities for the estimate: each manhole's invert, depth and the "
+                    "drops into it, its chamber by the depth and the largest sewer with the benching beside it, the benching, steps and "
+                    "access shaft, the drop connections and the schedule of manholes; the pipes by bore, the trenches' excavation in "
+                    "stages of depth, the bedding and backfill, the manholes, covers, steps and drop connections, each a quantity an "
+                    "estimate item may take. The manholes and reaches may be taken from a sewer network saved in the project.",
+        engine_version=sewer_manholes.ENGINE_VERSION,
+        code_basis=sewer_manholes.CODE_BASIS,
+        input_model=sewer_manholes.SewerManholesInput,
+        design=sewer_manholes.design_sewer_manholes,
+        limitations=(
+            "The levels are the network's as laid, to the millimetre: each manhole's invert is the sewer's leaving it, at an outfall the "
+            "lowest arriving, and a drop connection is made where a sewer arrives more than 0.6 m above the one leaving "
+            "(interpretation 340).",
+            "The chambers are the sizes IS 4111 (Part 1) gives by the depth, as commonly published, circular, or rectangular to 2.5 m "
+            "deep: a larger one where the benching beside the largest sewer asks it, and beyond the sizes given a circular chamber of "
+            "the width needed, to be designed for the sewer (interpretation 341). Arch-type and special manholes are not designed.",
+            "The benching is at the crown of the sewer leaving; the steps run from the top step to it; a manhole deeper than its working "
+            "chamber has an access shaft from the chamber's roof to the cover; the roof slab, the walls and the covers' loads are not "
+            "designed (interpretation 342).",
+            "The pipes are measured between the manholes' inner faces, the trenches over the same lengths with the ground straight "
+            "between the manholes, the walls of the pipes as entered (illustrative by default), vertical or sloping sides, no "
+            "shoring, dewatering or reinstatement of roads (interpretations 344, 345).",
+            "A manhole's own excavation, concrete, masonry, plaster and benching are left to the estimate's manhole items, priced by the "
+            "manhole and its depth; the code's values are cited to it as a whole, its clause numbers not confirmed (see the code "
+            "register).",
+        ),
+        discipline="sewerage",
+        member=False,
+        takeoff=True,
     ),
 }
 
