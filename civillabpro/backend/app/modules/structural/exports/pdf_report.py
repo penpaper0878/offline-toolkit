@@ -74,6 +74,7 @@ EQ = ParagraphStyle("eq", parent=BODY, fontName=ITAL, fontSize=8.5, leading=11.5
 EQ_WRAPPED = ParagraphStyle("eq_wrapped", parent=EQ, leading=14)  # room between lines for a subscript above a power
 RIGHT = ParagraphStyle("right", parent=BODY, alignment=2)
 RESULTS_TITLE = ParagraphStyle("results_title", parent=BODY, spaceBefore=3, spaceAfter=2, keepWithNext=1)  # kept with its table
+RESULTS_HEAD = ParagraphStyle("results_head", parent=SMALL, fontName=BOLD, alignment=2)  # a column's title and unit
 
 _GREEK = {"tau": "\u03c4", "gamma": "\u03b3", "eps": "\u03b5", "alpha": "\u03b1"}
 _SYMBOL = {"tau": "t", "gamma": "g", "eps": "e", "alpha": "a"}  # the same letters in the PDF base font Symbol
@@ -224,14 +225,43 @@ def _table(data: list[list[Any]], widths: list[float], header: bool = True, extr
     return t
 
 
+def _widest(texts: list[str], words: list[str]) -> float:
+    """The width a column of plain text needs: its widest figure, or its heading's longest word, with the cell's padding. Only the
+    longest texts are measured, so a table of thousands of rows is not measured row by row."""
+    longest = sorted(set(texts), key=len, reverse=True)[:40]
+    body = max((pdfmetrics.stringWidth(t, REG, 8.5) for t in longest), default=0.0)
+    return max(body, *(pdfmetrics.stringWidth(w, RESULTS_HEAD.fontName, RESULTS_HEAD.fontSize) for w in words)) + 6
+
+
+def column_widths(needs: list[float], width: float) -> list[float]:
+    """Equal shares of the width, except that a column needing more than its share is widened to what it needs at the cost of the
+    columns with room to spare, in proportion to their room, none narrowed below its own need; if the room is too little, the
+    columns needing more share it in proportion to their excess; if no column has room, the width goes in proportion to the needs."""
+    n = len(needs)
+    share = width / n
+    over = sum(max(0.0, w - share) for w in needs)
+    spare = sum(max(0.0, share - w) for w in needs)
+    if over <= 0:
+        return [share] * n
+    if spare <= 0:
+        return [width * w / sum(needs) for w in needs]
+    take = min(over, spare)
+    return [share + (w - share) * take / over if w > share else share - (share - w) * take / spare for w in needs]
+
+
+def results_widths(cols: list[dict[str, Any]], texts: list[list[str]], width: float) -> list[float]:
+    """The widths, in points across ``width``, of the columns of a table of results whose rows read ``texts``: equal unless a figure
+    or a heading's word would not fit its share (``column_widths``). The Word report's tables take the same."""
+    return column_widths([_widest([r[i] for r in texts], [*c["title"].split(), c["unit"] or ""]) for i, c in enumerate(cols)], width)
+
+
 def _results(table: dict[str, Any], width: float) -> list[Any]:
     """A table of results of the calculation sheet (the nodes or pipes of a network) across the page: its title with its clause, then
     a column for each figure, headed by its title and unit and repeated on each page; numbers to their decimals, a dash for none."""
-    head = ParagraphStyle("results_head", parent=SMALL, fontName=BOLD, alignment=2)
     cols = table["columns"]
-    rows: list[list[Any]] = [[Paragraph(html.escape(c["title"]) + (f"<br/>{fx(c['unit'])}" if c["unit"] else ""), head) for c in cols]]
-    rows += [[fmt(v, c["dp"]) for v, c in zip(row, cols, strict=True)] for row in table["rows"]]  # plain text, drawn as it is
-    t = _table(rows, [width / len(cols)] * len(cols), extra=[("ALIGN", (0, 1), (-1, -1), "RIGHT")], long=True)
+    texts = [[fmt(v, c["dp"]) for v, c in zip(row, cols, strict=True)] for row in table["rows"]]  # plain text, drawn as it is
+    head = [Paragraph(html.escape(c["title"]) + (f"<br/>{fx(c['unit'])}" if c["unit"] else ""), RESULTS_HEAD) for c in cols]
+    t = _table([head, *texts], results_widths(cols, texts, width), extra=[("ALIGN", (0, 1), (-1, -1), "RIGHT")], long=True)
     title = Paragraph(f'{fx(table["title"], prose=True)} <font color="#5b6675">[{html.escape(table["ref"])}]</font>', RESULTS_TITLE)
     return [title, t, Spacer(1, 3)]
 

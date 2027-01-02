@@ -37,7 +37,7 @@ from docx.text.paragraph import Paragraph
 
 from app.modules.structural.domain.compare import LINE_DP, line_unit
 from app.modules.structural.exports.letterhead import LOGO_PAD_MM, LOGO_PANEL_MM, address_line, logo_fit
-from app.modules.structural.exports.pdf_report import fmt, fx, input_groups, schedule_table
+from app.modules.structural.exports.pdf_report import fmt, fx, input_groups, results_widths, schedule_table
 from app.modules.structural.exports.raster import chart_png, view_png
 
 FONT = "Arial"
@@ -335,14 +335,15 @@ def _results(doc: Any, table: dict[str, Any]) -> None:
     p = _para(doc, _md(table["title"]), keep=True, after=2)
     _runs(p, html.escape(f' [{table["ref"]}]'), colour=MUTED)
     cols = table["columns"]
-    widths = [1 / len(cols)] * len(cols)
+    texts = [[fmt(v, col["dp"]) for v, col in zip(row, cols, strict=True)] for row in table["rows"]]
+    across = TEXT_WIDTH * 72 / 25.4  # points
+    widths = [w / across for w in results_widths(cols, texts, across)]  # the PDF's columns, measured in its larger type
     t = _table(doc, 1, widths)
     for cell, col in zip(t.rows[0].cells, cols, strict=True):
         _cell(cell, html.escape(col["title"]), bold=True, size=7.5, colour=MUTED, align=WD_ALIGN_PARAGRAPH.RIGHT)
         if col["unit"]:
             _para(cell, _md(col["unit"], prose=False), size=7.5, colour=MUTED, align=WD_ALIGN_PARAGRAPH.RIGHT)
-    _append_rows(t, widths, [[_p_xml(html.escape(fmt(v, col["dp"])), size=8, align="right") for v, col in zip(row, cols, strict=True)]
-                             for row in table["rows"]])
+    _append_rows(t, widths, [[_p_xml(html.escape(text), size=8, align="right") for text in row] for row in texts])
 
 
 def build_docx(meta: dict[str, Any], inputs: dict[str, Any], input_schema: dict[str, Any], result: dict[str, Any]) -> bytes:

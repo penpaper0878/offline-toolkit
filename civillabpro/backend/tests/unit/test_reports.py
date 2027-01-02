@@ -1,12 +1,17 @@
-"""The Word report and its pictures (PLAT-016): for every element, the content the PDF report has, read back from the file."""
+"""The Word report and its pictures (PLAT-016): for every element, the content the PDF report has, read back from the file; and the PDF
+report's tables of results laid out so that none of their figures runs out of its cell."""
 
 import io
 
 import pytest
 from docx import Document
 from PIL import Image
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.units import mm
+from reportlab.pdfbase.pdfmetrics import stringWidth
 
 from app.modules.structural.domain.registry import ELEMENTS
+from app.modules.structural.exports import pdf_report
 from app.modules.structural.exports.docx_report import build_docx
 from app.modules.structural.exports.raster import DPI, chart_png, view_png
 from app.modules.structural.service import calculate
@@ -147,3 +152,42 @@ def test_an_axis_with_ticks_of_its_own_ticks_there():
     many = {**result["charts"][0], "x": {"label": "Chainage", "unit": "m"}}
     assert cl.frame(many, 480, 260).xt == () and cl.frame(many, 480, 260).x_ticks()[0] == 0  # none of its own: round steps from nought
     assert chart_png(cost, 480, 260)[:4] == b"\x89PNG"  # the Word picture draws it
+
+
+def test_a_reports_columns_are_equal_unless_one_needs_more_of_the_page():
+    widths = pdf_report.column_widths
+    assert widths([10, 20, 30], 90) == [30, 30, 30]  # all fit their shares: equal, as before
+    got = widths([60, 20, 20, 20], 200)
+    assert got[0] == 60 and got[1:] == pytest.approx([140 / 3] * 3)  # the wide one as it needs, the rest share what is left
+    assert widths([100, 100, 40], 180) == [70, 70, 40]  # too little room: the narrow one at its need, the wide ones share the rest
+    assert widths([100, 100, 100], 180) == [60, 60, 60]  # no room anywhere: in proportion to the needs
+    for needs in ([5, 80, 5, 5, 5, 60], [45, 45, 45, 1], [30] * 7):
+        got = widths(needs, 200)
+        assert sum(got) == pytest.approx(200) and all(g >= min(n, 200 / len(needs)) - 1e-9 for g, n in zip(got, needs, strict=True))
+
+
+@pytest.mark.parametrize("element_type", sorted(ELEMENTS))
+def test_no_figure_of_a_table_of_results_runs_out_of_its_cell_in_the_pdf(element_type):
+    """Each text of the sheet's tables of results (measured every one, where the report measures only the longest) and each heading's
+    word within its column of the PDF's table, for every element's worked example, when the table's texts fit the page at all."""
+    _, result = calculate(element_type, {})
+    width = A4[0] - 30 * mm
+    for it in (it for s in result["sheet"]["sections"] for it in s["items"] if it["kind"] == "table"):
+        table = pdf_report._results(it, width)[1]
+        body = table._cellvalues[1:]
+        words = [[*c["title"].split(), c["unit"] or ""] for c in it["columns"]]  # a heading wraps between its words, not within one
+        needs = [max([stringWidth(row[i], pdf_report.REG, 8.5) for row in body] + [stringWidth(w, pdf_report.BOLD, 7.5) for w in words[i]]) + 6
+                 for i in range(len(it["columns"]))]
+        if sum(needs) <= width:
+            assert all(w >= n - 1e-6 for w, n in zip(table._colWidths, needs, strict=True)), it["title"]
+
+
+
+def test_the_word_reports_tables_of_results_have_the_pdfs_columns():
+    doc, result = _report("sewer_manholes")
+    schedule = next(it for s in result["sheet"]["sections"] for it in s["items"] if it["kind"] == "table" and it["title"].startswith("Schedule"))
+    table = next(t for t in doc.tables if [c.text.split("\n")[0] for c in t.rows[0].cells] == [c["title"] for c in schedule["columns"]])
+    words = [c.width.mm for c in table.rows[1].cells]
+    width = A4[0] - 30 * mm
+    pdf = [w / width * 180 for w in pdf_report._results(schedule, width)[1]._colWidths]
+    assert words == pytest.approx(pdf, abs=0.01) and words[4] > 180 / len(words) + 2  # the chambers wider than an equal share
