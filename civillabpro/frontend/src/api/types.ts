@@ -176,7 +176,7 @@ export interface ElementSpec {
   type: string; title: string; description: string; engine_version: string; code_basis: string[]; limitations: string[];
   defaults: Record<string, unknown>; input_schema: { properties: Record<string, SchemaProp> };
   /** The discipline whose page lists it (D93). */
-  discipline: "structural" | "water";
+  discipline: "structural" | "water" | "sewerage";
   /** A structural member: the number of members and their marks, a bar schedule, quantities and a drawing. A calculation (a population
    * forecast) has none of these. */
   member: boolean;

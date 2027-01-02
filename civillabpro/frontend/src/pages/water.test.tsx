@@ -6,15 +6,18 @@ import type { Chart, ElementSpec, Me, SchemaProp } from "../api/types";
 import { axisTitle, ChartView, labelLeft } from "../components/ChartView";
 import { inputGroups } from "../lib/print";
 import { useAuth } from "../stores/auth";
+import { SeweragePage } from "./SeweragePage";
 import { StructuralPage } from "./StructuralPage";
 import { WaterPage } from "./WaterPage";
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+const BASIS = { structural: "IS 456:2000", water: "CPHEEO Water Supply Manual:1999", sewerage: "CPHEEO Sewerage Manual:2013" };
 const spec = (type: string, title: string, discipline: ElementSpec["discipline"], member: boolean): ElementSpec => ({
-  type, title, description: `${title} described`, engine_version: "1.0.0", code_basis: [discipline === "water" ? "CPHEEO Water Supply Manual:1999" : "IS 456:2000"],
+  type, title, description: `${title} described`, engine_version: "1.0.0", code_basis: [BASIS[discipline]],
   limitations: [`${title} limits`], defaults: {}, input_schema: { properties: {} }, discipline, member,
 });
-const ELEMENTS = [spec("beam", "RCC beam", "structural", true), spec("population_forecast", "Population forecast", "water", false)];
+const ELEMENTS = [spec("beam", "RCC beam", "structural", true), spec("population_forecast", "Population forecast", "water", false),
+  spec("sewer_network", "Sewer network", "sewerage", false)];
 const PROJECTS = { items: [{ id: "p1", code: "SC-1301", name: "Sahyadri Nagar water supply" }], total: 1 };
 
 function renderPage(page: React.ReactElement) {
@@ -35,7 +38,18 @@ describe("a discipline's page lists its own elements (D93)", () => {
     expect(start).toHaveAttribute("href", "/projects/p1/designs/new/population_forecast");
     expect(screen.getByText("CPHEEO Water Supply Manual:1999")).toBeInTheDocument();
     expect(screen.queryByText("RCC beam")).toBeNull();
+    expect(screen.queryByText("Sewer network")).toBeNull();
+    expect(screen.getByText("Later calculations")).toBeInTheDocument(); // the roadmap's water supply calculations are all built
+  });
+
+  it("sewerage engineering offers the sewer network, a calculation, and lists what joins it next", async () => {
+    renderPage(<SeweragePage />);
+    const start = await screen.findByRole("link", { name: "New sewer network" });
+    expect(start).toHaveAttribute("href", "/projects/p1/designs/new/sewer_network");
+    expect(screen.getByText("CPHEEO Sewerage Manual:2013")).toBeInTheDocument();
+    expect(screen.queryByText("Population forecast")).toBeNull();
     expect(screen.getByText("Next calculations")).toBeInTheDocument();
+    expect(screen.getByText(/^Sewage pumping station/)).toBeInTheDocument();
   });
 
   it("structural design offers its members and not the water calculations", async () => {
