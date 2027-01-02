@@ -115,7 +115,7 @@ def test_a_manhole_schedule_takes_a_saved_network_and_prices_an_estimate(client,
     assert ms["status"] == "ok" and ms["max_utilisation"] is None and "members" not in ms["inputs"]
     lines = {ln["key"]: ln for ln in ms["result"]["quantities"]["lines"]}
     assert lines["pipe_200"]["label"] == "Stoneware pipes of 200 mm bore" and lines["manholes_c900"]["value"] == 19
-    source = next(i for s in ms["result"]["sheet"]["sections"] for i in s["items"] if i["title"] == "The manholes and reaches from")
+    source = next(i for s in ms["result"]["sheet"]["sections"] for i in s["items"] if i["title"] == "Source of the manholes and reaches")
     assert source["value"] == "Sewer network Zone 1 sewers R0"
     bad = client.post(f"{API}/structural/sewer_manholes/calculate", headers=eng,
                       json={**inputs, "walls": [{"bore_mm": 200, "wall_mm": 30}]})

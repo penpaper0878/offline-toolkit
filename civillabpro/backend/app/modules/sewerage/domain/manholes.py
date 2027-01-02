@@ -43,7 +43,6 @@ from app.modules.sewerage.domain.network import (
     _MANHOLES,
     ID_PATTERN,
     ID_RULE,
-    MATERIAL_LABELS,
     MOST_MANHOLES,
     MOST_NAMED,
     MOST_REACHES,
@@ -71,6 +70,8 @@ SHAPE_LABELS = {"circular": "Circular at every depth",
 Grade = Literal["LD-2.5", "MD-10", "HD-20", "EHD-35"]
 GRADE_LABELS = {"LD-2.5": "LD-2.5, light duty", "MD-10": "MD-10, medium duty", "HD-20": "HD-20, heavy duty",
                 "EHD-35": "EHD-35, extra heavy duty"}
+# the materials by name alone: Manning's n, which the sewer network lays them by, is not read here
+PIPE_LABELS = {k: label for k, (label, _n) in cps.MATERIALS.items()}
 PIPE_NAMES = {"rcc": "RCC", "vitrified_clay": "Stoneware", "plastic": "Plastic"}
 
 # The manholes and reaches taken from a saved sewer network, as it lays them (D97)
@@ -126,9 +127,10 @@ class SewerManholesInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     mark: str = _f("Sahyadri Nagar sewer zone 1", "Network", "Scheme", min_length=1, max_length=40)
-    network_source: str = _f("Sewer network Sahyadri Nagar zone 1", "Taken from", "Scheme", max_length=120, import_from=IMPORT_NETWORK,
+    network_source: str = _f("Sewer network Sahyadri Nagar sewer zone 1", "Source of the network", "Scheme", max_length=120,
+                             import_from=IMPORT_NETWORK,
                              description="The saved sewer network whose manholes and reaches, as laid, fill the tables")
-    material: Material = _f("rcc", "Pipe material", "Network", labels=MATERIAL_LABELS)
+    material: Material = _f("rcc", "Pipe material", "Network", labels=PIPE_LABELS)
     manholes: list[ManholeRow] = _f([ManholeRow(manhole=m, ground_m=g) for m, g in _MANHOLES], "Manholes", "Network", min_length=2,
                                     max_length=MOST_MANHOLES, description="Each manhole's ID and the ground level at its cover")
     reaches: list[LaidReach] = _f([LaidReach(from_mh=a, to_mh=b, length_m=30.0, bore_mm=float(d), invert_up_m=u, invert_down_m=w)
@@ -384,7 +386,7 @@ def design_sewer_manholes(inp: SewerManholesInput) -> dict[str, Any]:
     # The network
     sheet.section("Network")
     if inp.network_source.strip():
-        sheet.step("Input", "The manholes and reaches from", "", "", inp.network_source.strip(), "")
+        sheet.step("Input", "Source of the manholes and reaches", "", "", inp.network_source.strip(), "")
     sheet.step("Input", "Pipe material", "", "", cps.MATERIALS[inp.material][0], "")
     sheet.step("Input", "Manholes and reaches", "", "", f"{len(order)} and {len(rs)}", "")
     sheet.step("Input", "Length of the sewers, between the manholes' centres", "sum L", "", sum(r.length_m for r in rs), "m", 0)
@@ -652,7 +654,7 @@ def _chart(inp: SewerManholesInput, order: list[str], lv: dict[str, Level], fit:
     return {
         "id": "chambers", "title": f"Chambers of the manholes by their depths, {inp.mark}",
         "x": {"label": "Depth to the invert", "unit": "m", "from_zero": True},
-        "y": {"label": "Chamber's width across", "unit": "mm", "from_zero": True},
+        "y": {"label": "Chamber's width", "unit": "mm", "from_zero": True},
         "series": [
             {"name": f"Size for the depth, {REF}", "kind": "line", "ink": "muted", "points": steps_line},
             {"name": "Manholes", "kind": "point", "slot": 1, "points": pts, "labels": [m if m in labelled else "" for m in order]},
