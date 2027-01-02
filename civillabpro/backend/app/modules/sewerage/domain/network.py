@@ -887,6 +887,8 @@ def design_sewer_network(inp: SewerNetworkInput) -> dict[str, Any]:
             "inflow_present_peak_lps": round(q_out0, 3),
             "inflow_design_average_lps": round(sum(fl.average[j] + fl.infiltration[j] + fl.other[j] for j in into), 3),
             "inflow_design_peak_lps": round(q_out, 3),
+            # the population the main outfall serves in the first year, a whole number as the treatment plant's field takes it (D97)
+            "first_population": round(inp.present_pct / 100.0 * sum(fl.served[j] for j in into)),
             # the network as laid, in the rows of the manholes' element's tables, the inverts to the millimetre (D97)
             "material": inp.material,
             "manhole_rows": [{"manhole": m.manhole, "ground_m": m.ground_m} for m in inp.manholes],

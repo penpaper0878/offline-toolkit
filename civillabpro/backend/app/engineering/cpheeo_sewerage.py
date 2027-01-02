@@ -4,14 +4,18 @@ The Central Public Health and Environmental Engineering Organisation's manual is
 water supply manual is for water (``app.engineering.cpheeo``). This module holds what the sewerage engines take from it: the design
 period of the sewers, the sewage as a share of the water supplied, the peak factor for the population a sewer serves, the
 self-cleansing and the greatest velocities, the depth a sewer runs at its peak, the spacing of manholes and the drop that calls for a
-drop manhole, Manning's n for design, and for a pumping station the design periods of its civil works and its machinery and the
-longest the sewage may stand in its wet well. The manual's clause and table numbers have not been confirmed against a printed copy, so
-its values are cited to the manual as a whole (D53); docs/CODE_REGISTER.md lists them to be cross-checked.
+drop manhole, Manning's n for design, for a pumping station the design periods of its civil works and its machinery and the
+longest the sewage may stand in its wet well, and for a treatment plant its design period, the velocities in its screens and grit
+channels, the loadings and detention of its primary and secondary settling tanks and the ranges of the activated sludge processes.
+The manual's clause and table numbers have not been confirmed against a printed copy, so its values are cited to the manual as a
+whole (D53); docs/CODE_REGISTER.md lists them to be cross-checked.
 
 Pure Python: no framework imports are allowed in ``app.engineering``.
 """
 
 from __future__ import annotations
+
+from dataclasses import dataclass
 
 CODE = "CPHEEO Sewerage Manual:2013"
 
@@ -19,6 +23,41 @@ DESIGN_PERIOD_SEWERS = 30  # years: the collection system, the sewers laid once 
 DESIGN_PERIOD_PUMPING_CIVIL = 30  # years: a pumping station's civil works, its wet well among them
 DESIGN_PERIOD_PUMPING_MACHINERY = 15  # years: its pumps and their motors, replaced or added to for the later flows
 WET_WELL_DETENTION_MIN = 30.0  # minutes: the most the sewage may stand in a wet well at the average flow, before it turns septic
+DESIGN_PERIOD_TREATMENT = 15  # years: a sewage treatment plant, built in modules as the flows grow
+
+# A treatment plant's preliminary treatment
+SCREEN_VELOCITY_MAX = 1.2  # m/s through a screen's clear openings at the peak flow, not to force the solids through
+SCREEN_APPROACH_MIN = 0.3  # m/s in the channel ahead of a screen, for the grit not to settle there
+GRIT_VELOCITY = (0.15, 0.3)  # m/s along a grit channel: the organic matter carried through, the grit let settle and not scoured
+
+# Primary settling tanks: the most surface loading at the average and the peak flows (m3/m2/day), the detention at the average flow
+# (h) and the most weir loading (m3/m/day)
+PRIMARY_SOR = (50.0, 120.0)
+PRIMARY_DETENTION_H = (1.5, 2.5)
+PRIMARY_WEIR = 125.0
+SECONDARY_WEIR = 185.0  # m3/m/day, the most weir loading of a secondary settling tank
+
+
+@dataclass(frozen=True)
+class Process:
+    """The ranges of an activated sludge process as commonly published from the manual, and its secondary settling tanks'."""
+
+    label: str
+    mlss: tuple[float, float]  # mg/L in the aeration tanks
+    fm: tuple[float, float]  # the food to micro-organisms ratio, kg of BOD a day on each kg of the MLSS
+    hrt: tuple[float, float]  # h, the aeration's detention at the average flow
+    srt: tuple[float, float]  # days, the sludge age (the mean cell residence time)
+    return_max: float  # the most sludge returned, a share of the average flow
+    sor: tuple[float, float]  # m3/m2/day, the secondary tanks' most surface loading at the average and the peak flows
+    solids: tuple[float, float]  # kg/m2/day, their most solids loading at the average and the peak flows
+
+
+PROCESSES: dict[str, Process] = {
+    "conventional": Process("Conventional activated sludge, with primary settling", (1500.0, 3000.0), (0.3, 0.4), (4.0, 6.0), (5.0, 8.0),
+                            0.5, (35.0, 50.0), (140.0, 210.0)),
+    "extended": Process("Extended aeration, without primary settling", (3000.0, 5000.0), (0.1, 0.18), (12.0, 24.0), (20.0, 30.0), 1.5,
+                        (15.0, 35.0), (120.0, 170.0)),
+}
 RETURN_PCT = 80.0  # per cent of the water supplied that reaches the sewers as sewage
 
 # The peak factor for the population a sewer serves (its contributory population): 3.0 up to 20,000; 2.5 above that up to 50,000;
