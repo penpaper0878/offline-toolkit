@@ -4,7 +4,8 @@
 // (water engineering) and save it, work out the water demand from it and save that, then the transmission main, the service reservoir and the intake well from that, design a distribution network (write it as an EPANET file, read a zone from one and widen its pipes),
 // select the pumps for the main (its figures taken into the form), design the treatment plant for the demand, simulate the network through
 // the day (its pump started and stopped by the reservoir's level; write it as an EPANET file and read a zone into it), design the sewer
-// network (sewerage engineering, its supply per head and years taken from the water demand), design a rectangular water tank
+// network (sewerage engineering, its supply per head and years taken from the water demand), its manhole schedule and its pumping
+// station (the network taken into each), design a rectangular water tank
 // with the service reservoir's plan and levels
 // and a circular one (the rectangular reservoir refused as its plan), import a schedule of rates,
 // write a rate analysis, reprice it and see an estimate priced from it offered the new rate, write an estimate (measured and design quantities), invite a reviewer (no mail server: the owner hands over
@@ -1160,6 +1161,44 @@ const ZONE_2 = [
     const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('[data-ribbon="pdf"]').click()]);
     await dl.saveAs(`${out}/export-manhole-schedule.pdf`);
     console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-manhole-schedule.pdf`).size);
+  }
+
+  step("sewerage engineering: the sewage pumping station, its inflow, years and levels taken from the sewer network's outfall (SEW-020)");
+  await page.getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: /Sewerage engineering/ }).click();
+  await page.getByRole('link', { name: 'New sewage pumping station' }).click();
+  await page.getByLabel('Pumping station', { exact: true }).waitFor({ timeout: 15000 });
+  if (await page.locator('[data-ribbon="xlsx"]').count()) throw new Error('a sewage pumping station offers a bar schedule');
+  if (await page.locator('[data-ribbon="dxf"]').count()) throw new Error('a sewage pumping station offers a drawing');
+  await page.getByText('19 of 19 checks OK').first().waitFor({ timeout: 15000 });
+  // a first year's peak of 30 L/s: the pumps' design flow beyond what the pump delivers; replaced by the network's when it is taken
+  await page.getByLabel('Peak flow, first year', { exact: true }).fill('30');
+  await page.getByLabel('Peak flow, first year', { exact: true }).press('Tab');
+  await page.getByText('18 of 19 checks OK').first().waitFor({ timeout: 15000 });
+  await page.getByRole('button', { name: 'Take from a sewer network' }).click();
+  await page.getByRole('radio', { name: /Sahyadri Nagar sewer zone 1, R0/ }).check();
+  await page.getByRole('button', { name: 'Take the figures' }).click();
+  await page.getByRole('alert').filter({ hasText: 'The figures of Sewer network Sahyadri Nagar sewer zone 1 R0 taken' }).waitFor({ timeout: 15000 });
+  {
+    const fields = ['Source of the inflow', 'Peak flow, first year', 'Average flow, first year', 'Invert of the incoming sewer'];
+    const taken = await Promise.all(fields.map((f) => page.getByLabel(f, { exact: true }).inputValue()));
+    if (taken.join('|') !== 'Sewer network Sahyadri Nagar sewer zone 1 R0|21.421|7.163|583.1') throw new Error(`the outfall was not taken: ${taken}`);
+  }
+  await page.getByText('19 of 19 checks OK').first().waitFor({ timeout: 15000 });
+  await page.getByText('3 m dia, 2.85 m deep', { exact: true }).first().waitFor({ timeout: 15000 });
+  await page.getByText(/^Unprotected, the surge would be 120\.6 m\./).first().waitFor({ timeout: 15000 });
+  await page.getByText('Charts', { exact: true }).first().click();
+  await page.getByRole('img', { name: /Head and flow, Sahyadri Nagar zone 1 pumping station/ }).first().waitFor({ timeout: 15000 });
+  await page.getByRole('img', { name: /Cycle of the lead pump, Sahyadri Nagar zone 1 pumping station/ }).first().waitFor({ timeout: 15000 });
+  await page.waitForTimeout(600);
+  await shot('34-sewage-pumping-station');
+  await page.getByText('Calculation', { exact: true }).first().click();
+  await page.keyboard.press('Control+s');
+  await page.waitForURL('**/designs/*', { timeout: 10000 });
+  await page.getByText(/saved/i).first().waitFor();
+  {
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.locator('[data-ribbon="pdf"]').click()]);
+    await dl.saveAs(`${out}/export-sewage-pumping-station.pdf`);
+    console.log('download', dl.suggestedFilename(), require('fs').statSync(`${out}/export-sewage-pumping-station.pdf`).size);
   }
 
   step('structural: the rectangular water tank, its plan and levels taken from the service reservoir saved (STR-024)');

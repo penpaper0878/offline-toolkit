@@ -2,7 +2,6 @@ import { DisciplinePage } from "./DisciplinePage";
 
 // The sewerage engineering items of the backlog, in the roadmap's order (phase 4).
 const NEXT = [
-  "Sewage pumping station: the wet well by the pumps' cycle, the pumps and the rising main",
   "Sewage treatment: screens, grit chambers, primary settling and the activated sludge process",
   "Sewage treatment by sequencing batch reactors, moving bed biofilm reactors and UASB reactors, and the sludge",
   "Reuse of the treated sewage",
